@@ -48,6 +48,7 @@ import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer
 import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "./llm-pricing.js"
 import type { ModelDecision } from "@butler/runtime/decision.js"
 import {
+  resolveLoopIterations,
   runConversationLoop,
   type ConversationLoopLogger,
   type ConversationLoopPorts,
@@ -160,10 +161,40 @@ const POLL_INTERVAL_MS = 5_000
  * mid-task in three consecutive batches (AU/AV/AW), leaving the working
  * tree in a red-typecheck intermediate state and forcing another owner
  * round. Keep 20 turns as the runaway guard, but allow 40 tool calls.
+ *
+ * Phase 8 联调 (AZ/BA/BB/BC): 20 turns is still too small for
+ * "multi-file edit + tests + 3 gates" rounds — three consecutive LingWen
+ * batches finished all artifacts and passed every gate, then got labelled
+ * 「执行未完成」 only because they used exactly 20 iterations. Raise the
+ * default to 30 (tool cap 40 still bounds runaway work) and allow
+ * BUTLER_V5_MAX_CHILD_ITERATIONS to tune it per deployment.
  */
-const MAX_CHILD_ITERATIONS = 20
+const DEFAULT_MAX_CHILD_ITERATIONS = 30
 /** Tool calls allowed per child run (see the F45 note above). */
 const MAX_CHILD_TOOL_CALLS = 40
+
+/** Resolve the child iteration budget (env override; invalid values fall back). */
+export function resolveMaxChildIterations(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env["BUTLER_V5_MAX_CHILD_ITERATIONS"] ?? "").trim()
+  if (!raw) return DEFAULT_MAX_CHILD_ITERATIONS
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_MAX_CHILD_ITERATIONS
+}
+
+/**
+ * 子代理是否真的跑满了轮次预算。
+ *
+ * `runConversationLoop` 会把轮次上限抬到 `maxToolCalls + 1`（见
+ * resolveLoopIterations），所以判定必须用抬升后的有效上限；否则一个 31 轮
+ * 正常收敛、门禁全绿的任务会被误标成「执行未完成」。
+ */
+export function isChildRunCapped(
+  iterations: number,
+  maxIterations: number,
+  maxToolCalls: number,
+): boolean {
+  return iterations >= resolveLoopIterations(maxIterations, maxToolCalls)
+}
 
 async function markChildRunRunning(store: RuntimeStore, childRunId: string): Promise<void> {
   const run = await store.getRun(childRunId)
@@ -587,6 +618,12 @@ async function runChildLlm(
   readonly retryableLlmFailure?: boolean
 }> {
   const ownerSubject = resolveOwnerSubject(env, parentConversationId)
+  const maxIterations = resolveMaxChildIterations(env)
+  // The loop raises the iteration cap to `maxToolCalls + 1` so a 40-tool budget
+  // is actually usable (see resolveLoopIterations). `capped` must compare
+  // against that *effective* cap: comparing against the requested 20 labelled
+  // a 31-iteration, gate-green BC round as 「执行未完成」.
+  const effectiveMaxIterations = resolveLoopIterations(maxIterations, MAX_CHILD_TOOL_CALLS)
   if (runtimeStore && childRunId) {
     try {
       await ensureDelegationToolGrants({
@@ -594,7 +631,7 @@ async function runChildLlm(
         childRunId,
         ownerSubject,
         capabilities,
-        maxUses: MAX_CHILD_ITERATIONS,
+        maxUses: maxIterations,
         env,
       })
     } catch {
@@ -793,7 +830,7 @@ async function runChildLlm(
       messages,
       llmTools: advertised,
       ports,
-      maxIterations: MAX_CHILD_ITERATIONS,
+      maxIterations: effectiveMaxIterations,
       maxToolCalls: MAX_CHILD_TOOL_CALLS,
       toolFirst: advertised.length > 0,
       // Phase 7 fix F12: re-running `pnpm typecheck` after each edit is
@@ -826,7 +863,7 @@ async function runChildLlm(
     })
     return {
       content: `${loopResult.reply}${finishDiagnostics}${evidence}${buildPostChangeGateWarning(toolOutcomes)}`,
-      capped: loopResult.iterations >= MAX_CHILD_ITERATIONS,
+      capped: isChildRunCapped(loopResult.iterations, maxIterations, MAX_CHILD_TOOL_CALLS),
       retryableLlmFailure: isRetryableLlmFailure(loopResult),
     }
   } catch (err) {

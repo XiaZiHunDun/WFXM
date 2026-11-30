@@ -92,7 +92,7 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 | 1 | 主微信/ Demo intake 路径完全不读不写 agent-rag | `routeWechatIntake` 直接调 `runButlerLoop`，绕开 `ButlerAssembly`；`memory` 只传给了 `/v1/butler` | `runButlerLoop` 增加可选 `memory`，轮首召回用户+项目记忆并注入，轮末（有工具调用时）上报 `recordTaskOutcome`；`routes → inbound → intake → loop` 全链路透传 |
 | 2 | 召回始终为空（任务写入正常） | 召回用 WFXM 内部 subject（demo 的 `u-owner` / 微信 openid），而写入任务用 `BUTLER_V5_OWNER_ID`，两边 scope 不同 | HTTP 端口统一使用配置的 agent-rag owner；新增单测用不同内部 userId 断言请求体 owner 仍是配置值 |
 | 3 | Demo Console 无法验证记忆 | 验收 harness 不装配 memory | `buildHonoApp`/`makeAcceptanceApp` 增加可选 `memory`；`demo-server` 从 env 初始化并打印 mode/target/project |
-| 4 | 子代理完成却回「执行未完成（达到步数上限）」 | 子代理 20 轮上限在「写多文件 + 跑门禁」任务上耗尽；属既有预算问题，不是本阶段引入 | 记录为残留（本轮未改预算）：AX 实际 20+ 次迭代后产物完整、门禁全绿 |
+| 4 | 子代理完成却回「执行未完成（达到步数上限）」 | `capped` 用请求轮次 20 判定，但 loop 会把上限抬到 `maxToolCalls + 1 = 41`；实际 31 轮正常收敛也被判失败 | 已修（见 §7.3.1 #6）：按有效上限判定 + 轮次预算 env 化 |
 | 5 | 只读问答也写任务记忆 | 初版用 `toolCalls > 0` 判断，`recall_history` 也算 | 改为按 traces 过滤：只有 `write_file` / `edit_file` / `run_command` / `delegate_to_subagent` 才上报；纯问答不落项目记忆 |
 
 ### 7.2 修复后复验
@@ -100,3 +100,26 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 - 直接按 project scope 召回：能命中 AY 任务记录与「LingWen 交付约定」。
 - 4522 问「根据长期记忆，LingWen 交付约定有哪些」：回答完整列出「不改 book1/book2、API 写 JSDoc、跑 test/typecheck/clean build、临时书用完删除」。
 - 4522 启动日志：`mode=http owner=user_xiazihundun target=http://127.0.0.1:8791 project=prj_…`；无 token 泄露、无记忆错误日志。
+
+## 7.3 后续轮次（AZ/BA/BB/BC/BD，2026-11-30）
+
+均通过 4522 Web 对话驱动子代理产出；执行方只读复核，并独立跑门禁与接口/UI 验证。
+
+| 轮次 | 内容 | 独立复核结果 |
+|------|------|--------------|
+| AZ | 人物卡后端：`characters` 表 + 5 个 repo 方法 + 两套 API + 7 tests | 237 tests、typecheck、clean build；16 项 curl（含级联） |
+| BA | 人物卡前端：列表/新增/编辑/删除 + `character-form` 纯函数 | 244 tests；20 项 Playwright（1440/390、别名归一、二次确认） |
+| BB | 人物关系后端：`character_relations` + 自指/跨书校验 + 8 tests | 252 tests；21 项 curl |
+| BC | 人物关系前端：列表/新增/编辑/删除 + 端点人物过滤 | 259 tests；18 项 Playwright（删人物后关系同步消失） |
+| BD | 时间线后端：`timeline_events`，删章节 `chapter_id` 置 NULL + 9 tests | 268 tests；24 项 curl |
+
+每轮向 agent-rag project scope 写入 1 条任务记录（`stats.total` 由 5 增至 9）。
+
+### 7.3.1 新暴露并修复的问题
+
+| # | 问题 | 根因 | 修复 |
+|---|------|------|------|
+| 6 | 连续 4 轮子代理产物完整、门禁全绿，通知却以「执行未完成（达到步数上限）」开头 | `capped: iterations >= 20` 用了请求轮次；`runConversationLoop` 实际按 `maxToolCalls + 1 = 41` 执行（BC 用 31 轮正常收敛） | 新增 `isChildRunCapped()` 按有效上限判定；轮次预算 env 化（`BUTLER_V5_MAX_CHILD_ITERATIONS`，默认 30）；补 5 条单测；BD 复验通知已无失败前缀 |
+| 7 | WFXM typecheck 被 agent-rag 并行开发打断：`Cannot find module 'node:sqlite'` | dsh-wfxm 新增 SQLite 原型并由 store-text index 无条件 re-export；WFXM 以 `@types/node` 20 编译链接源码 | store-text 增加 `./json` 子路径导出；WFXM 改从 `@agent-rag/store-text/json` 导入 `JsonTextStore`，不再编译 SQLite 原型 |
+
+全量回归出现一次并行 collect 抖动（5 个套件报 `Failed to load url sqlite`，单独/成组重跑均通过）；修复后二次全量 **2658 passed / 5 skipped**，typecheck 全包通过。

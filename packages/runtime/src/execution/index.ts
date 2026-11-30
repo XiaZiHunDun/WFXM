@@ -1,5 +1,6 @@
 export {
   DEFAULT_MAX_LOOP_ITERATIONS,
+  resolveLoopIterations,
   runConversationLoop,
   type ConversationLoopLogger,
   type ConversationLoopLlmTool,

@@ -18,7 +18,7 @@
 | Phase 5 | 日志与轨迹信息收集体系 | ✅ P0 完成 / 🟡 P1 部分（微信 `/诊断` `/日志`、`trace:export`） | 2026-11-25 |
 | Phase 6 | 闭环飞轮体系检查与验证 | ✅ P0 + P1 完成（断裂点修复 + 告警/聚类/基线保鲜/纠错/复盘） | 2026-11-25 |
 | Phase 7 | 用 WFXM Web 对话驱动真实仓库（LingWen）开发 | ✅ 完成（45 项闭环缺陷修复 + LingWen 产品化） | 2026-11-30 |
-| Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX/AY 实跑已通；待生产配置与提交 | 2026-11-30 |
+| Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
 
 ---
 

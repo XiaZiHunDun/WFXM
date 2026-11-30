@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createWfxmMemoryPorts } from "@agent-rag/adapters"
 import { AgentRagClient } from "@agent-rag/client"
 import { createMemoryRecord } from "@agent-rag/core"
-import { JsonTextStore } from "@agent-rag/store-text"
+import { JsonTextStore } from "@agent-rag/store-text/json"
 import {
   ButlerRuntime,
   MemoryButlerSessionStore,

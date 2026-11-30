@@ -147,6 +147,7 @@
 | `BUTLER_V5_SUBAGENT_ENABLED` | bool | `0` | `1` 启用 background subagent（loopback WS + outbox worker + `delegate_to_subagent` 工具） | [`apps/api/src/subagent-config.ts`](../apps/api/src/subagent-config.ts) | ✅ |
 | `BUTLER_V5_SUBAGENT_AUDIT_PATH` | path | `~/.config/audit/subagent.jsonl` | Subagent JSONL 审计 | `subagent-config.ts` | 🟡 |
 | `BUTLER_V5_SUBAGENT_WORKER_INTERVAL_MS` | int | — | subagent worker tick 间隔 | [`apps/api/src/subagent-worker.ts`](../apps/api/src/subagent-worker.ts) | 🟡 |
+| `BUTLER_V5_MAX_CHILD_ITERATIONS` | int | `30` | 子代理单次运行轮次上限（工具调用上限固定 40；低于 30 易把「多文件修改 + 门禁」任务误判为未完成） | [`apps/api/src/subagent-worker.ts`](../apps/api/src/subagent-worker.ts) | 🟡 |
 | `WS_PORT` | int | `3001` | subagent loopback WS port | `subagent-config.ts` | 🟡 |
 | `BUTLER_V5_DEV_SESSION_GRANT_MINUTES` | int | — | dev session grant TTL | [`apps/api/src/dev-session-grant.ts`](../apps/api/src/dev-session-grant.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_MAX_USES` | int | — | dev session grant 最大使用次数 | `dev-session-grant.ts` | 🟡 |

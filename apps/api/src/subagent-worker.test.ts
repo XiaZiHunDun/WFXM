@@ -29,6 +29,8 @@ import {
   shouldRunGateFollowup,
   buildGateFollowupTask,
   resolveChildLlmTimeout,
+  resolveMaxChildIterations,
+  isChildRunCapped,
   type SubagentWorkerLogger,
 } from "./subagent-worker.js"
 import type { LLMAdapter, LLMAssistantResponse } from "@butler/adapters"
@@ -906,6 +908,41 @@ describe("buildPauseForApprovalReply (D60 T1.1)", () => {
     const text = buildPauseForApprovalReply("工具需要访问 npm registry")
     expect(text).toContain("工具需要访问 npm registry")
     expect(text).toContain("请 Owner 审批")
+  })
+})
+
+// Phase 8 联调: 子代理轮次预算可配置。20 轮对「多文件修改 + 测试 + 三条门禁」
+// 偏紧，三个阶段连续在 20 轮处被误判「执行未完成」，因此默认抬到 30 并允许
+// 部署层用 BUTLER_V5_MAX_CHILD_ITERATIONS 覆盖。
+describe("resolveMaxChildIterations (Phase 8)", () => {
+  it("defaults to 30", () => {
+    expect(resolveMaxChildIterations({})).toBe(30)
+  })
+
+  it("respects a positive integer override", () => {
+    expect(resolveMaxChildIterations({ BUTLER_V5_MAX_CHILD_ITERATIONS: "45" })).toBe(45)
+  })
+
+  it("falls back on invalid values", () => {
+    expect(resolveMaxChildIterations({ BUTLER_V5_MAX_CHILD_ITERATIONS: "0" })).toBe(30)
+    expect(resolveMaxChildIterations({ BUTLER_V5_MAX_CHILD_ITERATIONS: "-3" })).toBe(30)
+    expect(resolveMaxChildIterations({ BUTLER_V5_MAX_CHILD_ITERATIONS: "abc" })).toBe(30)
+    expect(resolveMaxChildIterations({ BUTLER_V5_MAX_CHILD_ITERATIONS: "  " })).toBe(30)
+  })
+})
+
+describe("isChildRunCapped (Phase 8)", () => {
+  it("uses the loop's raised cap (tool budget + 1), not the requested turns", () => {
+    // 31 iterations with maxToolCalls=40 is a normal converge, not a cap hit.
+    expect(isChildRunCapped(31, 20, 40)).toBe(false)
+    expect(isChildRunCapped(41, 20, 40)).toBe(true)
+    expect(isChildRunCapped(31, 30, 40)).toBe(false)
+    expect(isChildRunCapped(41, 30, 40)).toBe(true)
+  })
+
+  it("respects a lower tool budget", () => {
+    expect(isChildRunCapped(1, 3, 2)).toBe(false)
+    expect(isChildRunCapped(3, 3, 2)).toBe(true)
   })
 })
 

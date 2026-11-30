@@ -18,7 +18,7 @@ import { dirname } from "node:path"
 import type { ProjectLocator } from "@agent-rag/core"
 import { createWfxmMemoryPorts } from "@agent-rag/adapters"
 import { AgentRagClient } from "@agent-rag/client"
-import { JsonTextStore } from "@agent-rag/store-text"
+import { JsonTextStore } from "@agent-rag/store-text/json"
 import { createHttpMemory, type SharedMemoryPorts } from "./butler-memory-http.js"
 
 export interface ButlerMemoryBootstrap {

@@ -29,11 +29,17 @@
 - [x] `pnpm test` 全量：303 文件通过 / 1 skipped；2652 passed / 5 skipped
 - [x] 变更文件清单与未提交说明（见交付报告）
 
-## T6 真实开发轮次（LingWen AX/AY）
+## T6 真实开发轮次（LingWen AX/AY/AZ/BA/BB/BC/BD）
 - [x] AX：卷级统计（LingWen 230 tests、typecheck、clean build、1440/390 UI）
 - [x] AY：EPUB 卷嵌套目录（解包校验 nav 两级、未分卷置后、转义）
+- [x] AZ：人物卡后端（237 tests、16 项 curl、级联校验）
+- [x] BA：人物卡前端（244 tests、20 项 Playwright、别名归一与二次确认）
+- [x] BB：人物关系后端（252 tests、21 项 curl、自指/跨书拒绝）
+- [x] BC：人物关系前端（259 tests、18 项 Playwright、删人物后关系同步消失）
+- [x] BD：时间线后端（268 tests、24 项 curl、删章节置 NULL）
 - [x] 修复 intake 路径不接记忆：`runButlerLoop` 召回 + 任务上报，全链路透传
 - [x] 修复 owner 映射：HTTP 端口统一用 `BUTLER_V5_OWNER_ID`（单测锁定）
 - [x] Demo harness/`demo-server` 支持 memory 并打印启动信息
 - [x] 复验：project scope 可召回；4522 能复述 LingWen 交付约定
-- [ ] 残留：子代理 20 轮上限导致「完成但提示未完成」（既有问题，未改预算）
+- [x] 修复子代理「完成却提示未完成」：`isChildRunCapped` 按有效上限判定 + 轮次预算 env 化（BD 复验通过）
+- [x] 修复 agent-rag SQLite 原型导致的 WFXM typecheck 断裂：`./json` 子路径导出
