@@ -152,8 +152,18 @@ const POLL_INTERVAL_MS = 5_000
  * Phase 7 fix F3: real-repo delegation needs write + verify across several
  * files, so 20 leaves room for discovery, multiple writes, and the final
  * tool-less summary turn.
+ *
+ * Phase 7 fix F45: the iteration cap and the tool-call cap are separate
+ * budgets. A single iteration can emit several tool calls (read → edit →
+ * run gate), so a 4-file task routinely needs ~15 tool calls while using
+ * only ~8 iterations. The previous shared value (20) hit the *tool* cap
+ * mid-task in three consecutive batches (AU/AV/AW), leaving the working
+ * tree in a red-typecheck intermediate state and forcing another owner
+ * round. Keep 20 turns as the runaway guard, but allow 40 tool calls.
  */
 const MAX_CHILD_ITERATIONS = 20
+/** Tool calls allowed per child run (see the F45 note above). */
+const MAX_CHILD_TOOL_CALLS = 40
 
 async function markChildRunRunning(store: RuntimeStore, childRunId: string): Promise<void> {
   const run = await store.getRun(childRunId)
@@ -274,7 +284,7 @@ export function buildChildSystemPrompt(
     "1. 需要读写文件、执行命令时，必须实际调用工具（原生 tool call），不要用文字描述代替。",
     "2. 读取/查看文件只是准备动作，不是任务目标；读完必须继续执行写入、修改或命令，直到任务点名的产物全部存在。",
     "3. 任务目标没有全部落地前，不要用纯文本宣布完成；只有全部完成才允许给出简短总结。",
-    "4. 声明完成前，必须用 list_files / read_file 核对目标文件真实存在且内容符合要求。",
+    "4. 声明完成前，必须用 list_dir / read_file 核对目标文件真实存在且内容符合要求。",
     `5. 只能使用这些工具：${available.join(", ")}；禁止调用未列出的工具。`,
     "6. 大文件用 read_file（配合 offset/limit）分段读，不要用 run_command 反复 grep/sed 同一文件；同一条命令不要重复超过两次。",
     "7. 小范围改动优先用 edit_file（oldText 取唯一的原文片段，newText 为替换内容），严禁为了改几行就整文件 write_file；整文件重写会静默丢掉文件里已有的其它功能。只有新建文件或大范围重构才用 write_file。",
@@ -784,7 +794,7 @@ async function runChildLlm(
       llmTools: advertised,
       ports,
       maxIterations: MAX_CHILD_ITERATIONS,
-      maxToolCalls: MAX_CHILD_ITERATIONS,
+      maxToolCalls: MAX_CHILD_TOOL_CALLS,
       toolFirst: advertised.length > 0,
       // Phase 7 fix F12: re-running `pnpm typecheck` after each edit is
       // legitimate, but the default stuck-loop threshold (3) aborts the child

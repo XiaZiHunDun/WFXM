@@ -5,10 +5,13 @@ describe("buildChildSystemPrompt", () => {
   it("enforces tool-first execution and verification before completion", () => {
     const prompt = buildChildSystemPrompt("developer", [
       { name: "write_file" },
-      { name: "list_files" },
+      { name: "list_dir" },
     ])
     expect(prompt).toContain("write_file")
-    expect(prompt).toContain("list_files")
+    // F45: the actual workspace tool is `list_dir`; asking for `list_files`
+    // made children spend a turn on an unregistered tool.
+    expect(prompt).toContain("list_dir")
+    expect(prompt).not.toContain("list_files")
     expect(prompt).toContain("原生 tool call")
     expect(prompt).toContain("核对")
     // Phase 7 fix F12: avoid stuck-loop aborts on repeated inspection commands.

@@ -531,3 +531,17 @@
 - [x] 新增 `tests/volume-export.test.mjs` 7 条 + `tests/volume-repo.test.mjs` 2 条；`pnpm test` 216/216、typecheck、clean build 全通过
 - [x] API/导出 29/29（含 epub spine 顺序、JSON 导入、复制书）；Playwright 9/9（1440 卷标题与保存更新、新建继承、390 无溢出）；临时书已清理
 - [x] 文档回填 spec §6.53；未提交（等待 owner 指令；AU 亦未提交）
+
+## T65 卷管理增强（批次 AW）
+- [x] repo `renameVolume` / `setChaptersVolume`（事务、跨书跳过、空卷归一、刷新 updated_at）
+- [x] batch 路由新增 `set-volume`（chapterIds 校验/上限、volume 仅 string/null）；新增 `PATCH /api/books/[id]/volumes`
+- [x] UI：「批量设卷」按钮 + 卷标题「改名」按钮；命中当前章节时同步 editVolume/保存基线；`.volume-heading` 改为 flex
+- [x] 新增 `tests/volume-manage.test.mjs` 2 条；typecheck、test 218/218、clean build 全通过
+- [x] API 21/21、Playwright 12/12；临时书已清理，books 恢复 2 本；3210 已重启
+- [x] 文档回填 spec §6.54；未提交（等待 owner 指令）
+
+## T66 WFXM F45（子代理预算与工具名纠偏）
+- [x] 拆分预算：迭代 20 轮 + 工具调用 40 次（新增 `MAX_CHILD_TOOL_CALLS`）
+- [x] prompt 规则 4 与 tool-first 提示的 `list_files` 改为 `list_dir` / `read_file`
+- [x] 更新 prompt 单测断言；受影响 3 个测试文件 71 passed；typecheck 通过
+- [x] 4522 已重启；文档回填 spec §6.55；未提交（等待 owner 指令）

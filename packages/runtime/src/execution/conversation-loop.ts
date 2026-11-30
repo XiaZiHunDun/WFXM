@@ -717,7 +717,7 @@ async function runNativeConversationLoop(
         messages.push({
           role: "user",
           content:
-            "[system] 任务还没完成：读取/查看文件只是准备动作，不是结果。请继续调用工具创建或修改任务要求的文件；全部落地后先用 list_files 核对，再给出纯文本总结。",
+            "[system] 任务还没完成：读取/查看文件只是准备动作，不是结果。请继续调用工具创建或修改任务要求的文件；全部落地后先用 list_dir / read_file 核对，再给出纯文本总结。",
         })
         traces.push(`tool-first nudge ${toolFirstNudges}/${maxToolFirstNudges}`)
         continue

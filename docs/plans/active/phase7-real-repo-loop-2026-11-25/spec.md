@@ -972,6 +972,46 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 子代理漏掉了 5 处 `savedChapterRef` 隐式对象赋值中的 `volume`，由 typecheck 暴露；说明「新增必填字段」时 TS 编译仍是最后防线，F41a 的 JSDoc 规则无法覆盖 TSX 字面量。
 - 卷分组只按「章程序列中的相邻卷名变化」切分，不校验卷名连续性，也不支持卷内嵌套目录（P3）；卷名是自由文本，重命名需逐章改（P3）。
 
+### 6.54 第四十八轮：卷管理增强（批次 AW）
+
+背景：AV 只能逐章改卷；实际写作常需把一批章节归入某卷、或给卷整体改名/合并/撤销分卷。
+
+| 层 | 内容 |
+|----|------|
+| repo | `renameVolume(bookId, from, to)`：单条 UPDATE，`from` 空→0，`to` trim/空→null，刷新 `updated_at`，返回 changes；`setChaptersVolume(bookId, ids, volume)`：事务内逐条 `UPDATE ... WHERE id=? AND book_id=?`，只统计命中行，跨书 id 自动跳过 |
+| API | `POST /api/books/[id]/chapters/batch` 新增 `action='set-volume'`（chapterIds 复用 parseIdList 与 200 上限；volume 仅接受 string/null，空串→null；返回 `{updated,skipped}`）；新增 `PATCH /api/books/[id]/volumes`（`{from,to}`，from 空 400、to 非 string/null 400、书不存在 404，返回 `{updated}`） |
+| UI | 章节工具栏「批量设卷（已选 N）」：prompt 输入卷名（留空清除），命中当前编辑章节时同步 `editVolume` 与保存基线；卷标题行新增「改名」按钮（prompt 新名、留空二次确认清除），成功后刷新列表并回写当前章节卷 |
+
+验证：
+- `pnpm test` **218/218**（新增 `tests/volume-manage.test.mjs` 2 条）；typecheck exit 0；clean build exit 0（路由表含 `ƒ /api/books/[id]/volumes`）。
+- API **21/21**：批量设卷/空白清除、volume 非字符串 400、chapterIds 非法 400、卷改名合并、改名清除、from 空 400、to 非法 400、书 404、跨书 id 跳过且别书不变、md 导出仍按卷分组；临时书与第二本书全部删除，books 恢复 2 本。
+- Playwright **12/12**：1440 初始卷标题与改名按钮、批量设卷写入并在列表出现、改名后列表与服务端同步、清除卷后只剩一个卷标题、编辑器载入批量设置的卷；390 卷标题可见且无横向溢出。
+
+#### 本轮观察
+
+- 「批量设卷」与「重命名」都动了 `chapters.updated_at`，会改变书籍「最近编辑」排序，属预期副作用；若后续需要「只改元数据不刷时间」需单列开关（P3）。
+- 卷改名为空即清除，依赖 prompt+confirm 双确认；空卷名不能用空串表达「取消」，交互上可接受但提示文案必须明确（已加「留空=清除卷」）。
+- owner 的 Playwright 首跑出现一次时序性失败（切章后立即读输入框），加等待后通过；说明「列表刷新 + 选中章节同步」仍是竞态高发点（P2 观察）。
+
+### 6.55 第四十九轮：子代理预算与工具名纠偏（F45）
+
+背景：AU/AV/AW 三个批次连续出现「子代理工具调用额度 20 次用尽、任务停在半成品（typecheck 红）」；4522 日志同时出现多轮 `decodeDecision failed ... invalid JSON`（纯文本收尾属正常兜底，但额度耗尽不是）。
+
+| 修复 | 内容 |
+|------|------|
+| F45a | 子代理预算拆开：`MAX_CHILD_ITERATIONS` 仍为 20 轮（防失控），新增 `MAX_CHILD_TOOL_CALLS = 40` 传给 `runConversationLoop`。证据：单轮可发多个 tool call，4 文件任务实测约 15 次调用却只用了 8 轮，旧共享值 20 先撞工具上限 |
+| F45b | 子代理 prompt 规则 4 与 conversation-loop 的 tool-first 提示把不存在的 `list_files` 改为工作区真实工具 `list_dir` / `read_file`，避免每次浪费一轮拿「未注册工具」错误 |
+| 测试 | `subagent-worker-prompt.test.ts` 改为断言 `list_dir` 且不出现 `list_files` |
+
+验证：
+- `pnpm exec vitest run apps/api/src/subagent-worker-prompt.test.ts apps/api/src/subagent-worker.test.ts packages/runtime/src/execution/conversation-loop.test.ts` → **71 passed**
+- `pnpm typecheck` 全包通过；4522 已重启加载新 prompt 与预算
+
+#### 观察
+
+- 日志里的 `decodeDecision failed ... invalid JSON` 在模型最终用纯文本收尾时是预期兜底，不应单独当故障；真正的信号是回复里的「工具调用额度已用尽」。
+- 40 次工具调用仍是硬上限；若后续出现 8 文件级任务，应优先拆需求而不是继续抬预算。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
