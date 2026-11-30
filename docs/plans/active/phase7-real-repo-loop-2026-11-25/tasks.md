@@ -485,3 +485,14 @@
 - [x] 真实下载校验：2280 B、zipfile.testzip 通过、python-docx 打开 9 段与原文一致；临时书已删除
 - [x] Playwright 7/7（1440/390 链接、接口 200/Content-Type/PK 头、overflow=0）
 - [x] 3210 已用新构建重启；文档回填 spec §6.48；未提交（等待 owner 指令）
+
+## T60 导出附录：大纲 + 设定集（批次 AS）
+- [x] `getBookExport` 返回 outlines/bible，并同步 JSDoc @returns（owner 门禁发现 TS2339 后回对话修复）
+- [x] `book-export.js`：`(input, format, options)` + `outlineEntryLines`/`bibleEntryLines` 共用口径；md/txt 附录在统计段之前，默认关闭
+- [x] `book-docx.js`：`(input, options)` 追加加粗附录标题与条目段，默认输出不变
+- [x] `export/route.ts` 解析 `include=outline,bible`
+- [x] 工作台两个复选框 + 三个导出链接与「导出整书」拼参
+- [x] 新增 `tests/book-export-appendix.test.mjs` 8 条；`pnpm test` 197/197、typecheck 通过、clean build exit 0
+- [x] API 实测：默认 md 无附录；md/txt/docx 附录内容与统计末段正确，python-docx 读取一致；临时书已删除
+- [x] Playwright 8/8（默认/勾选/取消/390）；3210 已重启
+- [x] 文档回填 spec §6.49；未提交（等待 owner 指令）

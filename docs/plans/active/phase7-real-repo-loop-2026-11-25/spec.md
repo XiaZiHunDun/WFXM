@@ -870,6 +870,26 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 当前 DOCX 只含章节正文，不含大纲/设定集附录（与 MD/TXT 现状一致）；如后续加附录，应抽公共模块同时服务三种格式（P3）。
 - stored（不压缩）使文件比压缩版大，但小说文本体积可控；如需压缩可引入 zlib.deflateRawSync 并改 method=8（P3）。
 
+### 6.49 第四十三轮：导出附录（大纲 + 设定集，批次 AS）
+
+背景：整书导出只有正文，作者交稿时大纲与设定集需要另外整理。本批给 MD/TXT/DOCX 增加可选附录，默认关闭以保持既有输出逐字节不变。
+
+| 内容 | 验证 |
+|------|------|
+| `repo.getBookExport` 返回值追加 `outlines` / `bible`，并同步 JSDoc `@returns`（否则 route 侧 TS2339） | typecheck 通过 |
+| `book-export.js`：签名扩为 `(input, format, options)`；新增导出纯函数 `outlineEntryLines` / `bibleEntryLines`（md/txt/docx 共用口径：压空白、seq 兜底、空标题「未命名」、空分类「未分类」、别名 parseAliases、空列表占位「（暂无大纲）/（暂无设定）」）；附录位于正文之后、统计段之前，md 用 `## 附录：…` + `- ` 行，txt 用 `【附录：…】` + 无前缀行；默认 options 为空时不输出附录 | 新增 `tests/book-export-appendix.test.mjs` 8 条；`pnpm test` **197/197** |
+| `book-docx.js`：`buildBookDocx(input, options)` 在章节后追加两个加粗 sz32 标题段与普通条目段；默认输出不变（既有 5 条单测继续通过） | 同上 |
+| `export/route.ts`：解析 `include` 逗号列表（`outline` / `bible`，未知忽略），把 outlines/bible 与 options 传给两种构建器；Content-Type/Content-Disposition/404/400 不变 | typecheck、clean build exit 0 |
+| 工作台：两个复选框「含大纲附录」「含设定集附录」（默认不勾），MD/TXT/Word 与「导出整书」的 href 按勾选拼 `&include=…` | Playwright **8/8**：默认无 include、勾选后三链接同步、取消单项只留另一项、390 overflow=0 且复选框可见 |
+| API 实测（临时书，验证后删除）：默认 md 无「附录」；`include=outline,bible` 时 md 两个附录与条目正确（摘要换行压成空格）、txt 用【】且无 `- `、docx 2614 B 且 python-docx 读到的附录标题/条目/末段统计全部正确 | 输出见执行记录；books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- 子代理本轮额度耗尽后明确写「未运行门禁」，owner 补跑发现 typecheck 失败：`getBookExport` 已返回新字段但 JSDoc 未同步，TS 以 JSDoc 为准。把错误原文回给 4522 后只改 `@returns`，再跑 197/197 + typecheck + build 全绿——这是 F39「门禁核对」价值的又一次实证。
+- `book-docx.js` 在文件中部 `import` book-export 的纯函数（ESM 合法、无循环依赖），但风格上应移到文件头（P3）。
+- 附录文本未做 Markdown 活性字符转义；条目以 `- ` / `[分类]` 开头，正文行内出现 `#` 等不会改变结构，属可接受边界（P3）。
+- 导出链接原来是无状态 `<a>`，现在 href 依赖两个复选框 state；未做的部分：导出命令面板（Cmd+K）未加附录选项（P3）。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
