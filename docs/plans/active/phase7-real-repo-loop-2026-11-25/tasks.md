@@ -476,3 +476,12 @@
 - [x] curl 临时书 111：预览 8（2/1/2/3）、替换四类更新、revisions=1、复查归零；已删除
 - [x] Playwright 9/9（摘要/分区/390 overflow=0/确认替换/旧词归零）；临时书 112/113 已删除
 - [x] 3210 已用新构建重启；文档回填 spec §6.47；未提交（等待 owner 指令）
+
+## T59 导出 Word（DOCX，批次 AR）
+- [x] 新增 `src/lib/book-docx.js`：手写 stored ZIP（CRC32/local/central/EOCD）+ 最小 OOXML（书名/类型/简介/章节标题/按行正文/统计/A4 sectPr），XML 转义与控制字符剔除
+- [x] `export/route.ts` 支持 `format=docx` 二进制响应；md/txt 与未知回落不变
+- [x] 工作台新增「导出 Word」链接
+- [x] 新增 `tests/book-docx.test.mjs` 5 条；`pnpm test` 189/189、typecheck 通过、clean build exit 0
+- [x] 真实下载校验：2280 B、zipfile.testzip 通过、python-docx 打开 9 段与原文一致；临时书已删除
+- [x] Playwright 7/7（1440/390 链接、接口 200/Content-Type/PK 头、overflow=0）
+- [x] 3210 已用新构建重启；文档回填 spec §6.48；未提交（等待 owner 指令）

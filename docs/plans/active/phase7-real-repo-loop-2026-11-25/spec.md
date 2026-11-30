@@ -853,6 +853,23 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 设定集即使只有正文命中，也会把 aliases 归一为 JSON 数组字符串；若历史库是逗号分隔串，会在第一次命中时被规范化（P3：可在迁移期统一处理）。
 - 页面同时出现「正文命中章节的标题」与「章节标题命中分区」，属性不同（前者是章节容器标题，后者是标题字段命中），并非重复数据。
 
+### 6.48 第四十二轮：导出 Word（DOCX，批次 AR）
+
+背景：整书导出只有 MD/TXT/JSON。作者要把稿子交给编辑或投稿时通常要 Word；环境没有 jszip/docx 依赖，因此用 Node 内置能力手写最小合法 OOXML。
+
+| 内容 | 验证 |
+|------|------|
+| 新增 `src/lib/book-docx.js`：`buildBookDocx({book, chapters})` 纯函数，返回 buffer / filename（encodeURIComponent 书名.docx）/ contentType / chapterCount / wordCount（countWords 口径）；手写 stored ZIP（CRC32 查表、local header、central directory、EOCD，全部小端），三个条目 `[Content_Types].xml`、`_rels/.rels`、`word/document.xml`；document.xml 含书名（sz44 加粗）、类型/简介、每章标题（sz32）+ 正文按行拆段（`xml:space="preserve"`）、统计段、A4 sectPr；XML 转义 `& < > " '` 并剔除非法控制字符 | 新增 `tests/book-docx.test.mjs` 5 条（ZIP 结构/CRC 与 `node:zlib crc32` 一致、转义与控制字符、换行与空章节、空书、5000 字不截断）；`pnpm test` **189/189** |
+| `export/route.ts`：`format=docx` 走二进制分支（`new Response(new Uint8Array(buffer))`，Content-Type 为 wordprocessingml.document，`Content-Disposition: attachment; filename*=UTF-8''…`）；md/txt 与未知回落逻辑不变 | typecheck 通过；clean build exit 0 |
+| `page.tsx`：「导出 TXT」旁新增「导出 Word」链接（target=_blank、rel=noreferrer） | Playwright **7/7**：1440 链接存在且 href 正确、接口 200 且 Content-Type 正确、响应以 PK 开头；390 切 tab 后链接仍在、overflow=0 |
+| 真实文件校验（临时书，验证后删除）：HTTP 下载 2280 B；`zipfile.testzip()` 通过；`python-docx` 打开成功，9 段全非空，书名/类型/简介/两章标题/正文/统计段全部一致，正文中的 `<b>&"` 原样保留 | 输出见执行记录；books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- 手写 DOCX 的关键风险在 ZIP 与 XML 结构；子代理本轮自行跑完 test/typecheck/build 并如实贴出 git status，owner 又用 python-docx 独立打开文件做交叉验证，避免「只在自写解析器里自洽」。
+- 当前 DOCX 只含章节正文，不含大纲/设定集附录（与 MD/TXT 现状一致）；如后续加附录，应抽公共模块同时服务三种格式（P3）。
+- stored（不压缩）使文件比压缩版大，但小说文本体积可控；如需压缩可引入 zlib.deflateRawSync 并改 method=8（P3）。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
