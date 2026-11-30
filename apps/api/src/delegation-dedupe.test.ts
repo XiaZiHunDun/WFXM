@@ -17,7 +17,10 @@ import {
 
 function entry(partial: Partial<AuditEntry> & Pick<AuditEntry, "kind">): AuditEntry {
   return {
-    ts: "2026-11-27T04:00:00.000Z",
+    // 未显式传 ts 的用例默认「刚刚发生」：findCompletedDuplicateInAudit /
+    // findInFlightDuplicateInAudit 的窗口锚定 Date.now()，固定 2026-11-27
+    // 会在 24h 后过期（2026-11-30 实测失败）。
+    ts: new Date().toISOString(),
     parentConversationId: "c-owner",
     childConversationId: "child-1",
     role: "developer",

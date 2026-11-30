@@ -761,6 +761,61 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 整体覆盖语义保留：删掉某条大纲后，指向它的章节仍保留但 outlineId 悬空（无外键）。是否需要「删除大纲时提示受影响章节」留作后续（P3）。
 - 第二轮修正只改序列化一行并删除遗留自测脚本；owner 重跑 Playwright 11/11。
 
+### 6.43 第三十七轮：大纲改名可选同步章节标题（批次 AN）
+
+背景：AM 修好了大纲 id 与章节关联，但作者改大纲标题后，已建章节仍叫旧名，只能逐章手动改。本批提供默认关闭的可选联动。
+
+| 内容 | 验证 |
+|------|------|
+| `repo.js` `replaceOutlines(bookId, outlines, options)`：`options.syncChapterTitles === true` 时，仅对「按 id 原地更新且标题确实变化」的条目执行 `UPDATE chapters SET title = ? WHERE book_id = ? AND outline_id = ?`（双条件隔离跨书），累加受影响行数写回 `options.syncedChapters`；新增/删除条目不参与；默认 false 时行为完全不变 | 新增 `tests/outline-sync-chapters.test.mjs` 5 条；`pnpm test` **160/160** |
+| `outline/route.ts` 手工模式读取布尔 `syncChapterTitles`（只认 JSON true），响应增加 `syncedChapters`；generate 分支不变 | typecheck、clean build 通过 |
+| `page.tsx` 大纲编辑态加勾选框「同时更新已建章节的标题」（新增草稿置灰、进入编辑重置、取消不请求）；保存成功 `syncedChapters>0` 提示「大纲已保存，已更新 N 章标题」并刷新章节列表 | Playwright **15/15** |
+| API 实测（临时书 94/95，验证后删除） | 勾选改名：syncedChapters=1、大纲 id 不变、关联章节标题更新、章节 outlineId 不变；未改名章节、未关联章节、别书章节（outline_id 指向本书大纲）均未被改；只改摘要→0；未勾选→0 且章节标题保持；字符串 `'true'` 不触发；删除条目不计同步且其章节标题不动；404/400 正常 |
+| UI 实测 | 取消不请求（标题与章节均未变）；重新进入默认不勾；勾选保存提示「已更新 1 章标题」且章节列表即时更新；不勾保存提示「大纲已保存」、章节保持旧名；390 勾选框 `x+width≈64 < 390`、`overflow=0` |
+
+#### 本轮观察
+
+- 子代理完成了代码与单测，但 `curl`/Playwright 自测因把 `PORT=3123` 传给写死 `-p 3000` 的 start 脚本而失败，如实标注「未验证」——owner 用 3210 构建 + 自测脚本补跑，15/15 通过；「起服务失败」不等于功能失败，也不能当作已验收。
+- 同步只改 `chapters.title`，不刷 `chapters.updated_at`，避免污染「最近编辑/写作日历」口径；若产品希望改名算编辑，需要另行定义（P3）。
+- 判断「标题变化」是严格字符串比较；前端已 trim，正常路径不会因空白误触发（P3）。
+- 删除大纲仍会让关联章节的 outlineId 悬空（无外键）；是否在保存时清空关联或提示受影响章节，留作后续（P3）。
+
+### 6.44 第三十八轮：子代理「改动后未复跑门禁」闭环（F39）
+
+背景：AM/AN 连续暴露同一类问题——子代理改完最后一处代码后沿用改动前的 typecheck/build 成功输出，回复里写「已通过」；AM 还把字段加进中间变量、最终请求体又丢掉却称自测通过。F37 的落盘核对只能证明「写过文件」，不能证明「最后一次改动被门禁验证」。
+
+| 内容 | 验证 |
+|------|------|
+| `buildChildSystemPrompt` 新增 3 条规则：改请求体/序列化对象后必须 read_file 回读最终发送的那段代码；最后一次改动后必须重跑 typecheck/build/test，没跑就如实说「未运行门禁」；起服务先读 package.json scripts 不猜端口，临时脚本/截图/日志放 /tmp | `subagent-worker-prompt.test.ts` 新增 4 条断言；该文件与 worker 测试合计 32 条全绿 |
+| 新增纯函数 `isGateCommand` / `buildPostChangeGateWarning`：按子代理真实工具结果判断「最后一次成功写入之后是否有成功的门禁 run_command」（pnpm/npm/npx/node/tsc/vitest，typecheck/build/test/lint）；没有则在回复末尾追加「门禁核对：…」，不依赖模型自述 | `subagent-worker.test.ts` 新增 5 条（门禁识别、改动后无门禁、改动后有成功门禁、只有失败门禁、无改动/写入失败） |
+| 顺带修 3 个因真实日期漂移而红的既有测试（只改测试锚点，不改生产逻辑）：`weekly-digest` 审批审计按测试固定窗口注入、`durable-memory-store` 去重窗口改用当前时间、`delegation-dedupe` 默认 ts 改为当前时间 | 全仓 `pnpm test` **2641/2641** 通过（5 skipped）；`pnpm typecheck` 通过；4522 已重启加载 F39 |
+| 实测：本轮 LingWen 别名 UI 收尾时子代理额度耗尽未跑门禁，回复末尾自动出现「门禁核对：本轮没有跑过 typecheck/build/test 这类门禁命令；『已通过』请以最后一次成功门禁为准」，且子代理如实声明「编辑区别名输入未完成」 | 该轮回复原文（对话记录）；owner 据此只补剩余 JSX，未重做已完成部分 |
+
+#### 本轮观察
+
+- F39 是「提示 + 运行期兜底」双保险：模型仍可能不遵守提示，但兜底只读真实工具结果，模型无法用自述绕过。
+- 门禁识别基于 argv 字符串：`pnpm typecheck/build/test`、`npx tsc`、`node --test` 能识别；仓库自定义脚本名（如 `pnpm check:all`）不会识别，属已知边界（P3：可改成读 package.json scripts 展开）。
+- 时间漂移修正只动测试锚点；三个被修测试的共同根因是「固定历史日期 + 生产查询锚定真实时钟」，后续新增时间窗口测试应优先用 `Date.now()` 相对值。
+
+### 6.45 第三十九轮：设定集别名（批次 AO）
+
+背景：同一角色在书里常有本名、绰号、尊称等多个称呼；原设定集只有 title 参与搜索、上下文相关性与覆盖体检，写「阿李」时「小李」这条设定命中不到，覆盖体检还会把它算成「从未使用」。
+
+| 内容 | 验证 |
+|------|------|
+| `db.js`：`bible` 表新增 `aliases TEXT`（JSON 数组字符串）；`migrate()` 用 `PRAGMA table_info` 探测缺列后 `ALTER TABLE ... ADD COLUMN`，不删表不丢数据、可重复执行 | 新增 `tests/bible-aliases.test.mjs` 15 条（含老库补列用例）；`pnpm test` **175/175** |
+| 新增纯函数 `src/lib/bible-aliases.js`：`parseAliases`（JSON 数组串 / 中英文逗号串 / 数组 / 非法值 → string[]，trim、去空、去重、保序）、`normalizeAliases`（去标题同名、每个 ≤20 字、最多 10 个，超限返回 error）、`withAliases`、`aliasesToColumn` | 同上 |
+| `repo.js`：`addBible/updateBible` 支持 aliases（写库 JSON.stringify，读出原样）；`chapter-context.js` 相关性评分把标题与各别名分别计数，设定块显示「分类·标题（别名：甲、乙）」；`bible-coverage.js` 别名命中计入 occurrences/chapterCount/outlineCount 并回传 aliases | API 实测：临时书上下文预览含「（别名：小李子、阿李）」；覆盖体检仅别名命中也计使用（1 处→3 处、2 章） |
+| API：POST `/api/books/[id]/bible` 与 PATCH `/api/bible/[id]` 接受数组或分隔串，非法返回 400；GET/POST/PATCH 响应统一 aliases: string[]；PATCH 只传 aliases 也算有效更新 | curl：POST 数组 201、GET 数组、PATCH 改 `阿李` 后 GET 一致、21 字别名 400「不能超过 20 字」；book1 迁移后 1 条设定 aliases=[] |
+| UI：`BibleItem.aliases?`；新增/编辑表单各有「别名」输入框（placeholder 多个别名用逗号分隔）；列表显示「标题（别名：…）」；搜索框支持别名命中 | Playwright **8/8**：新增显示、搜索命中、编辑回填「小李子，阿李」、保存后只留新别名、旧别名不可命中、新别名可命中、390 搜索命中且 overflow=0 |
+
+#### 本轮观察
+
+- 子代理首轮声称「UI 已完成」并把 page.tsx 列进改动文件，实际 grep 不到 aliases/别名；owner 用 grep 才发现 UI 完全没做（F37/F39 证据只能证明写过别的文件）。「改动文件清单」必须以 `git diff --stat` + 关键 grep 为准。
+- 子代理把一个 `import` 插在 `rankBibleItems` 的 JSDoc 与函数之间、并留下重复旧 JSDoc；已用后续轮次修正 import 位置，`repo.js` 的 aliasesToColumn 注释仍残留一行旧标题（P3，纯注释）。
+- 覆盖体检的 occurrences 现在会把「标题 + 各别名」分别累计；同一段文字同时出现标题与别名时计数会更高，属口径变化，已在测试中固定。
+- 改名同步（replaceInBook）目前只替换 title，不替换别名；若作者把「阿李」统一改成「老李」，需要逐条改别名（P3）。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。

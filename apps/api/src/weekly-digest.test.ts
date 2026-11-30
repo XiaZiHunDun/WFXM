@@ -110,6 +110,13 @@ describe("collectWeeklyDigest", () => {
       await addTask(taskStore, { title: "待办", status: "open", nowMs: NOW - 2 * DAY_MS })
       await addApprovalAudit(runtimeStore, NOW - DAY_MS)
       await addApprovalAudit(runtimeStore, NOW - 9 * DAY_MS)
+      // listRecentAuditEvents 以真实时钟为窗口锚点；固定 NOW 会在真实日期漂移后
+      // 落到窗口外（2026-11-30 实测失败）。这里按本测试的固定窗口返回审计事件，
+      // 只验证 collectWeeklyDigest 的过滤/计数口径，不依赖运行当天日期。
+      vi.spyOn(runtimeStore, "listRecentAuditEvents").mockResolvedValue([
+        { action: "approval.requested", createdAt: new Date(NOW - DAY_MS) },
+        { action: "approval.requested", createdAt: new Date(NOW - 9 * DAY_MS) },
+      ] as never)
 
       const data = await collectWeeklyDigest({
         wiring,

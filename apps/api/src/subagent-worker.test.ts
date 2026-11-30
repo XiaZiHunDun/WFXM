@@ -23,6 +23,8 @@ import {
   buildPauseForApprovalReply,
   buildFinishDiagnostics,
   buildWorkspaceEvidence,
+  buildPostChangeGateWarning,
+  isGateCommand,
   resolveChildLlmTimeout,
   type SubagentWorkerLogger,
 } from "./subagent-worker.js"
@@ -493,6 +495,60 @@ describe("subagent worker", () => {
     expect(evidence).toContain("src/f0.ts")
     expect(evidence).not.toContain("src/f8.ts")
     expect(evidence).toContain("等 10 个")
+  })
+
+  it("F39: 识别门禁命令（pnpm/npm/tsc/vitest 等）", () => {
+    expect(isGateCommand({ argv: ["pnpm", "typecheck"] })).toBe(true)
+    expect(isGateCommand({ argv: ["pnpm", "build"] })).toBe(true)
+    expect(isGateCommand({ argv: ["pnpm", "test"] })).toBe(true)
+    expect(isGateCommand({ argv: ["npx", "tsc", "--noEmit"] })).toBe(true)
+    expect(isGateCommand({ argv: ["node", "--test"] })).toBe(true)
+    expect(isGateCommand({ argv: ["pnpm", "exec", "tsx", "scripts/demo.ts"] })).toBe(false)
+    expect(isGateCommand({ argv: ["git", "status"] })).toBe(false)
+    expect(isGateCommand({ argv: [] })).toBe(false)
+    expect(isGateCommand({})).toBe(false)
+  })
+
+  it("F39: 最后一次改动后没有成功门禁时给出核对提示", () => {
+    const warning = buildPostChangeGateWarning([
+      { toolName: "edit_file", args: {}, ok: true },
+      { toolName: "run_command", args: { argv: ["pnpm", "typecheck"] }, ok: true },
+      { toolName: "edit_file", args: {}, ok: true },
+    ])
+    expect(warning).toContain("门禁核对")
+    expect(warning).toContain("最后一次改动之后没有再跑门禁命令")
+  })
+
+  it("F39: 改动后有成功门禁则不提示", () => {
+    expect(
+      buildPostChangeGateWarning([
+        { toolName: "write_file", args: {}, ok: true },
+        { toolName: "run_command", args: { argv: ["pnpm", "build"] }, ok: true },
+      ]),
+    ).toBe("")
+  })
+
+  it("F39: 改动后只有失败门禁时指出失败", () => {
+    const warning = buildPostChangeGateWarning([
+      { toolName: "edit_file", args: {}, ok: true },
+      { toolName: "run_command", args: { argv: ["pnpm", "test"] }, ok: false },
+    ])
+    expect(warning).toContain("门禁命令全部失败（1 次）")
+  })
+
+  it("F39: 没有改动、或写入失败时都不提示", () => {
+    expect(
+      buildPostChangeGateWarning([
+        { toolName: "read_file", args: {}, ok: true },
+        { toolName: "run_command", args: { argv: ["pnpm", "test"] }, ok: true },
+      ]),
+    ).toBe("")
+    expect(
+      buildPostChangeGateWarning([
+        { toolName: "edit_file", args: {}, ok: false },
+        { toolName: "run_command", args: { argv: ["git", "status"] }, ok: true },
+      ]),
+    ).toBe("")
   })
 
   it("F20: retries the child run once when the LLM transport fails before any write", async () => {

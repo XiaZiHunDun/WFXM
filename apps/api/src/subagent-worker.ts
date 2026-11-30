@@ -282,6 +282,9 @@ export function buildChildSystemPrompt(
     "10. 若 pnpm build 已输出 Compiled successfully / 路由表后进程仍不退出而超时，先清理被污染缓存再重试一次：node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"。",
     "11. 跑接口/UI 自测时不要污染仓库数据：优先创建临时书/临时记录并在结束时删除；无法清理时必须在回复里列出残留 id 与表名。",
     "12. 改源码只用 edit_file/write_file；不要用 run_command 跑 node -e/sed/perl 等内联脚本打补丁（含 /api/... 这类字符串会被路径校验拒绝），被拒后不要重试同类命令。工具预算优先花在写入上，写完再自检。",
+    "13. 改动请求体/序列化对象（fetch body、payload、提交参数）后，必须 read_file 回读最终发送的那段代码，确认新增字段真的在最终对象里；中间变量拼好又被覆盖/丢弃是实测高发错误，不能只凭「我记得加了」就宣布完成。",
+    "14. 最后一次修改代码之后必须重新跑门禁（pnpm typecheck / pnpm build / pnpm test），只有看到成功输出才可声称「已通过」；没有跑就如实说「未运行门禁」，不要把上一次的成功结果当成本次改动的验证。",
+    "15. 需要起服务做接口/UI 自测时，先读 package.json 的 scripts 确认命令和端口，不要猜端口；脚本写死端口时用脚本里的端口，或显式传参覆盖并说明。临时脚本、截图、日志放 /tmp，不要写进仓库。",
   ].join("\n")
 }
 
@@ -421,6 +424,72 @@ async function collectGitEvidence(
 }
 
 /**
+ * F39: 门禁核对。
+ *
+ * 实测缺陷：子代理改完最后一处代码后没有再跑门禁，却沿用上一次（改动前）
+ * 的 typecheck/build 成功输出，回复里写「已通过」；owner 以为改动被验证过。
+ * 这里用子代理的真实工具结果（不是模型自述）判断「最后一次改动之后是否
+ * 有成功的门禁命令」，没有就显式标出，避免「已通过」被当真。
+ */
+export interface ChildToolOutcome {
+  readonly toolName: string
+  readonly args: Readonly<Record<string, unknown>>
+  readonly ok: boolean
+}
+
+const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(["write_file", "edit_file"])
+const GATE_TASK_TOKENS: ReadonlySet<string> = new Set(["typecheck", "build", "test", "lint"])
+const GATE_DIRECT_PROGRAMS: ReadonlySet<string> = new Set(["tsc", "vitest", "jest", "eslint"])
+const GATE_RUNNERS: ReadonlySet<string> = new Set([
+  "pnpm",
+  "npm",
+  "yarn",
+  "npx",
+  "bun",
+  "node",
+  "deno",
+])
+
+/** 判断一次 run_command 是否是门禁（typecheck / build / test / lint）。 */
+export function isGateCommand(args: Readonly<Record<string, unknown>>): boolean {
+  const raw = args["argv"]
+  if (!Array.isArray(raw) || raw.length === 0) return false
+  const argv = raw.map((value) => String(value))
+  const program = (argv[0] ?? "").split("/").pop() ?? ""
+  if (GATE_DIRECT_PROGRAMS.has(program)) return true
+  if (!GATE_RUNNERS.has(program)) return false
+  const rest = argv.slice(1)
+  if (rest.some((token) => GATE_DIRECT_PROGRAMS.has(token.split("/").pop() ?? ""))) return true
+  return rest.some((token) => GATE_TASK_TOKENS.has(token.replace(/^-+/, "")))
+}
+
+/** 返回要追加到回复末尾的门禁核对文案；无需提示时返回空串。 */
+export function buildPostChangeGateWarning(outcomes: readonly ChildToolOutcome[]): string {
+  let lastWrite = -1
+  let lastGateOk = -1
+  let gates = 0
+  let failedGatesAfterWrite = 0
+  outcomes.forEach((outcome, index) => {
+    if (WRITE_TOOL_NAMES.has(outcome.toolName)) {
+      if (outcome.ok) lastWrite = index
+      return
+    }
+    if (outcome.toolName !== "run_command" || !isGateCommand(outcome.args)) return
+    gates += 1
+    if (outcome.ok) lastGateOk = index
+    else if (lastWrite !== -1) failedGatesAfterWrite += 1
+  })
+  if (lastWrite === -1 || lastGateOk > lastWrite) return ""
+  const detail =
+    gates === 0
+      ? "本轮没有跑过 typecheck/build/test 这类门禁命令"
+      : failedGatesAfterWrite > 0
+        ? `最后一次改动之后的门禁命令全部失败（${failedGatesAfterWrite} 次）`
+        : "最后一次改动之后没有再跑门禁命令"
+  return `\n（门禁核对：${detail}；「已通过」请以最后一次成功门禁为准）`
+}
+
+/**
  * Run the child LLM turn. R8.x.10: advertises only granted tools and
  * refuses to execute any tool_call outside that set. Existing
  * general-only delegations keep the previous single-shot text path
@@ -509,6 +578,9 @@ async function runChildLlm(
       console.error(`[subagent:loop] ${msg}`, err)
     },
   }
+  // F39: real tool outcomes of this child turn, used to verify that the last
+  // code change was followed by a successful gate command.
+  const toolOutcomes: ChildToolOutcome[] = []
   const ports: ConversationLoopPorts = {
     logger: loopLogger,
     complete: async (msgs, tools) => {
@@ -616,6 +688,7 @@ async function runChildLlm(
         })
       }
       const toolResult = toRunResult(rawOutcome)
+      toolOutcomes.push({ toolName: def.name, args, ok: toolResult.ok })
       writeSubagentAudit(runtimeStore, {
         ts: new Date().toISOString(),
         kind: "tool_call",
@@ -683,7 +756,7 @@ async function runChildLlm(
       ...(await collectGitEvidence(workspaceRoot)),
     })
     return {
-      content: `${loopResult.reply}${finishDiagnostics}${evidence}`,
+      content: `${loopResult.reply}${finishDiagnostics}${evidence}${buildPostChangeGateWarning(toolOutcomes)}`,
       capped: loopResult.iterations >= MAX_CHILD_ITERATIONS,
       retryableLlmFailure: isRetryableLlmFailure(loopResult),
     }

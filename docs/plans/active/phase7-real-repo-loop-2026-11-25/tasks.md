@@ -429,3 +429,31 @@
 - [x] API 实测：id 不变、章节 outlineId 不悬空、批量建章 skipped=1、跨书/不存在/非法 id 按新增、旧入参兼容、404/400
 - [x] Playwright 11/11：编辑保存后 id/关联/「已建章」保持，二次保存稳定；390 未涉及
 - [x] 删除遗留 `scripts/verify-outline-id.mjs`；临时书已删；文档回填 spec §6.42；未提交（等待 owner 指令）
+
+## T54 大纲改名同步章节标题（批次 AN）
+- [x] `replaceOutlines` 增加 `options.syncChapterTitles`：仅按 id 更新且标题变化时联动章节标题，`book_id + outline_id` 双条件，回写 `syncedChapters`
+- [x] `outline/route.ts` 只认布尔 true，响应增加 `syncedChapters`；generate 分支不变
+- [x] 编辑态勾选框「同时更新已建章节的标题」（默认不勾、草稿置灰、取消不请求）；提示区分同步数并刷新章节
+- [x] 新增 `tests/outline-sync-chapters.test.mjs` 5 条；`pnpm test` 160/160；typecheck、clean build 通过
+- [x] API 实测：同步 1 章、id/outlineId 不变；未改名/未关联/跨书章节不受影响；只改摘要、未勾选、字符串 true 均不同步；删除条目不参与；404/400
+- [x] Playwright 15/15（取消无请求、默认不勾、提示与章节即时更新、不勾保持旧名、390 无溢出）
+- [x] 临时书已删除；文档回填 spec §6.43；未提交（等待 owner 指令）
+
+## T55 F39 改动后未复跑门禁（提示 + 运行期兜底）
+- [x] `buildChildSystemPrompt` 新增 3 条：回读最终请求体、最后一次改动后必须重跑门禁、起服务先读 scripts 不猜端口且临时文件放 /tmp
+- [x] 新增 `isGateCommand` / `buildPostChangeGateWarning`：按真实工具结果判断「最后一次写入后是否有成功门禁」，无则在回复末尾追加「门禁核对」
+- [x] 新增/补充单测 9 条（prompt 4 + worker 5）；`pnpm test` 全仓 2641/2641、`pnpm typecheck` 通过
+- [x] 顺带修 3 个真实日期漂移测试（weekly-digest / durable-memory-store / delegation-dedupe，只改测试锚点）
+- [x] 4522 已重启；实测子代理额度耗尽未跑门禁时自动出现门禁核对且如实声明未完成
+- [x] 文档回填 spec §6.44；未提交（等待 owner 指令）
+
+## T56 设定集别名（批次 AO）
+- [x] `db.js` bible 表新增 aliases 列 + PRAGMA 探测补列迁移（幂等、不丢数据）
+- [x] 新增 `src/lib/bible-aliases.js`：parseAliases / normalizeAliases / withAliases / aliasesToColumn
+- [x] `repo.js` addBible/updateBible 支持 aliases；`chapter-context.js` 相关性评分与设定块展示别名；`bible-coverage.js` 别名命中计入覆盖统计
+- [x] POST/PATCH 接受数组或分隔串、非法 400；GET/POST/PATCH 响应统一 aliases: string[]
+- [x] UI：新增/编辑表单别名输入、列表「（别名：…）」、搜索支持别名、搜索框文案补别名
+- [x] 新增 `tests/bible-aliases.test.mjs` 15 条；`pnpm test` 175/175、typecheck、clean build 通过
+- [x] API 实测：数组/分隔串/PATCH 只传 aliases/超长 400；上下文预览含别名；覆盖体检仅别名命中计使用；book1/book2 数据不变
+- [x] Playwright 8/8：新增/编辑回填/保存/搜索新旧别名/390 无溢出；临时书已删除
+- [x] 文档回填 spec §6.45；未提交（等待 owner 指令）

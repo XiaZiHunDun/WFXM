@@ -155,7 +155,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (let i = 0; i < 3; i++) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -181,7 +182,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       const idsByStatus: Record<DurableMemoryStatus, string> = {
         candidate: "",
         confirmed: "",
@@ -215,7 +217,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (let i = 0; i < 5; i++) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -283,7 +286,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (const status of ["candidate", "confirmed", "rejected"] as const) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -312,7 +316,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (let i = 0; i < 5; i++) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -370,7 +375,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (let i = 0; i < 3; i++) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -397,7 +403,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       for (const status of ["candidate", "confirmed", "rejected"] as const) {
         const made = createDurableMemoryRecord({
           subject: "owner",
@@ -425,7 +432,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       const made = createDurableMemoryRecord({
         subject: "owner",
         content: "test",
@@ -452,7 +460,8 @@ describe("durableMemoryStore", () => {
     const db = await makeTestDb()
     try {
       const store = createDurableMemoryStore(db.db)
-      const baseMs = Date.parse("2026-09-01T00:00:00Z")
+      // NOW() 锚定真实时钟；固定 2026-09-01 会在 90 天后落到窗口外（2026-11-30 实测失败）。
+      const baseMs = Date.now() - 60_000
       const made = createDurableMemoryRecord({
         subject: "owner",
         content: "test",

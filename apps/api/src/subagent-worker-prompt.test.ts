@@ -25,6 +25,12 @@ describe("buildChildSystemPrompt", () => {
     // rejects strings that look like paths (e.g. "/api/...").
     expect(prompt).toContain("不要用 run_command 跑 node -e/sed/perl")
     expect(prompt).toContain("不要重试同类命令")
+    // F39: re-read the final serialized payload; re-run the gate after the last
+    // change; read package.json scripts instead of guessing ports.
+    expect(prompt).toContain("回读最终发送的那段代码")
+    expect(prompt).toContain("最后一次修改代码之后必须重新跑门禁")
+    expect(prompt).toContain("不要猜端口")
+    expect(prompt).toContain("临时脚本、截图、日志放 /tmp")
   })
 
   it("tells a tool-less child to answer in prose only", () => {
