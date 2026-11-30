@@ -188,6 +188,64 @@ describe("HTTP memory bootstrap", () => {
     expect(task?.body).not.toHaveProperty("projectId")
   })
 
+  it("re-resolves the project after a transient bootstrap failure", async () => {
+    const captured: CapturedRequest[] = []
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    let resolveCalls = 0
+    const fetchImpl = makeFetch((path, body) => {
+      if (path === "/v1/projects/resolve") {
+        resolveCalls += 1
+        if (resolveCalls === 1) throw new Error("fetch failed")
+        return json({
+          project: { projectId: "prj_123", key: "git:github.com/x/y", aliases: [] },
+        })
+      }
+      if (path === "/v1/recall") {
+        const projectId = (body as { projectId?: string }).projectId
+        return json({
+          hits: projectId
+            ? [{ record: { title: "项目约定", text: "先跑 typecheck" } }]
+            : [{ record: { title: "用户偏好", text: "中文" } }],
+        })
+      }
+      return json({ written: 1, recordIds: ["r1"], issues: [] })
+    }, captured)
+
+    const boot = await createButlerMemoryFromEnv(
+      { ...baseEnv, BUTLER_V5_MEMORY_PROJECT_RETRY_MS: "0" },
+      { fetchImpl },
+    )
+    expect(boot?.projectId).toBeUndefined()
+
+    const recalled = await boot?.ports.butler.recallUserMemory?.("交付约定")
+    expect(recalled).toEqual([
+      { title: "用户偏好", text: "中文" },
+      { title: "项目约定", text: "先跑 typecheck" },
+    ])
+    expect(resolveCalls).toBe(2)
+
+    // Once resolved it is cached: no further resolve round-trips.
+    await boot?.ports.butler.recallUserMemory?.("交付约定")
+    expect(resolveCalls).toBe(2)
+    const recalls = captured.filter((req) => req.url.endsWith("/v1/recall"))
+    expect(recalls[recalls.length - 1]?.body).toMatchObject({
+      ownerId: "user-1",
+      projectId: "prj_123",
+    })
+
+    await boot?.ports.task.recordTaskOutcome({
+      taskId: "task-4",
+      projectId: "lingwen",
+      goal: "补测试",
+      summary: "完成",
+      status: "completed",
+      occurredAt: "2026-11-30T14:00:00.000Z",
+    })
+    const task = captured.find((req) => req.url.endsWith("/v1/tasks/report"))
+    expect(task?.body).toMatchObject({ projectId: "prj_123", taskId: "task-4" })
+    expect(task?.body).not.toHaveProperty("project")
+  })
+
   it("skips task reports when no project locator is configured", async () => {
     const captured: CapturedRequest[] = []
     vi.spyOn(console, "error").mockImplementation(() => undefined)

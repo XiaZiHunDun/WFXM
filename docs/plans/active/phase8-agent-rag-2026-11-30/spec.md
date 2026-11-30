@@ -287,3 +287,23 @@ export function createMemoryChain(options: MemoryChainOptions): {
 
 单测 23 条新增（local 6 / runtime 11 / bootstrap 6），定向 30 条通过；
 `pnpm typecheck` 全包通过；全量 **305 文件 / 2683 passed / 5 skipped**。
+
+## 10. 实跑复验暴露的问题：记忆项目定位错误（2026-11-30）
+
+重启 4522 后问「根据长期记忆，LingWen 完成了哪些批次」，回答「查不到任何记录」，
+但直接 `/v1/recall` 能命中 BD/BB。定位到两个叠加缺陷：
+
+| # | 问题 | 根因 | 修复 |
+|---|------|------|------|
+| 8 | 启动时 agent-rag 未就绪 → 项目 scope 整进程不可见 | `createHttpMemory` 只在 bootstrap 解析一次 projectId；失败后不重试，只能靠重启进程恢复 | 召回/任务上报前懒重试解析（`BUTLER_V5_MEMORY_PROJECT_RETRY_MS`，默认 5000ms），成功即缓存；补单测 |
+| 9 | 解析成功却解析到临时项目 `prj_a77a…`（空 scope） | 验收 harness 把 `BUTLER_V5_WORKSPACE_ROOT` 钉到 `/tmp/wb-accept-ws-*`；demo 在 `makeAcceptanceApp` 之后才改回工作区，记忆 bootstrap 已读到旧值 | `createButlerMemoryFromEnv` 支持显式 `deps.project`（优先于 env）；demo-server 传 `{ localPath: WORKSPACE }`；补单测 |
+
+修复后复验：
+
+- 启动日志 `project resolved: prj_d1e1655f0d775110` / `project=prj_d1e…`（不再是临时项目）；
+- 4522 回答列出 AY/BB/BD 批次与完整交付约定（修复前为「查不到」）；
+- 只读轮次（`pnpm test`，268 passed）结束后 `stats.total` 9→10、project scope 8→9；
+  以「pnpm test 268」召回可命中该任务，且无 `memory.fallback` 日志（主链正常）。
+
+> 遗留：agent-rag 项目表里残留一条空的 `path:/tmp/wb-accept-ws-*` 项目（`prj_a77a…`），
+> 无记忆记录、不影响召回；可后续用管理接口清理。

@@ -53,6 +53,11 @@ export interface HttpMemoryPortsOptions {
   readonly clientName?: string
   /** Resolved at bootstrap; when absent project recall is skipped. */
   readonly projectId?: string
+  /**
+   * Called when `projectId` is still missing (bootstrap resolve failed because
+   * agent-rag was not up yet). Implementations should throttle re-resolution.
+   */
+  readonly ensureProjectId?: () => Promise<string | undefined>
   /** Sent on task reports when projectId resolution failed. */
   readonly project?: ProjectLocator
   readonly userLimit?: number
@@ -117,6 +122,14 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
   // 共享模式下统一用配置的 owner，避免读到空 scope；本地模式保持原行为。
   const sharedOwnerId = options.ownerId
 
+  // A demo/gateway may start before agent-rag, so the bootstrap resolve can
+  // fail and leave the project scope invisible for the rest of the process.
+  // Retry lazily instead of requiring a restart.
+  async function currentProjectId(): Promise<string | undefined> {
+    if (options.projectId !== undefined) return options.projectId
+    return options.ensureProjectId === undefined ? undefined : options.ensureProjectId()
+  }
+
   const butler: SharedButlerMemory = {
     async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
       try {
@@ -164,12 +177,13 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
           text: query,
           limit: limit ?? userLimit,
         })
+        const projectId = await currentProjectId()
         const projectHits =
-          options.projectId === undefined
+          projectId === undefined
             ? []
             : await options.client.recall({
                 ownerId: owner,
-                projectId: options.projectId,
+                projectId,
                 text: query,
                 limit: projectLimit,
               })
@@ -192,9 +206,10 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
 
   const task: TaskMemoryPort = {
     async recordTaskOutcome(event: TaskMemoryEvent): Promise<void> {
+      const projectId = await currentProjectId()
       const target =
-        options.projectId !== undefined
-          ? { projectId: options.projectId }
+        projectId !== undefined
+          ? { projectId }
           : options.project === undefined
             ? null
             : { project: options.project }
@@ -232,6 +247,8 @@ export interface HttpMemoryBootstrapOptions {
   readonly clientName?: string
   readonly project?: ProjectLocator
   readonly timeoutMs?: number
+  /** Minimum gap between lazy re-resolution attempts; default 5000ms. */
+  readonly projectRetryMs?: number
   readonly fetchImpl?: typeof fetch
   /** Phase 8 §9: forwarded to the ports so the chain can observe failures. */
   readonly onFailure?: (operation: string, error: unknown) => void
@@ -262,13 +279,25 @@ export async function createHttpMemory(
   })
 
   let projectId: string | undefined
-  if (options.project !== undefined) {
+  let lastProjectAttemptAt = 0
+  const projectRetryMs = options.projectRetryMs ?? 5_000
+
+  async function ensureProjectId(): Promise<string | undefined> {
+    if (projectId !== undefined) return projectId
+    if (options.project === undefined) return undefined
+    const now = Date.now()
+    if (now - lastProjectAttemptAt < projectRetryMs) return undefined
+    lastProjectAttemptAt = now
     try {
       projectId = (await client.resolveProject(options.project)).projectId
+      logMemoryIssue(`project resolved: ${projectId}`)
+      return projectId
     } catch (error) {
       logMemoryIssue(`project resolve failed: ${errorMessage(error)}`)
+      return undefined
     }
   }
+  await ensureProjectId()
 
   return {
     ports: createHttpMemoryPorts({
@@ -276,6 +305,7 @@ export async function createHttpMemory(
       ownerId: options.ownerId,
       ...(options.clientName === undefined ? {} : { clientName: options.clientName }),
       ...(projectId === undefined ? {} : { projectId }),
+      ensureProjectId,
       ...(options.project === undefined ? {} : { project: options.project }),
       ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
     }),

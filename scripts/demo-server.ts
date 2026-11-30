@@ -208,6 +208,9 @@ async function loadMemoryBoot(wiring: Wiring): Promise<ButlerMemoryBootstrap | n
   memoryLoaded = true
   memoryBoot = await createButlerMemoryFromEnv(process.env, {
     durableMemoryStore: wiring.durableMemoryStore,
+    // The acceptance harness pins a temp BUTLER_V5_WORKSPACE_ROOT; memory must
+    // resolve the real demo workspace instead of that throwaway project.
+    project: { localPath: WORKSPACE },
   })
   if (memoryBoot !== null) {
     console.log(

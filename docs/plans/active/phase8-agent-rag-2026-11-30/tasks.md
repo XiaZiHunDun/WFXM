@@ -55,3 +55,6 @@
 - [x] `docs/ENV.md`：补 MODE 与降级语义
 - [x] 实跑：停 8791 → 4522 任务写入走 `memory.fallback.durable`；重启 8791 → `breaker.closed`，共享记忆召回恢复
 - [x] 门禁：`pnpm typecheck` 全包通过；全量 305 文件 / 2683 passed / 5 skipped
+- [x] 修复启动时 agent-rag 未就绪导致项目 scope 永久缺失：召回前懒重试解析（`BUTLER_V5_MEMORY_PROJECT_RETRY_MS`）+ 单测
+- [x] 修复 demo 记忆项目定位到验收临时工作区：`createButlerMemoryFromEnv` 支持显式 `project`，demo 传真实工作区 + 单测
+- [x] 复验：4522 列出 LingWen 批次与交付约定；只读轮次写入 project scope（stats 9→10）

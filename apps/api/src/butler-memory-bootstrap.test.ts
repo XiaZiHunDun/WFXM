@@ -125,6 +125,36 @@ describe("createButlerMemoryFromEnv modes", () => {
     expect(boot?.fallback).toBe("durable")
   })
 
+  it("prefers the explicit project locator over the workspace env", async () => {
+    const resolveBodies: unknown[] = []
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+      if (path === "/v1/projects/resolve") {
+        resolveBodies.push(body)
+        return new Response(
+          JSON.stringify({ project: { projectId: "prj_x", key: "k", aliases: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )
+      }
+      return new Response("{}", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+        BUTLER_V5_WORKSPACE_ROOT: "/tmp/wb-accept-ws-deadbeef",
+      },
+      { fetchImpl, project: { localPath: "/home/ailearn/projects/LingWen" } },
+    )
+    expect(boot?.projectId).toBe("prj_x")
+    expect(resolveBodies[0]).toEqual({ localPath: "/home/ailearn/projects/LingWen" })
+  })
+
   it("strict http mode never adds the durable fallback", async () => {
     const boot = await createButlerMemoryFromEnv(
       {

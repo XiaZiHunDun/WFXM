@@ -181,6 +181,7 @@
 | `BUTLER_V5_MEMORY_PROJECT_PATH` | string | — | 项目解析用工作区路径（如 `/home/ailearn/projects/LingWen`） | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_PROJECT_REMOTE` | string | — | 无本地路径时用 git remote 解析项目 | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_TIMEOUT_MS` | int | `15000` | HTTP 请求超时 | `butler-memory-http.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_PROJECT_RETRY_MS` | int | `5000` | 启动时项目解析失败（如 agent-rag 未就绪）后的懒重试间隔；解析成功即缓存，无需重启 | `butler-memory-http.ts` | 🟡 |
 
 ## §10 Sandbox / Workspace / Network
 

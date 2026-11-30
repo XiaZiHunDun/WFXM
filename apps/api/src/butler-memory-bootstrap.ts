@@ -44,6 +44,12 @@ export interface ButlerMemoryBootstrapDeps {
   readonly fetchImpl?: typeof fetch
   /** Enables the durable fallback adapter in `auto` mode. */
   readonly durableMemoryStore?: DurableMemoryStore
+  /**
+   * Explicit project locator for this process. Wins over the workspace env:
+   * the demo harness pins a temp `BUTLER_V5_WORKSPACE_ROOT`, which would
+   * otherwise make agent-rag register (and recall from) the wrong project.
+   */
+  readonly project?: ProjectLocator
 }
 
 function envValue(env: NodeJS.ProcessEnv, key: string): string {
@@ -54,6 +60,12 @@ function parseTimeout(raw: string): number | undefined {
   if (raw.length === 0) return undefined
   const value = Number(raw)
   return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function parseRetryMs(raw: string): number | undefined {
+  if (raw.length === 0) return undefined
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
 function projectLocatorFromEnv(env: NodeJS.ProcessEnv): ProjectLocator | undefined {
@@ -135,7 +147,8 @@ export async function createButlerMemoryFromEnv(
     envValue(env, "BUTLER_V5_MEMORY_TOKEN") || envValue(env, "AGENT_RAG_TOKEN") || undefined
   const clientName = envValue(env, "BUTLER_V5_MEMORY_CLIENT") || "wfxm"
   const timeoutMs = parseTimeout(envValue(env, "BUTLER_V5_MEMORY_TIMEOUT_MS"))
-  const project = projectLocatorFromEnv(env)
+  const projectRetryMs = parseRetryMs(envValue(env, "BUTLER_V5_MEMORY_PROJECT_RETRY_MS"))
+  const project = deps.project ?? projectLocatorFromEnv(env)
   // HTTP ports swallow errors by design; relay them to the chain so it can
   // fall back instead of silently dropping the write.
   const failureListeners: ((operation: string, error: unknown) => void)[] = []
@@ -146,6 +159,7 @@ export async function createButlerMemoryFromEnv(
     clientName,
     ...(project === undefined ? {} : { project }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(projectRetryMs === undefined ? {} : { projectRetryMs }),
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
     onFailure: (operation, error) => {
       for (const listener of failureListeners) listener(operation, error)
