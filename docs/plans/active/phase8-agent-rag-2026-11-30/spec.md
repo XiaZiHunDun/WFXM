@@ -137,3 +137,153 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 
 注入优先级实现见 `apps/api/src/wechat-inbound-butler.ts`（先召回共享记忆，`recallUserMemory` 有命中就跳过
 `loadDurableMemorySystemPrefix`），测试覆盖「共享命中时不注入 durable」与「共享为空时回落 durable」。
+
+## 9. 记忆适配器链（组合根，2026-11-30 设计）
+
+### 9.1 结论
+
+- **不**把记忆做成 pi 扩展 / MCP 工具。pi 的扩展与 hook 面用于工具、决策与命令，记忆是每轮必走的
+  热路径；走扩展会让「记忆不可用」变成新的故障源。
+- WFXM 已有的等价机制是**组合根端口注入**：`runButlerLoop` 只依赖 `SharedMemoryPorts`
+  （`apps/api/src/wechat-inbound-butler.ts` 轮首召回 `:601`、轮末上报 `:902/:923`）。适配器在
+  `createButlerMemoryFromEnv` 组装，loop 零改动。
+- 适配器链固定为 `http(agent-rag) → durable(本地 durable_memories) → off(不生效)`：
+  - 读：共享记忆有命中用共享；为空、抛错或超时用本地 durable（现有行为，见 §8）。
+  - 写：共享写失败/超时/熔断时写本地 durable，标记 `degraded`，仅作本机召回与人工复核。
+  - `off`：不装配端口，loop 走无记忆路径（与历史默认一致）。
+
+### 9.2 现状与缺口
+
+| 能力 | 现状 | 缺口 |
+|------|------|------|
+| 读兜底 | `runButlerLoop` 内联：`sharedMemoryHits === 0` 时读 durable | 逻辑散在 loop；无统一超时/熔断；无健康状态 |
+| 写兜底 | HTTP 端口 catch 后仅 warn，写入丢失 | 共享不可用时任务/会话记忆直接丢失 |
+| 模式 | 只按 `BUTLER_V5_MEMORY_URL` / `_PATH` 二选一 | 无法显式强制 `http` / `local` / `off`，排障只能改 URL |
+| 诊断 | 仅错误 warn | 无法一眼看出当前链、是否降级、熔断是否打开 |
+
+### 9.3 设计（精确落点）
+
+**新增 `apps/api/src/local-memory.ts`**
+
+```ts
+export interface DurableMemoryAdapterOptions {
+  readonly store: DurableMemoryStore
+  readonly ownerId: string
+  /** Test seam; defaults to Date.now. */
+  readonly now?: () => number
+}
+
+export function createDurableMemoryAdapter(
+  options: DurableMemoryAdapterOptions,
+): SharedMemoryPorts
+```
+
+- `butler.recordSessionSummary(event)`：`sourceKind="message"`、`status="candidate"`、
+  `provenance.messageId=event.sessionId`；`event.summary` 落一条，`event.facts[]` 逐条落，
+  `provenance.note` 记 `kind/tags`。
+- `butler.rememberUserMemory({fact})`：`sourceKind="owner"`、`status="confirmed"`，
+  `content = "${title}\n${text}"`；按 `content` 去重（同 subject 已存在同 content 则跳过）。
+- `task.recordTaskOutcome(event)`：`sourceKind="message"`、`status="confirmed"`、
+  `provenance.messageId=event.taskId`，`content` 含 goal/summary/status/changedFiles/tests；
+  同 `messageId` 已存在则跳过。
+- 复用现有表与领域函数，不新建表/迁移：
+  `createDurableMemoryRecord`、`selectDurableMemoriesForWorkingSet`、`matchDurableMemoryQuery`
+  （`packages/domain/src/knowledge/durable-memory.ts`），`DurableMemoryStore.create/listBySubject`
+  （`packages/persistence/src/durable-memory-store.ts:148`）。`subject = ownerId`。
+- 校验失败（空 content、超 4000 字、非法 sourceKind）与存储异常一律 `warn` 后返回，不抛。
+
+**新增 `apps/api/src/memory-runtime.ts`**
+
+```ts
+export type MemoryAdapterId = "http" | "durable" | "off"
+export interface MemoryAdapter { readonly id: MemoryAdapterId; readonly ports: SharedMemoryPorts }
+export interface MemoryChainState {
+  readonly chain: string            // "http>durable" | "http" | "durable" | "off"
+  readonly breakerOpen: boolean
+  readonly consecutiveFailures: number
+  readonly lastError?: string
+}
+export interface MemoryChainOptions {
+  readonly primary?: MemoryAdapter
+  readonly fallback?: MemoryAdapter
+  readonly readTimeoutMs?: number   // 默认 800
+  readonly writeTimeoutMs?: number  // 默认 1500
+  readonly failureThreshold?: number // 默认 3
+  readonly cooldownMs?: number       // 默认 30_000
+  readonly now?: () => number
+  readonly trace?: (event: string, detail?: Record<string, unknown>) => void
+}
+export function createMemoryChain(options: MemoryChainOptions): {
+  readonly ports: SharedMemoryPorts
+  readonly state: () => MemoryChainState
+}
+```
+
+- 每次调用经 `Promise.race` 加超时；主适配器超时/抛错 → 记失败并按写/读分别降级。
+- 连续失败 `failureThreshold` 次打开熔断 `cooldownMs`；打开期间跳过主适配器直接走 fallback。
+  成功一次清零。
+- 写方法（`recordSessionSummary` / `rememberUserMemory` / `recordTaskOutcome`）：
+  主失败 → 调 fallback 同名方法；fallback 也失败 → `warn` 后返回，绝不抛。
+- 读方法（`recallUserMemory`）：主返回非空 → 原样返回；主返回空/失败 → fallback 召回；
+  两者皆空 → `[]`。
+- `state()` 供启动日志与 `/demo/api/status` 展示（不包含 token）。
+- `off` 不实现任何方法，装配层直接返回 `null`（与现状「未配置即关闭」一致）。
+
+**改 `apps/api/src/butler-memory-bootstrap.ts`**
+
+- `ButlerMemoryBootstrapDeps` 增加 `durableMemoryStore?: DurableMemoryStore`。
+- `BUTLER_V5_MEMORY_MODE`：`auto`（默认）| `http` | `local` | `off`。
+  | 模式 | 行为 |
+  |------|------|
+  | `auto` | 有 URL → `http>durable`（传入 store 时）否则 `http`；无 URL 有 PATH → `local`；都无 → `null` |
+  | `http` | 必须 URL，否则启动即 `null` 并 warn；不启用 durable 兜底 |
+  | `local` | 只走 `BUTLER_V5_MEMORY_PATH` embedded；忽略 URL |
+  | `off` | 直接返回 `null` |
+- 返回结构新增 `fallback?: "durable"` 与 `chain: string`，保持 `ports/ownerId/mode/target/projectId` 兼容，
+  `mode` 增加 `"http+durable"` 取值。
+- 旧变量 `BUTLER_V5_MEMORY_URL/PATH/TOKEN/OWNER_ID/CLIENT/TIMEOUT_MS/PROJECT_*` 语义不变。
+
+**改 `tests/acceptance/harness.ts`**
+
+- `makeAcceptanceApp` 选项增加 `memoryFactory?: (wiring: Wiring) => Promise<RoutesOptions["memory"] | undefined>`；
+  wiring 建好后调用，`opts.memory` 仍优先。原因：demo 的 `loadMemoryOption()` 在 app 构建前执行，
+  拿不到 `wiring.durableMemoryStore`（`apps/api/src/wiring.ts:46`）。
+
+**改 `scripts/demo-server.ts`**
+
+- 用 `memoryFactory` 传入 `wiring.durableMemoryStore`，启动打印 `memory chain=...`（不打印 token）。
+
+### 9.4 验收
+
+| # | 项 | 判定 |
+|---|----|------|
+| A1 | durable 适配器读写 | `local-memory.test.ts`（`makeTestDb()`）：remember→recall、task→recall、session fact 为 candidate 不召回、同内容去重、非法输入不抛 |
+| A2 | 链降级（读） | `memory-runtime.test.ts`：主超时/抛错 → fallback；主空 → fallback；双空 → `[]` |
+| A3 | 链降级（写） | 主写抛错/超时 → fallback 收到同名事件；双失败不抛且 `state().lastError` 有值 |
+| A4 | 熔断 | 连续 3 次失败后跳过主；`cooldownMs` 后恢复；成功清零 |
+| A5 | 模式与兼容 | `butler-memory-bootstrap.test.ts` 覆盖 `auto/http/local/off` 与旧 env 组合 |
+| A6 | 实跑 | 停 8791 后在 4522 发一轮真实任务：turn 正常完成、trace 显示 `memory.fallback.durable`、重启 8791 后恢复 `chain=http>durable` 且共享记忆可召回 |
+| A7 | 门禁 | `pnpm typecheck` + 定向测试 + `pnpm test` 全量通过 |
+
+### 9.5 边界
+
+- 不自动回放本地写入到 agent-rag（v1 明确不做，只留 `degraded` 标记供人工复核）。
+- 不双写正本：项目结论仍以 agent-rag project scope 为正本，durable 仅存降级副本。
+- 不改 `runButlerLoop` / pi 引擎 / agent-rag 协议 / 数据库表结构。
+- 降级写入仍受 `durable_memories` 的 4000 字上限与状态机约束；超限截断后如实 warn。
+- 4522 / demo 进程需重启才会加载新链；重启前行为不变。
+
+### 9.6 实测（2026-11-30）
+
+`pnpm demo:real`（4522，真实 LLM，`MODE=auto` + `DURABLE_MEMORY=1`），先停 8791：
+
+| 步骤 | 观察 |
+|------|------|
+| 启动（8791 已停） | `mode=http+durable chain=http>durable`；`project resolve failed: fetch failed` 不阻塞 |
+| 轮首召回 | `memory.primary.failed` → `memory.primary.swallowed` → 走 durable |
+| 轮末写入 | 连续 3 次失败后 `memory.breaker.open`；`memory.fallback.durable {"operation":"recordTaskOutcome"}` |
+| 直接问记忆（8791 仍停） | `memory.primary.skipped reason=breaker` + `memory.fallback.recall count=1`；回答引用刚才的任务 |
+| 重启 8791 后再问 | `memory.breaker.closed`；共享 project scope 召回恢复，回答引用 agent-rag 中的交付约定 |
+
+单测 23 条新增（local 6 / runtime 11 / bootstrap 6），定向 30 条通过；
+`pnpm typecheck` 全包通过；全量 **305 文件 / 2683 passed / 5 skipped**。

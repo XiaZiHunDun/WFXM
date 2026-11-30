@@ -120,6 +120,12 @@ export async function makeAcceptanceApp(opts?: {
    * 记忆关闭，行为和既有验收剧本相同。
    */
   readonly memory?: RoutesOptions["memory"]
+  /**
+   * 可选：wiring 建好后构造记忆端口（Phase 8 §9）。demo-server 需要
+   * `wiring.durableMemoryStore` 才能装配 `http>durable` 适配器链；`opts.memory`
+   * 存在时优先。
+   */
+  readonly memoryFactory?: (wiring: Wiring) => Promise<RoutesOptions["memory"] | undefined>
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
   const workspaceRoot = mkdtempSync(join(tmpdir(), "wb-accept-ws-"))
@@ -227,7 +233,12 @@ export async function makeAcceptanceApp(opts?: {
     },
   })
 
-  const server = buildHonoApp(wiring, opts?.memory === undefined ? {} : { memory: opts.memory })
+  const injectedMemory =
+    opts?.memory !== undefined ? opts.memory : await opts?.memoryFactory?.(wiring)
+  const server = buildHonoApp(
+    wiring,
+    injectedMemory === undefined ? {} : { memory: injectedMemory },
+  )
   const request = server.request
   const fetch = server.fetch
   const setFixtures: AcceptanceApp["setFixtures"] = (fixtures) => {

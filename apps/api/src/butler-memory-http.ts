@@ -57,6 +57,11 @@ export interface HttpMemoryPortsOptions {
   readonly project?: ProjectLocator
   readonly userLimit?: number
   readonly projectLimit?: number
+  /**
+   * Phase 8 §9: the ports swallow errors so a turn never fails, but the
+   * adapter chain still needs to see them to fall back to durable memory.
+   */
+  readonly onFailure?: (operation: string, error: unknown) => void
 }
 
 function errorMessage(error: unknown): string {
@@ -125,6 +130,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
           occurredAt: event.occurredAt,
         })
       } catch (error) {
+        options.onFailure?.("recordSessionSummary", error)
         logMemoryIssue(`session report failed: ${errorMessage(error)}`)
       }
     },
@@ -141,6 +147,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
           client: clientName,
         })
       } catch (error) {
+        options.onFailure?.("rememberUserMemory", error)
         logMemoryIssue(`remember failed: ${errorMessage(error)}`)
       }
     },
@@ -176,6 +183,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
         }
         return merged
       } catch (error) {
+        options.onFailure?.("recallUserMemory", error)
         logMemoryIssue(`recall failed: ${errorMessage(error)}`)
         return []
       }
@@ -208,6 +216,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
           occurredAt: event.occurredAt,
         })
       } catch (error) {
+        options.onFailure?.("recordTaskOutcome", error)
         logMemoryIssue(`task report failed: ${errorMessage(error)}`)
       }
     },
@@ -224,6 +233,8 @@ export interface HttpMemoryBootstrapOptions {
   readonly project?: ProjectLocator
   readonly timeoutMs?: number
   readonly fetchImpl?: typeof fetch
+  /** Phase 8 §9: forwarded to the ports so the chain can observe failures. */
+  readonly onFailure?: (operation: string, error: unknown) => void
 }
 
 export interface HttpMemoryBootstrap {
@@ -266,6 +277,7 @@ export async function createHttpMemory(
       ...(options.clientName === undefined ? {} : { clientName: options.clientName }),
       ...(projectId === undefined ? {} : { projectId }),
       ...(options.project === undefined ? {} : { project: options.project }),
+      ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
     }),
     ownerId: options.ownerId,
     ...(projectId === undefined ? {} : { projectId }),

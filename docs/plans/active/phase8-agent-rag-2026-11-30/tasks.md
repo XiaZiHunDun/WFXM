@@ -43,3 +43,15 @@
 - [x] 复验：project scope 可召回；4522 能复述 LingWen 交付约定
 - [x] 修复子代理「完成却提示未完成」：`isChildRunCapped` 按有效上限判定 + 轮次预算 env 化（BD 复验通过）
 - [x] 修复 agent-rag SQLite 原型导致的 WFXM typecheck 断裂：`./json` 子路径导出
+
+## T7 记忆适配器链（spec §9）
+- [x] `apps/api/src/local-memory.ts`：`createDurableMemoryAdapter`（session/remember/task 写本地、召回复用 durable 表）
+- [x] `apps/api/src/memory-runtime.ts`：`createMemoryChain`（http→durable、800/1500ms 超时、3 次/30s 熔断、永不抛、`state()`）
+- [x] `apps/api/src/butler-memory-http.ts`：`onFailure` 上报（端口内部吞错，链仍能降级）
+- [x] `apps/api/src/butler-memory-bootstrap.ts`：`BUTLER_V5_MEMORY_MODE=auto|http|local|off`，deps 增加 `durableMemoryStore`，返回 `chain`
+- [x] `tests/acceptance/harness.ts`：`memoryFactory`（wiring 建好后注入，`opts.memory` 优先）
+- [x] `scripts/demo-server.ts`：用 `memoryFactory` 传 `wiring.durableMemoryStore`，打印 `memory chain=...`
+- [x] 测试：`local-memory.test.ts`（6）、`memory-runtime.test.ts`（11）、`butler-memory-bootstrap.test.ts`（8）
+- [x] `docs/ENV.md`：补 MODE 与降级语义
+- [x] 实跑：停 8791 → 4522 任务写入走 `memory.fallback.durable`；重启 8791 → `breaker.closed`，共享记忆召回恢复
+- [x] 门禁：`pnpm typecheck` 全包通过；全量 305 文件 / 2683 passed / 5 skipped

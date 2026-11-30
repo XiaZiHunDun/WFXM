@@ -174,7 +174,8 @@
 | `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 dedup 阈值 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_LIMIT` | int | — | G2 dedup 候选上限 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_RECENT_MS` | int | — | G2 dedup 候选时间窗 | `dedup-config.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址（优先于 `_PATH`） | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_MODE` | enum | `auto` | `auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`local`：只走 `_PATH` embedded；`off`：关闭记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址（优先于 `_PATH`）；`auto` 下共享不可用/召回为空时回落本地 durable | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_TOKEN` | string | — | HTTP 模式 token；回退 `AGENT_RAG_TOKEN` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CLIENT` | string | `wfxm` | 写入记录的 `source.client` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_PROJECT_PATH` | string | — | 项目解析用工作区路径（如 `/home/ailearn/projects/LingWen`） | `butler-memory-bootstrap.ts` | 🟡 |

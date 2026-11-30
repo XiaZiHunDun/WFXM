@@ -2,6 +2,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { createDurableMemoryStore } from "@butler/persistence"
+import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { createButlerMemoryFromEnv } from "./butler-memory-bootstrap.js"
 
 let root: string
@@ -48,5 +50,91 @@ describe("createButlerMemoryFromEnv", () => {
     const second = await createButlerMemoryFromEnv(env)
     const afterRestart = await second?.ports.butler.recallUserMemory("部署")
     expect(afterRestart && afterRestart.length > 0).toBe(true)
+  })
+})
+
+describe("createButlerMemoryFromEnv modes", () => {
+  let db: TestDb
+  let store: ReturnType<typeof createDurableMemoryStore>
+
+  beforeEach(async () => {
+    db = await makeTestDb()
+    store = createDurableMemoryStore(db)
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  it("disables memory when mode=off even with a URL", async () => {
+    expect(
+      await createButlerMemoryFromEnv({
+        BUTLER_V5_MEMORY_MODE: "off",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+      }),
+    ).toBeNull()
+  })
+
+  it("requires a URL in strict http mode", async () => {
+    expect(
+      await createButlerMemoryFromEnv({
+        BUTLER_V5_MEMORY_MODE: "http",
+        BUTLER_V5_OWNER_ID: "user-1",
+      }),
+    ).toBeNull()
+  })
+
+  it("local mode ignores the shared URL", async () => {
+    const boot = await createButlerMemoryFromEnv({
+      BUTLER_V5_MEMORY_MODE: "local",
+      BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+      BUTLER_V5_MEMORY_PATH: file,
+      BUTLER_V5_OWNER_ID: "user-1",
+    })
+    expect(boot?.mode).toBe("local")
+    expect(boot?.chain).toBe("local")
+    expect(boot?.target).toBe(file)
+  })
+
+  it("auto without a store keeps http-only", async () => {
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_MODE: "auto",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+      },
+      {},
+    )
+    expect(boot?.mode).toBe("http")
+    expect(boot?.chain).toBe("http")
+    expect(boot?.fallback).toBeUndefined()
+  })
+
+  it("auto chains the durable fallback when a store is provided", async () => {
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_MODE: "auto",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+      },
+      { durableMemoryStore: store },
+    )
+    expect(boot?.mode).toBe("http+durable")
+    expect(boot?.chain).toBe("http>durable")
+    expect(boot?.fallback).toBe("durable")
+  })
+
+  it("strict http mode never adds the durable fallback", async () => {
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_MODE: "http",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+      },
+      { durableMemoryStore: store },
+    )
+    expect(boot?.mode).toBe("http")
+    expect(boot?.fallback).toBeUndefined()
   })
 })

@@ -26,8 +26,12 @@ import { join } from "node:path"
 import { pickLLMForRole } from "@butler/adapters"
 import { makeAcceptanceApp, type AcceptanceApp } from "../tests/acceptance/harness.js"
 import { isSubagentEnabled } from "../apps/api/src/subagent-config.js"
-import { createButlerMemoryFromEnv } from "../apps/api/src/butler-memory-bootstrap.js"
+import {
+  createButlerMemoryFromEnv,
+  type ButlerMemoryBootstrap,
+} from "../apps/api/src/butler-memory-bootstrap.js"
 import type { RoutesOptions } from "../apps/api/src/routes.js"
+import type { Wiring } from "../apps/api/src/wiring.js"
 import {
   runSubagentWorker,
   type SubagentWorkerEvent,
@@ -191,27 +195,37 @@ function stopSubagentWorker(): void {
   workerStatus.busy = 0
 }
 
-let memoryOption: RoutesOptions["memory"] | undefined
+let memoryBoot: ButlerMemoryBootstrap | null = null
 let memoryLoaded = false
 
-/** Load agent-rag ports once; a rebuild should not open a second store. */
-async function loadMemoryOption(): Promise<RoutesOptions["memory"] | undefined> {
-  if (memoryLoaded) return memoryOption
+/**
+ * Load the memory chain once; a rebuild should not open a second store.
+ * Needs the live wiring because the durable fallback adapter reuses
+ * `wiring.durableMemoryStore` (Phase 8 §9).
+ */
+async function loadMemoryBoot(wiring: Wiring): Promise<ButlerMemoryBootstrap | null> {
+  if (memoryLoaded) return memoryBoot
   memoryLoaded = true
-  const boot = await createButlerMemoryFromEnv(process.env)
-  if (boot !== null) {
-    memoryOption = { butler: boot.ports.butler, task: boot.ports.task }
+  memoryBoot = await createButlerMemoryFromEnv(process.env, {
+    durableMemoryStore: wiring.durableMemoryStore,
+  })
+  if (memoryBoot !== null) {
     console.log(
-      `[demo] agent-rag memory mode=${boot.mode} owner=${boot.ownerId} target=${boot.target}` +
-        (boot.projectId === undefined ? "" : ` project=${boot.projectId}`),
+      `[demo] agent-rag memory mode=${memoryBoot.mode} chain=${memoryBoot.chain} ` +
+        `owner=${memoryBoot.ownerId} target=${memoryBoot.target}` +
+        (memoryBoot.projectId === undefined ? "" : ` project=${memoryBoot.projectId}`),
     )
   }
-  return memoryOption
+  return memoryBoot
+}
+
+async function memoryFactory(wiring: Wiring): Promise<RoutesOptions["memory"] | undefined> {
+  const boot = await loadMemoryBoot(wiring)
+  return boot === null ? undefined : { butler: boot.ports.butler, task: boot.ports.task }
 }
 
 async function buildApp(): Promise<AcceptanceApp> {
-  const memory = await loadMemoryOption()
-  const memoryArg = memory === undefined ? {} : { memory }
+  const memoryArg = { memoryFactory }
   if (!REAL_LLM) {
     const next = await makeAcceptanceApp(memoryArg)
     next.setFixtures(DEMO_FIXTURES)

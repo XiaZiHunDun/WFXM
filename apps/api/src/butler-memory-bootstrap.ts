@@ -4,14 +4,15 @@
  * This is the only WFXM file that imports agent-rag: the adapters are wired
  * here and injected as plain ports, so runtimes stay storage-agnostic.
  *
- * Two modes:
- *   - HTTP (Phase 8): BUTLER_V5_MEMORY_URL + BUTLER_V5_OWNER_ID. Shared with
- *     dsh-wfxm through one agent-rag `serve` process.
- *   - Embedded: BUTLER_V5_MEMORY_PATH + BUTLER_V5_OWNER_ID. Local JSON file,
- *     kept for offline/dev use.
+ * Modes (`BUTLER_V5_MEMORY_MODE`, default `auto`):
+ *   - auto: HTTP adapter first, local durable memory as fallback (Phase 8 §9).
+ *   - http: agent-rag only; no local fallback.
+ *   - local: embedded JSON store (`BUTLER_V5_MEMORY_PATH`), ignores the URL.
+ *   - off: memory disabled.
  *
- * Memory is opt-in: without either mode it is disabled and the butler keeps
- * working without recall.
+ * Legacy env (`BUTLER_V5_MEMORY_URL` / `_PATH` / `_TOKEN` / `_OWNER_ID` ...)
+ * keeps its meaning. Memory is opt-in: without a mode target it stays off and
+ * the butler keeps working without recall.
  */
 import { mkdir } from "node:fs/promises"
 import { dirname } from "node:path"
@@ -19,20 +20,30 @@ import type { ProjectLocator } from "@agent-rag/core"
 import { createWfxmMemoryPorts } from "@agent-rag/adapters"
 import { AgentRagClient } from "@agent-rag/client"
 import { JsonTextStore } from "@agent-rag/store-text/json"
+import type { DurableMemoryStore } from "@butler/persistence"
+import { createDurableMemoryAdapter } from "./local-memory.js"
+import { createMemoryChain } from "./memory-runtime.js"
 import { createHttpMemory, type SharedMemoryPorts } from "./butler-memory-http.js"
+
+export type ButlerMemoryMode = "local" | "http" | "http+durable"
 
 export interface ButlerMemoryBootstrap {
   readonly ports: SharedMemoryPorts
   readonly ownerId: string
-  readonly mode: "local" | "http"
+  readonly mode: ButlerMemoryMode
   /** File path (local) or base URL (http); never contains a token. */
   readonly target: string
   readonly projectId?: string
+  /** Human-readable adapter chain, e.g. "http>durable". */
+  readonly chain: string
+  readonly fallback?: "durable"
 }
 
 export interface ButlerMemoryBootstrapDeps {
   /** Test seam; defaults to global fetch. */
   readonly fetchImpl?: typeof fetch
+  /** Enables the durable fallback adapter in `auto` mode. */
+  readonly durableMemoryStore?: DurableMemoryStore
 }
 
 function envValue(env: NodeJS.ProcessEnv, key: string): string {
@@ -57,41 +68,26 @@ function projectLocatorFromEnv(env: NodeJS.ProcessEnv): ProjectLocator | undefin
   return workspace.length === 0 ? undefined : { localPath: workspace }
 }
 
-export async function createButlerMemoryFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
-  deps: ButlerMemoryBootstrapDeps = {},
-): Promise<ButlerMemoryBootstrap | null> {
-  const ownerId = envValue(env, "BUTLER_V5_OWNER_ID")
-  if (ownerId.length === 0) return null
+function parseMode(env: NodeJS.ProcessEnv): "auto" | "http" | "local" | "off" {
+  const raw = envValue(env, "BUTLER_V5_MEMORY_MODE").toLowerCase()
+  if (raw.length === 0) return "auto"
+  if (raw === "auto" || raw === "http" || raw === "local" || raw === "off") return raw
+  // eslint-disable-next-line no-console -- invalid operator config must be visible
+  console.error(`[butler-memory] unknown BUTLER_V5_MEMORY_MODE="${raw}", falling back to auto`)
+  return "auto"
+}
 
-  const baseUrl = envValue(env, "BUTLER_V5_MEMORY_URL")
-  if (baseUrl.length > 0) {
-    const token =
-      envValue(env, "BUTLER_V5_MEMORY_TOKEN") || envValue(env, "AGENT_RAG_TOKEN") || undefined
-    const clientName = envValue(env, "BUTLER_V5_MEMORY_CLIENT") || "wfxm"
-    const timeoutMs = parseTimeout(envValue(env, "BUTLER_V5_MEMORY_TIMEOUT_MS"))
-    const project = projectLocatorFromEnv(env)
-    const http = await createHttpMemory({
-      baseUrl,
-      ownerId,
-      token,
-      clientName,
-      ...(project === undefined ? {} : { project }),
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
-    })
-    return {
-      ports: http.ports,
-      ownerId,
-      mode: "http",
-      target: baseUrl,
-      ...(http.projectId === undefined ? {} : { projectId: http.projectId }),
-    }
-  }
+function memoryTrace(event: string, detail?: Record<string, unknown>): void {
+  const suffix = detail === undefined ? "" : ` ${JSON.stringify(detail)}`
+  // eslint-disable-next-line no-console -- degraded memory paths must reach operators
+  console.error(`[butler-memory] ${event}${suffix}`)
+}
 
-  const path = envValue(env, "BUTLER_V5_MEMORY_PATH")
-  if (path.length === 0) return null
-
+async function createEmbeddedMemory(
+  env: NodeJS.ProcessEnv,
+  ownerId: string,
+  path: string,
+): Promise<ButlerMemoryBootstrap> {
   await mkdir(dirname(path), { recursive: true })
   const store = await JsonTextStore.open(path)
   const client = new AgentRagClient({ store })
@@ -100,5 +96,90 @@ export async function createButlerMemoryFromEnv(
     ownerId,
     mode: "local",
     target: path,
+    chain: "local",
+  }
+}
+
+export async function createButlerMemoryFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  deps: ButlerMemoryBootstrapDeps = {},
+): Promise<ButlerMemoryBootstrap | null> {
+  const mode = parseMode(env)
+  if (mode === "off") return null
+
+  const ownerId = envValue(env, "BUTLER_V5_OWNER_ID")
+  if (ownerId.length === 0) return null
+
+  const baseUrl = envValue(env, "BUTLER_V5_MEMORY_URL")
+  const path = envValue(env, "BUTLER_V5_MEMORY_PATH")
+
+  if (mode === "local") {
+    if (path.length === 0) {
+      memoryTrace("local mode requires BUTLER_V5_MEMORY_PATH; memory stays off")
+      return null
+    }
+    return createEmbeddedMemory(env, ownerId, path)
+  }
+
+  if (baseUrl.length === 0) {
+    if (mode === "http") {
+      memoryTrace("http mode requires BUTLER_V5_MEMORY_URL; memory stays off")
+      return null
+    }
+    // auto without a URL: keep the pre-existing embedded behaviour.
+    if (path.length === 0) return null
+    return createEmbeddedMemory(env, ownerId, path)
+  }
+
+  const token =
+    envValue(env, "BUTLER_V5_MEMORY_TOKEN") || envValue(env, "AGENT_RAG_TOKEN") || undefined
+  const clientName = envValue(env, "BUTLER_V5_MEMORY_CLIENT") || "wfxm"
+  const timeoutMs = parseTimeout(envValue(env, "BUTLER_V5_MEMORY_TIMEOUT_MS"))
+  const project = projectLocatorFromEnv(env)
+  // HTTP ports swallow errors by design; relay them to the chain so it can
+  // fall back instead of silently dropping the write.
+  const failureListeners: ((operation: string, error: unknown) => void)[] = []
+  const http = await createHttpMemory({
+    baseUrl,
+    ownerId,
+    token,
+    clientName,
+    ...(project === undefined ? {} : { project }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+    onFailure: (operation, error) => {
+      for (const listener of failureListeners) listener(operation, error)
+    },
+  })
+
+  const durableStore = mode === "auto" ? deps.durableMemoryStore : undefined
+  const fallback =
+    durableStore === undefined
+      ? undefined
+      : {
+          id: "durable" as const,
+          ports: createDurableMemoryAdapter({ store: durableStore, ownerId, env }),
+        }
+  const chain = createMemoryChain({
+    primary: {
+      id: "http",
+      ports: http.ports,
+      subscribeFailure: (listener) => {
+        failureListeners.push(listener)
+      },
+    },
+    ...(fallback === undefined ? {} : { fallback }),
+    trace: memoryTrace,
+  })
+  const withDurable = fallback !== undefined
+
+  return {
+    ports: chain.ports,
+    ownerId,
+    mode: withDurable ? "http+durable" : "http",
+    target: baseUrl,
+    chain: chain.state().chain,
+    ...(http.projectId === undefined ? {} : { projectId: http.projectId }),
+    ...(withDurable ? { fallback: "durable" as const } : {}),
   }
 }
