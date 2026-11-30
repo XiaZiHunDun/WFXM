@@ -420,3 +420,12 @@
 - [x] typecheck、clean build 通过；3210 已重启新构建
 - [x] Playwright 15/15（标题/内容搜索、分类、叠加空态、清空、删除计数、编辑固定、390 无溢出）
 - [x] 临时书已删除，book1/book2 未触碰；文档回填 spec §6.41；未提交（等待 owner 指令）
+
+## T53 大纲保存保留 id（批次 AM）
+- [x] `repo.js` `replaceOutlines` 按 id 增量更新（归属校验、跨书 id 按新增、status 缺省保留、未提交项删除、事务）
+- [x] `outline/route.ts` 手工模式保留合法正整数 id；generate 分支不变
+- [x] `page.tsx` 保存大纲 POST body 带 `id: row.id ?? null`
+- [x] 新增 `tests/outline-replace.test.mjs` 6 条；`pnpm test` 155/155；typecheck、clean build 通过
+- [x] API 实测：id 不变、章节 outlineId 不悬空、批量建章 skipped=1、跨书/不存在/非法 id 按新增、旧入参兼容、404/400
+- [x] Playwright 11/11：编辑保存后 id/关联/「已建章」保持，二次保存稳定；390 未涉及
+- [x] 删除遗留 `scripts/verify-outline-id.mjs`；临时书已删；文档回填 spec §6.42；未提交（等待 owner 指令）

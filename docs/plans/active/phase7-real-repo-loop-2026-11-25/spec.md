@@ -742,6 +742,25 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 筛选是纯前端状态，不写 URL 也不持久化；刷新后回到全部分类（P3）。
 - 分类下拉只列已有分类，空分类条目只能通过「全部分类」或搜索看到（P3）。
 
+### 6.42 第三十六轮：大纲保存保留 id，修复章节关联悬空（批次 AM）
+
+背景：手工保存大纲走 `replaceOutlines`，原实现整书 `DELETE` + 重插，条目 id 全变；前端提交又只带 seq/title/summary。结果 `chapters.outline_id` 指向已删除的旧 id：按大纲建章会重复建，「已建章」标记消失，润色拿不到大纲上下文。属既有数据关联缺陷，本批修复。
+
+| 内容 | 验证 |
+|------|------|
+| `repo.js` `replaceOutlines` 改为按 id 增量：入参 id 为正整数且属于当前书 → 原地 UPDATE seq/title/summary（未传 status 时保留旧值）；无 id / 非法 / 不存在 / 跨书 id → INSERT 新行；本次未出现的本书记录删除；全部在一个事务内，占位符不拼接 | 新增 `tests/outline-replace.test.mjs` 6 条；`pnpm test` **155/155** |
+| `outline/route.ts` 手工模式 `normalizeItems` 保留合法正整数 id（非法忽略），seq 仍按顺序重排；generate 分支与返回结构不变 | typecheck、clean build 通过 |
+| `page.tsx` `handleSaveOutlines` 的 POST body 每条带 `id: row.id ?? null` | Playwright **11/11** |
+| API 实测（临时书 90/91，验证后删除） | 保存前后第一条 id 64→64、标题/摘要原地更新；未提交的第 2 条被删；新增条目拿到新 id 且未占用别家 id（64/67/68）；章节 outlineId 仍 64；`create-from-outline` 返回 `created:1, skipped:1`（已建章不重复）；别家书大纲原样；不带 id 的旧入参全部新增；非数字 id 按新增；404/400 正常 |
+| UI 实测 | 编辑大纲标题保存：id 77→77、章节 outlineId 仍 77、「已建章」标记保留、页面显示新标题；连续二次保存 id 仍稳定 |
+
+#### 本轮观察
+
+- 子代理首轮把 `id` 加进了 `merged` 中间变量，却在最终 fetch 的 map 里又把它丢掉，并声称「自测通过」；Playwright 一跑就暴露（id 71→73、章节悬空、已建章标记消失）——再次说明「改了字段」不等于「字段真的发出去了」，需要端到端断言请求结果。
+- 该缺陷在修复前会让「按大纲批量建章」把同一大纲重复建章；curl 里 `skipped:1` 是修复后的回归证据。
+- 整体覆盖语义保留：删掉某条大纲后，指向它的章节仍保留但 outlineId 悬空（无外键）。是否需要「删除大纲时提示受影响章节」留作后续（P3）。
+- 第二轮修正只改序列化一行并删除遗留自测脚本；owner 重跑 Playwright 11/11。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
