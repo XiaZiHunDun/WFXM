@@ -7,7 +7,9 @@ import type { LLMAdapter, LLMAssistantResponse } from "@butler/adapters"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore, createRuntimeStore } from "@butler/persistence"
+import { createDurableMemoryStore } from "@butler/persistence/durable-memory-store.js"
 import { createProjectKnowledgeRecord } from "@butler/domain/knowledge/project-knowledge.js"
+import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "./wiring.js"
 import {
@@ -120,6 +122,107 @@ describe("runButlerLoop", () => {
     expect(recallUserMemory).toHaveBeenCalledWith("做点事", 5, "u-1")
     expect(recordTaskOutcome).not.toHaveBeenCalled()
     expect(recordSessionSummary).not.toHaveBeenCalled()
+  })
+
+  it("prefers shared agent-rag memory over the local durable prefix", async () => {
+    const durableMemoryStore = createDurableMemoryStore(db.db)
+    const created = createDurableMemoryRecord({
+      subject: "u-1",
+      content: "DURABLE-ONLY-MARKER-2026",
+      sourceKind: "owner",
+      status: "confirmed",
+    })
+    if (!created.ok) throw new Error(created.reason)
+    await durableMemoryStore.create(created.value)
+
+    let capturedMessages: readonly Record<string, unknown>[] = []
+    const adapter: LLMAdapter = {
+      complete: vi.fn((msgs) => {
+        capturedMessages = msgs as readonly Record<string, unknown>[]
+        return Effect.succeed(textResponse("ok"))
+      }),
+    }
+
+    await runButlerLoop({
+      wiring: makeWiring({
+        bridge,
+        workerId: "w-butler",
+        runtimeStore: wiring.runtimeStore,
+        runEngine: wiring.runEngine,
+        db: db.db,
+        backfillConversation: async () => undefined,
+        durableMemoryStore,
+      }),
+      conversationId: "c-memory-priority-shared",
+      content: "DURABLE-ONLY-MARKER-2026",
+      fromUserId: "u-1",
+      env: { BUTLER_V5_DURABLE_MEMORY: "1" },
+      logger: silentLogger,
+      adapter,
+      memory: {
+        butler: {
+          recordSessionSummary: async () => undefined,
+          recallUserMemory: async () => [{ title: "shared", text: "SHARED-MARKER-2026" }],
+        },
+        task: { recordTaskOutcome: async () => undefined },
+      },
+    })
+
+    const systemTexts = capturedMessages
+      .filter((message) => message["role"] === "system")
+      .map((message) => String(message["content"] ?? ""))
+    expect(systemTexts.some((text) => text.includes("SHARED-MARKER-2026"))).toBe(true)
+    expect(systemTexts.some((text) => text.includes("DURABLE-ONLY-MARKER-2026"))).toBe(false)
+  })
+
+  it("falls back to durable memory when shared memory has no hits", async () => {
+    const durableMemoryStore = createDurableMemoryStore(db.db)
+    const created = createDurableMemoryRecord({
+      subject: "u-1",
+      content: "DURABLE-FALLBACK-MARKER-2026",
+      sourceKind: "owner",
+      status: "confirmed",
+    })
+    if (!created.ok) throw new Error(created.reason)
+    await durableMemoryStore.create(created.value)
+
+    let capturedMessages: readonly Record<string, unknown>[] = []
+    const adapter: LLMAdapter = {
+      complete: vi.fn((msgs) => {
+        capturedMessages = msgs as readonly Record<string, unknown>[]
+        return Effect.succeed(textResponse("ok"))
+      }),
+    }
+
+    await runButlerLoop({
+      wiring: makeWiring({
+        bridge,
+        workerId: "w-butler",
+        runtimeStore: wiring.runtimeStore,
+        runEngine: wiring.runEngine,
+        db: db.db,
+        backfillConversation: async () => undefined,
+        durableMemoryStore,
+      }),
+      conversationId: "c-memory-priority-durable",
+      content: "DURABLE-FALLBACK-MARKER-2026",
+      fromUserId: "u-1",
+      env: { BUTLER_V5_DURABLE_MEMORY: "1" },
+      logger: silentLogger,
+      adapter,
+      memory: {
+        butler: {
+          recordSessionSummary: async () => undefined,
+          recallUserMemory: async () => [],
+        },
+        task: { recordTaskOutcome: async () => undefined },
+      },
+    })
+
+    const systemTexts = capturedMessages
+      .filter((message) => message["role"] === "system")
+      .map((message) => String(message["content"] ?? ""))
+    expect(systemTexts.some((text) => text.includes("DURABLE-FALLBACK-MARKER-2026"))).toBe(true)
   })
 
   it("reports only turns that wrote or delegated work to task memory", () => {

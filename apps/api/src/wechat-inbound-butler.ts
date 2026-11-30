@@ -592,12 +592,33 @@ async function runButlerLoopBody(args: {
 
   const messages: ConversationLoopMessage[] = []
   if (systemMsg) messages.push({ role: systemMsg.role, content: systemMsg.content })
-  const memoryPrefix = await loadDurableMemorySystemPrefix({
-    store: args.wiring.durableMemoryStore,
-    subject: memorySubject,
-    query: args.content,
-    env,
-  })
+  // Phase 8: recall shared agent-rag memory first. It is the cross-assistant
+  // source of truth (docs/15 §十七), so the local durable-memory prefix is only
+  // used when shared memory has no coverage. Best-effort: a memory failure must
+  // not block the turn.
+  let sharedMemoryPrefix = ""
+  let sharedMemoryHits = 0
+  if (args.memory?.butler?.recallUserMemory) {
+    try {
+      const hits = await args.memory.butler.recallUserMemory(args.content, 5, memorySubject)
+      sharedMemoryHits = hits.length
+      if (hits.length > 0) {
+        sharedMemoryPrefix = `\n\n已知长期记忆（用户与项目，仅供参考）：\n${hits
+          .map((hit) => `- ${hit.title}：${hit.text}`)
+          .join("\n")}`
+      }
+    } catch (error) {
+      logger.warn("[butler-loop] agent-rag recall failed", error)
+    }
+  }
+  const memoryPrefix = sharedMemoryHits > 0
+    ? null
+    : await loadDurableMemorySystemPrefix({
+        store: args.wiring.durableMemoryStore,
+        subject: memorySubject,
+        query: args.content,
+        env,
+      })
   if (memoryPrefix) {
     messages.push({ role: "system", content: memoryPrefix })
   }
@@ -610,21 +631,8 @@ async function runButlerLoopBody(args: {
   if (projectKnowledgePrefix) {
     messages.push({ role: "system", content: projectKnowledgePrefix })
   }
-  // Phase 8: recall shared agent-rag memory (user + resolved project scope).
-  // Best-effort: a memory failure must not block the turn.
-  let sharedMemoryPrefix = ""
-  if (args.memory?.butler?.recallUserMemory) {
-    try {
-      const hits = await args.memory.butler.recallUserMemory(args.content, 5, memorySubject)
-      if (hits.length > 0) {
-        sharedMemoryPrefix = `\n\n已知长期记忆（用户与项目，仅供参考）：\n${hits
-          .map((hit) => `- ${hit.title}：${hit.text}`)
-          .join("\n")}`
-        messages.push({ role: "system", content: sharedMemoryPrefix.trim() })
-      }
-    } catch (error) {
-      logger.warn("[butler-loop] agent-rag recall failed", error)
-    }
+  if (sharedMemoryPrefix) {
+    messages.push({ role: "system", content: sharedMemoryPrefix.trim() })
   }
   for (const m of historyMessages) {
     messages.push({

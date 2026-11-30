@@ -123,3 +123,17 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 | 7 | WFXM typecheck 被 agent-rag 并行开发打断：`Cannot find module 'node:sqlite'` | dsh-wfxm 新增 SQLite 原型并由 store-text index 无条件 re-export；WFXM 以 `@types/node` 20 编译链接源码 | store-text 增加 `./json` 子路径导出；WFXM 改从 `@agent-rag/store-text/json` 导入 `JsonTextStore`，不再编译 SQLite 原型 |
 
 全量回归出现一次并行 collect 抖动（5 个套件报 `Failed to load url sqlite`，单独/成组重跑均通过）；修复后二次全量 **2658 passed / 5 skipped**，typecheck 全包通过。
+
+## 8. 记忆所有权（2026-11-30）
+
+跨助手契约见 dsh-wfxm `docs/15-数据与契约.md` §十七，WFXM 侧的落点：
+
+| 数据 | 正本 | WFXM 行为 |
+|------|------|-----------|
+| 用户画像 / 偏好 / 承诺 | agent-rag user scope | `reportSession` 投影画像；会话推断的 `facts[]` 默认 `candidate`，owner 确认后同 session + 同标题、`status=confirmed` 再报一次原地转正 |
+| 项目约定 / 决策 / 任务结论 | agent-rag project scope | `reportTask` / `reportSession` 写入；不在本地再存一份当正本 |
+| 文档 / 代码快照 / ADR | `project_knowledge` + git | 本地正本，不受上述迁移影响 |
+| owner 手动记忆 | agent-rag（跨助手） + 本地 `durable_memories`（复核队列） | `/记住` 仍落本地候选；注入时 **agent-rag 优先**，本地 durable 只在共享记忆无命中时兜底，避免两套记忆同轮冲突 |
+
+注入优先级实现见 `apps/api/src/wechat-inbound-butler.ts`（先召回共享记忆，`recallUserMemory` 有命中就跳过
+`loadDurableMemorySystemPrefix`），测试覆盖「共享命中时不注入 durable」与「共享为空时回落 durable」。
