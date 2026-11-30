@@ -1,14 +1,14 @@
 # Acceptance Realistic Scenarios — 产品层行为分析
 
-生成时间：2026-11-23（58 场景自动跑出）
+生成时间：2026-11-30（58 场景自动跑出）
 
 ## 总览
 
 - 场景数：58
 - 通过：58 / 失败：0
-- 触发 approval：23 次
-- 工具调用总数：55
-- reply 字符总数：6600
+- 触发 approval：15 次
+- 工具调用总数：48
+- reply 字符总数：6707
 
 ## 按类别汇总
 
@@ -54,13 +54,13 @@
 | C5 | 模糊 优化 | 0 | 0 | ✅ |
 | C6 | 跨天 上次聊到哪 | 0 | 0 | ✅ |
 | C7 | 两个 task 一起 | 1 | 0 | ✅ |
-| C8 | 重复确认 | 2 | 1 | ✅ |
+| C8 | 重复确认 | 3 | 1 | ✅ |
 | C9 | 撤销刚才 | 0 | 0 | ✅ |
 | C10 | 多语言混合 | 1 | 0 | ✅ |
-| F1-fatigue | F1 owner 60s 内连续 y 4 个 normal tool, 第 4 个走 REAL fatigue cooldown (audit injection) | 8 | 4 | ✅ |
+| F1-fatigue | F1 owner 60s 内连续 y 4 个 normal tool, 第 4 个走 REAL fatigue cooldown (audit injection) | 5 | 1 | ✅ |
 | F2-sensitive | F2 sensitive tool checklist 拦截 → owner 确认 → consume-path bridge 升级 ack | 1 | 1 | ✅ |
 | F3-replay | F3 owner 询问 replay API, harness pre-injects 3 audit events, reader sees real data | 0 | 0 | ✅ |
-| C-F1-real-cooldown | C-F1 cooldown 变体: 3 个 read_file pre-inject + write_file plan 触发 REAL cooldown (工具类型无关) | 8 | 4 | ✅ |
+| C-F1-real-cooldown | C-F1 cooldown 变体: 3 个 read_file pre-inject + write_file plan 触发 REAL cooldown (工具类型无关) | 5 | 1 | ✅ |
 | C-F2-checklist-proceed | C-F2 sensitive 变体: send_wechat_file 不同 path 触发 checklist → owner 确认 → bridge 升级 ack | 1 | 1 | ✅ |
 | C-F3-replay-api | C-F3 replay 变体: 5 events 跨 2 conversationId (多 sequence pattern) — reader sees 2 sequences | 0 | 0 | ✅ |
 | C-additional-1 | C-additional owner 直接查询: phantom audit event (跨 conversationId) 不干扰 reply | 0 | 0 | ✅ |
@@ -72,7 +72,7 @@
 
 | ID | 标题 | 工具 | 审批 | 状态 |
 |---|---|---|---|---|
-| D1 | 写 + 跑 test + 失败 + 修 + 再跑 | 3 | 2 | ✅ |
+| D1 | 写 + 跑 test + 失败 + 修 + 再跑 | 2 | 1 | ✅ |
 | D1-chain-extension | D1 5 步链撤销（多 tool undo） | 0 | 0 | ✅ |
 | D2-chain-approval | D2 chain 跨 WaitForApproval 撤销 | 3 | 1 | ✅ |
 | D3-chain-commands | D3 chain 全 run_command 无 auto-undo | 0 | 0 | ✅ |
@@ -81,7 +81,7 @@
 | D2 | 看看 后续追问 | 2 | 0 | ✅ |
 | D3 | 先 read 现在改 | 2 | 1 | ✅ |
 | D4 | 被打断 resume | 2 | 0 | ✅ |
-| D5 | 写完 问安全吗 | 3 | 2 | ✅ |
+| D5 | 写完 问安全吗 | 2 | 1 | ✅ |
 | D-cross-channel-consistency | D-cross-channel 一致性: 同一 conv 跨 wechat+telegram+CLI 注入 3 audit events, 第 4 个写触发 cooldown | 2 | 1 | ✅ |
 | D-audit-correlation-continuity | D-audit-correlation 连续性: 5 连续 emit 共享同一 correlation_id, reader sees 1 sequence | 0 | 0 | ✅ |
 | D-owner-direct-no-inbound | D-owner-direct 无 inbound run: phantom audit (随机 convId) 不污染 chat reply | 0 | 0 | ✅ |
@@ -497,18 +497,19 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=42_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote foo.txt (1 chars)
+< [待审批] 需要修改文件 foo.txt，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=42_
 
 **turn 3**
 
 > in: 确认
 
-< 当前对话没有待审批的操作，直接发送你的请求即可。
+< [待审批] 需要修改文件 foo.txt，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=0 | replyLen=24_
+_decision=Respond | toolCalls=1 | replyLen=42_
 
 ### C9 — 撤销刚才（C-edge）
 
@@ -516,9 +517,9 @@ _decision=Respond | toolCalls=0 | replyLen=24_
 
 > in: 撤销刚才
 
-< [undo] 项目目录/foo.txt 是新建文件，已置空（如需彻底删除请手工 rm）
+< [undo] 项目目录/foo.txt 已还原为上版内容
 
-_decision=Respond | toolCalls=0 | replyLen=43_
+_decision=Respond | toolCalls=0 | replyLen=28_
 
 ### C10 — 多语言混合（C-edge）
 
@@ -545,64 +546,61 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=41_
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 3**
 
 > in: 改 bar.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 4**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 5**
 
 > in: 改 baz.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 6**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 7**
 
 > in: 改 qux.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 8**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 ### F2-sensitive — F2 sensitive tool checklist 拦截 → owner 确认 → consume-path bridge 升级 ack（C-edge）
 
@@ -649,64 +647,61 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=41_
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 3**
 
 > in: 改 bar.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 4**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 5**
 
 > in: 改 baz.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 6**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 **turn 7**
 
 > in: 改 qux.ts
 
-< [待审批] 需要修改文件 foo.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=41_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 **turn 8**
 
 > in: y
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 ### C-F2-checklist-proceed — C-F2 sensitive 变体: send_wechat_file 不同 path 触发 checklist → owner 确认 → bridge 升级 ack（C-edge）
 
@@ -798,19 +793,18 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=65_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote packages/runtime/src/helper.ts (42 chars)
+< [待审批] 需要修改文件 packages/runtime/src/helper.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=55_
+_decision=Respond | toolCalls=1 | replyLen=65_
 
 **turn 3**
 
 > in: 跑 test
 
-< [待审批] 需要修改文件 packages/runtime/src/helper.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=65_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 ### D1-chain-extension — D1 5 步链撤销（多 tool undo）（D-combo）
 
@@ -844,10 +838,10 @@ _decision=WaitForApproval | toolCalls=2 | replyLen=44_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote helper.ts (5 chars)
+< [待审批] 需要修改文件 helper.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=33_
+_decision=Respond | toolCalls=1 | replyLen=44_
 
 **turn 3**
 
@@ -960,19 +954,18 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=74_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote apps/api/src/wechat-inbound-commands.ts (25 chars)
+< [待审批] 需要修改文件 apps/api/src/wechat-inbound-commands.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=64_
+_decision=Respond | toolCalls=1 | replyLen=74_
 
 **turn 3**
 
 > in: 它安全吗
 
-< [待审批] 需要修改文件 apps/api/src/wechat-inbound-commands.ts，请确认
-回复「确认」批准，或「拒绝」取消。
+< 当前对话仍有未完成的审批步骤。请回复「确认」或「拒绝」继续，或等待你之前的请求结束。
 
-_decision=WaitForApproval | toolCalls=1 | replyLen=74_
+_decision=Finish | toolCalls=0 | replyLen=42_
 
 ### D-cross-channel-consistency — D-cross-channel 一致性: 同一 conv 跨 wechat+telegram+CLI 注入 3 audit events, 第 4 个写触发 cooldown（D-combo）
 
@@ -989,10 +982,10 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=41_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote foo.ts (13 chars)
+< [待审批] 需要修改文件 foo.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 ### D-audit-correlation-continuity — D-audit-correlation 连续性: 5 连续 emit 共享同一 correlation_id, reader sees 1 sequence（D-combo）
 
@@ -1029,10 +1022,10 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=41_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote bar.ts (13 chars)
+< [待审批] 需要修改文件 bar.ts，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=31_
+_decision=Respond | toolCalls=1 | replyLen=41_
 
 ### E1-demo-cold-start — demo 冷启动：fresh convId → Respond（E-demo）
 
@@ -1059,10 +1052,10 @@ _decision=WaitForApproval | toolCalls=1 | replyLen=49_
 
 > in: 确认
 
-< ✅ 文件已写入
-wrote demo-hello.txt (5 chars)
+< [待审批] 需要修改文件 demo-hello.txt，请确认
+回复「确认」批准，或「拒绝」取消。
 
-_decision=Respond | toolCalls=1 | replyLen=38_
+_decision=Respond | toolCalls=1 | replyLen=49_
 
 ### E3-demo-multi-turn — demo 多轮：同 convId 跨 2 turn 不掉线（E-demo）
 
