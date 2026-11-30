@@ -457,3 +457,12 @@
 - [x] API 实测：数组/分隔串/PATCH 只传 aliases/超长 400；上下文预览含别名；覆盖体检仅别名命中计使用；book1/book2 数据不变
 - [x] Playwright 8/8：新增/编辑回填/保存/搜索新旧别名/390 无溢出；临时书已删除
 - [x] 文档回填 spec §6.45；未提交（等待 owner 指令）
+
+## T57 删除大纲条目解除章节关联（批次 AP）
+- [x] `replaceOutlines`：同事务内 `doomed` 删除后 `UPDATE chapters SET outline_id = NULL WHERE book_id = ? AND outline_id IN (...)`，changes 回写 `options.detachedChapters`（事务返回 `{syncedChapters, detachedChapters}`）
+- [x] `outline/route.ts`：手工与 LLM 生成两分支响应均带 `detachedChapters`，数值兜底 0
+- [x] `page.tsx`：大纲行「删除」按钮（落库行 confirm、草稿行直接移除、seq 重排、编辑态退出）；保存提示拼接解除数并刷新章节；AI 生成后同步提示
+- [x] 新增 `tests/outline-delete-detach.test.mjs` 3 条；`pnpm test` 178/178、typecheck 通过、clean build exit 0
+- [x] curl 临时书（106/107）：删除 2 条 → detachedChapters=2、章节正文/标题保留且 outlineId=null；书 B 不受影响；临时书已删除
+- [x] Playwright 8/8（1440 删除→保存提示/章节保留/刷新持久化；390 tab 复测、overflow=0）
+- [x] 3210 已用新构建重启；文档回填 spec §6.46；未提交（等待 owner 指令）

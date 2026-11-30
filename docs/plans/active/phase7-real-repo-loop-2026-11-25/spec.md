@@ -816,6 +816,24 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 覆盖体检的 occurrences 现在会把「标题 + 各别名」分别累计；同一段文字同时出现标题与别名时计数会更高，属口径变化，已在测试中固定。
 - 改名同步（replaceInBook）目前只替换 title，不替换别名；若作者把「阿李」统一改成「老李」，需要逐条改别名（P3）。
 
+### 6.46 第四十轮：删除大纲条目解除章节关联（批次 AP）
+
+背景：AN 只解决了「按 id 原地更新」，AO 文档也记录了遗留——删除大纲条目时 `chapters.outline_id` 会悬空（`outline_id` 无外键）。本次补上删除路径：保存时被删条目的关联章节自动解除关联，并把受影响数回传前端提示。
+
+| 内容 | 验证 |
+|------|------|
+| `repo.js` `replaceOutlines`：在同一 `db.transaction` 内，`doomed` 非空时先 `DELETE FROM outlines`，再执行 `UPDATE chapters SET outline_id = NULL WHERE book_id = ? AND outline_id IN (...)`（book_id 条件保留、占位符复用 doomed），只改 `outline_id` 一列，不动 title/content/word_count/updated_at；changes 记为 `detachedChapters`，事务返回值改为 `{ syncedChapters, detachedChapters }` 并写入 `options`，返回仍是 rows 数组 | 新增 `tests/outline-delete-detach.test.mjs` 3 条（删 2 条解除 2 章且正文/标题保留、未挂章节不受影响；跨书隔离；无章节删除 → 0 且 syncedChapters 正常）；`pnpm test` **178/178** |
+| `outline/route.ts`：手工模式响应 `{ outlines, mode, syncedChapters, detachedChapters }`；LLM 生成模式也传 options 并回传 `detachedChapters`（整体覆盖旧大纲时同样会解除关联） | typecheck 通过；clean build exit 0 |
+| `page.tsx`：每条大纲行新增「删除」按钮（已落库行 confirm「点击保存后生效；已建章节会解除大纲关联，正文保留」，草稿行直接移除；移除后 seq 重排、正在编辑则退出编辑态）；保存成功按命中项拼接「大纲已保存，已更新 N 章标题，已解除 M 章的大纲关联」并刷新章节列表；AI 生成后 `detachedChapters>0` 时也刷新并提示 | Playwright **8/8**：删除→保存提示「已解除 1 章的大纲关联」、章节仍在且标题保留、刷新后持久化、390 切「大纲」tab 复测且 overflow=0 |
+| API 实测（临时书 106/107，验证后删除）：3 大纲 + 2 章关联，只保留第 3 条 → `detachedChapters=2`、两章 outlineId 变 null、正文/标题不变；书 B 章节 outlineId 不受影响 | curl 输出与断言见执行记录；临时书已删除，books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- 子代理在本轮**如实验收**：最后一次修 TS2559 后额度用尽，未声称「门禁通过」，回复明确「修复后未重跑 typecheck/build」并附 F39 门禁核对；owner 复核 diff 后自行跑门禁，178/178 + typecheck + clean build 全绿——这是 F39 想要的行为。
+- 子代理一度用 `doomed` 直接在事务内构造 SQL；核对后确认 book_id 条件与占位符正确，跨书用例通过，未出现 AN 那种「请求体丢字段」类问题。
+- 删除按钮是本地移除 + 保存落库（非即时删除），与现有「整体覆盖」保存语义一致；未删除的草稿行退出编辑时仍会自动消失（既有逻辑不变）。
+- `detachedChapters` 口径是「行数」而非「章节去重」，一章节只挂一个大纲，两者等价；若未来允许多大纲关联需重新定义（P3）。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
