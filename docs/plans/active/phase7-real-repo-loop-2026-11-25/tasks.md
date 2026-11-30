@@ -466,3 +466,13 @@
 - [x] curl 临时书（106/107）：删除 2 条 → detachedChapters=2、章节正文/标题保留且 outlineId=null；书 B 不受影响；临时书已删除
 - [x] Playwright 8/8（1440 删除→保存提示/章节保留/刷新持久化；390 tab 复测、overflow=0）
 - [x] 3210 已用新构建重启；文档回填 spec §6.46；未提交（等待 owner 指令）
+
+## T58 全书查找替换扩展（批次 AQ）
+- [x] `find-replace.js` 预览扩展章节标题/大纲 title+summary/设定 title+content+aliases，新增 grandTotal；旧字段语义不变
+- [x] `replaceBookText` 同事务新增三类 UPDATE（book_id 条件、changes≠1 回滚），正文命中章节才写快照；别名替换去重并剔除与新标题相同项
+- [x] message 兼容：无新区块命中时保持旧文案，否则追加四类统计
+- [x] `find-replace/page.tsx` 摘要/三分区/确认文案/按钮按 grandTotal 展示
+- [x] 新增 `tests/find-replace-scope.test.mjs` 6 条；`pnpm test` 184/184、typecheck 通过、clean build exit 0
+- [x] curl 临时书 111：预览 8（2/1/2/3）、替换四类更新、revisions=1、复查归零；已删除
+- [x] Playwright 9/9（摘要/分区/390 overflow=0/确认替换/旧词归零）；临时书 112/113 已删除
+- [x] 3210 已用新构建重启；文档回填 spec §6.47；未提交（等待 owner 指令）

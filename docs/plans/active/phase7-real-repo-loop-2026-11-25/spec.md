@@ -834,6 +834,25 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 删除按钮是本地移除 + 保存落库（非即时删除），与现有「整体覆盖」保存语义一致；未删除的草稿行退出编辑时仍会自动消失（既有逻辑不变）。
 - `detachedChapters` 口径是「行数」而非「章节去重」，一章节只挂一个大纲，两者等价；若未来允许多大纲关联需重新定义（P3）。
 
+### 6.47 第四十一轮：全书查找替换扩展到标题/大纲/设定（批次 AQ）
+
+背景：全书查找替换此前只改章节正文。作者把「剑光」统一改成「刀芒」后，章节标题、大纲、设定集（含别名）仍是旧名，需要逐条手改；这与「全书」的语义不符。
+
+| 内容 | 验证 |
+|------|------|
+| `find-replace.js`：预览新增 `chapterTitleMatches/chapterTitles`、`outlineMatches/outlines`（title+summary）、`bibleMatches/bible`（title+content+逐个 alias，parseAliases 解析）、`grandTotal`；既有 `totalMatches/chapterCount/chapters` 仍只表示正文。替换在同一事务内新增 3 条 UPDATE（chapters.title、outlines.title+summary、bible.title+content+aliases），均带 `AND book_id = ?`，changes≠1 即回滚；标题/大纲/设定不写快照，正文命中章节仍写 `chapter_revisions`；别名替换后 trim→去空→去重→剔除与新标题相同项→`aliasesToColumn` 落库 | 新增 `tests/find-replace-scope.test.mjs` 6 条；`pnpm test` **184/184** |
+| 消息兼容：三个新区块都为 0 时 message 与旧行为完全一致（`共替换 N 处，涉及 M 章`），否则追加「；另替换章节标题 A 处、大纲 B 处、设定 C 处」 | 纯正文与全 0 两条回归用例通过 |
+| `find-replace/page.tsx`：摘要按 `grandTotal` 展示并分区标注；正文列表后渲染「章节标题 / 大纲 / 设定集」三个命中分区；确认文案与按钮显示四类合计 | typecheck 通过；clean build exit 0 |
+| API 实测（临时书 111，验证后删除）：预览正文 2 / 标题 1 / 大纲 2 / 设定 3，grandTotal=8；替换后 message 带四类统计，章节标题/正文/大纲/设定全部更新，正文命中章节 revisions=1，再次预览 grandTotal=0 | curl 输出见执行记录 |
+| UI 实测（Playwright 9/9）：摘要「共命中 8 处 正文 2 处（1 章） 章节标题 1 处 大纲 2 处 设定 3 处」、三个分区渲染、390 overflow=0、确认替换后结果文案含四类统计、旧词预览归零 | 临时书 112/113 已删除，books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- 子代理本轮仍未跑 build、测试输出被截断，但如实标注「未运行门禁 / 未取到汇总行」，没有用旧输出冒充；owner 复核 diff 后补跑 test（184/184）、typecheck、clean build 全绿。
+- 标题替换只改 `chapters.title`，不刷新 `updated_at`，与批 AN 的联动口径一致；标题命中章节正文无变化时不写历史快照。
+- 设定集即使只有正文命中，也会把 aliases 归一为 JSON 数组字符串；若历史库是逗号分隔串，会在第一次命中时被规范化（P3：可在迁移期统一处理）。
+- 页面同时出现「正文命中章节的标题」与「章节标题命中分区」，属性不同（前者是章节容器标题，后者是标题字段命中），并非重复数据。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
