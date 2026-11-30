@@ -496,3 +496,13 @@
 - [x] API 实测：默认 md 无附录；md/txt/docx 附录内容与统计末段正确，python-docx 读取一致；临时书已删除
 - [x] Playwright 8/8（默认/勾选/取消/390）；3210 已重启
 - [x] 文档回填 spec §6.49；未提交（等待 owner 指令）
+
+## T61 设定改名同步设定集（批次 AT）
+- [x] `collectRenameChanges` 增加 bible/selfId：标题/内容/别名逐条替换，别名去重并剔除等于最终标题项；self 条目标题不二次替换；occurrences 三部分合计
+- [x] `bible/[id]/route.ts` 事务内更新 bible 行、changes≠1 回滚；replaced 增加 bible/bibleOccurrences/chapterIds；NO_REPLACEMENT 补齐
+- [x] UI 勾选文案更新
+- [x] 返工：改名后刷新章节与大纲；当前章在 chapterIds 时清自动保存 timer 并显式回写编辑器（防旧正文覆盖）
+- [x] 新增 `tests/bible-rename-scope.test.mjs` 4 条；`pnpm test` 201/201、typecheck 通过、clean build exit 0
+- [x] curl 临时书：replaced occurrences=10，两条设定/章节/大纲全量替换，跨书隔离；已删除
+- [x] Playwright 9/9（编辑器回写、三处列表新名、提示、390）；3210 已重启
+- [x] 文档回填 spec §6.50；未提交（等待 owner 指令）

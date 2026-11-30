@@ -890,6 +890,26 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 附录文本未做 Markdown 活性字符转义；条目以 `- ` / `[分类]` 开头，正文行内出现 `#` 等不会改变结构，属可接受边界（P3）。
 - 导出链接原来是无状态 `<a>`，现在 href 依赖两个复选框 state；未做的部分：导出命令面板（Cmd+K）未加附录选项（P3）。
 
+### 6.50 第四十四轮：设定改名同步设定集自身范围（批次 AT）
+
+背景：设定改名勾选「同时替换全书」只同步章节正文/标题与大纲，改名后其它设定条目的别名、内容仍指向旧名，被改名条目的自身别名也不会清理。
+
+| 内容 | 验证 |
+|------|------|
+| `bible.collectRenameChanges`：输入增加 `bible` 与可选 `selfId`；plan 新增 `bible`/`bibleCount`/`bibleOccurrences`，`occurrences` 改为三部分合计（不含 bible 输入时结果不变）。逐条处理 title/content/aliases：`selfId` 条目标题原样用 `to`（防二次替换）、content 与 aliases 仍替换；别名 trim→去空→去重→剔除等于最终标题的项；id 非数字跳过；from 空/from===to 短路为空 | 新增 `tests/bible-rename-scope.test.mjs` 4 条；`pnpm test` **201/201** |
+| `bible/[id]/route.ts`：事务内新增 `UPDATE bible SET title/content/aliases WHERE id AND book_id`，changes≠1 抛错回滚；replaced 增加 `bible`/`bibleOccurrences`/`chapterIds`；NO_REPLACEMENT 补齐（显式类型，避免 `never[]`） | typecheck 通过；clean build exit 0 |
+| UI：勾选文案改为「同时替换全书正文、大纲与设定集中的旧名字（含别名）」 | — |
+| **返工（UI 实测发现）**：改名成功后只刷新了设定集，章节/大纲列表仍是旧名；且当前选中章节的编辑器仍持有旧正文，1.5s 自动保存会把旧内容写回，覆盖服务端改名结果（数据丢失级） | 修复：`occurrences>0` 时同时 `refreshChapters()` + `refreshOutlines()`；`chapterIds` 含当前章时清除自动保存 timer，显式回写 `savedChapterRef`/`editTitle`/`editContent`，状态置「已保存」，isDirty 归 false |
+| 实测（临时书，验证后删除）：改名 李明→李明轩，replaced `{chapters:1, outlines:1, bible:2, occurrences:10, chapterIds:[…]}`；两条设定的标题/内容/别名全部替换（李明远→李明轩远；别名 李明→李明轩），章节标题+正文、大纲标题+摘要同步，另一本书完全不受影响 | curl 输出见执行记录 |
+| Playwright **9/9**：选中章节载入旧正文 → 改名 → 提示「已保存，替换 5 处」→ 设定/章节/大纲均显示新名、编辑器正文回写为「王五五来了。」、状态栏「已保存」、390 overflow=0 | 临时书已删，books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- 这是本阶段第一次出现「后端正确、前端不刷新」的**数据一致性缺陷**：如果只做 API 冒烟会全部通过，必须用浏览器验证才能发现；且残留正文会被自动保存回写，属于数据丢失级，已按 P1 处理（同批返工）。
+- 子代理首轮把 UI 范围理解成「只改文案」，没有主动推导「章节/大纲/编辑器都要刷新」；返工指令给出 `chapterIds` 与显式回写步骤后一次通过，说明对这类跨组件状态需要把验收路径写进需求。
+- `replaced.chapterIds` 只含正文/标题被替换的章节；若未来改名影响 chapter.summary，需要同步加入（P3）。
+- 设置面板的「同时替换」文案现已与行为一致；导出/搜索等只读路径不涉及。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
