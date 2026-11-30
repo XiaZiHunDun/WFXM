@@ -26,7 +26,13 @@ import { join } from "node:path"
 import { pickLLMForRole } from "@butler/adapters"
 import { makeAcceptanceApp, type AcceptanceApp } from "../tests/acceptance/harness.js"
 import { isSubagentEnabled } from "../apps/api/src/subagent-config.js"
-import { runSubagentWorker, type SubagentWorkerEvent, type SubagentWorkerHandle } from "../apps/api/src/subagent-worker.js"
+import { createButlerMemoryFromEnv } from "../apps/api/src/butler-memory-bootstrap.js"
+import type { RoutesOptions } from "../apps/api/src/routes.js"
+import {
+  runSubagentWorker,
+  type SubagentWorkerEvent,
+  type SubagentWorkerHandle,
+} from "../apps/api/src/subagent-worker.js"
 
 const HOST = "127.0.0.1"
 const DEFAULT_PORT = 4520
@@ -185,9 +191,29 @@ function stopSubagentWorker(): void {
   workerStatus.busy = 0
 }
 
+let memoryOption: RoutesOptions["memory"] | undefined
+let memoryLoaded = false
+
+/** Load agent-rag ports once; a rebuild should not open a second store. */
+async function loadMemoryOption(): Promise<RoutesOptions["memory"] | undefined> {
+  if (memoryLoaded) return memoryOption
+  memoryLoaded = true
+  const boot = await createButlerMemoryFromEnv(process.env)
+  if (boot !== null) {
+    memoryOption = { butler: boot.ports.butler, task: boot.ports.task }
+    console.log(
+      `[demo] agent-rag memory mode=${boot.mode} owner=${boot.ownerId} target=${boot.target}` +
+        (boot.projectId === undefined ? "" : ` project=${boot.projectId}`),
+    )
+  }
+  return memoryOption
+}
+
 async function buildApp(): Promise<AcceptanceApp> {
+  const memory = await loadMemoryOption()
+  const memoryArg = memory === undefined ? {} : { memory }
   if (!REAL_LLM) {
-    const next = await makeAcceptanceApp()
+    const next = await makeAcceptanceApp(memoryArg)
     next.setFixtures(DEMO_FIXTURES)
     return next
   }
@@ -197,7 +223,7 @@ async function buildApp(): Promise<AcceptanceApp> {
     process.env["BUTLER_V5_SUBAGENT_ENABLED"] = "1"
   }
   mkdirSync(WORKSPACE, { recursive: true })
-  const next = await makeAcceptanceApp({ noFixture: true, intake: REAL_INTAKE })
+  const next = await makeAcceptanceApp({ noFixture: true, intake: REAL_INTAKE, ...memoryArg })
   // Harness pins a temp workspace; real mode must write to the project dir.
   process.env["BUTLER_V5_WORKSPACE_ROOT"] = WORKSPACE
   process.env["BUTLER_V5_SANDBOX_WORKSPACE_ROOT"] = WORKSPACE
@@ -301,7 +327,8 @@ async function listMessages(): Promise<readonly TranscriptMessage[]> {
   for (const row of rows) {
     if (row.eventType !== "TurnOpened" && row.eventType !== "AssistantMessageProduced") continue
     const payload = row.payload as { content?: unknown; role?: unknown } | null
-    const content = payload !== null && typeof payload.content === "string" ? payload.content.trim() : ""
+    const content =
+      payload !== null && typeof payload.content === "string" ? payload.content.trim() : ""
     if (content === "") continue
     if (row.eventType === "TurnOpened" && payload?.role === "assistant") continue
     out.push({
@@ -316,7 +343,8 @@ async function listMessages(): Promise<readonly TranscriptMessage[]> {
   return out.slice(-MAX_TRANSCRIPT_MESSAGES)
 }
 
-async function decide(stepId: string, action: "approve" | "deny"): Promise<unknown> {  const res = await callApp("/v1/owner/approvals/" + encodeURIComponent(stepId) + "/" + action, {
+async function decide(stepId: string, action: "approve" | "deny"): Promise<unknown> {
+  const res = await callApp("/v1/owner/approvals/" + encodeURIComponent(stepId) + "/" + action, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: "{}",

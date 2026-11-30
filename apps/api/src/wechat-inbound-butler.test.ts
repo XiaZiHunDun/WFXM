@@ -10,7 +10,12 @@ import { createProjectKnowledgeStore, createRuntimeStore } from "@butler/persist
 import { createProjectKnowledgeRecord } from "@butler/domain/knowledge/project-knowledge.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "./wiring.js"
-import { runButlerLoop, resolveMaxDelegationsPerTurn, type ButlerLoopLogger } from "./wechat-inbound-butler.js"
+import {
+  runButlerLoop,
+  resolveMaxDelegationsPerTurn,
+  shouldReportSharedTask,
+  type ButlerLoopLogger,
+} from "./wechat-inbound-butler.js"
 
 /**
  * Build a mock adapter that returns a sequence of pre-canned
@@ -85,6 +90,44 @@ describe("runButlerLoop", () => {
     expect(result.reply).toContain("已收到")
     expect(result.finalDecision).toBe("Finish")
     expect(result.toolCalls).toBe(0)
+  })
+
+  it("recalls shared memory but skips task reporting for read-only turns", async () => {
+    const recallUserMemory = vi.fn(async () => [{ title: "项目约定", text: "先跑测试" }])
+    const recordSessionSummary = vi.fn(async () => undefined)
+    const recordTaskOutcome = vi.fn(async () => undefined)
+    const adapter = makeMockAdapter([
+      toolCallResponse([{ id: "call-1", name: "get_current_time", args: {} }]),
+      textResponse("已完成"),
+    ])
+
+    const result = await runButlerLoop({
+      wiring,
+      conversationId: "c-test-memory-8",
+      content: "做点事",
+      fromUserId: "u-1",
+      projectId: "p-1",
+      env: {},
+      logger: silentLogger,
+      adapter,
+      memory: {
+        butler: { recordSessionSummary, recallUserMemory },
+        task: { recordTaskOutcome },
+      },
+    })
+
+    expect(result.toolCalls).toBe(1)
+    expect(recallUserMemory).toHaveBeenCalledWith("做点事", 5, "u-1")
+    expect(recordTaskOutcome).not.toHaveBeenCalled()
+    expect(recordSessionSummary).not.toHaveBeenCalled()
+  })
+
+  it("reports only turns that wrote or delegated work to task memory", () => {
+    expect(shouldReportSharedTask(["edit_file@2: ok"])).toBe(true)
+    expect(shouldReportSharedTask(["run_command@3: exit 0"])).toBe(true)
+    expect(shouldReportSharedTask(["delegate_to_subagent@1: queued"])).toBe(true)
+    expect(shouldReportSharedTask(["recall_history@1: ok", "list_dir@2: 3 items"])).toBe(false)
+    expect(shouldReportSharedTask([])).toBe(false)
   })
 
   it("degrades to a usable reply (not throw) when executeInbound fails with a non-conflict error", async () => {

@@ -13,6 +13,8 @@ import type { Wiring } from "../wiring.js"
 import { isChannelApiEnabled, resolveChannelEngine } from "../channel-config.js"
 import { ChannelInboundError, handleChannelInbound } from "../channel-inbound.js"
 import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
+import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
+import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { runButlerLoop } from "../wechat-inbound-butler.js"
 import { isWechatIntakeEnabled, routeWechatIntake } from "../wechat-intake.js"
 import { resolveWechatInboundProjectId } from "../wechat-active-project.js"
@@ -26,6 +28,9 @@ export function registerInboundRoutes(
   app: Hono,
   wiring: Wiring,
   butler?: ButlerRuntimeProvider,
+  options: {
+    readonly memory?: { readonly butler?: ButlerMemoryPort; readonly task?: TaskMemoryPort }
+  } = {},
 ): void {
   app.post("/v1/wechat/inbound", async (c) => {
     // D63 T4 (audit #9 F-03): require BUTLER_V5_INBOUND_SHARED_SECRET in
@@ -151,6 +156,7 @@ export function registerInboundRoutes(
           turnId: value.turnId,
           runTrigger: value.runTrigger,
           ...(inboundBudget ? { budget: inboundBudget } : {}),
+          ...(options.memory === undefined ? {} : { memory: options.memory }),
           env,
           mcpBundle: wiring.mcp,
         })
@@ -164,6 +170,7 @@ export function registerInboundRoutes(
           turnId: value.turnId,
           runTrigger: value.runTrigger,
           ...(inboundBudget ? { budget: inboundBudget } : {}),
+          ...(options.memory === undefined ? {} : { memory: options.memory }),
         })
     // B 方向 推 2: prepend "since you were last here" digest when owner
     // returns after a long idle. Slash replies skip this — they are

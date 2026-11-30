@@ -14,17 +14,20 @@
  * VITEST env short-circuit), so no separate auth setup is required.
  */
 import { Hono } from "hono"
-import { createRoutes } from "./routes.js"
+import { createRoutes, type RoutesOptions } from "./routes.js"
 import { createOwnerRoutes } from "./owner-routes.js"
 import type { Wiring } from "./wiring.js"
 
 // ts-prune-ignore-next: 仅被 tests/acceptance 使用（tests 不参与 ts-prune 扫描）。
-export function buildHonoApp(wiring: Wiring): {
+export function buildHonoApp(
+  wiring: Wiring,
+  options: RoutesOptions = {},
+): {
   readonly request: (path: string, init: RequestInit) => Promise<Response>
   readonly fetch: (req: Request, env?: unknown) => Promise<Response>
 } {
   const app = new Hono()
-  createRoutes(app, wiring)
+  createRoutes(app, wiring, options)
   createOwnerRoutes(app, wiring)
   // Hono 的 `app.request` 签名为 `Response | Promise<Response>`，统一收敛为
   // `Promise<Response>` 以匹配 tests/acceptance harness 的 typed request 接口。

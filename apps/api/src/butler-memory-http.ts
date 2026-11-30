@@ -108,12 +108,15 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
   const userLimit = options.userLimit ?? 6
   const projectLimit = options.projectLimit ?? 5
   const clientName = options.clientName ?? "wfxm"
+  // WFXM 的内部 subject（微信 openid / demo 用户名）不是 agent-rag 的 owner。
+  // 共享模式下统一用配置的 owner，避免读到空 scope；本地模式保持原行为。
+  const sharedOwnerId = options.ownerId
 
   const butler: SharedButlerMemory = {
     async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
       try {
         await options.client.reportSession({
-          ownerId: event.userId,
+          ownerId: sharedOwnerId,
           sessionId: event.sessionId,
           summary: event.summary,
           ...(event.profile === undefined ? {} : { profile: profileOf(event.profile) }),
@@ -129,7 +132,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
     async rememberUserMemory(input): Promise<void> {
       try {
         await options.client.remember({
-          ownerId: input.userId,
+          ownerId: sharedOwnerId,
           scope: "user",
           kind: input.fact.kind ?? "note",
           title: input.fact.title,
@@ -145,9 +148,9 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
     async recallUserMemory(
       query: string,
       limit?: number,
-      userId?: string,
+      _userId?: string,
     ): Promise<readonly RecalledUserMemory[]> {
-      const owner = userId ?? options.ownerId
+      const owner = sharedOwnerId
       try {
         const userHits = await options.client.recall({
           ownerId: owner,

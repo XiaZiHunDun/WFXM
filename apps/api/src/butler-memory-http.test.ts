@@ -83,7 +83,7 @@ describe("HTTP memory bootstrap", () => {
     expect(boot?.projectId).toBe("prj_123")
 
     await boot?.ports.butler.recordSessionSummary({
-      userId: "user-1",
+      userId: "wx-openid-9",
       sessionId: "s1",
       summary: "用户偏好中文回复",
       profile: { preferences: ["中文回复"] },
@@ -101,10 +101,10 @@ describe("HTTP memory bootstrap", () => {
       occurredAt: "2026-11-30T11:00:00.000Z",
     })
     await boot?.ports.butler.rememberUserMemory?.({
-      userId: "user-1",
+      userId: "wx-openid-9",
       fact: { title: "语气", text: "直接给结论", kind: "preference" },
     })
-    const recalled = await boot?.ports.butler.recallUserMemory?.("部署", 4)
+    const recalled = await boot?.ports.butler.recallUserMemory?.("部署", 4, "wx-openid-9")
 
     expect(recalled?.map((hit) => hit.title)).toEqual(["用户偏好", "重复", "项目约定"])
 

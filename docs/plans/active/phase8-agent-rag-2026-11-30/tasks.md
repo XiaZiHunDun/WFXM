@@ -26,5 +26,14 @@
 
 ## T5 门禁
 - [x] `pnpm typecheck`
-- [x] `pnpm test` 全量：303 文件通过 / 1 skipped；2651 passed / 5 skipped
+- [x] `pnpm test` 全量：303 文件通过 / 1 skipped；2652 passed / 5 skipped
 - [x] 变更文件清单与未提交说明（见交付报告）
+
+## T6 真实开发轮次（LingWen AX/AY）
+- [x] AX：卷级统计（LingWen 230 tests、typecheck、clean build、1440/390 UI）
+- [x] AY：EPUB 卷嵌套目录（解包校验 nav 两级、未分卷置后、转义）
+- [x] 修复 intake 路径不接记忆：`runButlerLoop` 召回 + 任务上报，全链路透传
+- [x] 修复 owner 映射：HTTP 端口统一用 `BUTLER_V5_OWNER_ID`（单测锁定）
+- [x] Demo harness/`demo-server` 支持 memory 并打印启动信息
+- [x] 复验：project scope 可召回；4522 能复述 LingWen 交付约定
+- [ ] 残留：子代理 20 轮上限导致「完成但提示未完成」（既有问题，未改预算）

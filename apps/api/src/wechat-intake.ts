@@ -7,6 +7,8 @@ import type { RunTrigger } from "@butler/domain/runtime.js"
 import { buildWechatRunTrigger } from "@butler/domain/runtime.js"
 import type { ButlerLoopResult } from "./wechat-inbound-butler.js"
 import { runButlerLoop } from "./wechat-inbound-butler.js"
+import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
+import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import {
   devSessionAutoGrantEnabled,
   ensureDevSessionGrants,
@@ -214,6 +216,11 @@ export async function routeWechatIntake(args: {
   readonly budget?: Readonly<Record<string, unknown>>
   readonly env?: NodeJS.ProcessEnv
   readonly mcpBundle?: McpToolBundle
+  /** Phase 8: shared agent-rag ports, threaded into runButlerLoop. */
+  readonly memory?: {
+    readonly butler?: ButlerMemoryPort
+    readonly task?: TaskMemoryPort
+  }
 }): Promise<ButlerLoopResult> {
   const env = args.env ?? process.env
   const ruleIntent = classifyWechatIntent(args.content)
@@ -326,6 +333,7 @@ export async function routeWechatIntake(args: {
       allowedToolNames: loopOpts.allowedToolNames,
       ...(loopOpts.goal ? { goal: loopOpts.goal } : {}),
       ...(args.budget ? { budget: args.budget } : {}),
+      ...(args.memory === undefined ? {} : { memory: args.memory }),
       env,
     }),
   )

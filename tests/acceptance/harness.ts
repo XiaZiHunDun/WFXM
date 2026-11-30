@@ -36,6 +36,7 @@ import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp-bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance-app.js"
+import type { RoutesOptions } from "../../apps/api/src/routes.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */
 export interface FixtureEntry {
@@ -114,6 +115,11 @@ export async function makeAcceptanceApp(opts?: {
    * 用于覆盖 dev_task → 委派子代理 → 子代理审批链路。
    */
   readonly intake?: boolean
+  /**
+   * 可选：注入长期记忆端口（Phase 8 Demo 联调用）。不传则与生产默认一致：
+   * 记忆关闭，行为和既有验收剧本相同。
+   */
+  readonly memory?: RoutesOptions["memory"]
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
   const workspaceRoot = mkdtempSync(join(tmpdir(), "wb-accept-ws-"))
@@ -221,7 +227,7 @@ export async function makeAcceptanceApp(opts?: {
     },
   })
 
-  const server = buildHonoApp(wiring)
+  const server = buildHonoApp(wiring, opts?.memory === undefined ? {} : { memory: opts.memory })
   const request = server.request
   const fetch = server.fetch
   const setFixtures: AcceptanceApp["setFixtures"] = (fixtures) => {

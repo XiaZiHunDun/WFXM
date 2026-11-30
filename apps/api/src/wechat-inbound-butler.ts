@@ -23,6 +23,8 @@ import {
   type RunTrigger,
 } from "@butler/domain/runtime.js"
 import type { Wiring } from "./wiring.js"
+import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
+import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { findTool, llmToolsForButler, makeWeibutlerTools } from "./tools.js"
 import { makeToolExecutor, toolTimeoutMs } from "./tool-boundary.js"
 import { resolveOwnerSubject } from "./tool-boundary-helpers.js"
@@ -238,6 +240,15 @@ export async function runButlerLoop(args: {
   /** Override per-LLM-call timeout (ms). Default reads BUTLER_V5_LLM_TIMEOUT_MS
    *  from env. Used by eval scenario 16 to test the timeout path. */
   readonly llmTimeoutMs?: number
+  /**
+   * Phase 8: shared agent-rag ports. The intake path calls this loop directly
+   * (bypassing ButlerAssembly), so without these the primary WeChat entry
+   * never reads or writes long-term memory.
+   */
+  readonly memory?: {
+    readonly butler?: ButlerMemoryPort
+    readonly task?: TaskMemoryPort
+  }
 }): Promise<ButlerLoopResult> {
   const env = args.env ?? process.env
   const inline = await tryWechatInlineApproval({
@@ -436,6 +447,11 @@ async function runButlerLoopBody(args: {
   readonly maxDecodeRetries?: number
   /** Run budget（来自入口请求）。maxToolCalls 会注入对话循环。 */
   readonly budget?: Readonly<Record<string, unknown>>
+  /** Phase 8: shared agent-rag ports (threaded from runButlerLoop). */
+  readonly memory?: {
+    readonly butler?: ButlerMemoryPort
+    readonly task?: TaskMemoryPort
+  }
 }): Promise<ButlerLoopResult> {
   const env = args.env ?? process.env
   const logger = args.logger ?? defaultLogger
@@ -594,6 +610,22 @@ async function runButlerLoopBody(args: {
   if (projectKnowledgePrefix) {
     messages.push({ role: "system", content: projectKnowledgePrefix })
   }
+  // Phase 8: recall shared agent-rag memory (user + resolved project scope).
+  // Best-effort: a memory failure must not block the turn.
+  let sharedMemoryPrefix = ""
+  if (args.memory?.butler?.recallUserMemory) {
+    try {
+      const hits = await args.memory.butler.recallUserMemory(args.content, 5, memorySubject)
+      if (hits.length > 0) {
+        sharedMemoryPrefix = `\n\n已知长期记忆（用户与项目，仅供参考）：\n${hits
+          .map((hit) => `- ${hit.title}：${hit.text}`)
+          .join("\n")}`
+        messages.push({ role: "system", content: sharedMemoryPrefix.trim() })
+      }
+    } catch (error) {
+      logger.warn("[butler-loop] agent-rag recall failed", error)
+    }
+  }
   for (const m of historyMessages) {
     messages.push({
       role: m.role,
@@ -611,6 +643,9 @@ async function runButlerLoopBody(args: {
   }
   if (projectKnowledgePrefix) {
     initialTraces.push("project-knowledge: injected working-set prefix")
+  }
+  if (sharedMemoryPrefix) {
+    initialTraces.push("agent-rag: injected shared memory prefix")
   }
   if (historyMessages.length > 0) {
     if (useRelationalHistory) {
@@ -632,7 +667,7 @@ async function runButlerLoopBody(args: {
     initialTraces.push(`tool-budget: max=${maxToolCalls}`)
   }
 
-  return runConversationLoop({
+  const loopResult = await runConversationLoop({
     kernel,
     messages,
     llmTools,
@@ -856,6 +891,50 @@ async function runButlerLoopBody(args: {
       },
     },
   })
+  await recordSharedTaskMemory(args.memory, args, loopResult, logger)
+  return loopResult
+}
+
+/**
+ * Phase 8: report the finished turn to shared task memory.
+ *
+ * Only turns that actually did work are reported; pure Q&A would otherwise
+ * flood the shared store. Failures are logged and never fail the turn.
+ */
+/**
+ * Phase 8: only turns that changed something (or delegated work) are worth
+ * reporting to shared task memory. Read-only Q&A would otherwise pollute the
+ * project store with one record per question.
+ */
+export function shouldReportSharedTask(traces: readonly string[]): boolean {
+  return traces.some((trace) =>
+    /^(?:write_file|edit_file|run_command|delegate_to_subagent)@/.test(trace),
+  )
+}
+
+async function recordSharedTaskMemory(
+  memory: { readonly task?: TaskMemoryPort } | undefined,
+  args: { readonly conversationId: string; readonly content: string; readonly projectId: string },
+  loopResult: ButlerLoopResult,
+  logger: ButlerLoopLogger,
+): Promise<void> {
+  if (memory?.task === undefined || !shouldReportSharedTask(loopResult.traces)) return
+  const status =
+    loopResult.finalDecision === "Respond" || loopResult.finalDecision === "Finish"
+      ? "completed"
+      : "partial"
+  try {
+    await memory.task.recordTaskOutcome({
+      taskId: `${args.conversationId}:${Date.now()}`,
+      projectId: args.projectId,
+      goal: args.content.slice(0, 500),
+      summary: loopResult.reply.slice(0, 2000),
+      status,
+      occurredAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    logger.warn("[butler-loop] agent-rag task report failed", error)
+  }
 }
 
 // ============================================================================

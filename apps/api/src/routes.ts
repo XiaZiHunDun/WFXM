@@ -96,7 +96,12 @@ export function createRoutes(app: Hono, wiring: Wiring, options: RoutesOptions =
   const butler = createButlerRuntimeProvider(wiring, {
     ...(options.memory === undefined ? {} : { memory: options.memory }),
   })
-  registerInboundRoutes(app, wiring, butler)
+  registerInboundRoutes(
+    app,
+    wiring,
+    butler,
+    options.memory === undefined ? {} : { memory: options.memory },
+  )
   // New Butler Runtime entry point; legacy /v1/wechat/inbound stays primary
   // until butler-eval parity is reached.
   registerButlerRoutes(app, wiring, {

@@ -41,6 +41,8 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 
 优先级：`BUTLER_V5_MEMORY_URL` > `BUTLER_V5_MEMORY_PATH`；项目定位：`_PROJECT_PATH` > `_PROJECT_REMOTE` > `BUTLER_V5_WORKSPACE_ROOT` > `BUTLER_V5_DEMO_WORKSPACE`。
 
+共享模式是单 owner 模型：WFXM 内部的微信 openid / demo 用户名统一映射到 `BUTLER_V5_OWNER_ID`，不按每个微信用户拆 owner。
+
 ## 4. 验收
 
 | # | 项 | 判定 |
@@ -72,4 +74,29 @@ dsh-wfxm (MCP remote/HTTP) ───┘
 | 第二客户端召回 | 能看到 WFXM 写入的「门禁」，`stats.total=4` |
 
 单测：`butler-memory-http.test.ts` 5 条 + bootstrap/consistency 3 条 = 8 passed；typecheck 全包通过。
-全量回归：303 文件通过 / 1 skipped，**2651 passed / 5 skipped**（含新增 5 条 HTTP 用例）。
+全量回归：303 文件通过 / 1 skipped，**2652 passed / 5 skipped**（含新增 6 条用例）。
+
+## 7. 真实开发轮次验证（LingWen AX/AY，2026-11-30）
+
+用 4522 驱动两轮真实开发，同时观察 agent-rag 读写：
+
+| 轮次 | 内容 | LingWen 结果 | 记忆侧 |
+|------|------|--------------|--------|
+| AX | 章节目录卷级统计（N 章 · M 字，未分卷置后） | 226→230 tests、typecheck、clean build 通过；1440/390 UI 通过 | 旧 4522 未接 intake，未写入 |
+| AY | EPUB nav 按卷两级嵌套 | 230 tests、typecheck、clean build 通过；EPUB 解包验证嵌套与转义 | `/v1/tasks/report` 写入 project scope；`stats.total` 2→3 |
+
+### 7.1 暴露并修复的问题
+
+| # | 问题 | 根因 | 修复 |
+|---|------|------|------|
+| 1 | 主微信/ Demo intake 路径完全不读不写 agent-rag | `routeWechatIntake` 直接调 `runButlerLoop`，绕开 `ButlerAssembly`；`memory` 只传给了 `/v1/butler` | `runButlerLoop` 增加可选 `memory`，轮首召回用户+项目记忆并注入，轮末（有工具调用时）上报 `recordTaskOutcome`；`routes → inbound → intake → loop` 全链路透传 |
+| 2 | 召回始终为空（任务写入正常） | 召回用 WFXM 内部 subject（demo 的 `u-owner` / 微信 openid），而写入任务用 `BUTLER_V5_OWNER_ID`，两边 scope 不同 | HTTP 端口统一使用配置的 agent-rag owner；新增单测用不同内部 userId 断言请求体 owner 仍是配置值 |
+| 3 | Demo Console 无法验证记忆 | 验收 harness 不装配 memory | `buildHonoApp`/`makeAcceptanceApp` 增加可选 `memory`；`demo-server` 从 env 初始化并打印 mode/target/project |
+| 4 | 子代理完成却回「执行未完成（达到步数上限）」 | 子代理 20 轮上限在「写多文件 + 跑门禁」任务上耗尽；属既有预算问题，不是本阶段引入 | 记录为残留（本轮未改预算）：AX 实际 20+ 次迭代后产物完整、门禁全绿 |
+| 5 | 只读问答也写任务记忆 | 初版用 `toolCalls > 0` 判断，`recall_history` 也算 | 改为按 traces 过滤：只有 `write_file` / `edit_file` / `run_command` / `delegate_to_subagent` 才上报；纯问答不落项目记忆 |
+
+### 7.2 修复后复验
+
+- 直接按 project scope 召回：能命中 AY 任务记录与「LingWen 交付约定」。
+- 4522 问「根据长期记忆，LingWen 交付约定有哪些」：回答完整列出「不改 book1/book2、API 写 JSDoc、跑 test/typecheck/clean build、临时书用完删除」。
+- 4522 启动日志：`mode=http owner=user_xiazihundun target=http://127.0.0.1:8791 project=prj_…`；无 token 泄露、无记忆错误日志。
