@@ -53,6 +53,7 @@ v4 时期的 archive / comparisons / corpus / roadmaps / templates / pilot-repor
 | [`active/phase2-c3-weekly-digest/spec.md`](active/phase2-c3-weekly-digest/spec.md) | Phase 2 C3：每周周报 / 主动摘要（已交付） |
 | [`active/phase4-real-project-2026-11-23/spec.md`](active/phase4-real-project-2026-11-23/spec.md) | Phase 4：用 WFXM 真实开发 Ledger Lite 记账应用（已交付并验收） |
 | [`active/phase7-real-repo-loop-2026-11-25/README.md`](active/phase7-real-repo-loop-2026-11-25/README.md) | Phase 7：用 Web 对话驱动真实仓库 LingWen（已收尾；spec/tasks 冻结） |
+| [`active/phase8-agent-rag-2026-11-30/spec.md`](active/phase8-agent-rag-2026-11-30/spec.md) | Phase 8：接入 agent-rag 公共记忆仓库（HTTP 共享模式，进行中） |
 
 其余 `v5-*.md` 为各专题 handoff / proposal / 触发说明，按文件名查阅。
 

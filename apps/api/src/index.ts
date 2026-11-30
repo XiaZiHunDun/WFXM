@@ -104,7 +104,9 @@ const butlerMemory = await createButlerMemoryFromEnv(process.env)
 if (butlerMemory) {
   // eslint-disable-next-line no-console -- operator log when no logger injected
   console.error(
-    `[butler-v5] agent-rag memory enabled owner=${butlerMemory.ownerId} path=${butlerMemory.path}`,
+    `[butler-v5] agent-rag memory enabled mode=${butlerMemory.mode} owner=${butlerMemory.ownerId} ` +
+      `target=${butlerMemory.target}` +
+      (butlerMemory.projectId === undefined ? "" : ` project=${butlerMemory.projectId}`),
   )
 }
 createRoutes(

@@ -173,6 +173,12 @@
 | `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 dedup 阈值 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_LIMIT` | int | — | G2 dedup 候选上限 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_RECENT_MS` | int | — | G2 dedup 候选时间窗 | `dedup-config.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址（优先于 `_PATH`） | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_TOKEN` | string | — | HTTP 模式 token；回退 `AGENT_RAG_TOKEN` | `butler-memory-bootstrap.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_CLIENT` | string | `wfxm` | 写入记录的 `source.client` | `butler-memory-bootstrap.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_PROJECT_PATH` | string | — | 项目解析用工作区路径（如 `/home/ailearn/projects/LingWen`） | `butler-memory-bootstrap.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_PROJECT_REMOTE` | string | — | 无本地路径时用 git remote 解析项目 | `butler-memory-bootstrap.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_TIMEOUT_MS` | int | `15000` | HTTP 请求超时 | `butler-memory-http.ts` | 🟡 |
 
 ## §10 Sandbox / Workspace / Network
 
@@ -286,7 +292,7 @@
 | 收集 | `BUTLER_V5_TRACE_RETENTION_DAYS` | `30`（默认） | 每小时 prune 超出天数的旧事件 | — |
 | 分析 | `BUTLER_V5_WEEKLY_DIGEST_ENABLED` | `1` | 每周定时推送完成/待办/失败/审批四项数字 | 只有手动 `/周报` |
 | 分析 | `BUTLER_V5_WEEKLY_DIGEST_TO` | owner 会话 ID | 周报推送目标 | 无处可推，worker 跳过 |
-| 分析 | `BUTLER_V5_MEMORY_PATH` + `BUTLER_V5_OWNER_ID` | 路径 + owner | 会话摘要投影到 agent-rag 记忆并在后续轮次召回 | 摘要不生成，无长期人格记忆 |
+| 分析 | `BUTLER_V5_MEMORY_URL`（或 `_PATH`）+ `BUTLER_V5_OWNER_ID` | URL/路径 + owner | 会话摘要与任务结果写入 agent-rag，并在后续轮次召回用户+项目记忆；`_URL` 与 dsh-wfxm 共享同一服务 | 无长期记忆；仅本地 JSON 时跨助手不可见 |
 | 反馈 | `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | `0.82`（默认） | `/记住` 写入前做近似去重 | 默认值仍在，仅当显式设 `0` 关闭 |
 | 反馈 | `BUTLER_V5_AUTO_PROMOTE_ENABLED` | `1`（按需） | 候选记忆超过窗口自动转 confirmed | 候选长期停留在待审队列 |
 | 反馈 | `BUTLER_V5_CANDIDATE_EXPIRES_ENABLED` | `1`（按需） | 过期未确认的候选自动置为 expired | 队列无限增长 |

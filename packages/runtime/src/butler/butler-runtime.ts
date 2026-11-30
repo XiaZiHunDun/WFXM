@@ -1027,7 +1027,7 @@ export class ButlerRuntime {
     const block =
       hits.length === 0
         ? ""
-        : `\n\n已知用户信息（来自长期记忆，仅供参考）：\n${hits
+        : `\n\n已知长期记忆（用户与项目，仅供参考）：\n${hits
             .map((hit) => `- ${hit.title}：${hit.text}`)
             .join("\n")}`
     this.writeRecallCache(cacheKey, block)

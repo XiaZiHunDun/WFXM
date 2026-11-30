@@ -1,0 +1,75 @@
+# Phase 8 — 接入 agent-rag 作为公共记忆仓库（Spec）
+
+> 目标：把 WFXM 的长期记忆从「进程内 JSON」升级为「共享 agent-rag 服务」，与 dsh-wfxm 读写同一份用户/项目记忆。
+> 约束：agent-rag 与 dsh-wfxm 正在并行开发；本阶段只在 WFXM 侧新增 HTTP 适配，不修改 agent-rag 的存储/协议，避免冲突。
+
+## 1. 现状
+
+- WFXM 已有 embedded 模式：`BUTLER_V5_MEMORY_PATH` + `BUTLER_V5_OWNER_ID`，用 `@agent-rag/adapters` 把会话摘要投影到本地 JSON 文件。
+- 该文件只属于当前进程/工作区，和 dsh-wfxm 的 `agent-rag.service`（`serve` + `mcp --remote`）互不可见。
+- agent-rag 已提供 HTTP 客户端（`@agent-rag/client` 的 `AgentRagHttpClient`）与 `/v1/context`、`/v1/recall`、`/v1/remember`、`/v1/tasks/report`、`/v1/sessions/report`、`/v1/projects/resolve`。
+
+## 2. 方案
+
+```
+WFXM (butler runtime) ──HTTP──┐
+                              ├── agent-rag serve :8787 ── data dir
+dsh-wfxm (MCP remote/HTTP) ───┘
+```
+
+- 新增 `apps/api/src/butler-memory-http.ts`：用 `AgentRagHttpClient` 实现 WFXM 的两个端口。
+  - `ButlerMemoryPort`：会话摘要 → `/v1/sessions/report`；`recallUserMemory` → 用户 scope +（已解析项目时）项目 scope 合并；`rememberUserMemory` → `/v1/remember`。
+  - `TaskMemoryPort`：任务结束 → `/v1/tasks/report`，携带 `projectId` 或 `project` 定位符。
+- `createButlerMemoryFromEnv` 增加选择逻辑：
+  - `BUTLER_V5_MEMORY_URL` 存在且 owner 有效 → HTTP 模式（优先）。
+  - 否则保留原 `BUTLER_V5_MEMORY_PATH` 本地模式。
+  - 两者都无 → 关闭记忆（现有行为）。
+- 启动时 `resolveProject` 解析项目（`localPath` 优先），失败不阻塞启动：仍可召回用户记忆，任务上报继续携带定位符由服务端解析。
+- 记忆上下文提示语从「已知用户信息」改为「已知长期记忆（用户与项目）」，避免把项目约定误标成用户画像。
+
+## 3. 配置
+
+| 变量 | 必填 | 说明 |
+|------|------|------|
+| `BUTLER_V5_MEMORY_URL` | HTTP 模式必填 | 例 `http://127.0.0.1:8787` |
+| `BUTLER_V5_OWNER_ID` | 是 | 两侧共用同一 owner，才能共享记忆 |
+| `BUTLER_V5_MEMORY_TOKEN` | 否 | 服务端开启 token 时必填；回退 `AGENT_RAG_TOKEN` |
+| `BUTLER_V5_MEMORY_CLIENT` | 否 | 写入来源标识，默认 `wfxm` |
+| `BUTLER_V5_MEMORY_PROJECT_PATH` | 建议 | 工作区绝对路径，用于项目解析（如 `/home/ailearn/projects/LingWen`） |
+| `BUTLER_V5_MEMORY_PROJECT_REMOTE` | 否 | 无本地路径时用 git remote 解析 |
+| `BUTLER_V5_MEMORY_TIMEOUT_MS` | 否 | 请求超时，默认 15000 |
+
+优先级：`BUTLER_V5_MEMORY_URL` > `BUTLER_V5_MEMORY_PATH`；项目定位：`_PROJECT_PATH` > `_PROJECT_REMOTE` > `BUTLER_V5_WORKSPACE_ROOT` > `BUTLER_V5_DEMO_WORKSPACE`。
+
+## 4. 验收
+
+| # | 项 | 判定 |
+|---|----|------|
+| A1 | HTTP 端口映射正确 | 单测断言 session/task/recall/remember 的请求体与 owner/project 字段 |
+| A2 | 真实服务可读写 | 本地起 `agent-rag serve`（独立端口 + `/tmp` 数据目录），WFXM 端口写入后另一客户端可召回 |
+| A3 | 项目解析失败可降级 | 服务不可达/项目非法时返回 null 或跳过项目召回，进程不崩、日志可诊断 |
+| A4 | 不泄密 | 日志不回显 token；请求头只在客户端内部使用 |
+| A5 | 回归 | typecheck + 全量测试通过；本地 embedded 模式测试保持绿 |
+
+## 5. 边界与风险
+
+- 不迁移历史本地 JSON：需要时用 agent-rag `import` 或后续补一次导入脚本。
+- 生产 `agent-rag.service` 的 token/owner 属于 root 配置，本阶段只在开发端口联调；上线需 owner 更新服务环境变量。
+- dsh-wfxm 正在改 agent-rag：本阶段不新增/修改其 API；若接口漂移，以 `pnpm typecheck` 与联调脚本暴露。
+- 微信网关可能同时处理多个工作区；`BUTLER_V5_MEMORY_PROJECT_PATH` 是单工作区配置，多项目路由留待后续按任务 workspace 动态解析。
+
+## 6. 实测（2026-11-30）
+
+本地 `agent-rag serve`（8790，`/tmp/agent-rag-p8`，token）联调：
+
+| 步骤 | 结果 |
+|------|------|
+| WFXM bootstrap | `mode=http`，项目解析 `prj_d1e1655f0d775110`（LingWen git remote） |
+| WFXM 写用户记忆 | 会话摘要 + 事实「提交前跑 pnpm typecheck」 |
+| WFXM 写任务结果 | `/v1/tasks/report` 落项目 scope，含 changedFiles/tests |
+| 第二客户端（模拟 dsh-wfxm）写项目约定 | 「LingWen 使用 pnpm，提交前跑 typecheck」 |
+| WFXM 召回 | `["门禁","用户画像","LingWen 门禁","任务：接入共享记忆"]`，用户+项目均命中 |
+| 第二客户端召回 | 能看到 WFXM 写入的「门禁」，`stats.total=4` |
+
+单测：`butler-memory-http.test.ts` 5 条 + bootstrap/consistency 3 条 = 8 passed；typecheck 全包通过。
+全量回归：303 文件通过 / 1 skipped，**2651 passed / 5 skipped**（含新增 5 条 HTTP 用例）。
