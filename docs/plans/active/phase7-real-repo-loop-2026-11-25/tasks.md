@@ -545,3 +545,11 @@
 - [x] prompt 规则 4 与 tool-first 提示的 `list_files` 改为 `list_dir` / `read_file`
 - [x] 更新 prompt 单测断言；受影响 3 个测试文件 71 passed；typecheck 通过
 - [x] 4522 已重启；文档回填 spec §6.55；未提交（等待 owner 指令）
+
+## T67 阶段收尾（2026-11-30）
+- [x] 新增本目录 `README.md`：A1–A5 验收、M1–M5、45 项缺陷主题、清理记录、遗留移交
+- [x] 删除死代码：`findRecentlyCompletedDuplicate`、`enrichSubagentDevReply`
+- [x] 删除生成物 `tests/acceptance/scenarios/_analyze.md` 并写入 `.gitignore`
+- [x] spec §6.56 + §7 收尾口径；PROGRESS / plans 索引 / HANDOFF 同步
+- [x] 门禁：受影响 65 passed；typecheck exit 0；全量 2646 passed / 5 skipped
+- [x] `spec.md` / `tasks.md` 冻结为历史记录；后续问题进入新阶段计划

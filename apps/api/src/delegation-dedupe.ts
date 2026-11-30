@@ -15,8 +15,9 @@
  *   - Pure helpers (`normalizeTaskText` / `taskSimilarity` /
  *     `findCompletedDuplicateInAudit` / `findInFlightDuplicateInAudit`) are
  *     unit-testable without touching the filesystem.
- *   - `findRecentlyCompletedDuplicate` / `findRecentDuplicate` read only a
- *     bounded tail of the JSONL audit log (it can be tens of MB).
+ *   - `findRecentDuplicate` reads only a bounded tail of the JSONL audit log
+ *     (it can be tens of MB) and checks in-flight delegations before
+ *     completed ones.
  *   - F35 (batch W): a delegation without a completion row is "in flight";
  *     a near-identical second delegation is blocked too, so one turn cannot
  *     run the same task twice concurrently.
@@ -243,25 +244,6 @@ export function findRecentDuplicate(args: {
   const completed = findCompletedDuplicateInAudit(extra)
   if (completed !== undefined) return { kind: "completed", duplicate: completed }
   return undefined
-}
-
-/** Production entry: reads a bounded audit tail, then applies the pure check. */
-export function findRecentlyCompletedDuplicate(args: {
-  readonly task: string
-  readonly parentConversationId: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly nowMs?: number
-}): CompletedDuplicate | undefined {
-  const env = args.env ?? process.env
-  if (!isDelegationDedupeEnabled(env)) return undefined
-  const entries = readRecentSubagentAuditTail(200, env)
-  return findCompletedDuplicateInAudit({
-    task: args.task,
-    parentConversationId: args.parentConversationId,
-    entries,
-    env,
-    ...(args.nowMs === undefined ? {} : { nowMs: args.nowMs }),
-  })
 }
 
 /** Owner-facing rejection text. */

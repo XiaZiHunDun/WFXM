@@ -1012,8 +1012,19 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - 日志里的 `decodeDecision failed ... invalid JSON` 在模型最终用纯文本收尾时是预期兜底，不应单独当故障；真正的信号是回复里的「工具调用额度已用尽」。
 - 40 次工具调用仍是硬上限；若后续出现 8 文件级任务，应优先拆需求而不是继续抬预算。
 
-## 7. 边界
+### 6.56 阶段收尾（2026-11-30）
 
-- 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。
-- 不提交、不推送：等待 owner 明确指令。
-- 生产 `WFXM/.env`、butler-v5 既有配置不改；LingWen 的 key 仅存 `.env.local`（已忽略）。
+| 项 | 处理 |
+|----|------|
+| 死代码 | 删除 `findRecentlyCompletedDuplicate`（F35 后由 `findRecentDuplicate` 统一入口取代，无调用方）与 `enrichSubagentDevReply`（生产均走 `enrichSubagentDevReplyWithVerify`） |
+| 生成物 | 删除 `tests/acceptance/scenarios/_analyze.md` 并加入 `.gitignore`；本文件是验收运行生成的分析产物，每次全量跑会本地重建，不应入库 |
+| 文档 | 新增本目录 `README.md` 收尾报告（验收、里程碑、45 项缺陷主题、清理、遗留）；`docs/PROGRESS.md` 增加 Phase 7 台账；`docs/plans/README.md` 与 `docs/HANDOFF.md` 同步 |
+| 回归 | 删除后受影响 3 个测试文件 65 passed；`pnpm typecheck` exit 0；全仓 `pnpm test` 见收尾报告 §4（2646 passed / 5 skipped） |
+| 关闭 | 本文件与 `tasks.md` 冻结为历史记录，后续 WFXM 问题进入新阶段计划，不再追加 F 编号轮次 |
+
+## 7. 边界（收尾口径）
+
+- 阶段已关闭，验收与遗留见 [README.md](README.md)。
+- WFXM 仍不实现多用户/鉴权/云同步/计费；Demo 控制台只服务本机开发。
+- 不自动 commit / push；只在 owner 明确指令时提交。生产 `WFXM/.env` 与既有网关配置不改；LingWen 的 key 只存本机 `.env.local`（已忽略）。
+- LingWen 的产品待完善项（鉴权、备份、卷实体化、AI 上下文工程、人物关系/时间线/世界观视图等）记录在其仓库 `docs/STATUS.md`，不属于本阶段范围。

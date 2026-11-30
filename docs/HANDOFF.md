@@ -1,46 +1,43 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-11-24** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-11-30** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）。
 
 ## 0. 一句话现状
 
-Phase 1–4 均已完成。Phase 4 已用 WFXM 真实开发出 Ledger Lite 记账应用，并额外验证了
-**开放任务、多项目、真实微信入口、沙箱 Git 身份**。线上微信网关已加载最新代码并重启。
+Phase 1–6 已完成。Phase 7（用 WFXM Web 对话驱动真实仓库 LingWen）已于 2026-11-30 收尾：
+修复 45 项闭环缺陷，LingWen 已成为可日常写作的产品（分支 `WFXM`，现状见其仓库 `docs/STATUS.md`）。
 
 ## 1. 新对话先读顺序
 
 1. 本文；
-2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 2 / 3 / 4 小节；
-3. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
+2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 7 小节；
+3. [`plans/active/phase7-real-repo-loop-2026-11-25/README.md`](plans/active/phase7-real-repo-loop-2026-11-25/README.md)（收尾报告与遗留）；
+4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
-## 2. 当前运行态（2026-11-24 10:29 起）
+## 2. 当前运行态（本机开发，2026-11-30 核对）
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 微信网关 | 运行中，user systemd 服务 | `systemctl --user status butler-v5-gateway.service` |
-| 网关 API | 端口 3000 | `curl -s http://127.0.0.1:3000/healthz` → `{"status":"ok","wiring":"v5"}` |
-| iLink | 端口 3001 | `curl -s http://127.0.0.1:3001/health` |
-| Demo 控制台 | 运行中，真实 LLM 模式，端口 4521，工作区 `projects/water-cli` | `curl -s http://127.0.0.1:4521/health` |
-| Ledger Lite | 独立本地仓库，无 remote | `git -C projects/ledger-lite log --oneline -3` |
-| wakeup-cli | 文件保留，无独立 Git 仓库 | `find projects/wakeup-cli -type f` |
-
-主仓库已忽略 `projects/ledger-lite/` 与 `projects/wakeup-cli/`。
+| WFXM Demo 控制台 | 运行中，端口 4522，工作区 `/home/ailearn/projects/LingWen` | `curl -s http://127.0.0.1:4522/demo/api/status` |
+| LingWen 生产预览 | 运行中，端口 3210（`next start`） | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3210/` |
+| LingWen 仓库 | `/home/ailearn/projects/LingWen`，分支 `WFXM` | `git -C /home/ailearn/projects/LingWen log --oneline -3` |
+| 微信网关 | 本阶段未操作；`systemctl --user` 显示 `activating`，使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
 
 ## 3. 关键提交（主仓库）
 
 | 提交 | 内容 |
 |------|------|
-| `47519e2d` | 沙箱注入宿主 Git 身份，修复 `Author identity unknown` |
-| `e7217a57` | Phase 4 文档：多项目 / 模糊需求 / 真实微信入口 |
-| `32b090ed` | 补充真实微信回复与网关重启结果 |
-| `69671a63` | Demo 真实 LLM 工作区模式 + Phase 4 spec |
-| `623cde86` | C3 每周周报（手动 `/周报` + 定时推送） |
-| `8453db83` | C1 提醒 + C2 审批预览 |
+| `72bcb2b8` | F45：子代理预算拆分（20 轮 / 40 次工具调用）+ `list_dir` 提示纠偏 |
+| `0ecae5ec` | F40/F41：门禁补跑 + 前端检查清单 |
+| `4574605a` | F39：子代理门禁核对（提示 + 运行期兜底） |
+| `90959072` | F37：完成回复附落盘证据 |
+| `f69eac88` | F35：拦截执行中重复派发 |
+| `b755c083` | Phase 7 启动：修复真实仓库闭环 P0 缺陷 |
 
-Ledger Lite 仓库（`projects/ledger-lite`）：`eface05`（奶茶账本），无 remote，未推送。
+LingWen 仓库（`WFXM`）：`b99b0440`（STATUS 文档补充）、`485fe703`（产品现状）、`9a7784a4`（EPUB + 卷/分册）。
 
 ## 4. 能力开关（默认全部关闭）
 

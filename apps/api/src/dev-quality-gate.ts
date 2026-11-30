@@ -566,16 +566,3 @@ export async function enrichSubagentDevReplyWithVerify(args: {
     verify,
   }
 }
-
-export async function enrichSubagentDevReply(args: {
-  readonly projectId: string
-  readonly fromUserId: string
-  readonly capabilities: readonly string[]
-  readonly ok: boolean
-  readonly baseReply: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly runtimeStore?: RuntimeStore
-}): Promise<string> {
-  const enriched = await enrichSubagentDevReplyWithVerify(args)
-  return enriched.reply
-}

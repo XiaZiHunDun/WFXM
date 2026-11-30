@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-11-25
+> **最近更新**：2026-11-30
 
 ---
 
@@ -17,6 +17,7 @@
 | Phase 4 | 验证实际开发能力：用 WFXM 开发实际可用项目 | ✅ 完成（Ledger Lite 记账应用） | 2026-11-23 |
 | Phase 5 | 日志与轨迹信息收集体系 | ✅ P0 完成 / 🟡 P1 部分（微信 `/诊断` `/日志`、`trace:export`） | 2026-11-25 |
 | Phase 6 | 闭环飞轮体系检查与验证 | ✅ P0 + P1 完成（断裂点修复 + 告警/聚类/基线保鲜/纠错/复盘） | 2026-11-25 |
+| Phase 7 | 用 WFXM Web 对话驱动真实仓库（LingWen）开发 | ✅ 完成（45 项闭环缺陷修复 + LingWen 产品化） | 2026-11-30 |
 
 ---
 
@@ -476,6 +477,52 @@ approval-resume / subagent-worker / routes）。
 
 **遗留**：`systemd` 单元内明文 API Key 建议迁入 `EnvironmentFile`；告警静默状态为进程内存
 （重启后同一异常会再推一次，属简化取舍）。
+
+---
+
+## Phase 7 — 用 WFXM Web 对话驱动真实仓库开发（✅ 2026-11-30）
+
+### 目标与验收口径
+
+在真实仓库 `XiaZiHunDun/LingWen`（Next.js + better-sqlite3）上，由 WFXM 的 Web 对话完成设计、编码、构建与浏览器验证；owner 只做启动、只读核查、门禁、curl 与 Playwright。验收 A1–A5 见 [`plans/active/phase7-real-repo-loop-2026-11-25/README.md`](plans/active/phase7-real-repo-loop-2026-11-25/README.md)。
+
+### 结果
+
+| 项 | 结果 |
+|----|------|
+| WFXM 闭环缺陷 | 45 项（F1–F45），覆盖委派/子代理、工具与编辑、可观测与 Demo、产品交互 |
+| LingWen 里程碑 | M1–M5 全部达成，并由批次 A–AW 推进到可日常写作的产品 |
+| WFXM 回归 | 302 文件通过 / 1 skipped；2646 passed / 5 skipped；typecheck 全包通过 |
+| 验收场景 | 58/58（生成物 `_analyze.md` 不入库） |
+| LingWen 回归 | 218/218；typecheck、clean build、真实 LLM 烟测、Playwright 均通过 |
+
+### 本阶段闭环的代表问题
+
+| 问题 | 结果 |
+|------|------|
+| 模型把决策标签当工具、未知工具反复空转 | 未知工具错误附可用工具名 + 近似名提示，决策标签给出正确工具指引 |
+| 子代理写一个文件就收工 / 任务被截断到 200 字 | 重写子代理 prompt；outbox 任务全文透传；完成前要求工具核对 |
+| 子代理预算固定 5 轮、20 次工具调用中途耗尽 | 主循环轮次可配；子代理拆为 20 轮 / 40 次工具调用 |
+| 审批后不续跑、命令超时杀不掉孤儿构建 | 写类审批保留 exec 工具续跑；长任务 120s；进程组整组回收 |
+| 重复派发、假成功、失败不可诊断 | 派发去重（含执行中）、完成回复附落盘证据、失败信封带错误码与最后一步 |
+| Demo 黑盒、子代理仍在跑却已返回 ok | `GET /demo/api/status` + `/demo/api/messages`，前端轮询渲染 |
+
+### 收尾清理
+
+- 删除死代码 `findRecentlyCompletedDuplicate`、`enrichSubagentDevReply`；
+- 删除生成物 `tests/acceptance/scenarios/_analyze.md` 并加入 `.gitignore`；
+- 新增阶段收尾报告，冻结 spec/tasks；后续 WFXM 问题进入新阶段计划。
+
+### 遗留与风险（不阻塞收尾）
+
+| 项 | 说明 |
+|----|------|
+| Demo chat 提前返回 | 后台子代理仍在跑，调用方需轮询 `statusUrl` |
+| 主代理无 `list_files` | 真实工具为 `list_dir`，已修 prompt 并保留近似名提示 |
+| `E-LLM-01` 间歇失败 | 上游偶发超时/断连；子代理自动重试一次且不重复写盘 |
+| 验收依赖真实 LLM | 离线 fixture 可跑，但真实仓库闭环仍以 4522 + 真模型为准 |
+
+LingWen 产品待完善项（鉴权/备份/卷实体化/上下文工程/人物关系与时间线等）已记录在其仓库 `docs/STATUS.md`。
 
 
 
