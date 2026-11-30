@@ -262,12 +262,13 @@ export function buildPauseForApprovalReply(reason: string): string {
 export function buildChildSystemPrompt(
   role: string,
   advertisedTools: readonly { readonly name: string }[],
+  task = "",
 ): string {
   const available = advertisedTools.map((t) => t.name)
   if (available.length === 0) {
     return `你是一名 ${role} 子代理，正在处理一个被委派的任务。你没有可用工具，请只用语言作答，并明确指出哪些部分无法落地。`
   }
-  return [
+  const rules = [
     `你是一名 ${role} 子代理，正在处理一个被委派的任务。`,
     "执行规则：",
     "1. 需要读写文件、执行命令时，必须实际调用工具（原生 tool call），不要用文字描述代替。",
@@ -285,7 +286,26 @@ export function buildChildSystemPrompt(
     "13. 改动请求体/序列化对象（fetch body、payload、提交参数）后，必须 read_file 回读最终发送的那段代码，确认新增字段真的在最终对象里；中间变量拼好又被覆盖/丢弃是实测高发错误，不能只凭「我记得加了」就宣布完成。",
     "14. 最后一次修改代码之后必须重新跑门禁（pnpm typecheck / pnpm build / pnpm test），只有看到成功输出才可声称「已通过」；没有跑就如实说「未运行门禁」，不要把上一次的成功结果当成本次改动的验证。",
     "15. 需要起服务做接口/UI 自测时，先读 package.json 的 scripts 确认命令和端口，不要猜端口；脚本写死端口时用脚本里的端口，或显式传参覆盖并说明。临时脚本、截图、日志放 /tmp，不要写进仓库。",
-  ].join("\n")
+  ]
+  // F41a: JS 仓库按 JSDoc 推断类型，新增返回字段忘改 @returns 会直接 TS2339。
+  rules.push(
+    "16. 给 JS 数据访问函数（如 repo.js）新增或修改返回字段时，必须同步该函数的 JSDoc @returns；TS 侧按 JSDoc 推断类型，漏改会让调用方 TS2339，改完必须跑 typecheck。",
+  )
+  // F41b: 前端任务最容易漏「哪些视图需要刷新」，要求显式给出检查清单。
+  if (isFrontendTask(task)) {
+    rules.push(
+      "17. 本任务涉及前端：收尾前必须在回复里列出「前端检查清单」：① 改了哪些字段/接口与数据流；② 每个字段影响的视图（列表/编辑器/设置面板/导出等），不影响的也写「不受影响」；③ 每个受影响视图如何刷新（refreshX/局部 state/依赖 effect）；④ 当前选中项是否需要把服务端新值回写到编辑器（否则旧值可能被自动保存覆盖）；⑤ 没做浏览器验证就明确写「未做浏览器验证」。",
+    )
+  }
+  return rules.join("\n")
+}
+
+/** F41: 粗略识别前端任务（决定是否追加「前端检查清单」规则）。 */
+export function isFrontendTask(task: string): boolean {
+  if (typeof task !== "string" || task.trim() === "") return false
+  return /(\.tsx\b|\.jsx\b|\.css\b|page\.tsx|component|前端|页面|视图|按钮|表单|样式|交互|刷新|工作台|书架|弹窗|复选框|下拉|标签页|编辑器)/iu.test(
+    task,
+  )
 }
 
 /**
@@ -490,6 +510,45 @@ export function buildPostChangeGateWarning(outcomes: readonly ChildToolOutcome[]
 }
 
 /**
+ * F40: 子代理改完代码但没跑门禁时，自动补跑一轮验证，而不是把「未运行门禁」
+ * 直接交给 owner 手动返工。判定只依赖已经生成好的回复（F39 核对文案或子代理
+ * 自述），并且必须真的具备 run_command 能力；每单只补跑一次，避免死循环。
+ */
+export function shouldRunGateFollowup(input: {
+  readonly reply: string
+  readonly capabilities: readonly string[]
+  readonly llmOk: boolean
+  readonly waitingApproval: boolean
+}): boolean {
+  if (!input.llmOk || input.waitingApproval) return false
+  if (!input.capabilities.includes("run_command")) return false
+  if (typeof input.reply !== "string" || input.reply.trim() === "") return false
+  if (input.reply.includes("（门禁核对：")) return true
+  return /未(运行|跑|执行)(门禁| typecheck| build| test)/iu.test(input.reply)
+}
+
+/** F40: 补跑门禁的任务文本（只验证与最小修复，不扩大改动范围）。 */
+export function buildGateFollowupTask(originalTask: string, previousReply: string): string {
+  const task = typeof originalTask === "string" ? originalTask : ""
+  const prev = typeof previousReply === "string" ? previousReply : ""
+  const tail = prev.length > 800 ? prev.slice(-800) : prev
+  return [
+    "原始任务：",
+    task,
+    "",
+    "上一轮子代理已改动文件，但门禁没有在最后一次改动之后成功运行（证据见下方摘要）。",
+    "本轮只做验证与必要的最小修复：",
+    "1) 先 read package.json 的 scripts，确认实际门禁命令；默认依次运行 pnpm typecheck、pnpm build、pnpm test。",
+    "2) 任一失败：读报错并做最小修复，然后重新运行该门禁，直到通过或确认失败。",
+    "3) 不新增功能、不重构、不改与失败无关的文件。",
+    "4) 回复末尾必须贴出每条命令的真实退出码与输出摘要；失败就如实写失败，不要声称通过。",
+    "",
+    "上一轮回复摘要：",
+    tail,
+  ].join("\n")
+}
+
+/**
  * Run the child LLM turn. R8.x.10: advertises only granted tools and
  * refuses to execute any tool_call outside that set. Existing
  * general-only delegations keep the previous single-shot text path
@@ -534,7 +593,7 @@ async function runChildLlm(
   }
   const advertised = llmToolsForCapabilities(capabilities)
   const messages: LLMMessage[] = [
-    { role: "system", content: buildChildSystemPrompt(role, advertised) },
+    { role: "system", content: buildChildSystemPrompt(role, advertised, task) },
     { role: "user", content: task },
   ]
   const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? "").trim() || undefined
@@ -1028,6 +1087,64 @@ async function handleOutboxMessage(
   } else if (llmOk && result.waitingApproval !== true && verifyResult !== undefined && !verifyResult.ok) {
     // Gate red and auto-fix unavailable: never report the run as succeeded.
     llmOk = false
+  }
+  // F40: the child wrote files but never ran the gate (F39 warning), or said so
+  // in prose. Run one bounded verification follow-up instead of bouncing the
+  // task back to the owner. Only once per delegation; never when approval is
+  // pending or the child has no run_command capability.
+  if (
+    adapter &&
+    shouldRunGateFollowup({
+      reply: replyBody,
+      capabilities,
+      llmOk,
+      waitingApproval: result.waitingApproval === true,
+    })
+  ) {
+    logger.warn(
+      `[subagent-worker] gate not verified after edits; starting one verification follow-up (child=${childConversationId})`,
+    )
+    try {
+      const verified = await runChildLlm(
+        adapter,
+        role,
+        buildGateFollowupTask(task, replyBody),
+        capabilities,
+        bridge,
+        msg.streamId,
+        childConversationId,
+        env,
+        runtimeStore,
+        childRunId,
+        turnId,
+      )
+      logger.warn(`[subagent-worker] gate follow-up replied: ${verified.content.slice(0, 80)}`)
+      if (verified.waitingApproval === true) {
+        replyBody = verified.content
+      } else if (verified.capped === true) {
+        llmOk = false
+        replyBody = `执行未完成（门禁补跑达到步数上限，已停止）：${verified.content}`
+      } else {
+        const rechecked = await enrichSubagentDevReplyWithVerify({
+          projectId: inboundProject,
+          fromUserId: notifyUser || "subagent",
+          capabilities,
+          ok: true,
+          baseReply: verified.content,
+          env,
+          ...(runtimeStore === undefined ? {} : { runtimeStore }),
+        })
+        replyBody = rechecked.reply
+        verifyResult = rechecked.verify
+        if (verifyResult !== undefined && !verifyResult.ok) llmOk = false
+      }
+    } catch (err) {
+      logger.warn(
+        `[subagent-worker] gate follow-up failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      )
+    }
   }
   try {
     const replyEvent = {

@@ -25,6 +25,9 @@ import {
   buildWorkspaceEvidence,
   buildPostChangeGateWarning,
   isGateCommand,
+  isFrontendTask,
+  shouldRunGateFollowup,
+  buildGateFollowupTask,
   resolveChildLlmTimeout,
   type SubagentWorkerLogger,
 } from "./subagent-worker.js"
@@ -932,6 +935,84 @@ describe("subagent worker stop() (D60 T1.2)", () => {
       vi.useRealTimers()
       vi.restoreAllMocks()
     }
+  })
+})
+
+describe("F40/F41: 门禁补跑与前端检查清单", () => {
+  it("F40: 命中门禁核对或自述未跑门禁时补跑", () => {
+    const capabilities = ["run_command", "read_file"]
+    expect(
+      shouldRunGateFollowup({
+        reply: "已改完。\n（门禁核对：本轮没有跑过 typecheck/build/test 这类门禁命令）",
+        capabilities,
+        llmOk: true,
+        waitingApproval: false,
+      }),
+    ).toBe(true)
+    expect(
+      shouldRunGateFollowup({
+        reply: "改动完成，但未运行门禁。",
+        capabilities,
+        llmOk: true,
+        waitingApproval: false,
+      }),
+    ).toBe(true)
+  })
+
+  it("F40: 已通过、无执行能力、审批中或失败时不补跑", () => {
+    const reply = "（门禁核对：最后一次改动之后没有再跑门禁命令）"
+    expect(
+      shouldRunGateFollowup({
+        reply: "门禁全部通过，改动完成。",
+        capabilities: ["run_command"],
+        llmOk: true,
+        waitingApproval: false,
+      }),
+    ).toBe(false)
+    expect(
+      shouldRunGateFollowup({
+        reply,
+        capabilities: ["read_file"],
+        llmOk: true,
+        waitingApproval: false,
+      }),
+    ).toBe(false)
+    expect(
+      shouldRunGateFollowup({
+        reply,
+        capabilities: ["run_command"],
+        llmOk: true,
+        waitingApproval: true,
+      }),
+    ).toBe(false)
+    expect(
+      shouldRunGateFollowup({
+        reply,
+        capabilities: ["run_command"],
+        llmOk: false,
+        waitingApproval: false,
+      }),
+    ).toBe(false)
+  })
+
+  it("F40: 补跑任务只做验证与最小修复，并带上一轮回复摘要", () => {
+    const task = buildGateFollowupTask("给页面加按钮", "上一次回复：已改完但没跑门禁")
+    expect(task).toContain("给页面加按钮")
+    expect(task).toContain("pnpm typecheck")
+    expect(task).toContain("pnpm build")
+    expect(task).toContain("pnpm test")
+    expect(task).toContain("最小修复")
+    expect(task).toContain("不新增功能")
+    expect(task).toContain("上一次回复：已改完但没跑门禁")
+  })
+
+  it("F41: 识别前端任务", () => {
+    expect(isFrontendTask("给 src/app/books/[id]/page.tsx 增加按钮")).toBe(true)
+    expect(isFrontendTask("修复书架页面的刷新逻辑")).toBe(true)
+    expect(isFrontendTask("更新 globals.css 的样式")).toBe(true)
+    expect(isFrontendTask("修复 API 400 校验")).toBe(false)
+    expect(isFrontendTask("更新 docs 说明")).toBe(false)
+    expect(isFrontendTask("")).toBe(false)
   })
 })
 

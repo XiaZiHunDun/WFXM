@@ -910,6 +910,68 @@ v1 的直写产物已备份并清空（`~/backups/LingWen-direct-impl-*.tar.gz`�
 - `replaced.chapterIds` 只含正文/标题被替换的章节；若未来改名影响 chapter.summary，需要同步加入（P3）。
 - 设置面板的「同时替换」文案现已与行为一致；导出/搜索等只读路径不涉及。
 
+### 6.51 第四十五轮：导出 EPUB（批次 AU）
+
+背景：已有 MD/TXT/DOCX/JSON，缺少电子书通用格式 EPUB。环境无 epub 依赖，但 AR 已实现 stored ZIP，抽出后可直接复用。
+
+| 内容 | 验证 |
+|------|------|
+| 抽出 `src/lib/zip-store.js`：`crc32` / `buildStoredZip(entries)`（顺序写入、method=0、时间固定 0、ASCII 名、local/central/EOCD 小端）；`book-docx.js` 改为引用并删除重复实现，对外 API 不变 | `book-docx.test.mjs` 既有 5 条继续通过（ZIP 结构/CRC/转义/空书/大正文） |
+| 新增 `src/lib/book-epub.js`：EPUB3 最小包，条目顺序 `mimetype`（首个、内容严格 `application/epub+zip`）→ `META-INF/container.xml` → `OEBPS/content.opf`（version 3.0、book-id、urn:uuid、dcterms:modified、manifest/spine）→ `nav.xhtml`（toc，nav 不入 spine）→ `style.css` → `chapter-N.xhtml`（h1 + 按行 `<p>`）→ 附录；文本复用 `escapeXmlText`，附录文本复用 `outlineEntryLines`/`bibleEntryLines`；字数 countWords 累加 | 新增 `tests/book-epub.test.mjs` 6 条；`pnpm test` **207/207** |
+| `export/route.ts` 新增 `format=epub` 二进制分支（Content-Type 取返回值、Content-Disposition `filename*=UTF-8''…`），复用 `include` 解析；md/txt/docx 与 404/400 不变 | typecheck 通过；clean build exit 0 |
+| 工作台「导出 Word」旁新增「导出 EPUB」，与附录勾选共享同一查询串 | Playwright **8/8**：1440 链接/href、接口 200、Content-Type epub+zip、PK 头、勾选后 `include=outline,bible`、390 无溢出且链接可见 |
+| 真实文件校验（临时书，验证后删除）：4559 B；`mimetype` 为第 1 条目且 stored、extra 为空；container→OPF 正确；OPF version 3.0、urn:uuid、dcterms:modified、manifest 6 项、spine 4 项；nav 4 个链接与章节/附录一致；chapter-1 两段文本含 `<b>&"` 原样；默认导出无 appendix | python zipfile + lxml 输出见执行记录；books 仅剩 book1/book2 |
+
+#### 本轮观察
+
+- ZIP 抽取属于「重构 + 新功能」混合批次，用既有 DOCX 单测兜住回归，再用 lxml 独立解析 EPUB 结构，避免只在自写 zip 解析器里自洽。
+- 子代理首轮测试文件引用未定义常量（ReferenceError）导致整仓 test 失败，但如实报告并只改测试文件修复，未掩盖；最终 207/207。
+- 当前 EPUB 无封面、无卷/嵌套目录、不按体积自动分卷；`mimetype` 之后的条目未压缩（体积偏大）（P3）。
+- `book-docx.js` / `book-epub.js` 仍有文件中部的 `import`（ESM 合法但风格不佳，P3）。
+
+### 6.52 第四十六轮：WFXM 门禁补跑（F40）与前端检查清单（F41）
+
+背景：AP–AS 三轮实测暴露两个闭环缺陷——(a) 子代理额度耗尽时如实写「未运行门禁」，但 WFXM 不会自动补跑，owner 必须手动返工；(b) 子代理对前端任务只验证 typecheck/build/单测，不推导「哪些视图要刷新」，AT 因此出现列表不刷新与旧正文自动保存覆盖（数据丢失级）。
+
+| 修复 | 内容 |
+|------|------|
+| F40 | `shouldRunGateFollowup({reply, capabilities, llmOk, waitingApproval})`：回复含 F39 核对文案（`（门禁核对：`）或自述「未运行门禁/未跑 typecheck/build/test」，且具备 `run_command`、非审批中、llmOk 时触发；worker 在 F32 dev-gate 自动修复之后补跑**一次** `buildGateFollowupTask`（只验证 + 最小修复，回贴真实退出码），随后重新走 dev verify enrich；补跑失败只记日志，不把整单判失败 |
+| F41a | `buildChildSystemPrompt` 新增规则 16：JS 仓库新增/修改返回字段必须同步 JSDoc `@returns`（TS 按 JSDoc 推断，漏改即 TS2339），改完必须跑 typecheck |
+| F41b | 新增 `isFrontendTask(task)`（`.tsx/.jsx/.css`、页面/视图/按钮/表单/样式/交互/刷新/工作台/书架/弹窗/编辑器等）；命中时追加规则 17「前端检查清单」：改动字段与数据流、受影响视图（不影响的写「不受影响」）、每处刷新方式、当前选中项是否回写编辑器（防自动保存覆盖）、未做浏览器验证要明说。`runChildLlm` 把 task 传入 prompt |
+
+验证：
+- `pnpm exec vitest run apps/api/src/subagent-worker.test.ts apps/api/src/subagent-worker-prompt.test.ts` → **37 passed**（新增 F40 三组判定/任务文本、F41 前端识别与 prompt 条件追加、JSDoc 规则断言）
+- 全仓 `pnpm test` → **2646 passed / 5 skipped**（302 文件通过），`pnpm typecheck` 全包通过
+- 4522 已重启加载新 prompt 与补跑逻辑
+
+#### 观察
+
+- F40 的触发只依赖「已生成的回复 + 能力」，不依赖模型自述「我没跑」——F39 核对文案本身即证据；最多补跑一次，避免与 F32 自动修复叠加成循环。
+- F41 是提示层约束，不能替代浏览器验证；真正的跨组件一致性仍需 owner Playwright 兜底（AT 的结论），下一阶段可考虑给子代理受控的浏览器工具。
+
+### 6.53 第四十七轮：卷/分册最小版（批次 AV）
+
+背景：EPUB 收口后，长篇仍只能平铺章节，无法按「卷」组织目录与导出。
+
+| 层 | 内容 |
+|----|------|
+| 数据 | `chapters.volume TEXT`；`migrate()` 用 `ensureColumn` 补列（老库平滑升级）。`repo.createChapter` 接收 `volume`，`updateChapter` 白名单加 `volume`，`listChapters` 因 `SELECT *` 自动带出 |
+| API | POST `/api/books/[id]/chapters` 与 PATCH `/api/chapters/[id]` 支持 `volume`；统一 `normalizeVolume`：字符串 trim，空串/非字符串→null；PATCH 未传不动、传空串清除 |
+| 导出 | md：卷变化处插入 `## 卷名`（`escapeMarkdownBody` 防结构注入），全书任一章有卷时章标题降为 `###`；txt：卷名单独一行；docx：卷名前插加粗 36 半磅段落；epub：卷生成独立 `volume-N.xhtml`，先构造卷/章顺序 docs 再派生 manifest/spine/nav；无卷输出与旧版逐字节一致 |
+| 快照/复制 | JSON 导出/导入保留 `volume`（导入时 trim）；复制书保留卷归属 |
+| UI | 编辑器新增「所属卷」输入框（`#chapter-volume`），切换章节同步、脏检查/自动保存/保存基线均含 volume；章节列表在卷变化处渲染 `.volume-heading` 分组行；新建/按大纲建章继承当前编辑区的卷 |
+
+验证（全部由 WFXM 经 4522 产出，owner 只做只读核查与门禁）：
+- `pnpm test` **216/216**（新增 `tests/volume-export.test.mjs` 7 条、`tests/volume-repo.test.mjs` 2 条）；`pnpm typecheck` exit 0；`rm -rf .next && pnpm build` exit 0（`/books/[id]` 18.9 kB）。
+- API/导出 **29/29**：POST/GET/PATCH volume、trim 与空串清卷、未传不动；md 卷标题与 `###` 降级、txt 单行、docx XML、epub `volume-N.xhtml`/nav/spine 顺序 `volume-1→chapter-1→chapter-2→volume-2→chapter-3`；JSON 导入与复制书均保留卷；临时书与导入/复制副本全部删除，books 恢复 2 本。
+- Playwright **9/9**：1440 两行卷标题、编辑器输入框载入/保存后卷标题即时更新、新建章节继承卷；390 「大纲」标签下卷标题可见且无横向溢出。
+
+#### 本轮观察
+
+- 子代理单轮工具额度 20 次，三批 16 项一次派发会中途耗尽；本轮实际分 3 次对话完成（后端导出 → UI/JSON/复制 → 收尾 typecheck 修复），每次都如实报告未完成项，未出现「假绿」。
+- 子代理漏掉了 5 处 `savedChapterRef` 隐式对象赋值中的 `volume`，由 typecheck 暴露；说明「新增必填字段」时 TS 编译仍是最后防线，F41a 的 JSDoc 规则无法覆盖 TSX 字面量。
+- 卷分组只按「章程序列中的相邻卷名变化」切分，不校验卷名连续性，也不支持卷内嵌套目录（P3）；卷名是自由文本，重命名需逐章改（P3）。
+
 ## 7. 边界
 
 - 未实现多用户/鉴权、版本历史、批量生成、人物关系图谱。

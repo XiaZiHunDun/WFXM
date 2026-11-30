@@ -506,3 +506,28 @@
 - [x] curl 临时书：replaced occurrences=10，两条设定/章节/大纲全量替换，跨书隔离；已删除
 - [x] Playwright 9/9（编辑器回写、三处列表新名、提示、390）；3210 已重启
 - [x] 文档回填 spec §6.50；未提交（等待 owner 指令）
+
+## T62 导出 EPUB（批次 AU）
+- [x] 抽出 `src/lib/zip-store.js`（crc32/buildStoredZip），book-docx 引用并删除重复实现，行为不变
+- [x] 新增 `src/lib/book-epub.js`：mimetype 首条目、container/opf/nav/css/chapter-N/附录，复用 escapeXmlText 与附录条目函数
+- [x] `export/route.ts` 新增 `format=epub`；工作台新增「导出 EPUB」
+- [x] 新增 `tests/book-epub.test.mjs` 6 条；`pnpm test` 207/207、typecheck 通过、clean build exit 0
+- [x] 真实 EPUB 校验：mimetype 首条目 stored/extra 空、OPF 3.0/urn:uuid/modified、manifest 6/spine 4、nav 与章节一致、转义正确；默认无附录；临时书已删
+- [x] Playwright 8/8（链接/href/include/200/Content-Type/PK/390）；3210 已重启
+- [x] 文档回填 spec §6.51；未提交（等待 owner 指令）
+
+## T63 WFXM F40/F41（门禁补跑 + 前端检查清单）
+- [x] F40 `shouldRunGateFollowup` + `buildGateFollowupTask`；worker 在 F32 之后补跑一次并重新 enrich，失败不判整单失败
+- [x] F41a prompt 规则 16：JSDoc @returns 同步（防 TS2339）
+- [x] F41b `isFrontendTask` + 规则 17 前端检查清单；`runChildLlm` 传入 task
+- [x] 单测 5 条（目标文件 37 passed）；全仓 2646 passed / 5 skipped；typecheck 通过
+- [x] 4522 已重启；文档回填 spec §6.52；未提交（等待 owner 指令）
+
+## T64 卷/分册最小版（批次 AV）
+- [x] `chapters.volume` 建表 + `ensureColumn` 老库迁移；repo create/update 支持 volume，list 自动带出
+- [x] POST/PATCH 路由 `normalizeVolume`（trim、空串→null、未传不动）；JSON 快照导入导出与复制书保留卷
+- [x] md/txt/docx/epub 四格式按卷变化插标题；md 有卷时章标题降 `###`；无卷输出逐字节不变
+- [x] UI：「所属卷」输入框、切换同步、脏检查/自动保存/保存基线含 volume、列表 `.volume-heading` 分组、新建/按大纲建章继承卷
+- [x] 新增 `tests/volume-export.test.mjs` 7 条 + `tests/volume-repo.test.mjs` 2 条；`pnpm test` 216/216、typecheck、clean build 全通过
+- [x] API/导出 29/29（含 epub spine 顺序、JSON 导入、复制书）；Playwright 9/9（1440 卷标题与保存更新、新建继承、390 无溢出）；临时书已清理
+- [x] 文档回填 spec §6.53；未提交（等待 owner 指令；AU 亦未提交）

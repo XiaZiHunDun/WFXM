@@ -31,6 +31,19 @@ describe("buildChildSystemPrompt", () => {
     expect(prompt).toContain("最后一次修改代码之后必须重新跑门禁")
     expect(prompt).toContain("不要猜端口")
     expect(prompt).toContain("临时脚本、截图、日志放 /tmp")
+    // F41: JS 仓库的 JSDoc 返回类型与 TS 调用方保持一致。
+    expect(prompt).toContain("同步该函数的 JSDoc @returns")
+  })
+
+  it("F41: 前端任务追加检查清单，非前端任务不追加", () => {
+    const tools = [{ name: "edit_file" }, { name: "run_command" }]
+    const ui = buildChildSystemPrompt("developer", tools, "给 src/app/books/[id]/page.tsx 增加按钮")
+    expect(ui).toContain("前端检查清单")
+    expect(ui).toContain("旧值可能被自动保存覆盖")
+    expect(ui).toContain("未做浏览器验证")
+
+    const api = buildChildSystemPrompt("developer", tools, "修复 API 400 校验")
+    expect(api).not.toContain("前端检查清单")
   })
 
   it("tells a tool-less child to answer in prose only", () => {
