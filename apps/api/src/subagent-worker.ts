@@ -1266,6 +1266,7 @@ async function handleOutboxMessage(
       ok: llmOk,
       ...(childRunId == null ? {} : { runId: childRunId }),
       env,
+      ...(runtimeStore == null ? {} : { runtimeStore }),
     }).catch((err) => {
       logger.warn(
         `[subagent-worker] run notify failed: ${err instanceof Error ? err.message : String(err)}`,

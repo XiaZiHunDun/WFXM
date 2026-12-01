@@ -182,6 +182,7 @@ export interface ChannelProfile {
 | P1 | 统一出口：`butler-inbound.deliver`、`wechat-run-notify`、demo 响应都走 `present()`；落 `chat/result/failure` 三类模板，输出与现状等价 | golden 快照；现有 outbound 契约测试全绿 |
 | P2 | 预算 + 确定性压缩 + `/详情 <id>`（从 run/task 记录取全文）+ 呈现指标 | 超长 fixture 不超上限、关键信息保留；降级可观测 |
 | P3 | 可选 LLM 摘要端口（env 开关）、demo Markdown profile、`progress/reminder/confirm` 模板 | 摘要超时/异常回退；微信/demo 快照分离 |
+| P4 | 投递幂等（`presentation.sent` 账本）、呈现事件落 audit、token/密钥形态脱敏 | 同一 `deliveryKey` 10 分钟内只投递一次；audit 可查且不含正文；密钥快照不回显原值 |
 
 P2 落地决策（2026-12-01 评审）：`chat` **不做预算压缩**，保持 P1 的截断/分条行为。原因：`chat` 出口同时承载 `/待办`、`/详情` 等确定性命令输出，压缩会误伤这些内容；对话回复也没有像 `taskId`/`runId` 那样稳定的短 id 可供回查。压缩只作用于通知类（`result`/`failure`/`progress`/`reminder`），`confirm` 永不压缩；`/详情 <id>` 支持任务短 id 与 run id（含子代理 run 回退父 run 会话）。
 
@@ -191,6 +192,13 @@ P3 落地决策（2026-12-01 评审）：
 - **demo profile 显式开启**：只有入站请求头 `x-presentation-profile: demo` 才使用 `DEMO_PROFILE`；其余一律微信纯文本。demo 保留 Markdown、跳过通知预算压缩、单条上限 8000，但仍执行路径/内部术语/工具 id 脱敏。微信与 demo 各自快照，互不污染。
 - **模板接线**：`progress` 单行「在做什么 · 到哪一步」，预算 120；`reminder` 保持历史文案「【提醒】事项」，预算 300，已接入 `reminder-worker`；`confirm` 标题 + 完整选项，永不压缩。
 - 摘要失败不会阻断发送：通知发送链（`task-run-background`、`notifySubagentCompletion`、`reminder-worker`）在异步路径使用 `presentAsync`，同步 formatter 保持原行为。
+
+P4 落地决策（2026-12-01 评审）：
+
+- **投递幂等**：`createDeliveryLedger`（[presentation-audit.ts](file:///home/ailearn/projects/WFXM/apps/api/src/presentation-audit.ts)）复用 `audit_events`，发送前按 `deliveryKey` 查最近 10 分钟记录，成功后写 `presentation.sent`；写/读账本失败分别按「未投递」与「静默」处理，宁可重试也不漏发。
+- **呈现事件落 audit**：`createAuditPresentationObserver` 对每次呈现写 `presentation.rendered`（kind/channel/correlationId/字数/summarized/degraded/latency），不含正文；微信入站、提醒、任务/子代理通知均已接入。audit 写失败被吞掉，不影响投递。
+- **密钥脱敏**：`sanitizeRedactions` 新增 `sk-`、`Bearer <token>`、`api_key/access_token/secret/password = <value>` 三类形态，只替换值、保留键名；微信与 demo 共用。
+- 不新增独立的 trace id：失败/完成通知沿用 `correlationId`（runId / 任务短 id）作为报障 id，深排障走 `/详情`。
 
 
 文件布局：
@@ -229,6 +237,10 @@ packages/runtime/src/butler/presentation/
 ## 12. 待评审问题
 
 1. 预算数值（600/500/400）是否符合真实子代理产物的长度分布。
+   - 结论（P4）：保留现值。`result`/`failure` 预算按确定性压缩后的可读性验收，真实分布不足时再按 observability 数据调整。
 2. `/详情 <id>` 是否在 P1 就提供，还是 P2 与压缩一起上。
+   - 结论：P2 与压缩一起上（P1 只做等价迁移）。
 3. LLM 摘要是否长期默认关闭，只在特定 kind 打开。
+   - 结论：长期默认关闭；仅 `BUTLER_V5_OUTBOUND_SUMMARY=1` 时对 `result`/`reminder` 启用，`confirm`/`failure`/`chat` 永不摘要。
 4. `failure` 是否附带日志 id / trace id，方便用户报障。
+   - 结论（P4）：不新增独立字段，沿用 `correlationId`（runId / 任务短 id）；通知与 audit 都记录同一 id，`/详情` 可回查全文。

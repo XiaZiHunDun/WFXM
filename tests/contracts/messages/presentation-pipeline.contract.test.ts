@@ -582,3 +582,33 @@ describe("presentAsync P3：LLM 摘要端口", () => {
     expect((await presentAsync(overBudgetRaw())).parts).toEqual(present(overBudgetRaw()).parts)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Phase 9 P4：token / 密钥形态兜底脱敏。
+// ---------------------------------------------------------------------------
+
+describe("present P4：密钥形态脱敏", () => {
+  it("隐藏 sk- / Bearer / key=value 形态的值，保留键名", () => {
+    const body = [
+      "key=sk-abcdefghijklmnopqrstuvwx0123",
+      "Authorization: Bearer abcdefghijklmnopqrstuvwxyz",
+      "api_key=0123456789abcdefXYZ",
+      "普通 token 词不受影响",
+    ].join("\n")
+    const text = present({ kind: "chat", body, correlationId: "conv-secret" }).parts.join("")
+    expect(text).not.toContain("sk-abcdefghijklmnopqrstuvwx0123")
+    expect(text).not.toContain("abcdefghijklmnopqrstuvwxyz")
+    expect(text).not.toContain("0123456789abcdefXYZ")
+    expect(text).toContain("api_key=[已隐藏]")
+    expect(text).toContain("普通 token 词不受影响")
+  })
+
+  it("demo profile 同样脱敏密钥", () => {
+    const text = present(
+      { kind: "chat", body: "secret=abcdefghijklmnopqrst", correlationId: "conv-2" },
+      { profile: DEMO_PROFILE },
+    ).parts.join("")
+    expect(text).not.toContain("abcdefghijklmnopqrst")
+    expect(text).toContain("secret=[已隐藏]")
+  })
+})

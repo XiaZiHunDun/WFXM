@@ -109,12 +109,29 @@ function redactPath(path: string): string {
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
 
 /**
- * Channel-neutral redaction: control characters, internal vocabulary, tool ids
- * and absolute paths. Markdown is left untouched so richer channels can render
- * it (see `sanitizeForDemo`).
+ * P4：模型或工具输出偶尔带出 token/密钥。只替换值，保留下划线前的键名，
+ * 让用户仍能看懂这一行在说什么。保守匹配（需赋值形态 + 足够长的值），
+ * 避免误伤普通英文 `token`/`secret` 词。
+ */
+const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[已隐藏密钥]"],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, "Bearer [已隐藏]"],
+  [
+    /\b(api[_-]?key|access[_-]?token|secret|password)\s*[:=]\s*["']?[A-Za-z0-9._~+/-]{12,}["']?/gi,
+    "$1=[已隐藏]",
+  ],
+]
+
+/**
+ * Channel-neutral redaction: control characters, secrets, internal vocabulary,
+ * tool ids and absolute paths. Markdown is left untouched so richer channels can
+ * render it (see `sanitizeForDemo`).
  */
 function sanitizeRedactions(text: string): string {
   let value = text.replace(/\r\n/g, "\n").replace(CONTROL_CHARS, "")
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    value = value.replace(pattern, replacement)
+  }
   for (const [pattern, replacement] of TERM_REPLACEMENTS) {
     value = value.replace(pattern, replacement)
   }

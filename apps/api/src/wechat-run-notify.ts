@@ -17,10 +17,62 @@ import type {
 } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "./presentation-observer.js"
 import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
+import {
+  combinePresentationObservers,
+  createAuditPresentationObserver,
+  createDeliveryLedger,
+  type DeliveryLedger,
+} from "./presentation-audit.js"
+import type { RuntimeStore } from "@butler/domain/runtime.js"
+import type { PresentationObserver } from "@butler/runtime/butler/presentation-pipeline.js"
 import { safeOwnerError } from "./safe-owner-error.js"
 
 /** P2: 通知正文交给 present 按预算压缩，不再在调用方做盲截断。 */
 const presentationObserver = createPresentationObserver()
+
+/** P4: 通知路径同时写 stderr 指标与 audit 事件（无 store 时只写 stderr）。 */
+export interface NotifyObservation {
+  readonly observer: PresentationObserver
+  /** 等 audit 写入落地；发送/响应前调用，避免与关闭中的存储竞争。 */
+  flush(): Promise<void>
+}
+
+export function createNotifyObservation(
+  store?: RuntimeStore | null,
+  conversationId?: string | null,
+): NotifyObservation {
+  const audit = createAuditPresentationObserver({
+    store: store ?? null,
+    conversationId: conversationId ?? null,
+  })
+  return {
+    observer:
+      combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
+    flush: async () => {
+      await audit?.flush()
+    },
+  }
+}
+
+/** 任务完成通知的去重键；`revision` 用任务的 updatedAt 区分多次运行。 */
+export function taskRunDeliveryKey(input: {
+  readonly taskId: string
+  readonly ok: boolean
+  readonly revision?: number
+}): string {
+  return `${input.taskId}:${input.ok ? "result" : "failure"}:${input.revision ?? 0}`
+}
+
+/** 子代理完成通知的去重键；优先 runId，其次任务文本。 */
+export function subagentDeliveryKey(input: {
+  readonly role: string
+  readonly task: string
+  readonly ok: boolean
+  readonly runId?: string
+}): string {
+  const base = input.runId?.trim() || input.task.trim() || input.role
+  return `${base}:${input.ok ? "result" : "failure"}:0`
+}
 
 /** Proactive WeChat push when long runs / subagents finish (BUTLER_V5_RUN_NOTIFY_ENABLED). */
 export function isRunNotifyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -163,6 +215,9 @@ export async function sendWechatProactiveNotify(args: {
   readonly env?: NodeJS.ProcessEnv
   /** D2.4: prefer the WeChat ChannelPort from wiring when present. */
   readonly channels?: ReadonlyMap<ChannelKind, ChannelPort>
+  /** P4: 投递幂等键；与 `ledger` 同时提供才启用去重。 */
+  readonly deliveryKey?: string
+  readonly ledger?: DeliveryLedger | null
 }): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }> {
   const env = args.env ?? process.env
   // D59 T5 (audit #3 F-07): push notify had 3 silent failure modes the
@@ -174,6 +229,18 @@ export async function sendWechatProactiveNotify(args: {
       `[wechat-run-notify] skipped reason=run_notify_disabled to=${args.to} hint=set BUTLER_V5_RUN_NOTIFY_ENABLED=1`,
     )
     return { ok: false, reason: "run notify disabled" }
+  }
+  const key = args.deliveryKey?.trim() ?? ""
+  const ledger = args.ledger ?? null
+  if (key.length > 0 && ledger !== null) {
+    if (await ledger.hasDelivered(key)) {
+      // eslint-disable-next-line no-console -- operator log when no logger injected
+      console.error(`[wechat-run-notify] skipped reason=duplicate deliveryKey=${key}`)
+      return { ok: true }
+    }
+    const result = await sendWechatText(args)
+    if (result.ok) await ledger.markDelivered(key)
+    return result
   }
   return sendWechatText(args)
 }
@@ -291,6 +358,8 @@ export async function notifySubagentCompletion(args: {
   /** 子代理 run id：让压缩后的通知能通过 /详情 回查全文。 */
   readonly runId?: string
   readonly env?: NodeJS.ProcessEnv
+  /** P4：存在时写呈现 audit 并启用投递去重。 */
+  readonly runtimeStore?: RuntimeStore | null
 }): Promise<void> {
   const env = args.env ?? process.env
   if (!isRunNotifyEnabled(env)) return
@@ -299,20 +368,34 @@ export async function notifySubagentCompletion(args: {
     explicit || (await resolveWechatUserFromConversation(args.bridge, args.parentConversationId))
   if (!to) return
   const summarizer = createLlmOutboundSummarizer({ env })
-  await sendWechatProactiveNotify({
-    to,
-    text: await formatSubagentCompletionNotifyAsync(
-      {
-        role: args.role,
-        task: args.task,
-        reply: args.reply,
-        ok: args.ok,
-        ...(args.runId === undefined || args.runId.trim().length === 0
-          ? {}
-          : { runId: args.runId }),
-      },
-      summarizer === undefined ? {} : { summarizer },
-    ),
-    env,
+  const observation = createNotifyObservation(args.runtimeStore, args.parentConversationId)
+  const ledger = createDeliveryLedger(args.runtimeStore)
+  const deliveryKey = subagentDeliveryKey({
+    role: args.role,
+    task: args.task,
+    ok: args.ok,
+    ...(args.runId === undefined ? {} : { runId: args.runId }),
   })
+  try {
+    await sendWechatProactiveNotify({
+      to,
+      text: await formatSubagentCompletionNotifyAsync(
+        {
+          role: args.role,
+          task: args.task,
+          reply: args.reply,
+          ok: args.ok,
+          ...(args.runId === undefined || args.runId.trim().length === 0
+            ? {}
+            : { runId: args.runId }),
+        },
+        { observer: observation.observer, ...(summarizer === undefined ? {} : { summarizer }) },
+      ),
+      env,
+      deliveryKey,
+      ...(ledger === null ? {} : { ledger }),
+    })
+  } finally {
+    await observation.flush()
+  }
 }

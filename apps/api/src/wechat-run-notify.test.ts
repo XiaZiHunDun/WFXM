@@ -3,6 +3,8 @@ import {
   formatSubagentCompletionNotify,
   isRunNotifyEnabled,
   sendWechatProactiveNotify,
+  subagentDeliveryKey,
+  taskRunDeliveryKey,
 } from "./wechat-run-notify.js"
 
 describe("wechat-run-notify", () => {
@@ -60,6 +62,55 @@ describe("wechat-run-notify", () => {
     })
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.reason).toContain("disabled")
+  })
+
+  it("P4：deliveryKey 区分结果类型与任务运行版本", () => {
+    expect(taskRunDeliveryKey({ taskId: "t-1", ok: true, revision: 5 })).toBe("t-1:result:5")
+    expect(taskRunDeliveryKey({ taskId: "t-1", ok: false })).toBe("t-1:failure:0")
+    expect(subagentDeliveryKey({ role: "exec", task: "x", ok: true, runId: "run-1" })).toBe(
+      "run-1:result:0",
+    )
+    expect(subagentDeliveryKey({ role: "exec", task: "整理报告", ok: false })).toBe(
+      "整理报告:failure:0",
+    )
+  })
+
+  it("P4：同一 deliveryKey 只投递一次", async () => {
+    const path = `/tmp/butler-notify-dedupe-${Date.now()}.jsonl`
+    const seen = new Set<string>()
+    const ledger = {
+      hasDelivered: async (key: string) => seen.has(key),
+      markDelivered: async (key: string) => {
+        seen.add(key)
+      },
+    }
+    const env = {
+      BUTLER_V5_RUN_NOTIFY_ENABLED: "1",
+      BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX: path,
+    }
+    const first = await sendWechatProactiveNotify({
+      to: "u-mock",
+      text: "hello",
+      env,
+      deliveryKey: "task-1:result:7",
+      ledger,
+    })
+    const second = await sendWechatProactiveNotify({
+      to: "u-mock",
+      text: "hello",
+      env,
+      deliveryKey: "task-1:result:7",
+      ledger,
+    })
+    expect(first.ok).toBe(true)
+    expect(second.ok).toBe(true)
+    const { readFileSync, rmSync } = await import("node:fs")
+    const lines = readFileSync(path, "utf8")
+      .trim()
+      .split("\n")
+      .filter((line) => line.length > 0)
+    expect(lines).toHaveLength(1)
+    rmSync(path, { force: true })
   })
 })
 

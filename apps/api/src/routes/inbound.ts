@@ -25,6 +25,10 @@ import { requireInboundSharedSecret } from "../env-util.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "../presentation-observer.js"
 import {
+  combinePresentationObservers,
+  createAuditPresentationObserver,
+} from "../presentation-audit.js"
+import {
   PRESENTATION_PROFILE_HEADER,
   resolvePresentationProfile,
 } from "../presentation-profile.js"
@@ -112,18 +116,29 @@ export function registerInboundRoutes(
         // eslint-disable-next-line no-console -- operator log when no logger injected
         console.error("[routes] captureWechatSessionSnapshot failed:", err)
       }
+      const audit = createAuditPresentationObserver({
+        store: wiring.runtimeStore,
+        conversationId: normalized.value.conversationId,
+      })
+      const presented = present(
+        {
+          kind: "chat",
+          body: projectSwitch.reply,
+          correlationId: normalized.value.conversationId,
+        },
+        {
+          observer:
+            combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
+          profile: presentationProfile,
+        },
+      )
+      // P4：返回前等 audit 落地，避免与关闭中的存储竞争。
+      await audit?.flush()
       return c.json(
         {
           conversationId: normalized.value.conversationId,
           turnId: normalized.value.turnId,
-          reply: present(
-            {
-              kind: "chat",
-              body: projectSwitch.reply,
-              correlationId: normalized.value.conversationId,
-            },
-            { observer: presentationObserver, profile: presentationProfile },
-          ).parts.join(""),
+          reply: presented.parts.join(""),
           meta: {
             iterations: projectSwitch.iterations,
             toolCalls: projectSwitch.toolCalls,
@@ -226,18 +241,28 @@ export function registerInboundRoutes(
       // eslint-disable-next-line no-console -- operator log when no logger injected
       console.error("[routes] captureWechatSessionSnapshot (default path) failed:", err)
     }
+    const audit = createAuditPresentationObserver({
+      store: wiring.runtimeStore,
+      conversationId: value.conversationId,
+    })
+    const presented = present(
+      {
+        kind: "chat",
+        body: reply,
+        correlationId: value.conversationId,
+      },
+      {
+        observer: combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
+        profile: presentationProfile,
+      },
+    )
+    // P4：返回前等 audit 落地，避免与关闭中的存储竞争。
+    await audit?.flush()
     return c.json(
       {
         conversationId: value.conversationId,
         turnId: value.turnId,
-        reply: present(
-          {
-            kind: "chat",
-            body: reply,
-            correlationId: value.conversationId,
-          },
-          { observer: presentationObserver, profile: presentationProfile },
-        ).parts.join(""),
+        reply: presented.parts.join(""),
         meta: {
           iterations: loopResult.iterations,
           toolCalls: loopResult.toolCalls,

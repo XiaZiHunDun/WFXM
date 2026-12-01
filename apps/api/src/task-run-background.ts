@@ -3,11 +3,14 @@ import { envTruthy } from "./env-util.js"
 import type { Wiring } from "./wiring.js"
 import { safeOwnerError } from "./safe-owner-error.js"
 import {
+  createNotifyObservation,
   formatTaskRunCompletionNotifyAsync,
   isRunNotifyEnabled,
   sendWechatProactiveNotify,
+  taskRunDeliveryKey,
 } from "./wechat-run-notify.js"
 import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
+import { createDeliveryLedger } from "./presentation-audit.js"
 
 /** Background /运行 when 1 or when run notify is enabled. */
 export function isTaskRunAsyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -30,7 +33,12 @@ export function scheduleBackgroundTaskRun(args: {
   const env = args.env ?? process.env
   void (async () => {
     const summarizer = createLlmOutboundSummarizer({ env })
-    const summaryOptions = summarizer === undefined ? {} : { summarizer }
+    const observation = createNotifyObservation(args.wiring.runtimeStore)
+    const ledger = createDeliveryLedger(args.wiring.runtimeStore)
+    const notifyOptions = {
+      observer: observation.observer,
+      ...(summarizer === undefined ? {} : { summarizer }),
+    }
     try {
       const result = await runTaskGoal({
         wiring: args.wiring,
@@ -48,9 +56,15 @@ export function scheduleBackgroundTaskRun(args: {
               reply: result.loop.reply,
               ok: true,
             },
-            summaryOptions,
+            notifyOptions,
           ),
           env,
+          deliveryKey: taskRunDeliveryKey({
+            taskId: args.taskId,
+            ok: true,
+            revision: result.task.updatedAt,
+          }),
+          ...(ledger === null ? {} : { ledger }),
         })
       }
     } catch (err) {
@@ -72,12 +86,15 @@ export function scheduleBackgroundTaskRun(args: {
               }),
               ok: false,
             },
-            summaryOptions,
+            notifyOptions,
           ),
           env,
+          deliveryKey: taskRunDeliveryKey({ taskId: args.taskId, ok: false }),
+          ...(ledger === null ? {} : { ledger }),
         })
       }
     } finally {
+      await observation.flush()
       inFlight.delete(args.taskId)
     }
   })()

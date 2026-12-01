@@ -13,6 +13,10 @@ import { sendWechatText } from "./wechat-run-notify.js"
 import type { Wiring } from "./wiring.js"
 import { presentAsync } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "./presentation-observer.js"
+import {
+  combinePresentationObservers,
+  createAuditPresentationObserver,
+} from "./presentation-audit.js"
 import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
 
 const presentationObserver = createPresentationObserver()
@@ -151,6 +155,12 @@ export async function runReminderTick(args: {
   let failed = 0
   for (const reminder of due) {
     // P3：提醒走统一呈现出口；短消息文案与历史一致，超 300 字会压缩。
+    const audit = createAuditPresentationObserver({
+      store: args.wiring.runtimeStore,
+      conversationId: reminder.conversationId,
+    })
+    const observer =
+      combinePresentationObservers(presentationObserver, audit) ?? presentationObserver
     const presented = await presentAsync(
       {
         kind: "reminder",
@@ -158,10 +168,12 @@ export async function runReminderTick(args: {
         correlationId: reminder.id,
       },
       {
-        observer: presentationObserver,
+        observer,
         ...(summarizer === undefined ? {} : { summarizer }),
       },
     )
+    // P4：写库若与 tick/close 竞争会拖垮 PGlite，返回前等 audit 落地。
+    await audit?.flush()
     const text = presented.parts.join("")
     const result = await send({
       to: reminder.wechatUserId,
