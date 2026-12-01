@@ -163,6 +163,7 @@ export function createButlerRuntimeProvider(
     approvalNotice: async (taskId) => (await assembly()).butler.approvalNotice(taskId),
     resolveOwner: (conversationId) => owners.get(conversationId),
     push: (input) => push({ owner: input.owner, text: input.text }),
+    runtimeStore: wiring.runtimeStore,
   })
 
   return {

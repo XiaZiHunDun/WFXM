@@ -8,10 +8,9 @@
  */
 import type { ButlerRuntime, ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
-import { present } from "@butler/runtime/butler/presentation-pipeline.js"
-import { createPresentationObserver } from "./presentation-observer.js"
-
-const presentationObserver = createPresentationObserver()
+import type { PresentedMessage } from "@butler/runtime/butler/presentation-pipeline.js"
+import type { RuntimeStore } from "@butler/domain/runtime.js"
+import { presentOutbound } from "./presentation-outbound.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { ChannelPort, ChannelRecipient } from "@butler/ports/core/channel.js"
 
@@ -28,11 +27,14 @@ export interface ButlerInboundInput {
 
 export interface ButlerInboundResult {
   readonly result: ButlerTurnResult
+  /** 已按渠道 profile 呈现并切分的回复，调用方直接使用。 */
+  readonly presented: PresentedMessage
   readonly sent: boolean
   readonly sendError?: string
 }
 
 interface ButlerSendResult {
+  readonly presented: PresentedMessage
   readonly sent: boolean
   readonly sendError?: string
 }
@@ -66,6 +68,7 @@ export function createTaskSettledNotifier<TOwner = string>(args: {
   readonly approvalNotice: (taskId: string) => Promise<{ readonly text: string } | null>
   readonly resolveOwner: (conversationId: string) => TOwner | undefined
   readonly push: (input: TaskSettledPushInput<TOwner>) => Promise<TaskSettledPushResult>
+  readonly runtimeStore?: RuntimeStore | null
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }): (ref: ButlerTaskRef) => Promise<void> {
   const logger = args.logger ?? {
@@ -83,11 +86,22 @@ export function createTaskSettledNotifier<TOwner = string>(args: {
     const notice = ref.status === "paused" ? await args.approvalNotice(ref.taskId) : null
     const text = (notice?.text ?? formatTaskSettledNotice(ref)).trim()
     if (text.length === 0) return
+    const kind = ref.status === "paused" ? "confirm" : ref.status === "failed" ? "failure" : "result"
+    const presentation = presentOutbound({
+      raw: { kind, body: text, correlationId: ref.taskId },
+      conversationId,
+      store: args.runtimeStore ?? null,
+    })
     try {
-      const result = await args.push({ owner, text })
+      const result = await args.push({
+        owner,
+        text: presentation.message.parts.join("\n"),
+      })
       if (!result.ok) logger.warn(`[butler] ${ref.taskId} proactive push failed`, result.reason)
     } catch (error) {
       logger.warn(`[butler] ${ref.taskId} proactive push threw`, error)
+    } finally {
+      await presentation.flush()
     }
   }
 }
@@ -97,6 +111,8 @@ export async function handleButlerInbound(args: {
   readonly channel: ChannelPort
   readonly recipient: ChannelRecipient
   readonly input: ButlerInboundInput
+  /** P4/M1：用于呈现 audit；缺省时只写 stderr 指标。 */
+  readonly runtimeStore?: RuntimeStore | null
 }): Promise<ButlerInboundResult> {
   const { butler, channel, recipient, input } = args
   const result = input.approvalPayload
@@ -109,11 +125,18 @@ export async function handleButlerInbound(args: {
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
       })
 
-  const delivery = await deliver(channel, recipient, result.reply, input.conversationId)
+  const delivery = await deliver(
+    channel,
+    recipient,
+    result.reply,
+    input.conversationId,
+    args.runtimeStore ?? null,
+  )
   // Project memory on a cadence; a slow or failing summary never blocks the reply.
   void butler.summarizeIfDue(input.conversationId).catch(() => undefined)
   return {
     result,
+    presented: delivery.presented,
     ...(delivery.sent ? { sent: true } : { sent: false }),
     ...(delivery.sendError === undefined ? {} : { sendError: delivery.sendError }),
   }
@@ -143,22 +166,32 @@ async function deliver(
   recipient: ChannelRecipient,
   content: string,
   correlationId: string,
+  runtimeStore: RuntimeStore | null,
 ): Promise<ButlerSendResult> {
-  const { parts } = present(
-    { kind: "chat", body: content, correlationId },
-    { observer: presentationObserver },
-  )
-  if (parts.length === 0) return { sent: false, sendError: "empty reply" }
+  const presentation = presentOutbound({
+    raw: { kind: "chat", body: content, correlationId },
+    conversationId: correlationId,
+    store: runtimeStore,
+  })
+  const { parts } = presentation.message
   try {
+    if (parts.length === 0) {
+      return { presented: presentation.message, sent: false, sendError: "empty reply" }
+    }
     for (const part of parts) {
       const sent = await channel.sendText({ recipient, content: part })
-      if (!sent.ok) return { sent: false, sendError: sent.reason }
+      if (!sent.ok) {
+        return { presented: presentation.message, sent: false, sendError: sent.reason }
+      }
     }
-    return { sent: true }
+    return { presented: presentation.message, sent: true }
   } catch (error) {
     return {
+      presented: presentation.message,
       sent: false,
       sendError: error instanceof Error ? error.message : String(error),
     }
+  } finally {
+    await presentation.flush()
   }
 }

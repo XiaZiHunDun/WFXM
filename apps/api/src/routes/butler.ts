@@ -135,11 +135,12 @@ export function registerButlerRoutes(
           ...(approvalPayload === undefined ? {} : { approvalPayload }),
           ...(typeof body.activeTaskId === "string" ? { activeTaskId: body.activeTaskId } : {}),
         },
+        runtimeStore: wiring.runtimeStore,
       })
       return c.json(
         {
           conversationId: inbound.conversationId,
-          reply: outcome.result.reply,
+          reply: outcome.presented.parts.join("\n"),
           route: outcome.result.route,
           ...(outcome.result.rule === undefined ? {} : { rule: outcome.result.rule }),
           ...(outcome.result.taskId === undefined ? {} : { taskId: outcome.result.taskId }),

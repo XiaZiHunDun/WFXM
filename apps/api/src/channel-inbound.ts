@@ -165,12 +165,13 @@ export async function handleChannelInbound(
         projectId: resolveChannelProjectId(channelId, process.env),
         content: value.content,
       },
+      runtimeStore: input.wiring.runtimeStore,
     })
     return {
       conversationId: value.conversationId,
       turnId: value.turnId,
       channelId,
-      reply: outcome.result.reply,
+      reply: outcome.presented.parts.join("\n"),
       meta: {
         iterations: 0,
         toolCalls: 0,
