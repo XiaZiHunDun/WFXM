@@ -15,6 +15,7 @@
 | [`../DESIGN.md`](../DESIGN.md) | **v5 目标架构 SSOT**：三模块、五实体、混合数据、ScopedGrant |
 | [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html) | **当前实现全景与第一阶段验收**：三层架构、分层测试 L1–L4 |
 | [`architecture/v5-production-architecture-2026-08.md`](architecture/v5-production-architecture-2026-08.md) | **当前生产事实**：调用链、包和数据现状 |
+| [`architecture/public-repo-integration.md`](architecture/public-repo-integration.md) | **公共仓库对接约定**：agent-rag 端口注入、agent-eval 进程契约、hook 边界 |
 | [`PROGRESS.md`](PROGRESS.md) | **开发进度台账**：阶段目标、验收证据、遗留与下阶段入口 |
 
 ## 协调与交接
@@ -53,6 +54,7 @@
 | [`../DESIGN.md`](../DESIGN.md) | v5 目标架构 SSOT |
 | [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html) | 当前实现全景、L1–L4 分层测试与达标判定 |
 | [`architecture/v5-production-architecture-2026-08.md`](architecture/v5-production-architecture-2026-08.md) | 当前生产调用链与包边界 |
+| [`architecture/public-repo-integration.md`](architecture/public-repo-integration.md) | 公共仓库对接：记忆端口链、eval 驱动契约与 hook 边界 |
 | [`architecture/v5-current-state-diagrams.md`](architecture/v5-current-state-diagrams.md) | 视觉架构图（Mermaid 4 张） |
 | [`architecture/v5-r10-handoff.md`](architecture/v5-r10-handoff.md) | v5 迁移交接与保护层 |
 | [`architecture/v5-r12-verification-2026-08.md`](architecture/v5-r12-verification-2026-08.md) | v5 R12 验证记录 |

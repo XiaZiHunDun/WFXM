@@ -335,6 +335,7 @@ describe("runWeeklyDigestTick", () => {
           wiring,
           subject: SUBJECT,
           dayKey: "2026-11-23",
+          nowMs: NOW,
         }),
       ).toBe(true)
 

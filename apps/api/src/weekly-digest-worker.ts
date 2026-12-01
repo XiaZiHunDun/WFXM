@@ -107,7 +107,7 @@ export async function runWeeklyDigestTick(args: {
   }
 
   const dayKey = shanghaiClock(nowMs).dayKey
-  if (await hasWeeklyDigestSentForDay({ wiring: args.wiring, subject: to, dayKey })) {
+  if (await hasWeeklyDigestSentForDay({ wiring: args.wiring, subject: to, dayKey, nowMs })) {
     return { sent: false, reason: "already_sent" }
   }
 

@@ -208,9 +208,18 @@ export async function hasWeeklyDigestSentForDay(args: {
   readonly wiring: Wiring
   readonly subject: string
   readonly dayKey: string
+  /**
+   * 注入时钟（测试/回放）。传入时把查询窗口对齐到该时刻：
+   * `listRecentAuditEvents` 以真实时钟为锚，固定时钟回放会因日期漂移漏查。
+   */
+  readonly nowMs?: number
 }): Promise<boolean> {
+  const windowMs =
+    args.nowMs === undefined
+      ? DIGEST_DEDUPE_WINDOW_MS
+      : Math.max(DIGEST_DEDUPE_WINDOW_MS, Date.now() - args.nowMs + DIGEST_DEDUPE_WINDOW_MS)
   const audits = await args.wiring.runtimeStore.listRecentAuditEvents({
-    windowMs: DIGEST_DEDUPE_WINDOW_MS,
+    windowMs,
     limit: 1000,
   })
   return audits.some(
