@@ -9,6 +9,9 @@
 import type { ButlerRuntime, ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
+import { createPresentationObserver } from "./presentation-observer.js"
+
+const presentationObserver = createPresentationObserver()
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { ChannelPort, ChannelRecipient } from "@butler/ports/core/channel.js"
 
@@ -141,7 +144,10 @@ async function deliver(
   content: string,
   correlationId: string,
 ): Promise<ButlerSendResult> {
-  const { parts } = present({ kind: "chat", body: content, correlationId })
+  const { parts } = present(
+    { kind: "chat", body: content, correlationId },
+    { observer: presentationObserver },
+  )
   if (parts.length === 0) return { sent: false, sendError: "empty reply" }
   try {
     for (const part of parts) {

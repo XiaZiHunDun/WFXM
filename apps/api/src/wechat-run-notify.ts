@@ -11,10 +11,11 @@ import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 import { formatDecision, formatSubagentRoleForOwner } from "./owner-jargon.js"
 import { finalizeReply } from "@butler/runtime/butler/presentation.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
+import { createPresentationObserver } from "./presentation-observer.js"
 import { safeOwnerError } from "./safe-owner-error.js"
 
-/** Proactive push excerpt cap: the reply tail is dropped, never the header. */
-const MAX_NOTIFY_EXCERPT_CHARS = 400
+/** P2: 通知正文交给 present 按预算压缩，不再在调用方做盲截断。 */
+const presentationObserver = createPresentationObserver()
 
 /** Proactive WeChat push when long runs / subagents finish (BUTLER_V5_RUN_NOTIFY_ENABLED). */
 export function isRunNotifyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -30,15 +31,19 @@ export function formatTaskRunCompletionNotify(input: {
 }): string {
   const status = input.ok ? "完成" : "失败"
   const short = input.taskId.slice(0, 8)
-  const excerpt = input.reply.trim().slice(0, MAX_NOTIFY_EXCERPT_CHARS)
-  const { parts } = present({
-    kind: input.ok ? "result" : "failure",
-    title: `【待办${status}】${short} ${input.title.slice(0, 60)}`,
-    body: [`决策：${formatDecision(input.decision)}`, excerpt ? `回复：${excerpt}` : ""]
-      .filter((line) => line.length > 0)
-      .join("\n"),
-    correlationId: input.taskId,
-  })
+  const reply = input.reply.trim()
+  const { parts } = present(
+    {
+      kind: input.ok ? "result" : "failure",
+      title: `【待办${status}】${short} ${input.title.slice(0, 60)}`,
+      body: [`决策：${formatDecision(input.decision)}`, reply ? `回复：${reply}` : ""]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+      correlationId: input.taskId,
+      detailRef: short,
+    },
+    { observer: presentationObserver },
+  )
   return parts.join("")
 }
 
@@ -47,21 +52,28 @@ export function formatSubagentCompletionNotify(input: {
   readonly task: string
   readonly reply: string
   readonly ok: boolean
+  /** 子代理 run id；有值时压缩消息会附 `/详情 <runId>`。 */
+  readonly runId?: string
 }): string {
   const status = input.ok ? "完成" : "失败"
-  const excerpt = input.reply.trim().slice(0, MAX_NOTIFY_EXCERPT_CHARS)
+  const reply = input.reply.trim()
+  const runId = input.runId?.trim() ?? ""
   // `exec` is the default delegation role and its only label is "代理";
   // appending it would read "【执行代理失败】代理". The header already names
   // the agent, so keep the role suffix for the specific job roles only.
   const roleLabel = input.role === "exec" ? "" : formatSubagentRoleForOwner(input.role)
-  const { parts } = present({
-    kind: input.ok ? "result" : "failure",
-    title: roleLabel ? `【子代理${status}】${roleLabel}` : `【子代理${status}】`,
-    body: [`任务：${input.task.slice(0, 120)}`, excerpt ? `回复：${excerpt}` : ""]
-      .filter((line) => line.length > 0)
-      .join("\n"),
-    correlationId: input.task.trim() || input.role,
-  })
+  const { parts } = present(
+    {
+      kind: input.ok ? "result" : "failure",
+      title: roleLabel ? `【子代理${status}】${roleLabel}` : `【子代理${status}】`,
+      body: [`任务：${input.task.slice(0, 120)}`, reply ? `回复：${reply}` : ""]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+      correlationId: runId || input.task.trim() || input.role,
+      ...(runId.length === 0 ? {} : { detailRef: runId }),
+    },
+    { observer: presentationObserver },
+  )
   return parts.join("")
 }
 
@@ -223,6 +235,8 @@ export async function notifySubagentCompletion(args: {
   readonly task: string
   readonly reply: string
   readonly ok: boolean
+  /** 子代理 run id：让压缩后的通知能通过 /详情 回查全文。 */
+  readonly runId?: string
   readonly env?: NodeJS.ProcessEnv
 }): Promise<void> {
   const env = args.env ?? process.env
@@ -238,6 +252,7 @@ export async function notifySubagentCompletion(args: {
       task: args.task,
       reply: args.reply,
       ok: args.ok,
+      ...(args.runId === undefined || args.runId.trim().length === 0 ? {} : { runId: args.runId }),
     }),
     env,
   })

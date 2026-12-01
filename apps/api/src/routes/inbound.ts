@@ -23,6 +23,9 @@ import { captureWechatSessionSnapshot } from "../wechat-session-snapshot.js"
 import { maybePrependSessionDigest } from "../wechat-session-digest.js"
 import { requireInboundSharedSecret } from "../env-util.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
+import { createPresentationObserver } from "../presentation-observer.js"
+
+const presentationObserver = createPresentationObserver()
 
 export function registerInboundRoutes(
   app: Hono,
@@ -105,11 +108,14 @@ export function registerInboundRoutes(
         {
           conversationId: normalized.value.conversationId,
           turnId: normalized.value.turnId,
-          reply: present({
-            kind: "chat",
-            body: projectSwitch.reply,
-            correlationId: normalized.value.conversationId,
-          }).parts.join(""),
+          reply: present(
+            {
+              kind: "chat",
+              body: projectSwitch.reply,
+              correlationId: normalized.value.conversationId,
+            },
+            { observer: presentationObserver },
+          ).parts.join(""),
           meta: {
             iterations: projectSwitch.iterations,
             toolCalls: projectSwitch.toolCalls,
@@ -216,11 +222,14 @@ export function registerInboundRoutes(
       {
         conversationId: value.conversationId,
         turnId: value.turnId,
-        reply: present({
-          kind: "chat",
-          body: reply,
-          correlationId: value.conversationId,
-        }).parts.join(""),
+        reply: present(
+          {
+            kind: "chat",
+            body: reply,
+            correlationId: value.conversationId,
+          },
+          { observer: presentationObserver },
+        ).parts.join(""),
         meta: {
           iterations: loopResult.iterations,
           toolCalls: loopResult.toolCalls,

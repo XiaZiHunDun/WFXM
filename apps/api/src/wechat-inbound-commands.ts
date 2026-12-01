@@ -1,4 +1,5 @@
 import type { ButlerLoopResult } from "./wechat-inbound-butler.js"
+import { tryWechatDetailCommand } from "./wechat-detail-command.js"
 import { tryWechatMemoryCommand } from "./wechat-memory-commands.js"
 import { tryWechatObservabilityCommand } from "./wechat-observability-commands.js"
 import { tryWechatProjectCommand } from "./wechat-project-surface.js"
@@ -22,6 +23,12 @@ export async function tryWechatInboundCommand(args: {
   readonly mcpBundle?: McpToolBundle
 }): Promise<ButlerLoopResult | null> {
   const handlers = [
+    () =>
+      tryWechatDetailCommand({
+        wiring: args.wiring,
+        fromUserId: args.fromUserId,
+        content: args.content,
+      }),
     () =>
       tryWechatUndoCommand({
         wiring: args.wiring,

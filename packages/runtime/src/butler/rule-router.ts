@@ -10,6 +10,7 @@ export const BUTLER_HELP_TEXT = [
   "可用指令：",
   "/help 查看帮助",
   "/status [任务ID] 查看任务，缺省看当前任务",
+  "/详情 [任务ID|run ID] 查看完整回复",
   "/tasks 列出项目任务",
   "/new <目标> 创建任务",
   "/retry [任务ID] 重试失败或中断的任务",

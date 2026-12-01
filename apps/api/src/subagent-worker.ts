@@ -1264,6 +1264,7 @@ async function handleOutboxMessage(
       task,
       reply: replyBody,
       ok: llmOk,
+      ...(childRunId == null ? {} : { runId: childRunId }),
       env,
     }).catch((err) => {
       logger.warn(

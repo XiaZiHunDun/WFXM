@@ -183,6 +183,9 @@ export interface ChannelProfile {
 | P2 | 预算 + 确定性压缩 + `/详情 <id>`（从 run/task 记录取全文）+ 呈现指标 | 超长 fixture 不超上限、关键信息保留；降级可观测 |
 | P3 | 可选 LLM 摘要端口（env 开关）、demo Markdown profile、`progress/reminder/confirm` 模板 | 摘要超时/异常回退；微信/demo 快照分离 |
 
+P2 落地决策（2026-12-01 评审）：`chat` **不做预算压缩**，保持 P1 的截断/分条行为。原因：`chat` 出口同时承载 `/待办`、`/详情` 等确定性命令输出，压缩会误伤这些内容；对话回复也没有像 `taskId`/`runId` 那样稳定的短 id 可供回查。压缩只作用于通知类（`result`/`failure`/`progress`/`reminder`），`confirm` 永不压缩；`/详情 <id>` 支持任务短 id 与 run id（含子代理 run 回退父 run 会话）。
+
+
 文件布局：
 
 ```
