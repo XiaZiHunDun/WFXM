@@ -11,7 +11,10 @@ export const MAX_WECHAT_MESSAGE_CHARS = 1800
 /** Hard cap before a reply is truncated; the transport splits below this. */
 export const MAX_REPLY_CHARS = 8000
 
-const FALLBACK_REPLY = "我没有生成有效回复，请重试或换个说法。"
+export const FALLBACK_REPLY = "我没有生成有效回复，请重试或换个说法。"
+
+/** Appended when a reply exceeds `MAX_REPLY_CHARS` and the tail is dropped. */
+export const TRUNCATION_NOTICE = "……（内容较长，已截断）"
 
 const TOOL_ACTION_LABELS: Readonly<Record<string, string>> = {
   read: "读取文件",
@@ -144,7 +147,7 @@ export function finalizeReply(text: string): string {
   const clean = sanitizeForWechat(text)
   if (clean.length === 0) return FALLBACK_REPLY
   if (clean.length <= MAX_REPLY_CHARS) return clean
-  return `${clean.slice(0, MAX_REPLY_CHARS)}\n……（内容较长，已截断）`
+  return `${clean.slice(0, MAX_REPLY_CHARS)}\n${TRUNCATION_NOTICE}`
 }
 
 /**

@@ -22,7 +22,7 @@ import { tryWechatInboundCommand } from "../wechat-inbound-commands.js"
 import { captureWechatSessionSnapshot } from "../wechat-session-snapshot.js"
 import { maybePrependSessionDigest } from "../wechat-session-digest.js"
 import { requireInboundSharedSecret } from "../env-util.js"
-import { finalizeReply } from "@butler/runtime/butler/presentation.js"
+import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 
 export function registerInboundRoutes(
   app: Hono,
@@ -105,7 +105,11 @@ export function registerInboundRoutes(
         {
           conversationId: normalized.value.conversationId,
           turnId: normalized.value.turnId,
-          reply: finalizeReply(projectSwitch.reply),
+          reply: present({
+            kind: "chat",
+            body: projectSwitch.reply,
+            correlationId: normalized.value.conversationId,
+          }).parts.join(""),
           meta: {
             iterations: projectSwitch.iterations,
             toolCalls: projectSwitch.toolCalls,
@@ -212,7 +216,11 @@ export function registerInboundRoutes(
       {
         conversationId: value.conversationId,
         turnId: value.turnId,
-        reply: finalizeReply(reply),
+        reply: present({
+          kind: "chat",
+          body: reply,
+          correlationId: value.conversationId,
+        }).parts.join(""),
         meta: {
           iterations: loopResult.iterations,
           toolCalls: loopResult.toolCalls,

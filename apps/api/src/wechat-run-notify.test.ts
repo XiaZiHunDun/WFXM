@@ -13,7 +13,9 @@ describe("wechat-run-notify", () => {
       reply: "Done.",
       ok: true,
     })
-    expect(text).toContain("【子代理完成】")
+    // 统一出口 present() 负责最终清洗：内部术语「子代理」在用户可见文案里
+    // 替换为「执行代理」，与发送前 finalizeReply 的效果一致。
+    expect(text).toContain("【执行代理完成】")
     expect(text).toContain("summarize README")
   })
 
@@ -24,7 +26,7 @@ describe("wechat-run-notify", () => {
       reply: "执行未完成（达到步数上限，已停止）：已执行 12 步。",
       ok: false,
     })
-    expect(text.split("\n")[0]).toBe("【子代理失败】")
+    expect(text.split("\n")[0]).toBe("【执行代理失败】")
     expect(text).toContain("执行未完成")
   })
 

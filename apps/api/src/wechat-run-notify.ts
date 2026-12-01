@@ -10,7 +10,11 @@ import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 // formatSubagentRoleForOwner: maps subagent role enums (e.g. "developer" → "开发").
 import { formatDecision, formatSubagentRoleForOwner } from "./owner-jargon.js"
 import { finalizeReply } from "@butler/runtime/butler/presentation.js"
+import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 import { safeOwnerError } from "./safe-owner-error.js"
+
+/** Proactive push excerpt cap: the reply tail is dropped, never the header. */
+const MAX_NOTIFY_EXCERPT_CHARS = 400
 
 /** Proactive WeChat push when long runs / subagents finish (BUTLER_V5_RUN_NOTIFY_ENABLED). */
 export function isRunNotifyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -26,14 +30,16 @@ export function formatTaskRunCompletionNotify(input: {
 }): string {
   const status = input.ok ? "完成" : "失败"
   const short = input.taskId.slice(0, 8)
-  const excerpt = input.reply.trim().slice(0, 400)
-  return [
-    `【待办${status}】${short} ${input.title.slice(0, 60)}`,
-    `决策：${formatDecision(input.decision)}`,
-    excerpt ? `回复：${excerpt}` : "",
-  ]
-    .filter((line) => line.length > 0)
-    .join("\n")
+  const excerpt = input.reply.trim().slice(0, MAX_NOTIFY_EXCERPT_CHARS)
+  const { parts } = present({
+    kind: input.ok ? "result" : "failure",
+    title: `【待办${status}】${short} ${input.title.slice(0, 60)}`,
+    body: [`决策：${formatDecision(input.decision)}`, excerpt ? `回复：${excerpt}` : ""]
+      .filter((line) => line.length > 0)
+      .join("\n"),
+    correlationId: input.taskId,
+  })
+  return parts.join("")
 }
 
 export function formatSubagentCompletionNotify(input: {
@@ -43,18 +49,20 @@ export function formatSubagentCompletionNotify(input: {
   readonly ok: boolean
 }): string {
   const status = input.ok ? "完成" : "失败"
-  const excerpt = input.reply.trim().slice(0, 400)
+  const excerpt = input.reply.trim().slice(0, MAX_NOTIFY_EXCERPT_CHARS)
   // `exec` is the default delegation role and its only label is "代理";
   // appending it would read "【执行代理失败】代理". The header already names
   // the agent, so keep the role suffix for the specific job roles only.
   const roleLabel = input.role === "exec" ? "" : formatSubagentRoleForOwner(input.role)
-  return [
-    roleLabel ? `【子代理${status}】${roleLabel}` : `【子代理${status}】`,
-    `任务：${input.task.slice(0, 120)}`,
-    excerpt ? `回复：${excerpt}` : "",
-  ]
-    .filter((line) => line.length > 0)
-    .join("\n")
+  const { parts } = present({
+    kind: input.ok ? "result" : "failure",
+    title: roleLabel ? `【子代理${status}】${roleLabel}` : `【子代理${status}】`,
+    body: [`任务：${input.task.slice(0, 120)}`, excerpt ? `回复：${excerpt}` : ""]
+      .filter((line) => line.length > 0)
+      .join("\n"),
+    correlationId: input.task.trim() || input.role,
+  })
+  return parts.join("")
 }
 
 export async function resolveWechatUserFromConversation(

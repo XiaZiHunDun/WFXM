@@ -44,6 +44,7 @@
     "./butler/pi-task-adapter.js": "./src/butler/pi-task-adapter.ts",
     "./butler/approval-notice.js": "./src/butler/approval-notice.ts",
     "./butler/presentation.js": "./src/butler/presentation.ts",
+    "./butler/presentation-pipeline.js": "./src/butler/presentation-pipeline.ts",
     "./butler/model-port.js": "./src/butler/model-port.ts",
     "./sandbox.js": "./src/sandbox/index.ts",
     "./sandbox/index.js": "./src/sandbox/index.ts",

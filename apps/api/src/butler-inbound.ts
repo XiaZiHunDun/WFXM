@@ -8,7 +8,7 @@
  */
 import type { ButlerRuntime, ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
-import { finalizeReply, splitForWechat } from "@butler/runtime/butler/presentation.js"
+import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { ChannelPort, ChannelRecipient } from "@butler/ports/core/channel.js"
 
@@ -106,7 +106,7 @@ export async function handleButlerInbound(args: {
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
       })
 
-  const delivery = await deliver(channel, recipient, result.reply)
+  const delivery = await deliver(channel, recipient, result.reply, input.conversationId)
   // Project memory on a cadence; a slow or failing summary never blocks the reply.
   void butler.summarizeIfDue(input.conversationId).catch(() => undefined)
   return {
@@ -139,8 +139,9 @@ async function deliver(
   channel: ChannelPort,
   recipient: ChannelRecipient,
   content: string,
+  correlationId: string,
 ): Promise<ButlerSendResult> {
-  const parts = splitForWechat(finalizeReply(content))
+  const { parts } = present({ kind: "chat", body: content, correlationId })
   if (parts.length === 0) return { sent: false, sendError: "empty reply" }
   try {
     for (const part of parts) {
