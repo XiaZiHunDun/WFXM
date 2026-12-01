@@ -11,9 +11,12 @@ import {
 } from "../../../packages/runtime/src/butler/presentation.js"
 import {
   DEMO_PROFILE,
+  SUMMARY_TIMEOUT_MS,
   WECHAT_PROFILE,
   present,
+  presentAsync,
   type MessageKind,
+  type OutboundSummarizer,
   type RawOutbound,
 } from "../../../packages/runtime/src/butler/presentation-pipeline.js"
 import {
@@ -355,5 +358,227 @@ describe("通知函数 P2：全文交给 present 压缩", () => {
       runId,
     })
     expect(text).toContain(`回复 /详情 ${runId} 查看全文`)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Phase 9 P3：progress / reminder / confirm 专用模板。
+// ---------------------------------------------------------------------------
+
+describe("present P3：专用模板", () => {
+  it("progress 单行展示「在做什么 · 到哪一步」", () => {
+    const out = present({
+      kind: "progress",
+      title: "修复登录跳转",
+      body: "正在跑测试\n其余步骤不进单行",
+      correlationId: "run-1",
+    })
+    expect(out.parts.join("")).toBe("【进行中】修复登录跳转 · 正在跑测试")
+  })
+
+  it("progress 超预算压到 120 字以内", () => {
+    const out = present({
+      kind: "progress",
+      title: "修复登录跳转",
+      body: "步骤".repeat(200),
+      correlationId: "run-2",
+    })
+    expect(out.parts.join("").length).toBeLessThanOrEqual(120)
+    expect(out.degraded).toBe("truncated")
+  })
+
+  it("reminder 保持历史文案「【提醒】事项」", () => {
+    expect(
+      present({ kind: "reminder", title: "【提醒】", body: "交周报", correlationId: "rem-1" })
+        .parts.join(""),
+    ).toBe("【提醒】交周报")
+    // 无标题时（reminder-worker 传入完整文案）逐字保留。
+    expect(
+      present({
+        kind: "reminder",
+        body: "【提醒】每天提醒交周报\n（原定 09:00，补发）",
+        correlationId: "rem-2",
+      }).parts.join(""),
+    ).toBe("【提醒】每天提醒交周报\n（原定 09:00，补发）")
+  })
+
+  it("reminder 超预算压到 300 字以内并保留开头", () => {
+    const out = present({
+      kind: "reminder",
+      title: "【提醒】",
+      body: ["交周报", ...noisyLines(40)].join("\n"),
+      correlationId: "rem-3",
+    })
+    const text = out.parts.join("")
+    expect(text.length).toBeLessThanOrEqual(300)
+    expect(text).toContain("【提醒】交周报")
+    expect(out.degraded).toBe("truncated")
+  })
+
+  it("confirm 标题与全部选项完整保留，永不压缩", () => {
+    const body = ["请选择部署环境：", "1) 预发", "2) 生产"].join("\n").repeat(40)
+    const out = present({ kind: "confirm", title: "需要确认", body, correlationId: "c-2" })
+    const text = out.parts.join("")
+    expect(text.startsWith("需要确认\n请选择部署环境：")).toBe(true)
+    expect(text).toContain("2) 生产")
+    expect(out.degraded).toBe("none")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Phase 9 P3：微信 / demo profile 分离（各自快照）。
+// ---------------------------------------------------------------------------
+
+describe("present P3：demo Markdown profile", () => {
+  const markdown = "## 标题\n\n**完成**：看 `login.ts`"
+
+  it("微信去 Markdown，demo 保留", () => {
+    const wechat = present(
+      { kind: "chat", body: markdown, correlationId: "conv-1" },
+      { profile: WECHAT_PROFILE },
+    )
+    const demo = present(
+      { kind: "chat", body: markdown, correlationId: "conv-1" },
+      { profile: DEMO_PROFILE },
+    )
+    expect(wechat.parts.join("")).toBe("标题\n\n完成：看 login.ts")
+    expect(demo.parts.join("")).toBe(markdown)
+  })
+
+  it("demo 不做通知预算压缩，微信按预算压缩", () => {
+    const body = ["已完成登录跳转修复", ...noisyLines(60)].join("\n")
+    const wechat = present(
+      { kind: "result", body, correlationId: "task-1" },
+      { profile: WECHAT_PROFILE },
+    )
+    const demo = present(
+      { kind: "result", body, correlationId: "task-1" },
+      { profile: DEMO_PROFILE },
+    )
+    expect(wechat.parts.join("").length).toBeLessThanOrEqual(600)
+    expect(demo.parts.join("")).toBe(body)
+  })
+
+  it("demo 仍做路径与内部术语脱敏", () => {
+    const demo = present(
+      {
+        kind: "chat",
+        body: "见 /home/me/repo/login.ts，子代理已完成",
+        correlationId: "conv-2",
+      },
+      { profile: DEMO_PROFILE },
+    )
+    const text = demo.parts.join("")
+    expect(text).toContain("项目目录/login.ts")
+    expect(text).not.toContain("子代理")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Phase 9 P3：可选 LLM 摘要（超时/异常回退确定性压缩）。
+// ---------------------------------------------------------------------------
+
+const overBudgetRaw = (): RawOutbound => ({
+  kind: "result",
+  title: "【待办完成】task-abc 修复登录",
+  body: ["已完成登录跳转修复", ...noisyLines(60)].join("\n"),
+  correlationId: "task-abcdefghij",
+  detailRef: "task-abc",
+})
+
+const llmSummarizer = (impl: OutboundSummarizer["summarize"]): OutboundSummarizer => ({
+  id: "llm",
+  summarize: impl,
+})
+
+describe("presentAsync P3：LLM 摘要端口", () => {
+  it("摘要成功时使用摘要，并附 /详情 入口", async () => {
+    const calls: { kind: string; maxChars: number }[] = []
+    const out = await presentAsync(overBudgetRaw(), {
+      summarizer: llmSummarizer(async (input) => {
+        calls.push({ kind: input.kind, maxChars: input.maxChars })
+        return "已完成登录修复，测试 18 通过 / 0 失败"
+      }),
+    })
+    const text = out.parts.join("")
+    expect(calls).toEqual([{ kind: "result", maxChars: 600 }])
+    expect(text).toContain("已完成登录修复，测试 18 通过 / 0 失败")
+    expect(text).toContain("回复 /详情 task-abc 查看全文")
+    expect(out.degraded).toBe("truncated")
+  })
+
+  it("摘要返回 null 时回退确定性压缩", async () => {
+    const out = await presentAsync(overBudgetRaw(), {
+      summarizer: llmSummarizer(async () => null),
+    })
+    const text = out.parts.join("")
+    expect(text).not.toContain("已完成登录修复，测试 18 通过")
+    expect(text).toContain("已完成登录跳转修复")
+    expect(text).toContain("回复 /详情 task-abc 查看全文")
+  })
+
+  it("摘要抛错时回退确定性压缩，不阻断发送", async () => {
+    const out = await presentAsync(overBudgetRaw(), {
+      summarizer: llmSummarizer(async () => {
+        throw new Error("summary exploded")
+      }),
+    })
+    expect(out.parts.join("")).toContain("回复 /详情 task-abc 查看全文")
+    expect(out.parts.length).toBeGreaterThan(0)
+  })
+
+  it("摘要超时时回退，不等待挂起的模型调用", async () => {
+    const startedAt = Date.now()
+    const out = await presentAsync(overBudgetRaw(), {
+      summarizer: llmSummarizer(() => new Promise<string | null>(() => undefined)),
+      summaryTimeoutMs: 20,
+    })
+    expect(Date.now() - startedAt).toBeLessThan(SUMMARY_TIMEOUT_MS)
+    expect(out.parts.join("")).toContain("已完成登录跳转修复")
+    expect(out.parts.join("")).toContain("回复 /详情 task-abc 查看全文")
+  })
+
+  it("只有 result / reminder 会调用摘要器", async () => {
+    const kinds: string[] = []
+    const summarizer = llmSummarizer(async (input) => {
+      kinds.push(input.kind)
+      return "摘要"
+    })
+    await presentAsync(
+      { kind: "failure", title: "【失败】", body: ["开头", ...noisyLines(60)].join("\n"), correlationId: "f-1" },
+      { summarizer },
+    )
+    await presentAsync(
+      { kind: "reminder", title: "【提醒】", body: ["事项", ...noisyLines(60)].join("\n"), correlationId: "r-1" },
+      { summarizer },
+    )
+    await presentAsync(
+      { kind: "chat", body: "长".repeat(2_000), correlationId: "c-1" },
+      { summarizer },
+    )
+    await presentAsync(
+      { kind: "confirm", body: ["选项", ...noisyLines(60)].join("\n"), correlationId: "q-1" },
+      { summarizer },
+    )
+    expect(kinds).toEqual(["reminder"])
+  })
+
+  it("未超预算时不调用摘要器", async () => {
+    let called = false
+    const out = await presentAsync(
+      { kind: "result", body: "已完成", correlationId: "task-1" },
+      {
+        summarizer: llmSummarizer(async () => {
+          called = true
+          return "摘要"
+        }),
+      },
+    )
+    expect(called).toBe(false)
+    expect(out.parts.join("")).toBe("已完成")
+  })
+
+  it("未配置摘要器时与 present 等价", async () => {
+    expect((await presentAsync(overBudgetRaw())).parts).toEqual(present(overBudgetRaw()).parts)
   })
 })

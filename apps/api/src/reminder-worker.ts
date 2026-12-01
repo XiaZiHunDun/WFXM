@@ -11,6 +11,11 @@ import { parseReminderConfig, type ReminderConfig } from "./reminder-config.js"
 import { formatReminderTime, nextReminderFireAtMs } from "./reminder-time.js"
 import { sendWechatText } from "./wechat-run-notify.js"
 import type { Wiring } from "./wiring.js"
+import { presentAsync } from "@butler/runtime/butler/presentation-pipeline.js"
+import { createPresentationObserver } from "./presentation-observer.js"
+import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
+
+const presentationObserver = createPresentationObserver()
 
 const RETRY_COOLDOWN_MS = 60_000
 const LATE_THRESHOLD_MS = 5 * 60_000
@@ -134,6 +139,7 @@ export async function runReminderTick(args: {
   const logger = args.logger ?? defaultLogger
   const send = args.send ?? sendWechatText
   const nowMs = args.nowMs?.() ?? Date.now()
+  const summarizer = createLlmOutboundSummarizer({ env })
 
   const due = await store.listDue({
     nowMs,
@@ -144,7 +150,19 @@ export async function runReminderTick(args: {
   let fired = 0
   let failed = 0
   for (const reminder of due) {
-    const text = formatReminderMessage(reminder, nowMs)
+    // P3：提醒走统一呈现出口；短消息文案与历史一致，超 300 字会压缩。
+    const presented = await presentAsync(
+      {
+        kind: "reminder",
+        body: formatReminderMessage(reminder, nowMs),
+        correlationId: reminder.id,
+      },
+      {
+        observer: presentationObserver,
+        ...(summarizer === undefined ? {} : { summarizer }),
+      },
+    )
+    const text = presented.parts.join("")
     const result = await send({
       to: reminder.wechatUserId,
       text,

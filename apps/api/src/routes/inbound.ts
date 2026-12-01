@@ -24,6 +24,10 @@ import { maybePrependSessionDigest } from "../wechat-session-digest.js"
 import { requireInboundSharedSecret } from "../env-util.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "../presentation-observer.js"
+import {
+  PRESENTATION_PROFILE_HEADER,
+  resolvePresentationProfile,
+} from "../presentation-profile.js"
 
 const presentationObserver = createPresentationObserver()
 
@@ -63,6 +67,10 @@ export function registerInboundRoutes(
       return c.text("invalid body", 400)
     }
     const env = process.env
+    // P3：demo 客户端显式声明后才启用 Markdown/长消息 profile。
+    const presentationProfile = resolvePresentationProfile(
+      c.req.header(PRESENTATION_PROFILE_HEADER),
+    )
     const inboundBudget =
       body.budget !== null && typeof body.budget === "object" && !Array.isArray(body.budget)
         ? (body.budget as Readonly<Record<string, unknown>>)
@@ -114,7 +122,7 @@ export function registerInboundRoutes(
               body: projectSwitch.reply,
               correlationId: normalized.value.conversationId,
             },
-            { observer: presentationObserver },
+            { observer: presentationObserver, profile: presentationProfile },
           ).parts.join(""),
           meta: {
             iterations: projectSwitch.iterations,
@@ -228,7 +236,7 @@ export function registerInboundRoutes(
             body: reply,
             correlationId: value.conversationId,
           },
-          { observer: presentationObserver },
+          { observer: presentationObserver, profile: presentationProfile },
         ).parts.join(""),
         meta: {
           iterations: loopResult.iterations,

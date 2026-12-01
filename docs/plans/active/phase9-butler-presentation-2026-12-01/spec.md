@@ -185,6 +185,13 @@ export interface ChannelProfile {
 
 P2 落地决策（2026-12-01 评审）：`chat` **不做预算压缩**，保持 P1 的截断/分条行为。原因：`chat` 出口同时承载 `/待办`、`/详情` 等确定性命令输出，压缩会误伤这些内容；对话回复也没有像 `taskId`/`runId` 那样稳定的短 id 可供回查。压缩只作用于通知类（`result`/`failure`/`progress`/`reminder`），`confirm` 永不压缩；`/详情 <id>` 支持任务短 id 与 run id（含子代理 run 回退父 run 会话）。
 
+P3 落地决策（2026-12-01 评审）：
+
+- **LLM 摘要默认关闭**：`BUTLER_V5_OUTBOUND_SUMMARY=1` 才创建摘要端口（`apps/api/src/outbound-summarizer.ts`，角色 `intake`）；仅 `result` / `reminder` 可摘要。`presentAsync()` 内部硬超时 2s，返回 `null`、抛错或超时都回退 P2 确定性压缩，并标记 `degraded=truncated`。
+- **demo profile 显式开启**：只有入站请求头 `x-presentation-profile: demo` 才使用 `DEMO_PROFILE`；其余一律微信纯文本。demo 保留 Markdown、跳过通知预算压缩、单条上限 8000，但仍执行路径/内部术语/工具 id 脱敏。微信与 demo 各自快照，互不污染。
+- **模板接线**：`progress` 单行「在做什么 · 到哪一步」，预算 120；`reminder` 保持历史文案「【提醒】事项」，预算 300，已接入 `reminder-worker`；`confirm` 标题 + 完整选项，永不压缩。
+- 摘要失败不会阻断发送：通知发送链（`task-run-background`、`notifySubagentCompletion`、`reminder-worker`）在异步路径使用 `presentAsync`，同步 formatter 保持原行为。
+
 
 文件布局：
 

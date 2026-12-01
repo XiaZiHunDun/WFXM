@@ -32,7 +32,8 @@ export interface CondenseOutcome {
   readonly condensed: boolean
 }
 
-function clip(text: string, maxChars: number): string {
+/** Cuts to `maxChars`, keeping a trailing ellipsis and never splitting emoji. */
+export function clipToChars(text: string, maxChars: number): string {
   if (maxChars <= 0) return ""
   if (text.length <= maxChars) return text
   let end = maxChars - 1
@@ -88,7 +89,7 @@ export function introLine(body: string, maxChars = 80): string {
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line.length > 0)
-  return first === undefined ? "" : clip(first, maxChars)
+  return first === undefined ? "" : clipToChars(first, maxChars)
 }
 
 /**
@@ -139,14 +140,14 @@ export function condenseNotification(input: CondenseInput): CondenseOutcome {
   // 保证失败消息的末尾错误段优先于装饰性内容。
   if (candidate.length > maxChars && introText.length > 0) {
     const reserved = headingText.length + (tailText.length > 0 ? tailText.length + 1 : 0) + hint.length + 2
-    introText = clip(introText, maxChars - reserved)
+    introText = clipToChars(introText, maxChars - reserved)
     candidate = build(headingText, introText, selected, tailText)
   }
 
   if (candidate.length > maxChars && tailText.length > 0) {
     const reserved =
       headingText.length + (introText.length > 0 ? introText.length + 1 : 0) + hint.length + 2
-    tailText = clip(tailText, maxChars - reserved)
+    tailText = clipToChars(tailText, maxChars - reserved)
     candidate = build(headingText, introText, selected, tailText)
   }
 
@@ -160,6 +161,6 @@ export function condenseNotification(input: CondenseInput): CondenseOutcome {
     candidate = build(headingText, introText, selected, tailText)
   }
 
-  if (candidate.length > maxChars) candidate = clip(candidate, maxChars)
+  if (candidate.length > maxChars) candidate = clipToChars(candidate, maxChars)
   return { text: candidate, condensed: true }
 }

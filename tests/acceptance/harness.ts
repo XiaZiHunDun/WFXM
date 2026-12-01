@@ -310,6 +310,8 @@ export async function sendWechatMessage(
     readonly messageId?: string
     /** Optional Run budget forwarded to the inbound route. */
     readonly budget?: Readonly<Record<string, unknown>>
+    /** Phase 9 P3: 显式声明 demo 呈现 profile（保留 Markdown）。 */
+    readonly presentationProfile?: "demo"
   },
 ): Promise<InboundResult> {
   msgSeq += 1
@@ -322,6 +324,9 @@ export async function sendWechatMessage(
       // (FAIL-CLOSED when secret unset). Acceptance tests seed the
       // matching secret in createAcceptanceApp() above.
       "x-inbound-secret": "test-inbound-secret-9c2f",
+      ...(msg.presentationProfile === undefined
+        ? {}
+        : { "x-presentation-profile": msg.presentationProfile }),
     },
     body: JSON.stringify({
       apiVersion: "v1",

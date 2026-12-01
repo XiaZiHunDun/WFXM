@@ -3,10 +3,11 @@ import { envTruthy } from "./env-util.js"
 import type { Wiring } from "./wiring.js"
 import { safeOwnerError } from "./safe-owner-error.js"
 import {
-  formatTaskRunCompletionNotify,
+  formatTaskRunCompletionNotifyAsync,
   isRunNotifyEnabled,
   sendWechatProactiveNotify,
 } from "./wechat-run-notify.js"
+import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
 
 /** Background /运行 when 1 or when run notify is enabled. */
 export function isTaskRunAsyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -28,6 +29,8 @@ export function scheduleBackgroundTaskRun(args: {
   inFlight.add(args.taskId)
   const env = args.env ?? process.env
   void (async () => {
+    const summarizer = createLlmOutboundSummarizer({ env })
+    const summaryOptions = summarizer === undefined ? {} : { summarizer }
     try {
       const result = await runTaskGoal({
         wiring: args.wiring,
@@ -37,13 +40,16 @@ export function scheduleBackgroundTaskRun(args: {
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,
-          text: formatTaskRunCompletionNotify({
-            taskId: args.taskId,
-            title: args.title,
-            decision: result.loop.finalDecision,
-            reply: result.loop.reply,
-            ok: true,
-          }),
+          text: await formatTaskRunCompletionNotifyAsync(
+            {
+              taskId: args.taskId,
+              title: args.title,
+              decision: result.loop.finalDecision,
+              reply: result.loop.reply,
+              ok: true,
+            },
+            summaryOptions,
+          ),
           env,
         })
       }
@@ -51,20 +57,23 @@ export function scheduleBackgroundTaskRun(args: {
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,
-          text: formatTaskRunCompletionNotify({
-            taskId: args.taskId,
-            title: args.title,
-            decision: "Error",
-            // D62 T1 (audit #3 F-11): replace raw err.message with safe
-            // fallback in the notify path. Full error logged to stderr
-            // via safeOwnerError. Owner sees Chinese reason + taskId,
-            // not DB/network internals.
-            reply: safeOwnerError(err, "运行失败，请稍后重试", {
-              operation: "background-task-run",
+          text: await formatTaskRunCompletionNotifyAsync(
+            {
               taskId: args.taskId,
-            }),
-            ok: false,
-          }),
+              title: args.title,
+              decision: "Error",
+              // D62 T1 (audit #3 F-11): replace raw err.message with safe
+              // fallback in the notify path. Full error logged to stderr
+              // via safeOwnerError. Owner sees Chinese reason + taskId,
+              // not DB/network internals.
+              reply: safeOwnerError(err, "运行失败，请稍后重试", {
+                operation: "background-task-run",
+                taskId: args.taskId,
+              }),
+              ok: false,
+            },
+            summaryOptions,
+          ),
           env,
         })
       }

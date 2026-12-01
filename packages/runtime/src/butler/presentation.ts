@@ -109,11 +109,11 @@ function redactPath(path: string): string {
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
 
 /**
- * Removes markdown that WeChat would show literally. Code content is kept;
- * only the markers go away. Conservative on purpose: `__name__`-style Python
- * identifiers survive because only complete `__x__` pairs are unwrapped.
+ * Channel-neutral redaction: control characters, internal vocabulary, tool ids
+ * and absolute paths. Markdown is left untouched so richer channels can render
+ * it (see `sanitizeForDemo`).
  */
-export function sanitizeForWechat(text: string): string {
+function sanitizeRedactions(text: string): string {
   let value = text.replace(/\r\n/g, "\n").replace(CONTROL_CHARS, "")
   for (const [pattern, replacement] of TERM_REPLACEMENTS) {
     value = value.replace(pattern, replacement)
@@ -129,6 +129,16 @@ export function sanitizeForWechat(text: string): string {
     WINDOWS_ABSOLUTE_PATH,
     (_match: string, prefix: string, path: string) => `${prefix}${redactPath(path)}`,
   )
+  return value
+}
+
+/**
+ * Removes markdown that WeChat would show literally. Code content is kept;
+ * only the markers go away. Conservative on purpose: `__name__`-style Python
+ * identifiers survive because only complete `__x__` pairs are unwrapped.
+ */
+export function sanitizeForWechat(text: string): string {
+  let value = sanitizeRedactions(text)
   value = value.replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
   value = value.replace(/```/g, "")
   value = value.replace(/`([^`\n]+)`/g, "$1")
@@ -137,6 +147,14 @@ export function sanitizeForWechat(text: string): string {
   value = value.replace(/^\s*-{3,}\s*$/gm, "")
   value = value.replace(/\n{3,}/g, "\n\n")
   return value.trim()
+}
+
+/**
+ * Demo console profile: markdown is preserved (the client renders it), but the
+ * same vocabulary/path redactions still apply so no internal detail leaks.
+ */
+export function sanitizeForDemo(text: string): string {
+  return sanitizeRedactions(text).replace(/\n{3,}/g, "\n\n").trim()
 }
 
 /**
