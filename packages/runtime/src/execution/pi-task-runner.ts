@@ -50,6 +50,8 @@ export interface PiTaskOpenInput {
   readonly conversationId?: string
   /** Marks this task as a task-layer subagent of `parentTaskId`. */
   readonly parentTaskId?: string
+  /** Owner constraints carried into every turn of this task. */
+  readonly constraints?: readonly string[]
   /** Capabilities granted to a subagent; filters the tool set on every turn. */
   readonly capabilities?: readonly string[]
 }
@@ -669,6 +671,7 @@ export class PiTaskRunner {
         ...(input.summary === undefined ? {} : { summary: input.summary }),
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         ...(input.parentTaskId === undefined ? {} : { parentTaskId: input.parentTaskId }),
+        ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
         ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
         messages: [],
       },

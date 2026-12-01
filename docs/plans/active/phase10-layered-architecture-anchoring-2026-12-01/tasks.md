@@ -1,8 +1,8 @@
 # Phase 10 — 分层锚定任务清单
 
 > 依据：[`spec.md`](./spec.md)（2026-12-01 已批准）
-> 状态：A / B / D 完成；C（P1）留待 Phase 11
-> 验证：`pnpm typecheck`、`pnpm exec eslint packages/ apps/ tests/ --ext .ts --max-warnings 0`、`pnpm test` 全绿（306 文件 / 2693 用例通过 / 5 跳过）。
+> 状态：A / B / C / D 完成（C5 暂缓）
+> 验证：`pnpm typecheck`、`pnpm exec eslint packages/ apps/ tests/ --ext .ts --max-warnings 0`、`pnpm test` 全绿。
 
 ---
 
@@ -35,15 +35,15 @@
 
 ## C. P1 能力补全（Phase 11 待启动）
 
-> 评估结论：C1–C5 均依赖「每任务工作目录 + 有界并发」这一组基础改造，超出 Phase 10 的 P0 范围；本轮不动实现，避免在未验证并发/隔离前引入回归。
+> 场景调整（2026-12-01）：Owner 明确「同一时间只处理一个项目、不需要多项目/多任务并发」，因此 C1/C2 不做 worktree 与并行调度，改为「项目根目录 + 单会话单活跃任务」；C3/C4 落地；C5 暂缓。
 
-| 完成 | ID | 任务 | 主要文件 | 进入条件 |
+| 完成 | ID | 任务 | 场景调整 | 主要文件 |
 | --- | --- | --- | --- | --- |
-| [ ] | C1 | 每任务工作目录 | `pi-task-runner.ts`、`pi-native-tools.ts`、`butler-assembly.ts` | 确定 worktree/目录布局与清理策略 |
-| [ ] | C2 | 有界并发 | `pi-task-runner.ts`（`GlobalAgentLock`） | C1 完成；同任务串行、不同任务有界并行 |
-| [ ] | C3 | 任务跟进 | `pi-task-runner.ts`、`butler-task.ts`、`pi-task-adapter.ts` | C1 完成；结束任务可续聊 |
-| [ ] | C4 | scope/constraints 透传 | `butler-task.ts`、`pi-task-adapter.ts`、`pi-task-runner.ts` | 定义约束如何影响提示与工具白名单 |
-| [ ] | C5 | 结果附件 | `butler-task.ts`、`presentation-outbound.ts` | 任务结果可带附件，管家不再读工作区 |
+| [x] | C1 | 工作目录 | 不做每任务 worktree：技术型单项目用户需要直接看到项目根目录改动；由「单活跃任务」避免互相污染 | `butler-assembly.ts`（保持 project root） |
+| [x] | C2 | 并发 | 不做有界并行：`start` 前检查同一会话是否已有 `running` 任务，有则拒绝并提示 | `butler-runtime.ts` |
+| [x] | C3 | 任务跟进 | `/continue [补充要求]` 与 `continue_task` 工具复用最近任务；暂停任务必须先审批 | `butler-task.ts`、`pi-task-adapter.ts`、`butler-runtime.ts`、`rule-router.ts` |
+| [x] | C4 | constraints 透传 | 约束存入任务快照并追加到每轮提示；跟进时合并新旧约束 | `pi-task-session.ts`、`pi-task-runner.ts`、`pi-task-adapter.ts` |
+| [ ] | C5 | 结果附件 | 暂缓：当前用户直接工作在项目目录，可自行取文件；任务结果主动推送附件还涉及渠道文件投递与安全校验，等真实需求再开 | `butler-task.ts`、`presentation-outbound.ts` |
 
 ---
 
@@ -69,3 +69,6 @@
 - [x] 任务报告可区分 ready/blocked/failed/dropped。
 - [x] 架构测试锁住边界。
 - [x] 文档索引、ADR、当前事实同步完成。
+- [x] 单会话同时最多一个 running 任务。
+- [x] `/continue` 可复用最近任务；暂停任务不被跟进绕过。
+- [x] constraints 随任务持久化并进入每轮提示。

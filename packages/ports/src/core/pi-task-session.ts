@@ -42,6 +42,8 @@ export interface PiTaskSessionSnapshot {
   readonly parentTaskId?: string
   /** Capability allowlist applied when the subagent session is reconstructed. */
   readonly capabilities?: readonly string[]
+  /** Owner constraints persisted so follow-up turns keep the same bounds. */
+  readonly constraints?: readonly string[]
 }
 
 export interface PiTaskSessionRecord {

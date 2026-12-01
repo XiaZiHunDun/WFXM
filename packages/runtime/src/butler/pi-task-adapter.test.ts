@@ -190,6 +190,44 @@ describe("createPiTaskPortAdapter", () => {
     expect(calls).toBe(2)
   })
 
+  it("continues an existing task and keeps its constraints", async () => {
+    const { adapter, runner } = setup(scriptedStream([{ text: "第一次完成" }, { text: "第二次完成" }]))
+    const first = await adapter.start({
+      projectId: "p1",
+      goal: "改登录",
+      conversationId: "c1",
+      constraints: ["不改接口"],
+    })
+    const record = await runner.load(first.taskId)
+    expect(record?.snapshot.constraints).toEqual(["不改接口"])
+
+    const next = await adapter.continue?.(first.taskId, "再加一行日志")
+    expect(next?.taskId).toBe(first.taskId)
+    expect(next?.lastReply).toContain("第二次完成")
+  })
+
+  it("does not continue a paused task without approval", async () => {
+    const { adapter } = setup(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: "a.txt", content: "hi" } }] },
+        { text: "已写入" },
+      ]),
+      {
+        approvalPolicy: {
+          check: () => ({ required: true, reason: "write needs approval" }),
+        },
+      },
+    )
+    const paused = await adapter.start({
+      projectId: "p1",
+      goal: "写 a.txt",
+      conversationId: "c1",
+    })
+    expect(paused.status).toBe("paused")
+    const next = await adapter.continue?.(paused.taskId, "再改一下")
+    expect(next?.status).toBe("paused")
+  })
+
   it("reports the failure reason on the task ref", async () => {
     const { adapter } = setup(() => {
       throw new Error("model down")

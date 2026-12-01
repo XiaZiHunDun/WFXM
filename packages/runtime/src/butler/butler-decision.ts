@@ -20,6 +20,14 @@ export type ButlerDecision =
       readonly sourceRef: string
     }
   | { readonly kind: "task_status"; readonly taskId?: string }
+  | {
+      readonly kind: "continue_task"
+      readonly goal: string
+      readonly taskId?: string
+      readonly idempotencyKey?: string
+      readonly constraints?: readonly string[]
+      readonly sourceRef: string
+    }
   | { readonly kind: "stop_task"; readonly taskId: string }
   | { readonly kind: "approve"; readonly taskId: string; readonly approved: boolean }
 
@@ -32,6 +40,7 @@ export interface ButlerDecisionContext {
 /** Tool names the butler agent may call. Everything else is rejected. */
 export const BUTLER_ROUTING_TOOLS = [
   "start_task",
+  "continue_task",
   "list_tasks",
   "task_status",
   "reply",
@@ -87,6 +96,21 @@ export function resolveButlerDecision(
   }
   if (name === "list_tasks") {
     return { kind: "task_status" }
+  }
+  if (name === "continue_task") {
+    const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])
+    const goal = nonEmpty(call.args["goal"]) ?? "继续完成任务。"
+    const constraints = stringList(call.args["constraints"])
+    return {
+      kind: "continue_task",
+      goal,
+      ...(taskId === undefined ? {} : { taskId }),
+      ...(context.idempotencyKey === undefined
+        ? {}
+        : { idempotencyKey: context.idempotencyKey }),
+      ...(constraints === undefined ? {} : { constraints }),
+      sourceRef: context.sourceRef,
+    }
   }
   if (name === "task_status") {
     const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])

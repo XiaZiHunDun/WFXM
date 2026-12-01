@@ -59,8 +59,14 @@ export function idempotentTaskId(idempotencyKey: string): string {
   return `task-${digest}`
 }
 
-function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {
-  if (record.status === "running") return "progress"
+/** Owner constraints belong to every turn of the task, not just the first. */
+function composePrompt(goal: string, constraints: readonly string[] | undefined): string {
+  const items = constraints?.map((item) => item.trim()).filter((item) => item.length > 0) ?? []
+  if (items.length === 0) return goal
+  return `${goal}\n\n约束：\n${items.map((item) => `- ${item}`).join("\n")}`
+}
+
+function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {  if (record.status === "running") return "progress"
   if (record.status === "paused") return "blocked"
   if (record.status === "failed") return "failed"
   if (record.status === "closed") return "dropped"
@@ -225,7 +231,11 @@ export function createPiTaskPortAdapter(
         if (existing.status === "closed") {
           return (await statusOf(taskId)) ?? toRef(existing)
         }
-        const run = runner.start(taskId, input.goal, turnOptions)
+        const run = runner.start(
+          taskId,
+          composePrompt(input.goal, input.constraints ?? existing.snapshot.constraints),
+          turnOptions,
+        )
         if (detached) {
           void track(taskId, run, notify)
           return { ...((await statusOf(taskId)) ?? toRef(existing)), status: "running" }
@@ -241,6 +251,7 @@ export function createPiTaskPortAdapter(
         projectId: input.projectId,
         cwd,
         summary: input.goal,
+        ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         ...(repoMap.length === 0
           ? {}
@@ -249,7 +260,11 @@ export function createPiTaskPortAdapter(
             }),
       })
 
-      const run = runner.start(taskId, input.goal, turnOptions)
+      const run = runner.start(
+        taskId,
+        composePrompt(input.goal, input.constraints),
+        turnOptions,
+      )
       if (detached) {
         void track(taskId, run, notify)
         return { ...toRef(record), status: "running" }
@@ -287,6 +302,20 @@ export function createPiTaskPortAdapter(
       return { ...ref, approvalOutcome }
     },
 
+    async continue(taskId, goal, constraints): Promise<ButlerTaskRef | null> {
+      const record = await runner.load(taskId)
+      if (!record) return null
+      if (inFlight.has(taskId)) return statusOf(taskId)
+      // Paused tasks must be approved/retried explicitly; a follow-up must not
+      // bypass the pending approval gate.
+      if (record.status === "paused" || record.status === "closed") return toRef(record)
+      const merged = [...(record.snapshot.constraints ?? []), ...(constraints ?? [])]
+      const effective = merged.length === 0 ? undefined : merged
+      const run = runner.start(taskId, composePrompt(goal, effective), turnOptions)
+      await track(taskId, run, false)
+      return (await statusOf(taskId)) ?? toRef(record)
+    },
+
     /**
      * Re-runs a stopped task. A task paused on a step is reported as-is:
      * retry must not silently approve a pending write.
@@ -303,7 +332,11 @@ export function createPiTaskPortAdapter(
       } else {
         const goal = record.snapshot.summary?.trim()
         if (!goal) return null
-        run = runner.start(taskId, goal, turnOptions)
+        run = runner.start(
+          taskId,
+          composePrompt(goal, record.snapshot.constraints),
+          turnOptions,
+        )
       }
       await track(taskId, run, false)
       return (await statusOf(taskId)) ?? toRef(record)

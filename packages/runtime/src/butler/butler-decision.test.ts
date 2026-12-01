@@ -36,6 +36,20 @@ describe("butler decision", () => {
     expect(decision?.kind).toBe("clarify")
   })
 
+  it("maps continue_task to a follow-up decision", () => {
+    expect(
+      resolveButlerDecision(
+        { name: "continue_task", args: { goal: "再补日志", taskId: "t1" } },
+        { sourceRef: "conversation:c1" },
+      ),
+    ).toEqual({
+      kind: "continue_task",
+      goal: "再补日志",
+      taskId: "t1",
+      sourceRef: "conversation:c1",
+    })
+  })
+
   it("rejects execution and subagent tools", () => {
     for (const name of ["read_file", "write_file", "run_command", "delegate_to_subagent"]) {
       expect(resolveButlerDecision({ name, args: { goal: "x", task: "x" } }, CONTEXT)).toBeNull()
@@ -44,7 +58,7 @@ describe("butler decision", () => {
   })
 
   it("allows only routing tools", () => {
-    for (const name of ["start_task", "list_tasks", "task_status", "reply", "clarify"]) {
+    for (const name of ["start_task", "continue_task", "list_tasks", "task_status", "reply", "clarify"]) {
       expect(isButlerRoutingTool(name)).toBe(true)
     }
   })

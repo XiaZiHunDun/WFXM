@@ -5,7 +5,7 @@
 > Owners：项目 Owner
 > 参照：`dsh-superagent-prototype`（router ≈ 管家层，worker ≈ 任务层）
 > 目标：先冻结「每层该做什么、不该做什么、接口是什么、怎么验收」，再继续开发。
-> 落地：A/B/D（文档 + P0 收敛 + 测试门禁）已完成；P1 能力补全留待 Phase 11（见 `tasks.md` C 节）。
+> 落地：A/B/C/D 已完成（C1/C2 按单项目串行场景调整，C5 暂缓）；实现与验证见 `tasks.md`。
 
 ---
 
@@ -347,14 +347,14 @@ idle → running → idle
 | ID | 功能 | 现状 | 目标 |
 | --- | --- | --- | --- |
 | T1 | 任务会话 | ✅ `PiTaskRunner.open/start` | 保留 |
-| T2 | 独立工作目录 | ❌ 项目根目录 | 每任务目录（git worktree 可配置） |
+| T2 | 独立工作目录 | ❌ 项目根目录 | 场景调整：不引入 worktree；用「单会话单活跃任务」避免污染 |
 | T3 | 状态机 | ✅ idle/running/paused/failed/closed | 补 `queued` 可观测 |
 | T4 | 审批闸门 | ✅ write/edit/危险 bash + TTL + 恰好一次 | 与治理单一契约 |
 | T5 | 结构化报告 | ❌ 仅 `lastReply/error` | 增加 `outcome` 与 `attachments` |
 | T6 | 子代理 | ✅ 任务层内部 | 保留；禁止递归 |
-| T7 | 并发 | 全局 FIFO 单 Agent | 同任务串行 + 有界并行 |
-| T8 | 跟进 | ❌ | 任务结束后可继续同一任务 |
-| T9 | 授权范围 | ❌ | 接收管家层 scope/constraints |
+| T7 | 并发 | 全局 FIFO 单 Agent | 场景调整：不做并行；同一会话拒绝第二个 running 任务 |
+| T8 | 跟进 | ❌ | ✅ `/continue` + `continue_task` 复用最近任务 |
+| T9 | 授权范围 | ❌ | ✅ constraints 持久化并进入每轮提示 |
 | T10 | 恢复 | ✅ snapshot + 跨进程 | 补进程重启后的 queued 恢复 |
 
 ### 4.5 端口契约（目标形态）
@@ -454,12 +454,12 @@ interface ButlerTaskRef {
 4. **审批单一契约**：管家只转发；结果用 `approvalOutcome` 区分。
 5. **任务报告最小集**：至少 `ready/failed/blocked` 三态可区分。
 
-### P1（能力补全）
+### P1（能力补全，按单项目串行场景调整）
 
-6. 任务独立目录 + 有界并发。
-7. 任务跟进/续聊。
-8. 任务 scope/constraints 透传。
-9. 附件化结果（替代管家 `send_wechat_file` 的工作区读取）。
+6. ~~任务独立目录 + 有界并发~~：不做。单项目、同一时间一个任务，项目根目录更符合技术型用户预期；以「单会话单活跃任务」防污染。
+7. ✅ 任务跟进/续聊：`/continue` 与 `continue_task` 复用最近任务。
+8. ✅ 任务 constraints 透传：持久化到任务快照并进入每轮提示。
+9. 结果附件：暂缓；用户直接工作在项目目录，主动推送附件待真实需求。
 
 ### P2（长期）
 
@@ -544,9 +544,9 @@ pnpm test
 | D1 | 管家层是否保留只读 MCP | 保留只读白名单；副作用 MCP 归任务层 |
 | D2 | 是否接受 ButlerDecision 取代自由工具调用 | 接受；工具名仅作兼容映射 |
 | D3 | 渠道入口是否彻底瘦身 | 接受；命令/短路迁入管家层 |
-| D4 | 任务目录是否每任务独立 | P1 引入，可配置；当前项目根目录记为已知限制 |
+| D4 | 任务目录是否每任务独立 | 不做；项目根目录 + 单活跃任务（单项目串行场景） |
 | D5 | 是否引入 Ticket/Subscription 名词 | 不引入；用 Task + Conversation 跟进表达 |
-| D6 | 一会话多任务 | 允许；裸「确认」必须唯一命中 |
+| D6 | 一会话多任务 | 允许查看历史，但同时最多一个 running；跟进走 `/continue` |
 | D7 | legacy ScopedGrant 与 pi 审批 | 一个对用户口径；legacy 仅保留旧路径，不再扩展 |
 
 ---

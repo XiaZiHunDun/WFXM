@@ -43,15 +43,18 @@ function fakeTasks(initial: readonly ButlerTaskRef[] = []): ButlerTaskPort & {
   readonly started: { projectId: string; goal: string }[]
   readonly approvals: { taskId: string; approved: boolean }[]
   readonly retries: string[]
+  readonly continued: { taskId: string; goal: string }[]
 } {
   const tasks = [...initial]
   const started: { projectId: string; goal: string }[] = []
   const approvals: { taskId: string; approved: boolean }[] = []
   const retries: string[] = []
+  const continued: { taskId: string; goal: string }[] = []
   return {
     started,
     approvals,
     retries,
+    continued,
     async start(input) {
       started.push({ projectId: input.projectId, goal: input.goal })
       const task: ButlerTaskRef = {
@@ -74,6 +77,15 @@ function fakeTasks(initial: readonly ButlerTaskRef[] = []): ButlerTaskPort & {
       approvals.push({ taskId, approved })
       const task = tasks.find((entry) => entry.taskId === taskId)
       return task ? { ...task, status: "idle" } : null
+    },
+    async continue(taskId, goal) {
+      continued.push({ taskId, goal })
+      const index = tasks.findIndex((task) => task.taskId === taskId)
+      const task = tasks[index]
+      if (!task) return null
+      const updated: ButlerTaskRef = { ...task, status: "idle", lastReply: `已继续：${goal}` }
+      tasks[index] = updated
+      return updated
     },
     async retry(taskId) {
       retries.push(taskId)
@@ -208,6 +220,40 @@ describe("ButlerRuntime", () => {
     expect(result.taskId).toBe("task-1")
     expect(tasks.started).toEqual([{ projectId: "p1", goal: "修复登录超时" }])
     expect(model.requests).toHaveLength(0)
+  })
+
+  it("continues the latest task from /continue", async () => {
+    const tasks = fakeTasks([
+      { taskId: "t1", projectId: "p1", conversationId: "c1", status: "idle" },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "/continue 再补一行日志",
+    })
+
+    expect(result.route).toBe("rule")
+    expect(result.rule).toBe("continue")
+    expect(tasks.continued).toEqual([{ taskId: "t1", goal: "再补一行日志" }])
+    expect(result.reply).toContain("已继续任务 t1")
+  })
+
+  it("refuses a new task while another one is running", async () => {
+    const tasks = fakeTasks([
+      { taskId: "t1", projectId: "p1", conversationId: "c1", status: "running" },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "/new 另一个任务",
+    })
+
+    expect(tasks.started).toEqual([])
+    expect(result.reply).toContain("正在执行")
   })
 
   it("forwards approval decisions to the task layer", async () => {

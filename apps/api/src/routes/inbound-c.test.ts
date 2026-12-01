@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Hono } from "hono"
 import type { ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
@@ -72,15 +75,21 @@ async function post(app: Hono, body: unknown): Promise<Response> {
 }
 
 const prevEnv = { ...process.env }
+let stateDir = ""
+
+beforeEach(() => {
+  stateDir = mkdtempSync(join(tmpdir(), "wfxm-inbound-c-"))
+  process.env["BUTLER_V5_WECHAT_SESSION_STATE"] = join(stateDir, "session.json")
+})
 
 afterEach(() => {
   process.env = { ...prevEnv }
+  if (stateDir) rmSync(stateDir, { recursive: true, force: true })
 })
 
 describe("M5 C entry /v1/wechat/inbound", () => {
   it("maps a butler turn to the legacy 201 {conversationId,turnId,reply,meta} shape", async () => {
     process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = SECRET
-    process.env["BUTLER_V5_WECHAT_SESSION_STATE"] = "/tmp/wfxm-inbound-c-missing.json"
     const provider = fakeProvider(async () => ({
       reply: "好的",
       route: "agent",

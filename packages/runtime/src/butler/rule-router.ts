@@ -13,6 +13,7 @@ export const BUTLER_HELP_TEXT = [
   "/详情 [任务ID|run ID] 查看完整回复",
   "/tasks 列出项目任务",
   "/new <目标> 创建任务",
+  "/continue [补充要求] 继续最近的任务（也可用 /继续）",
   "/retry [任务ID] 重试失败或中断的任务",
   "/diagnose 诊断当前会话与任务状态",
   "/undo 查看撤销边界（不支持自动撤销）",
@@ -30,6 +31,7 @@ export type ButlerRuleAction =
   | { readonly kind: "remember"; readonly name: string; readonly text: string }
   | { readonly kind: "project"; readonly name: string; readonly projectId?: string }
   | { readonly kind: "retry"; readonly name: string; readonly taskId?: string }
+  | { readonly kind: "continue"; readonly name: string; readonly goal?: string }
   | { readonly kind: "diagnose"; readonly name: string }
   | { readonly kind: "undo"; readonly name: string }
   | { readonly kind: "quality"; readonly name: string; readonly nameFilter?: string }
@@ -122,6 +124,14 @@ export function matchButlerRule(input: ButlerRuleInput): ButlerRuleAction | null
 
   if (lower === "/new" || text === "新任务" || text === "新建任务") {
     return { kind: "reply", name: "new-usage", reply: "用法：/new <目标>，例如 /new 修复登录超时" }
+  }
+
+  const continueMatch = /^\/(?:continue|继续)(?:\s+([\s\S]+))?$/i.exec(text)
+  if (continueMatch) {
+    const goal = continueMatch[1]?.trim()
+    return goal === undefined || goal.length === 0
+      ? { kind: "continue", name: "continue" }
+      : { kind: "continue", name: "continue", goal }
   }
 
   const retryMatch = /^\/retry(?:\s+(\S+))?$/i.exec(text)

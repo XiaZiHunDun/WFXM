@@ -629,6 +629,32 @@ export class ButlerRuntime {
       }
     }
 
+    if (rule.kind === "continue") {
+      if (!tasks?.continue) return { reply: "任务层尚未接入，暂时无法继续任务。" }
+      const target = await this.latestTask(tasks, input.conversationId)
+      if (!target) return { reply: "这个会话还没有可继续的任务，可以用 /new 新建一个。" }
+      const continued = await tasks.continue(
+        target.taskId,
+        rule.goal ?? "继续完成任务。",
+      )
+      if (!continued) return { reply: `没有找到任务 ${target.taskId}。` }
+      if (continued.status === "paused") {
+        return { reply: `任务 ${continued.taskId} 正在等待审批，请先确认或拒绝。`, taskId: continued.taskId }
+      }
+      if (continued.status === "closed") {
+        return { reply: `任务 ${continued.taskId} 已结束，不能继续。`, taskId: continued.taskId }
+      }
+      if (continued.status === "running") {
+        return { reply: `任务 ${continued.taskId} 正在执行，完成后我会汇报。`, taskId: continued.taskId }
+      }
+      return {
+        reply: continued.lastReply?.trim()
+          ? `已继续任务 ${continued.taskId}：\n${continued.lastReply.trim()}`
+          : `已继续任务 ${continued.taskId}（${continued.status}）。`,
+        taskId: continued.taskId,
+      }
+    }
+
     if (rule.kind === "retry") {
       if (!tasks) return { reply: "任务层尚未接入，暂时无法重试。" }
       return this.retryTask(tasks, rule, input, projectId)
@@ -658,6 +684,13 @@ export class ButlerRuntime {
       }
       case "start_task": {
         if (!projectId) return { reply: "请先选择项目，再创建任务。" }
+        const running = await this.runningTask(tasks, input.conversationId)
+        if (running) {
+          return {
+            reply: `任务 ${running.taskId} 正在执行，先等它完成再创建新任务。`,
+            taskId: running.taskId,
+          }
+        }
         const task = await tasks.start({
           projectId,
           goal: rule.goal,
@@ -731,6 +764,36 @@ export class ButlerRuntime {
       conversationId: input.conversationId,
       ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
     })
+  }
+
+  /** One active task per conversation keeps the single-owner workflow sane. */
+  private async runningTask(
+    tasks: ButlerTaskPort,
+    conversationId: string,
+  ): Promise<ButlerTaskRef | undefined> {
+    try {
+      const items = await tasks.list()
+      return items.find(
+        (task) => task.conversationId === conversationId && task.status === "running",
+      )
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Latest non-closed task for follow-ups and bare continuation. */
+  private async latestTask(
+    tasks: ButlerTaskPort,
+    conversationId: string,
+  ): Promise<ButlerTaskRef | undefined> {
+    try {
+      const items = await tasks.list()
+      return [...items]
+        .reverse()
+        .find((task) => task.conversationId === conversationId && task.status !== "closed")
+    } catch {
+      return undefined
+    }
   }
 
   /**
@@ -963,6 +1026,22 @@ export class ButlerRuntime {
           },
         },
         {
+          name: "continue_task",
+          description: "在最近的任务上继续追加要求，复用该任务的上下文。",
+          parameters: {
+            type: "object",
+            properties: {
+              goal: { type: "string", description: "追加要求；缺省表示继续完成原任务" },
+              taskId: { type: "string", description: "可选任务 ID，缺省用最近任务" },
+              constraints: {
+                type: "array",
+                items: { type: "string" },
+                description: "新增约束，可选",
+              },
+            },
+          },
+        },
+        {
           name: "list_tasks",
           description: "列出当前项目的任务及状态。",
           parameters: { type: "object", properties: {} },
@@ -1035,12 +1114,45 @@ export class ButlerRuntime {
           }
           return { output: describeTask(task), decision }
         }
+        case "continue_task": {
+          const tasks = this.options.tasks
+          if (!tasks?.continue) return { output: "任务层不支持继续任务。", failed: true }
+          const target =
+            decision.taskId === undefined
+              ? await this.latestTask(tasks, input.conversationId)
+              : await tasks.status(decision.taskId)
+          if (!target) return { output: "这个会话还没有可继续的任务。", failed: true }
+          const continued = await tasks.continue(
+            target.taskId,
+            decision.goal,
+            decision.constraints,
+          )
+          if (!continued) return { output: `没有找到任务 ${target.taskId}。`, failed: true }
+          return {
+            output:
+              continued.status === "paused"
+                ? `任务 ${continued.taskId} 正在等待审批，请先确认或拒绝。`
+                : continued.status === "running"
+                  ? `任务 ${continued.taskId} 正在执行，完成后我会汇报。`
+                  : `已继续任务 ${continued.taskId}（${continued.status}）。`,
+            taskId: continued.taskId,
+            decision,
+          }
+        }
         case "start_task": {
           if (input.dryRun === true) {
             return { output: `[dry-run] 将创建任务：${decision.goal}`, decision }
           }
           const tasks = this.options.tasks
           if (!tasks) return { output: "任务层尚未接入。", failed: true }
+          const running = await this.runningTask(tasks, input.conversationId)
+          if (running) {
+            return {
+              output: `任务 ${running.taskId} 正在执行，先等它完成再创建新任务。`,
+              taskId: running.taskId,
+              failed: true,
+            }
+          }
           const task = await tasks.start({
             projectId: decision.projectId,
             goal: decision.goal,

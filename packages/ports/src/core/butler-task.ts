@@ -75,6 +75,8 @@ export interface ButlerTaskPort {
   }): Promise<ButlerTaskRef>
   status(taskId: string): Promise<ButlerTaskRef | null>
   list(projectId?: string): Promise<readonly ButlerTaskRef[]>
+  /** Continue an existing task with a follow-up requirement. */
+  continue?(taskId: string, goal: string, constraints?: readonly string[]): Promise<ButlerTaskRef | null>
   /** Forward an owner approval decision for a paused task. */
   approve?(taskId: string, approved: boolean): Promise<ButlerTaskRef | null>
   /**

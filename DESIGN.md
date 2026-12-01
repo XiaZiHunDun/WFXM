@@ -209,12 +209,15 @@ queued
 | --- | --- | --- |
 | `reply` | 直接回答非任务问题 | 文案已脱敏、已按渠道分条 |
 | `clarify` | 信息不足，只问一个具体问题 | 不建任务 |
-| `start_task` | 派发新任务 | 必须带 `projectId` 与 `idempotencyKey`，缺一即转 `clarify`；`goal` 不含实现步骤 |
+| `start_task` | 派发新任务 | 必须带 `projectId` 与 `idempotencyKey`，缺一即转 `clarify`；`goal` 不含实现步骤；同会话已有 running 任务时拒绝 |
+| `continue_task` | 在最近任务上追加要求 | 复用原任务上下文；暂停任务必须先审批 |
 | `task_status` | 查询任务状态/列表 | 只读投影，跨项目不可见 |
 | `stop_task` | 停止任务 | 仅 owner 发起 |
 | `approve` | 转发任务审批 | 仅 owner 发起，按会话/项目校验归属 |
 
 未识别的工具名一律拒绝并记录 `decision:rejected`。
+
+场景约束：同一会话同一时间最多一个 `running` 任务；任务在项目根目录执行，不引入每任务 worktree；跟进通过 `/continue` 或 `continue_task` 复用最近任务。
 
 任务层用报告回传执行结论，映射到 `ButlerTaskRef.outcome`：
 
