@@ -18,6 +18,7 @@ import { createAssistantMessageEventStream, type AssistantMessage } from "@earen
 import {
   createButlerAssembly,
   createButlerModelPort,
+  resolveMaxConcurrentTasks,
   resolvePiApprovalTtlMs,
   resolvePiTaskTimeoutMs,
 } from "./butler-assembly.js"
@@ -41,6 +42,26 @@ describe("resolvePiTaskTimeoutMs", () => {
     expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "60000" })).toBe(60_000)
     expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "0" })).toBe(0)
     expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "-5" })).toBe(0)
+  })
+})
+
+describe("resolveMaxConcurrentTasks", () => {
+  it("defaults to two concurrent tasks", () => {
+    expect(resolveMaxConcurrentTasks({})).toBe(2)
+    const warnings: string[] = []
+    expect(
+      resolveMaxConcurrentTasks(
+        { BUTLER_V5_MAX_CONCURRENT_TASKS: "many" },
+        { warn: (message) => warnings.push(message) },
+      ),
+    ).toBe(2)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it("reads positive values and rejects non-positive values", () => {
+    expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "3" })).toBe(3)
+    expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "0" })).toBe(2)
+    expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "-1" })).toBe(2)
   })
 })
 

@@ -56,8 +56,19 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef): string {
   const header = failed ? "【任务失败】" : "【任务完成】"
   const title = ref.summary?.trim().slice(0, 60) ?? ""
   const detail = (failed ? ref.error : ref.lastReply)?.trim().slice(0, 400) ?? ""
+  const files = ref.changedFiles?.filter((file) => file.trim().length > 0) ?? []
+  const shown = files.slice(0, 8)
+  const changes =
+    files.length === 0
+      ? []
+      : [
+          `改动：${shown.join("、")}${
+            files.length > shown.length ? ` 等 ${files.length} 个文件` : ""
+          }`,
+        ]
   return [
-    `${header}${ref.taskId.slice(0, 8)} ${title}`.trim(),
+    `${header}项目 ${ref.projectId} · 任务 ${ref.taskId.slice(0, 8)}${title ? ` ${title}` : ""}`,
+    ...changes,
     ...(detail.length === 0 ? [] : [failed ? `原因：${detail}` : `结果：${detail}`]),
   ].join("\n")
 }

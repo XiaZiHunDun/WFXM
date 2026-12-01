@@ -13,6 +13,15 @@ export function envTruthy(raw: string | undefined): boolean {
 }
 
 /**
+ * Boolean flag with an explicit default for knobs that ship enabled. Unset or
+ * blank keeps the default; otherwise the usual truthy tokens win.
+ */
+export function parseBooleanFlag(raw: string | undefined, fallback: boolean): boolean {
+  if (raw === undefined || raw.trim() === "") return fallback
+  return envTruthy(raw)
+}
+
+/**
  * Parse a positive integer from an env value, falling back to `fallback` when
  * the value is missing, not a finite number, or not > 0. Used for the repeated
  * `BUTLER_V5_*_MS` / `*_LIMIT` / `*_DAYS` config knobs (previously a per-module

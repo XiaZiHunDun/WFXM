@@ -14,7 +14,10 @@ import { pickLLMForRole, type LLMAdapter, type LLMMessage, type LLMTool } from "
 import { DrizzleButlerSessionStore, type ButlerDb } from "@butler/persistence"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ButlerMessage, ButlerSessionStore } from "@butler/ports/core/butler-session.js"
-import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import {
+  DEFAULT_MAX_CONCURRENT_TASKS,
+  type ButlerTaskRef,
+} from "@butler/ports/core/butler-task.js"
 import type { PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { ButlerRuntime, type ButlerRuntimeOptions } from "@butler/runtime/butler/butler-runtime.js"
@@ -106,6 +109,24 @@ export function resolvePiTaskTimeoutMs(
 }
 
 /**
+ * Cross-project task budget. Same-project tasks always stay serial; a value
+ * beyond this cap is rejected by the task adapter instead of queued.
+ */
+export function resolveMaxConcurrentTasks(
+  env: NodeJS.ProcessEnv = process.env,
+  logger?: { warn(message: string): void },
+): number {
+  const raw = (env["BUTLER_V5_MAX_CONCURRENT_TASKS"] ?? "").trim()
+  if (!raw) return DEFAULT_MAX_CONCURRENT_TASKS
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    logger?.warn(`[butler] invalid BUTLER_V5_MAX_CONCURRENT_TASKS=${raw}; using default`)
+    return DEFAULT_MAX_CONCURRENT_TASKS
+  }
+  return parsed
+}
+
+/**
  * Wraps the Effect-based LLM adapter into the butler's Promise port.
  *
  * F-01: every model call is bounded. The pi engine only sets a task-level
@@ -155,6 +176,8 @@ export interface ButlerAssemblyOptions {
   readonly taskRunner?: PiTaskRunner
   readonly taskSessionStore?: PiTaskSessionStore
   readonly detachedTasks?: boolean
+  /** Overrides BUTLER_V5_MAX_CONCURRENT_TASKS; same-project tasks stay serial. */
+  readonly maxConcurrentTasks?: number
   /** Detached-only: receives each settled task so the caller can push a notice. */
   readonly onTaskSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   readonly newTaskId?: (projectId: string) => string
@@ -188,6 +211,8 @@ export async function createButlerAssembly(
   options: ButlerAssemblyOptions,
 ): Promise<ButlerAssembly> {
   const env = options.env ?? process.env
+  const maxConcurrentTasks =
+    options.maxConcurrentTasks ?? resolveMaxConcurrentTasks(env, options.logger)
   const sessionStore =
     options.sessionStore ?? (options.db ? new DrizzleButlerSessionStore(options.db) : undefined)
   if (!sessionStore) {
@@ -208,6 +233,7 @@ export async function createButlerAssembly(
       ...(options.taskSessionStore === undefined ? {} : { store: options.taskSessionStore }),
       ...(options.taskMemory === undefined ? {} : { memory: options.taskMemory }),
       ...(approvalTtlMs === undefined ? {} : { approvalTtlMs }),
+      maxConcurrentTasks,
       ...(options.logger === undefined ? {} : { logger: options.logger }),
     })
   }
@@ -229,6 +255,7 @@ export async function createButlerAssembly(
     },
     ...(options.newTaskId === undefined ? {} : { newTaskId: options.newTaskId }),
     timeoutMs: taskTimeoutMs,
+    maxConcurrentTasks,
     ...(options.detachedTasks === undefined ? {} : { detached: options.detachedTasks }),
     ...(options.onTaskSettled === undefined ? {} : { onSettled: options.onTaskSettled }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),

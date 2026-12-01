@@ -21,7 +21,11 @@ import type {
   ButlerSessionStore,
   ButlerToolCall,
 } from "@butler/ports/core/butler-session.js"
-import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import {
+  ButlerTaskAdmissionError,
+  type ButlerTaskPort,
+  type ButlerTaskRef,
+} from "@butler/ports/core/butler-task.js"
 import {
   DEFAULT_BUTLER_SYSTEM_PROMPT,
   ZERO_USAGE,
@@ -210,7 +214,9 @@ export class ButlerRuntime {
       } catch (error) {
         traces.push("rule:error")
         this.logger.warn(`[butler] rule ${resolvedRule.name} failed`, error)
-        outcome = { reply: "这个操作暂时没完成，请稍后再试。" }
+        outcome = {
+          reply: describeTaskAdmissionError(error) ?? "这个操作暂时没完成，请稍后再试。",
+        }
       }
       const reply = finalizeReply(outcome.reply)
       traces.push(`rule:${resolvedRule.name}`)
@@ -386,7 +392,7 @@ export class ButlerRuntime {
       task = await tasks.approve(input.taskId, input.approved)
     } catch (error) {
       this.logger.warn(`[butler] ${input.conversationId} approval failed`, error)
-      return deny("审批暂时没提交成功，请稍后再试。")
+      return deny(describeTaskAdmissionError(error) ?? "审批暂时没提交成功，请稍后再试。")
     }
     if (!task) return deny(`任务 ${input.taskId} 当前不在等待审批。`)
     if (task.approvalOutcome === "expired") return deny("审批已过期，本步未执行。")
@@ -684,7 +690,7 @@ export class ButlerRuntime {
       }
       case "start_task": {
         if (!projectId) return { reply: "请先选择项目，再创建任务。" }
-        const running = await this.runningTask(tasks, input.conversationId)
+        const running = await this.runningTask(tasks, projectId)
         if (running) {
           return {
             reply: `任务 ${running.taskId} 正在执行，先等它完成再创建新任务。`,
@@ -766,16 +772,14 @@ export class ButlerRuntime {
     })
   }
 
-  /** One active task per conversation keeps the single-owner workflow sane. */
+  /** One active task per project; a task in project A must not block project B. */
   private async runningTask(
     tasks: ButlerTaskPort,
-    conversationId: string,
+    projectId: string,
   ): Promise<ButlerTaskRef | undefined> {
     try {
-      const items = await tasks.list()
-      return items.find(
-        (task) => task.conversationId === conversationId && task.status === "running",
-      )
+      const items = await tasks.list(projectId)
+      return items.find((task) => task.projectId === projectId && task.status === "running")
     } catch {
       return undefined
     }
@@ -1145,7 +1149,7 @@ export class ButlerRuntime {
           }
           const tasks = this.options.tasks
           if (!tasks) return { output: "任务层尚未接入。", failed: true }
-          const running = await this.runningTask(tasks, input.conversationId)
+          const running = await this.runningTask(tasks, decision.projectId)
           if (running) {
             return {
               output: `任务 ${running.taskId} 正在执行，先等它完成再创建新任务。`,
@@ -1176,7 +1180,9 @@ export class ButlerRuntime {
     } catch (error) {
       this.logger.warn(`[butler] tool ${call.name} failed`, error)
       return {
-        output: `工具执行失败：${error instanceof Error ? error.message : String(error)}`,
+        output:
+          describeTaskAdmissionError(error) ??
+          `工具执行失败：${error instanceof Error ? error.message : String(error)}`,
         failed: true,
       }
     }
@@ -1562,6 +1568,16 @@ function transcriptFallback(transcript: string): string {
 
 function taskVisibleToProject(task: ButlerTaskRef, projectId: string | undefined): boolean {
   return projectId === undefined || task.projectId === projectId
+}
+
+/** Turn an admission rejection into owner-facing copy; null for other errors. */
+function describeTaskAdmissionError(error: unknown): string | null {
+  if (!(error instanceof ButlerTaskAdmissionError)) return null
+  if (error.reason === "project-busy") {
+    const running = error.runningTaskId ? ` ${error.runningTaskId.slice(0, 8)}` : ""
+    return `项目 ${error.projectId} 已有任务${running}在执行，等它完成或切换到其他项目再创建。`
+  }
+  return "当前并行任务已达上限，先等已有任务完成再创建。"
 }
 
 function taskBelongsToConversation(

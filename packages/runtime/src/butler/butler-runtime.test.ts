@@ -3,7 +3,11 @@ import type {
   ButlerMemoryPort,
   ButlerSessionSummaryEvent,
 } from "@butler/ports/core/butler-memory.js"
-import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import {
+  ButlerTaskAdmissionError,
+  type ButlerTaskPort,
+  type ButlerTaskRef,
+} from "@butler/ports/core/butler-task.js"
 import {
   ButlerRuntime,
   MemoryButlerSessionStore,
@@ -220,6 +224,55 @@ describe("ButlerRuntime", () => {
     expect(result.taskId).toBe("task-1")
     expect(tasks.started).toEqual([{ projectId: "p1", goal: "修复登录超时" }])
     expect(model.requests).toHaveLength(0)
+  })
+
+  it("allows another project while one project already has a running task", async () => {
+    const tasks = fakeTasks([
+      { taskId: "t1", projectId: "p1", conversationId: "c1", status: "running" },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c2",
+      userId: "u1",
+      projectId: "p2",
+      content: "/new 先处理另一个项目",
+    })
+
+    expect(result.taskId).toBe("task-1")
+    expect(tasks.started).toEqual([{ projectId: "p2", goal: "先处理另一个项目" }])
+  })
+
+  it("blocks a second task in the same project", async () => {
+    const tasks = fakeTasks([
+      { taskId: "t1", projectId: "p1", conversationId: "c1", status: "running" },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c2",
+      userId: "u1",
+      projectId: "p1",
+      content: "/new 再开一个",
+    })
+
+    expect(tasks.started).toEqual([])
+    expect(result.reply).toContain("正在执行")
+  })
+
+  it("turns an admission rejection into a clear message", async () => {
+    const tasks = fakeTasks()
+    tasks.start = async () => {
+      throw new ButlerTaskAdmissionError("global-limit", "p1")
+    }
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "/new 检查构建",
+    })
+
+    expect(result.reply).toContain("并行任务已达上限")
+    expect(result.reply).not.toContain("暂时没完成")
   })
 
   it("continues the latest task from /continue", async () => {

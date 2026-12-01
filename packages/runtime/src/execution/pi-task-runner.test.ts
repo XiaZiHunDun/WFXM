@@ -1122,6 +1122,61 @@ describe("PiTaskRunner", () => {
       if (cResult.status === "fulfilled") expect(cResult.value.reply).toContain("c done")
       expect(queuedCalls).toBe(0)
     })
+
+    it("runs turns from different projects in parallel up to the cap", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const started: string[] = []
+      const streamFn: StreamFn = () => {
+        const label = started.length === 0 ? "a" : "b"
+        started.push(label)
+        return gate.then(() => scriptedStream([{ text: `${label} done` }])())
+      }
+      const run = runner(streamFn)
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p2", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      // Default cap is 2: A and B both stream before either finishes.
+      expect(started).toEqual(["a", "b"])
+
+      release()
+      const [ra, rb] = await Promise.all([a, b])
+      expect(ra.reply).toContain("a done")
+      expect(rb.reply).toContain("b done")
+    })
+
+    it("keeps turns from the same project serial even with a higher cap", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const started: string[] = []
+      const streamFn: StreamFn = () => {
+        const label = started.length === 0 ? "a" : "b"
+        started.push(label)
+        return gate.then(() => scriptedStream([{ text: `${label} done` }])())
+      }
+      const run = runner(streamFn, { lock: new GlobalAgentLock("same-project", 2) })
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p1", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(started).toEqual(["a"])
+
+      release()
+      const [ra, rb] = await Promise.all([a, b])
+      expect(ra.reply).toContain("a done")
+      expect(rb.reply).toContain("b done")
+    })
   })
 
   describe("model and context", () => {

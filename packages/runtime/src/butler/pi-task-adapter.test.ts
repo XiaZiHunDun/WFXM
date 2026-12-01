@@ -106,6 +106,7 @@ function setup(
     readonly detached?: boolean
     readonly store?: PiTaskSessionStore
     readonly onSettled?: (ref: ButlerTaskRef) => void | Promise<void>
+    readonly maxConcurrentTasks?: number
   } = {},
 ) {
   const runner = new PiTaskRunner({
@@ -113,7 +114,7 @@ function setup(
     apiKey: "fake",
     streamFn,
     store: options.store ?? new MemoryPiTaskSessionStore(),
-    lock: new GlobalAgentLock(),
+    lock: new GlobalAgentLock("adapter-test", options.maxConcurrentTasks ?? 1),
     approvalPolicy: options.approvalPolicy ?? autoApprove,
   })
   const adapterOptions: PiTaskPortAdapterOptions = {
@@ -121,6 +122,9 @@ function setup(
     newTaskId: () => `t-${++sequence}`,
     ...(options.detached === undefined ? {} : { detached: options.detached }),
     ...(options.onSettled === undefined ? {} : { onSettled: options.onSettled }),
+    ...(options.maxConcurrentTasks === undefined
+      ? {}
+      : { maxConcurrentTasks: options.maxConcurrentTasks }),
   }
   const adapter = createPiTaskPortAdapter(runner, adapterOptions)
   return { runner, adapter }
@@ -612,5 +616,101 @@ describe("pi-task-adapter M2: 稳定 taskId 复用", () => {
     expect(records.has("task-42")).toBe(true)
     expect(calls.open).toBe(1)
     expect(calls.start).toBe(1)
+  })
+})
+
+describe("pi-task-adapter Phase 11: 按项目准入与改动文件", () => {
+  function gatedStream() {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const streamFn: StreamFn = () => gate.then(() => scriptedStream([{ text: "完成" }])())
+    return { streamFn, release }
+  }
+
+  it("同一项目已有任务时拒绝第二个任务", async () => {
+    const { streamFn, release } = gatedStream()
+    const { adapter } = setup(streamFn, { detached: true })
+
+    const first = await adapter.start({ projectId: "p1", goal: "第一个任务" })
+    expect(first.status).toBe("running")
+
+    await expect(
+      adapter.start({ projectId: "p1", goal: "第二个任务" }),
+    ).rejects.toMatchObject({
+      reason: "project-busy",
+      projectId: "p1",
+      runningTaskId: first.taskId,
+    })
+
+    release()
+    await adapter.idle()
+  })
+
+  it("不同项目可同时准入，超出全局上限时拒绝", async () => {
+    const { streamFn, release } = gatedStream()
+    const { adapter } = setup(streamFn, { detached: true, maxConcurrentTasks: 2 })
+
+    await expect(adapter.start({ projectId: "p1", goal: "任务一" })).resolves.toMatchObject({
+      status: "running",
+    })
+    await expect(adapter.start({ projectId: "p2", goal: "任务二" })).resolves.toMatchObject({
+      status: "running",
+    })
+    await expect(adapter.start({ projectId: "p3", goal: "任务三" })).rejects.toMatchObject({
+      reason: "global-limit",
+    })
+
+    release()
+    await adapter.idle()
+  })
+
+  it("近同时的同一条消息只创建一个任务", async () => {
+    const { streamFn, release } = gatedStream()
+    let calls = 0
+    const { adapter } = setup(
+      () => {
+        calls += 1
+        return streamFn()
+      },
+      { detached: true },
+    )
+    const input = { projectId: "p1", goal: "检查构建", idempotencyKey: "msg-1" } as const
+    const [first, second] = await Promise.all([adapter.start(input), adapter.start(input)])
+
+    expect(second.taskId).toBe(first.taskId)
+    expect(await adapter.list("p1")).toHaveLength(1)
+
+    release()
+    await adapter.idle()
+    expect(calls).toBe(1)
+  })
+
+  it("任务结束后释放项目槽位", async () => {
+    const { adapter } = setup(scriptedStream([{ text: "第一次完成" }, { text: "第二次完成" }]), {
+      detached: true,
+    })
+
+    const first = await adapter.start({ projectId: "p1", goal: "第一轮" })
+    await adapter.idle()
+
+    const second = await adapter.start({ projectId: "p1", goal: "第二轮" })
+    expect(second.taskId).not.toBe(first.taskId)
+    await adapter.idle()
+  })
+
+  it("以项目相对路径暴露改动文件", async () => {
+    const target = join(root, "note.txt")
+    const { adapter } = setup(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: target, content: "x" } }] },
+        { text: "已写入" },
+      ]),
+    )
+
+    const ref = await adapter.start({ projectId: "p1", goal: "写 note.txt" })
+    expect(ref.changedFiles).toEqual(["note.txt"])
+    expect(ref.changedFiles?.join(",")).not.toContain(root)
   })
 })

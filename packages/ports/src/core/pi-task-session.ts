@@ -44,6 +44,12 @@ export interface PiTaskSessionSnapshot {
   readonly capabilities?: readonly string[]
   /** Owner constraints persisted so follow-up turns keep the same bounds. */
   readonly constraints?: readonly string[]
+  /**
+   * Files changed by successful `write`/`edit` calls, accumulated across
+   * turns. Relative paths win, absolute project paths are normalized by the
+   * adapter before being shown to the owner.
+   */
+  readonly changedFiles?: readonly string[]
 }
 
 export interface PiTaskSessionRecord {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { envTruthy } from "./env-util.js"
+import { envTruthy, parseBooleanFlag } from "./env-util.js"
 
 describe("envTruthy (shared env boolean convention)", () => {
   it("treats 1/true/yes/on as truthy (trimmed, case-insensitive)", () => {
@@ -15,5 +15,22 @@ describe("envTruthy (shared env boolean convention)", () => {
     for (const falsy of ["0", "false", "off", "no", "2", "enabled"]) {
       expect(envTruthy(falsy)).toBe(false)
     }
+  })
+})
+
+describe("parseBooleanFlag (explicit default)", () => {
+  it("keeps the fallback when unset or blank", () => {
+    expect(parseBooleanFlag(undefined, true)).toBe(true)
+    expect(parseBooleanFlag("", true)).toBe(true)
+    expect(parseBooleanFlag("  ", true)).toBe(true)
+    expect(parseBooleanFlag(undefined, false)).toBe(false)
+  })
+
+  it("parses explicit values in both directions", () => {
+    expect(parseBooleanFlag("1", false)).toBe(true)
+    expect(parseBooleanFlag("yes", false)).toBe(true)
+    expect(parseBooleanFlag("0", true)).toBe(false)
+    expect(parseBooleanFlag("false", true)).toBe(false)
+    expect(parseBooleanFlag("off", true)).toBe(false)
   })
 })

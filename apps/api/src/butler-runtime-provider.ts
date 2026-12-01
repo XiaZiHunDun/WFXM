@@ -24,7 +24,7 @@ import {
   slackBotToken,
   telegramBotToken,
 } from "./channel-outbound.js"
-import { envTruthy } from "./env-util.js"
+import { parseBooleanFlag } from "./env-util.js"
 import { resolveWechatProjectAlias } from "./wechat-active-project.js"
 import { tryWechatInboundCommand } from "./wechat-inbound-commands.js"
 import { resolveWechatShortcut } from "./wechat-intake.js"
@@ -134,7 +134,9 @@ export function createButlerRuntimeProvider(
 ): ButlerRuntimeProvider {
   const env = options.env ?? process.env
   const owners = new Map<string, ButlerOwnerRef>()
-  const detached = envTruthy(env["BUTLER_V5_DETACHED_TASKS"])
+  // Phase 11: long tasks run detached by default so one project's task does
+  // not block the next request; `BUTLER_V5_DETACHED_TASKS=0` restores waiting.
+  const detached = parseBooleanFlag(env["BUTLER_V5_DETACHED_TASKS"], true)
   const push =
     options.push ??
     ((input: { owner: ButlerOwnerRef; text: string }) =>

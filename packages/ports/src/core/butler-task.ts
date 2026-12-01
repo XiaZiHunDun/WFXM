@@ -8,6 +8,30 @@
 
 export type ButlerTaskStatus = "idle" | "running" | "paused" | "failed" | "closed"
 
+/** Cross-project task budget shared by the assembly, runner and adapter. */
+export const DEFAULT_MAX_CONCURRENT_TASKS = 2
+
+/** Why a task could not be admitted; lets the butler answer precisely. */
+export type ButlerTaskAdmissionReason = "project-busy" | "global-limit"
+
+/**
+ * Admission is a synchronous, per-project decision made by the task adapter
+ * before a turn starts. Rejection is explicit: a queued turn would be lost on
+ * restart, so the owner is told to wait or switch projects instead.
+ */
+export class ButlerTaskAdmissionError extends Error {
+  readonly code = "task-admission"
+
+  constructor(
+    readonly reason: ButlerTaskAdmissionReason,
+    readonly projectId: string,
+    readonly runningTaskId?: string,
+  ) {
+    super(`task admission rejected: ${reason} (${projectId})`)
+    this.name = "ButlerTaskAdmissionError"
+  }
+}
+
 /**
  * Structured task report (Phase 10). `status` is the lifecycle; `outcome`
  * tells the butler what to do with the result: push it, ask a question, or
@@ -45,6 +69,11 @@ export interface ButlerTaskRef {
   /** Failure reason of the latest turn, when status is failed. */
   readonly error?: string
   /**
+   * Files written/edited by successful `write`/`edit` tool calls. Paths are
+   * relative to the project root so completion notices stay readable.
+   */
+  readonly changedFiles?: readonly string[]
+  /**
    * Set by `approve()` so the butler can distinguish a real approval from an
    * expired or already-processed decision instead of claiming it ran.
    */
@@ -52,6 +81,11 @@ export interface ButlerTaskRef {
 }
 
 export interface ButlerTaskPort {
+  /**
+   * Starts (or resumes) a task. Throws `ButlerTaskAdmissionError` when the
+   * project already has an active task or the process-wide concurrency limit
+   * is reached.
+   */
   start(input: {
     readonly projectId: string
     readonly goal: string

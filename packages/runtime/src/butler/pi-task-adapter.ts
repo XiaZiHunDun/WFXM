@@ -6,11 +6,13 @@
  * and approval forwarding.
  */
 import { createHash, randomUUID } from "node:crypto"
-import type {
-  ButlerTaskApprovalOutcome,
-  ButlerTaskOutcome,
-  ButlerTaskPort,
-  ButlerTaskRef,
+import {
+  ButlerTaskAdmissionError,
+  DEFAULT_MAX_CONCURRENT_TASKS,
+  type ButlerTaskApprovalOutcome,
+  type ButlerTaskOutcome,
+  type ButlerTaskPort,
+  type ButlerTaskRef,
 } from "@butler/ports/core/butler-task.js"
 import type { PiTaskSessionRecord } from "@butler/ports/core/pi-task-session.js"
 import type { PiTaskRunner } from "../execution/pi-task-runner.js"
@@ -41,6 +43,11 @@ export interface PiTaskPortAdapterOptions {
    * composition root can push an approval prompt or completion notice.
    */
   readonly onSettled?: (ref: ButlerTaskRef) => void | Promise<void>
+  /**
+   * Cross-project concurrency budget for admitted tasks. Defaults to 2; a
+   * start beyond it is rejected with `ButlerTaskAdmissionError`.
+   */
+  readonly maxConcurrentTasks?: number
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -78,10 +85,19 @@ function redactWorkspacePath(text: string | undefined, cwd: string): string | un
   return text.split(cwd).join("项目目录")
 }
 
+/** Owner-facing paths stay relative to the project root. */
+function relativeChangedFiles(files: readonly string[] | undefined, cwd: string): readonly string[] {
+  if (files === undefined || files.length === 0) return []
+  const prefix = cwd.endsWith("/") ? cwd : `${cwd}/`
+  const relative = files.map((file) => (file.startsWith(prefix) ? file.slice(prefix.length) : file))
+  return [...new Set(relative.filter((file) => file.length > 0))]
+}
+
 function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
   const pending = record.pendingStep
   const lastReply = redactWorkspacePath(record.snapshot.lastReply, record.cwd)
   const lastError = redactWorkspacePath(record.snapshot.lastError, record.cwd)
+  const changedFiles = relativeChangedFiles(record.snapshot.changedFiles, record.cwd)
   return {
     taskId: record.taskId,
     projectId: record.projectId,
@@ -93,6 +109,7 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
       : { conversationId: record.snapshot.conversationId }),
     ...(lastReply === undefined ? {} : { lastReply }),
     ...(lastError === undefined ? {} : { error: lastError }),
+    ...(changedFiles.length === 0 ? {} : { changedFiles }),
     ...(pending === null
       ? {}
       : {
@@ -118,6 +135,37 @@ export function createPiTaskPortAdapter(
       console.warn(message, extra ?? "")
     },
   }
+  const maxConcurrent = Math.max(1, options.maxConcurrentTasks ?? DEFAULT_MAX_CONCURRENT_TASKS)
+  /** projectId -> task holding the project's single turn slot. */
+  const activeProjects = new Map<string, string>()
+  /** taskId -> projectId for tasks that reserved a slot; drives release. */
+  const reservations = new Map<string, string>()
+
+  /**
+   * Synchronous admission: the checks and writes happen in one turn of the
+   * event loop, so two near-simultaneous starts cannot both pass. Returns
+   * false when this task already holds a reservation (duplicate start).
+   */
+  const admit = (projectId: string, taskId: string): boolean => {
+    if (reservations.has(taskId)) return false
+    const holder = activeProjects.get(projectId)
+    if (holder !== undefined) {
+      throw new ButlerTaskAdmissionError("project-busy", projectId, holder)
+    }
+    if (reservations.size >= maxConcurrent) {
+      throw new ButlerTaskAdmissionError("global-limit", projectId)
+    }
+    activeProjects.set(projectId, taskId)
+    reservations.set(taskId, projectId)
+    return true
+  }
+
+  const release = (taskId: string): void => {
+    const projectId = reservations.get(taskId)
+    if (projectId === undefined) return
+    reservations.delete(taskId)
+    if (activeProjects.get(projectId) === taskId) activeProjects.delete(projectId)
+  }
 
   const track = (taskId: string, run: Promise<unknown>, notify: boolean): Promise<unknown> => {
     inFlight.add(taskId)
@@ -127,6 +175,7 @@ export function createPiTaskPortAdapter(
       })
       .finally(() => {
         inFlight.delete(taskId)
+        release(taskId)
         pending.delete(settled)
       })
     pending.add(settled)
@@ -215,6 +264,24 @@ export function createPiTaskPortAdapter(
         (input.idempotencyKey === undefined
           ? newTaskId(input.projectId)
           : idempotentTaskId(input.idempotencyKey))
+
+      // Duplicate / near-simultaneous start of a task already admitted: report
+      // the in-progress task instead of running it twice.
+      if (reservations.has(taskId)) {
+        return (
+          (await statusOf(taskId)) ?? {
+            taskId,
+            projectId: input.projectId,
+            status: "running",
+            outcome: "progress",
+            summary: input.goal,
+            ...(input.conversationId === undefined
+              ? {}
+              : { conversationId: input.conversationId }),
+          }
+        )
+      }
+
       const existing = await runner.load(taskId)
       if (existing) {
         // Same inbound message: return the existing task instead of re-running.
@@ -231,47 +298,75 @@ export function createPiTaskPortAdapter(
         if (existing.status === "closed") {
           return (await statusOf(taskId)) ?? toRef(existing)
         }
-        const run = runner.start(
-          taskId,
-          composePrompt(input.goal, input.constraints ?? existing.snapshot.constraints),
-          turnOptions,
-        )
-        if (detached) {
-          void track(taskId, run, notify)
-          return { ...((await statusOf(taskId)) ?? toRef(existing)), status: "running" }
+        if (!admit(existing.projectId, taskId)) {
+          return (await statusOf(taskId)) ?? { ...toRef(existing), status: "running" }
         }
-        await track(taskId, run, false)
-        return (await statusOf(taskId)) ?? { ...toRef(existing), status: "failed" }
+        try {
+          const run = runner.start(
+            taskId,
+            composePrompt(input.goal, input.constraints ?? existing.snapshot.constraints),
+            turnOptions,
+          )
+          if (detached) {
+            void track(taskId, run, notify)
+            return { ...((await statusOf(taskId)) ?? toRef(existing)), status: "running" }
+          }
+          await track(taskId, run, false)
+          return (await statusOf(taskId)) ?? { ...toRef(existing), status: "failed" }
+        } catch (error) {
+          release(taskId)
+          throw error
+        }
       }
 
       const cwd = await options.resolveCwd(input.projectId)
       const repoMap = await repoMapFor(cwd)
-      const record = await runner.open({
-        taskId,
-        projectId: input.projectId,
-        cwd,
-        summary: input.goal,
-        ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
-        ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-        ...(repoMap.length === 0
-          ? {}
-          : {
-              systemPrompt: `${options.systemPrompt ?? DEFAULT_PI_TASK_SYSTEM_PROMPT}\n\n${repoMap}`,
-            }),
-      })
-
-      const run = runner.start(
-        taskId,
-        composePrompt(input.goal, input.constraints),
-        turnOptions,
-      )
-      if (detached) {
-        void track(taskId, run, notify)
-        return { ...toRef(record), status: "running" }
+      // Admit before opening the session, so a rejected start leaves no task.
+      if (!admit(input.projectId, taskId)) {
+        return (
+          (await statusOf(taskId)) ?? {
+            taskId,
+            projectId: input.projectId,
+            status: "running",
+            outcome: "progress",
+            summary: input.goal,
+            ...(input.conversationId === undefined
+              ? {}
+              : { conversationId: input.conversationId }),
+          }
+        )
       }
+      try {
+        const record = await runner.open({
+          taskId,
+          projectId: input.projectId,
+          cwd,
+          summary: input.goal,
+          ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
+          ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+          ...(repoMap.length === 0
+            ? {}
+            : {
+                systemPrompt: `${options.systemPrompt ?? DEFAULT_PI_TASK_SYSTEM_PROMPT}\n\n${repoMap}`,
+              }),
+        })
 
-      await track(taskId, run, false)
-      return (await statusOf(taskId)) ?? { ...toRef(record), status: "failed" }
+        const run = runner.start(
+          taskId,
+          composePrompt(input.goal, input.constraints),
+          turnOptions,
+        )
+        if (detached) {
+          void track(taskId, run, notify)
+          return { ...toRef(record), status: "running" }
+        }
+
+        await track(taskId, run, false)
+        return (await statusOf(taskId)) ?? { ...toRef(record), status: "failed" }
+      } catch (error) {
+        release(taskId)
+        throw error
+      }
     },
 
     status: statusOf,
@@ -292,14 +387,22 @@ export function createPiTaskPortAdapter(
         // butler does not claim a second execution.
         return { ...toRef(record), approvalOutcome: "duplicate" }
       }
+      if (!admit(record.projectId, taskId)) {
+        return { ...((await statusOf(taskId)) ?? toRef(record)), approvalOutcome: "duplicate" }
+      }
       let approvalOutcome: ButlerTaskApprovalOutcome = approved ? "approved" : "denied"
-      const run = runner.resume(taskId, { approved }).then((result) => {
-        if (result.traces.includes("approval:expired")) approvalOutcome = "expired"
-        else if (result.traces.includes("approval:duplicate")) approvalOutcome = "duplicate"
-      })
-      await track(taskId, run, false)
-      const ref = (await statusOf(taskId)) ?? toRef(record)
-      return { ...ref, approvalOutcome }
+      try {
+        const run = runner.resume(taskId, { approved }).then((result) => {
+          if (result.traces.includes("approval:expired")) approvalOutcome = "expired"
+          else if (result.traces.includes("approval:duplicate")) approvalOutcome = "duplicate"
+        })
+        await track(taskId, run, false)
+        const ref = (await statusOf(taskId)) ?? toRef(record)
+        return { ...ref, approvalOutcome }
+      } catch (error) {
+        release(taskId)
+        throw error
+      }
     },
 
     async continue(taskId, goal, constraints): Promise<ButlerTaskRef | null> {
@@ -309,11 +412,17 @@ export function createPiTaskPortAdapter(
       // Paused tasks must be approved/retried explicitly; a follow-up must not
       // bypass the pending approval gate.
       if (record.status === "paused" || record.status === "closed") return toRef(record)
+      if (!admit(record.projectId, taskId)) return statusOf(taskId) ?? toRef(record)
       const merged = [...(record.snapshot.constraints ?? []), ...(constraints ?? [])]
       const effective = merged.length === 0 ? undefined : merged
-      const run = runner.start(taskId, composePrompt(goal, effective), turnOptions)
-      await track(taskId, run, false)
-      return (await statusOf(taskId)) ?? toRef(record)
+      try {
+        const run = runner.start(taskId, composePrompt(goal, effective), turnOptions)
+        await track(taskId, run, false)
+        return (await statusOf(taskId)) ?? toRef(record)
+      } catch (error) {
+        release(taskId)
+        throw error
+      }
     },
 
     /**
@@ -325,21 +434,30 @@ export function createPiTaskPortAdapter(
       if (!record) return null
       if (inFlight.has(taskId)) return statusOf(taskId)
       if (record.status === "paused" && record.pendingStep !== null) return statusOf(taskId)
+      if (!admit(record.projectId, taskId)) return statusOf(taskId) ?? toRef(record)
 
-      let run: Promise<unknown>
-      if (record.status === "paused") {
-        run = runner.resume(taskId, { approved: true })
-      } else {
-        const goal = record.snapshot.summary?.trim()
-        if (!goal) return null
-        run = runner.start(
-          taskId,
-          composePrompt(goal, record.snapshot.constraints),
-          turnOptions,
-        )
+      try {
+        let run: Promise<unknown>
+        if (record.status === "paused") {
+          run = runner.resume(taskId, { approved: true })
+        } else {
+          const goal = record.snapshot.summary?.trim()
+          if (!goal) {
+            release(taskId)
+            return null
+          }
+          run = runner.start(
+            taskId,
+            composePrompt(goal, record.snapshot.constraints),
+            turnOptions,
+          )
+        }
+        await track(taskId, run, false)
+        return (await statusOf(taskId)) ?? toRef(record)
+      } catch (error) {
+        release(taskId)
+        throw error
       }
-      await track(taskId, run, false)
-      return (await statusOf(taskId)) ?? toRef(record)
     },
 
     async idle(): Promise<void> {

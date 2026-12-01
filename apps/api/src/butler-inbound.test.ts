@@ -304,9 +304,19 @@ describe("detached task notifications", () => {
       summary: "补一版 README",
       lastReply: "已完成并提交",
     })
-    expect(done).toContain("【任务完成】task-123")
+    expect(done).toContain("【任务完成】项目 p1 · 任务 task-123")
     expect(done).toContain("补一版 README")
     expect(done).toContain("结果：已完成并提交")
+
+    const withFiles = formatTaskSettledNotice({
+      taskId: "task-123456789",
+      projectId: "p1",
+      status: "idle",
+      summary: "补 README",
+      changedFiles: ["README.md", "src/a.ts"],
+      lastReply: "已完成",
+    })
+    expect(withFiles).toContain("改动：README.md、src/a.ts")
 
     const failed = formatTaskSettledNotice({
       taskId: "task-987654321",
@@ -315,7 +325,7 @@ describe("detached task notifications", () => {
       summary: "修登录",
       error: "测试未通过",
     })
-    expect(failed).toContain("【任务失败】task-987")
+    expect(failed).toContain("【任务失败】项目 p1 · 任务 task-987")
     expect(failed).toContain("原因：测试未通过")
 
     expect(

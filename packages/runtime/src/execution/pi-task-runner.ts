@@ -15,6 +15,7 @@ import {
   type StreamFn,
 } from "@butler/pi-agent"
 import type { Api, Model } from "@earendil-works/pi-ai"
+import { DEFAULT_MAX_CONCURRENT_TASKS } from "@butler/ports/core/butler-task.js"
 import type {
   PiTaskPendingStep,
   PiTaskSessionRecord,
@@ -39,6 +40,8 @@ const DESTRUCTIVE_BASH =
 export function bashNeedsApproval(command: string): boolean {
   return DESTRUCTIVE_BASH.test(command)
 }
+
+export { DEFAULT_MAX_CONCURRENT_TASKS }
 
 export interface PiTaskOpenInput {
   readonly taskId: string
@@ -251,6 +254,8 @@ export interface PiTaskRunnerOptions {
   readonly systemPrompt?: string
   readonly logger?: { warn(message: string, extra?: unknown): void }
   readonly lock?: GlobalAgentLock
+  /** Cross-project turn budget; ignored when `lock` is injected. */
+  readonly maxConcurrentTasks?: number
 }
 
 export class PiTaskBusyError extends Error {
@@ -260,43 +265,70 @@ export class PiTaskBusyError extends Error {
   }
 }
 
-/** Process-wide FIFO lock: one active Agent, everyone else waits. */
+/**
+ * Process-wide turn scheduler: turns of the same project run FIFO, and at most
+ * `maxConcurrent` turns run across projects. User-facing admission already
+ * rejects over-limit tasks; waiting here only covers internal callers such as
+ * task-layer subagents that share their parent's project.
+ */
 export class GlobalAgentLock {
-  private tail: Promise<void> = Promise.resolve()
+  private readonly tails = new Map<string, Promise<void>>()
+  private readonly slotQueue: (() => void)[] = []
+  private activeCount = 0
   private active: string | null = null
-  private waiting = 0
 
-  constructor(public readonly name = "pi-agent-global") {}
+  constructor(
+    public readonly name = "pi-agent-global",
+    private readonly maxConcurrent = 1,
+  ) {}
 
   get activeTaskId(): string | null {
     return this.active
   }
 
   get queueLength(): number {
-    return this.waiting
+    return this.slotQueue.length
   }
 
-  async run<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
-    this.waiting += 1
-    let release: () => void = () => undefined
+  async run<T>(taskId: string, fn: () => Promise<T>, projectId = ""): Promise<T> {
+    const key = projectId || "__global__"
+    const previous = this.tails.get(key) ?? Promise.resolve()
+    let releaseProject: () => void = () => undefined
     const gate = new Promise<void>((resolve) => {
-      release = resolve
+      releaseProject = resolve
     })
-    const previous = this.tail
-    this.tail = previous.then(() => gate)
+    const tail = previous.then(() => gate)
+    this.tails.set(key, tail)
+    await previous
+    const waitingForSlot = this.acquireSlot()
+    if (waitingForSlot !== null) await waitingForSlot
+    this.active = taskId
     try {
-      await previous
-      this.waiting -= 1
-      this.active = taskId
       return await fn()
     } finally {
       this.active = null
-      release()
+      this.releaseSlot()
+      releaseProject()
+      if (this.tails.get(key) === tail) this.tails.delete(key)
     }
   }
-}
 
-export const globalAgentLock = new GlobalAgentLock()
+  private acquireSlot(): Promise<void> | null {
+    if (this.activeCount < this.maxConcurrent) {
+      this.activeCount += 1
+      return null
+    }
+    return new Promise<void>((resolve) => {
+      this.slotQueue.push(resolve)
+    })
+  }
+
+  private releaseSlot(): void {
+    const next = this.slotQueue.shift()
+    if (next) next()
+    else this.activeCount -= 1
+  }
+}
 
 export class MemoryPiTaskSessionStore implements PiTaskSessionStore {
   private readonly records = new Map<string, PiTaskSessionRecord>()
@@ -616,7 +648,12 @@ export class PiTaskRunner {
   constructor(private readonly options: PiTaskRunnerOptions) {
     this.store = options.store ?? new MemoryPiTaskSessionStore()
     this.policy = options.approvalPolicy ?? createDefaultApprovalPolicy()
-    this.lock = options.lock ?? globalAgentLock
+    this.lock =
+      options.lock ??
+      new GlobalAgentLock(
+        "pi-agent-global",
+        options.maxConcurrentTasks ?? DEFAULT_MAX_CONCURRENT_TASKS,
+      )
     this.maxToolCalls = options.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS
     this.approvalTtlMs = options.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS
     this.streamFn =
@@ -954,18 +991,22 @@ export class PiTaskRunner {
     }
     session.queued = true
     try {
-      return await this.lock.run(taskId, async () => {
-        session.queued = false
-        // A task closed while waiting for the lock must not consume the lock
-        // or run a turn after the holder finishes.
-        if (session.closed) throw new Error(`task ${taskId} was closed`)
-        session.running = true
-        try {
-          return await run()
-        } finally {
-          session.running = false
-        }
-      })
+      return await this.lock.run(
+        taskId,
+        async () => {
+          session.queued = false
+          // A task closed while waiting for the lock must not consume the lock
+          // or run a turn after the holder finishes.
+          if (session.closed) throw new Error(`task ${taskId} was closed`)
+          session.running = true
+          try {
+            return await run()
+          } finally {
+            session.running = false
+          }
+        },
+        session.record.projectId,
+      )
     } catch (error) {
       session.queued = false
       throw error
@@ -1234,6 +1275,9 @@ export class PiTaskRunner {
         (pausedByRequest ? "任务已暂停。" : "") ||
         (terminationReason ?? "") ||
         lastAssistantText(finalMessages)
+    const changedFiles = [
+      ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
+    ]
     const snapshot: {
       version: 1
       systemPrompt: string
@@ -1242,9 +1286,11 @@ export class PiTaskRunner {
       lastReply?: string
       lastError?: string
       conversationId?: string
+      changedFiles?: readonly string[]
     } = {
       ...session.record.snapshot,
       messages: cloneMessages(finalMessages),
+      ...(changedFiles.length === 0 ? {} : { changedFiles }),
     }
     if (reply.length > 0) snapshot.lastReply = reply
     if (failed) snapshot.lastError = agent.state.errorMessage ?? reply

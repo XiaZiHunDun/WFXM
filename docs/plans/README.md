@@ -55,6 +55,7 @@ v4 时期的 archive / comparisons / corpus / roadmaps / templates / pilot-repor
 | [`active/phase7-real-repo-loop-2026-11-25/README.md`](active/phase7-real-repo-loop-2026-11-25/README.md) | Phase 7：用 Web 对话驱动真实仓库 LingWen（已收尾；spec/tasks 冻结） |
 | [`active/phase8-agent-rag-2026-11-30/spec.md`](active/phase8-agent-rag-2026-11-30/spec.md) | Phase 8：接入 agent-rag 公共记忆仓库（HTTP 共享模式，进行中） |
 | [`active/phase10-layered-architecture-anchoring-2026-12-01/spec.md`](active/phase10-layered-architecture-anchoring-2026-12-01/spec.md) | Phase 10：分层需求与边界锚定（管家层先行；配 ADR-0003） |
+| [`active/phase11-task-concurrency-detached-2026-12-01/spec.md`](active/phase11-task-concurrency-detached-2026-12-01/spec.md) | Phase 11：按项目串行 + 全局并发上限、detached 默认、完成通知带改动文件 |
 
 其余 `v5-*.md` 为各专题 handoff / proposal / 触发说明，按文件名查阅。
 
