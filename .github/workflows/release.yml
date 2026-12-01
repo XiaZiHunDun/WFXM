@@ -57,6 +57,9 @@ jobs:
         with:
           repository: XiaZiHunDun/agent-eval
           path: agent-eval
+          # 固定引擎版本：agent-eval 主干变更不能直接卡住 WFXM 发版。
+          # 升级引擎时改这里的默认 sha，或设仓库变量 AGENT_EVAL_REF 临时覆盖。
+          ref: ${{ vars.AGENT_EVAL_REF || 'bb6a2e01a380f3cad5617cbcdef3eaa621f513db' }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
