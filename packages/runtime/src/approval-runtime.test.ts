@@ -8,6 +8,7 @@ import {
   createWaitingApprovalStep,
   denyWaitingStep,
   parsePendingCapabilityInput,
+  recoverClaimedApprovalSteps,
 } from "./approval-runtime.js"
 
 describe("approval-runtime", () => {
@@ -71,6 +72,55 @@ describe("approval-runtime", () => {
     expect(updatedRun?.status).toBe("waiting_approval")
     const waiting = await store.listWaitingApprovalSteps()
     expect(waiting.some((row) => row.id === stepId)).toBe(true)
+  })
+
+  it("claims a waiting approval exactly once", async () => {
+    const { store, run, conversationId } = await seedRunningRun()
+    const { stepId } = await createWaitingApprovalStep(store, {
+      runId: run.id,
+      conversationId,
+      subject: "owner-1",
+      capability: "send_wechat_file",
+      resource: "photo.jpg",
+      args: { path: "photo.jpg" },
+      question: "Confirm?",
+      expiresAtMs: Date.now() + 60_000,
+      digest: "d-claim",
+      kind: "outbound",
+      risk: "medium",
+    })
+
+    const first = await store.claimApprovalStep?.(stepId, "owner-1")
+    const second = await store.claimApprovalStep?.(stepId, "owner-1")
+
+    expect(first?.output?.["claimedAt"]).toBeTypeOf("string")
+    expect(first?.output?.["claimedBy"]).toBe("owner-1")
+    expect(second).toBeNull()
+  })
+
+  it("recovers a claimed-but-unfinished approval on boot", async () => {
+    const { store, run, conversationId } = await seedRunningRun()
+    const { stepId } = await createWaitingApprovalStep(store, {
+      runId: run.id,
+      conversationId,
+      subject: "owner-1",
+      capability: "send_wechat_file",
+      resource: "photo.jpg",
+      args: { path: "photo.jpg" },
+      question: "Confirm?",
+      expiresAtMs: Date.now() + 60_000,
+      digest: "d-recover",
+      kind: "outbound",
+      risk: "medium",
+    })
+    await store.claimApprovalStep?.(stepId, "owner-1")
+
+    const recovered = await recoverClaimedApprovalSteps(store)
+
+    expect(recovered).toBe(1)
+    expect((await store.getStep(stepId))?.status).toBe("failed")
+    const audits = await db.db.select().from(auditEvents)
+    expect(audits.filter((row) => row.action === "approval.recovered")).toHaveLength(1)
   })
 
   it("approveWaitingStep issues a scoped grant and resumes the run", async () => {

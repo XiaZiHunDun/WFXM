@@ -121,6 +121,7 @@ export interface RuntimeStore {
   readonly listConversationsByProject: (input: {
     readonly projectId: string
     readonly limit?: number
+    readonly offset?: number
   }) => Promise<readonly StoredConversation[]>
   readonly appendMessage: (input: {
     readonly messageId: string
@@ -135,6 +136,12 @@ export interface RuntimeStore {
   /** Active main Run for a conversation (`parentRunId` null + non-terminal status), if any. */
   readonly findActiveMainRun: (conversationId: string) => Promise<StoredRun | null>
   readonly getStep: (stepId: string) => Promise<StoredStep | null>
+  /**
+   * P13-C：原子认领一个 waiting 审批步骤。
+   * 只有 kind=approval、status=waiting 且 output.claimedAt 为空时成功；
+   * 成功返回带 claimedAt/claimedBy 的步骤，失败返回 null。
+   */
+  readonly claimApprovalStep?: (stepId: string, subject: string) => Promise<StoredStep | null>
   readonly updateStep: (input: {
     readonly stepId: string
     readonly status?: StepStatus

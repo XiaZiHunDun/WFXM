@@ -317,6 +317,24 @@ describe("bubblewrap runner", () => {
     expect(result.reason).toMatch(/fail-closed/i)
   })
 
+  it("fails closed when bwrap is missing instead of silently downgrading", async () => {
+    const runner: ProcessRunner = {
+      spawn: vi.fn(async () => ({ code: 1, stdout: "", stderr: "spawn bwrap ENOENT" })),
+    }
+    const result = await executeArgvInSandbox({
+      argv: ["echo", "hi"],
+      workspaceRoot: "/tmp/ws",
+      env: { BUTLER_V5_SANDBOX: "bubblewrap" },
+      runner,
+    })
+    expect(result.ok).toBe(false)
+    // 不得返回 { mode: "disabled" }：缺 bwrap 时不能降级为进程内执行。
+    expect("mode" in result).toBe(false)
+    if (!result.ok && !("mode" in result)) {
+      expect(result.reason).toMatch(/ENOENT/)
+    }
+  })
+
   it("executes through an injected process runner", async () => {
     const runner: ProcessRunner = {
       spawn: vi.fn(async () => ({ code: 0, stdout: "hi\n", stderr: "" })),

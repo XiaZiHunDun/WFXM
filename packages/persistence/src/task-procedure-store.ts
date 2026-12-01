@@ -11,7 +11,7 @@ import { procedures, tasks } from "./schema.js"
 export interface ProcedureStore {
   readonly create: (record: ProcedureRecord) => Promise<ProcedureRecord>
   readonly get: (procedureId: string) => Promise<ProcedureRecord | null>
-  readonly list: (limit?: number) => Promise<readonly ProcedureRecord[]>
+  readonly list: (limit?: number, offset?: number) => Promise<readonly ProcedureRecord[]>
 }
 
 export interface TaskStore {
@@ -22,6 +22,7 @@ export interface TaskStore {
     readonly subject: string
     readonly status?: TaskStatus
     readonly limit?: number
+    readonly offset?: number
   }) => Promise<readonly TaskRecord[]>
 }
 
@@ -71,12 +72,13 @@ export function createProcedureStore(db: ButlerDb): ProcedureStore {
       const row = rows[0]
       return row ? toProcedure(row) : null
     },
-    async list(limit = 50) {
+    async list(limit = 50, offset = 0) {
       const rows = await db
         .select()
         .from(procedures)
         .orderBy(desc(procedures.createdAt))
         .limit(limit)
+        .offset(Math.max(offset, 0))
       return rows.map(toProcedure)
     },
   }
@@ -121,6 +123,7 @@ export function createTaskStore(db: ButlerDb): TaskStore {
     },
     async listBySubject(input) {
       const limit = input.limit ?? 50
+      const offset = Math.max(input.offset ?? 0, 0)
       const rows = input.status
         ? await db
             .select()
@@ -128,12 +131,14 @@ export function createTaskStore(db: ButlerDb): TaskStore {
             .where(and(eq(tasks.subject, input.subject), eq(tasks.status, input.status)))
             .orderBy(desc(tasks.updatedAt))
             .limit(limit)
+            .offset(offset)
         : await db
             .select()
             .from(tasks)
             .where(eq(tasks.subject, input.subject))
             .orderBy(desc(tasks.updatedAt))
             .limit(limit)
+            .offset(offset)
       return rows.map(toTask)
     },
   }

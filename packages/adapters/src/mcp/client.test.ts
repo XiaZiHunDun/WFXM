@@ -52,6 +52,23 @@ describe("MCP client adapter", () => {
     expect(transport.close).toHaveBeenCalledTimes(1)
   })
 
+  it("caches the discovered tool list until invalidate()", async () => {
+    const transport = mcpTransportMock()
+    const adapter = makeMcpClientAdapter({ transport: transport as never })
+    const listCalls = () =>
+      transport.request.mock.calls.filter(
+        ([req]) => (req as { method: string }).method === "tools/list",
+      ).length
+
+    await adapter.discover()
+    await adapter.discover()
+    expect(listCalls()).toBe(1)
+
+    await adapter.invalidate("srv")
+    await adapter.discover()
+    expect(listCalls()).toBe(2)
+  })
+
   it("discover propagates transport errors as rejections", async () => {
     const transport = {
       request: vi.fn(async () => {

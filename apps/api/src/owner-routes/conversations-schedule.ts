@@ -5,6 +5,7 @@ import { parseScheduleWorkerConfig } from "../schedule-config.js"
 import { runScheduleTick } from "../schedule-worker.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage } from "./pagination.js"
 
 /**
  * Owner control-surface routes for conversations and the schedule tick.
@@ -15,12 +16,13 @@ export function registerConversationsScheduleRoutes(app: Hono, wiring: Wiring): 
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const projectId = (c.req.query("projectId") ?? "").trim()
     if (!projectId) return c.text("缺少 projectId 参数", 400)
-    const limitRaw = Number((c.req.query("limit") ?? "50").trim())
-    const limit = Math.min(
-      Math.max(Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 50, 1),
-      200,
-    )
-    const items = await wiring.runtimeStore.listConversationsByProject({ projectId, limit })
+    const parsed = parseOwnerPage(c, { defaultLimit: 50, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
+    const items = await wiring.runtimeStore.listConversationsByProject({
+      projectId,
+      limit: parsed.page.limit,
+      offset: parsed.page.offset,
+    })
     return c.json({ items })
   })
 
@@ -28,10 +30,13 @@ export function registerConversationsScheduleRoutes(app: Hono, wiring: Wiring): 
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const conversationId = c.req.param("conversationId").trim()
     if (!conversationId) return c.text("缺少 conversationId 参数", 400)
-    const limitRaw = Number((c.req.query("limit") ?? "50").trim())
-    const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 50, 1), 200)
+    const parsed = parseOwnerPage(c, { defaultLimit: 50, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
     const rows = await wiring.runtimeStore.listMessages(conversationId)
-    const items = rows.slice(-limit).map((m) => ({
+    // 列表按时间升序；offset 表示跳过最新的 N 条消息。
+    const end = rows.length - parsed.page.offset
+    const selected = end <= 0 ? [] : rows.slice(Math.max(0, end - parsed.page.limit), end)
+    const items = selected.map((m) => ({
       id: m.id,
       role: m.role,
       content: m.content,

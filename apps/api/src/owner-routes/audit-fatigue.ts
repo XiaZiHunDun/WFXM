@@ -10,6 +10,7 @@ import {
 } from "../lib/fatigue/replay.js"
 import { undoLastWrite } from "../workspace-tools-undo.js"
 import { unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage, sliceOwnerPage } from "./pagination.js"
 
 /**
  * D69 T1 — owner audit fatigue replay API.
@@ -125,8 +126,13 @@ export function registerAuditFatigueRoutes(app: Hono, wiring: Wiring): void {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const windowRaw = Number(c.req.query("window_seconds") ?? "60")
     const windowSeconds = Number.isFinite(windowRaw) && windowRaw > 0 ? Math.floor(windowRaw) : 60
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
     const result = await listFatigueSequences(reader, currentOwnerActor(), windowSeconds)
-    return c.json(result)
+    return c.json({
+      sequences: sliceOwnerPage(result.sequences, parsed.page),
+      ...(result.degraded ? { degraded: true } : {}),
+    })
   })
 
   app.post("/v1/owner/audit/fatigue/replay", async (c) => {

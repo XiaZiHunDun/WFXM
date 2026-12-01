@@ -76,6 +76,9 @@ function extractToolOutput(result: unknown): McpInvokeResult {
 
 export function makeMcpClientAdapter(config: McpClientConfig): McpClientAdapter {
   let sessionReady = config.skipInitialize === true
+  // 工具清单缓存：一次进程内只向上游拉取一次，`invalidate` 时清空；
+  // 避免每次工具调用都重走 tools/list，也避免连接失败后反复阻塞。
+  let cachedTools: readonly McpDiscoveredTool[] | null = null
 
   async function ensureSession(): Promise<void> {
     if (sessionReady) return
@@ -90,10 +93,12 @@ export function makeMcpClientAdapter(config: McpClientConfig): McpClientAdapter 
 
   return {
     discover: async () => {
+      if (cachedTools !== null) return cachedTools
       await ensureSession()
       const res = await config.transport.request({ method: "tools/list", params: {} })
       const data = res.result as { tools?: readonly McpDiscoveredTool[] }
-      return data.tools ?? []
+      cachedTools = data.tools ?? []
+      return cachedTools
     },
     invoke: async (toolName, args) => {
       await ensureSession()
@@ -118,6 +123,7 @@ export function makeMcpClientAdapter(config: McpClientConfig): McpClientAdapter 
       }
     },
     invalidate: async (_server: string) => {
+      cachedTools = null
       await resetSession()
       await config.transport.close()
     },

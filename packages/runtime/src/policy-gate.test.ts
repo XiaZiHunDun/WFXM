@@ -253,3 +253,24 @@ describe("actionRequestFromTool digest", () => {
     expect(b.digest).not.toBe(a.digest)
   })
 })
+
+describe("PolicyGate approval TTL", () => {
+  it("passes the configured window to Ask decisions", () => {
+    const gate = new PolicyGate(
+      { ownerSubject: "owner-1", alwaysConfirm: ["write_file"], denyByDefault: [] },
+      () => 1_000,
+      { approvalTtlMs: 60_000 },
+    )
+    const decision = gate.evaluate({
+      kind: "write",
+      capability: "write_file",
+      subject: "owner-1",
+      resource: "a.ts",
+      risk: "high",
+      digest: "d",
+      payload: {},
+    })
+    expect(decision._tag).toBe("Ask")
+    if (decision._tag === "Ask") expect(decision.expiresAtMs).toBe(61_000)
+  })
+})

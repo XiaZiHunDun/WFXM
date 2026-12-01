@@ -21,6 +21,7 @@ import { ingestDocumentRecord } from "@butler/domain/knowledge/document-ingest.j
 import { createProjectKnowledgeRecord } from "@butler/domain/knowledge/project-knowledge.js"
 import { createProcedureRecord as _createProcedureRecord } from "@butler/domain/knowledge/task-procedure.js"
 import { createTaskRecord } from "@butler/domain/knowledge/task-procedure.js"
+import { resetOwnerRateLimitForTests } from "./lib/owner-rate-limit.js"
 
 describe("owner routes", () => {
   let db: Awaited<ReturnType<typeof makeTestDb>>
@@ -1601,5 +1602,90 @@ describe("document / project-knowledge / procedure / task routes audit_events (D
     const found = events.find((e) => e.action === "task.done")
     expect(found).toBeDefined()
     expect((found?.detail as { taskId?: string }).taskId).toBe(saved.id)
+  })
+})
+
+describe("E1/E2: owner auth boundary + rate limit", () => {
+  let db: Awaited<ReturnType<typeof makeTestDb>>
+
+  beforeEach(async () => {
+    resetOwnerRateLimitForTests()
+    db = await makeTestDb()
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    resetOwnerRateLimitForTests()
+    await db.close()
+  })
+
+  function build(): Hono {
+    const runtimeStore = createRuntimeStore(db.db)
+    const wiring = makeWiring({
+      bridge: new EventBridge({ db: db.db, workerId: "test" }),
+      workerId: "test",
+      runtimeStore,
+      runEngine: new RunEngine(runtimeStore),
+      db: db.db,
+      backfillConversation: async () => undefined,
+    })
+    const app = new Hono()
+    createOwnerRoutes(app, wiring)
+    return app
+  }
+
+  it("rejects every owner endpoint with the same 401 body (no existence leak)", async () => {
+    vi.spyOn(ownerAuth, "ownerAuthorized").mockReturnValue(false)
+    const app = build()
+    const cases: readonly { path: string; method: string }[] = [
+      { path: "/v1/owner/approvals", method: "GET" },
+      { path: "/v1/owner/approvals/missing-step/approve", method: "POST" },
+      { path: "/v1/owner/approvals/missing-step/deny", method: "POST" },
+      { path: "/v1/owner/tasks/missing-task/run", method: "POST" },
+      { path: "/v1/owner/memories/missing-memory", method: "DELETE" },
+      { path: "/v1/owner/documents/missing-doc", method: "GET" },
+      { path: "/v1/owner/project-knowledge/missing-item", method: "DELETE" },
+      { path: "/v1/owner/traces", method: "GET" },
+      { path: "/v1/owner/usage", method: "GET" },
+      { path: "/v1/owner/diagnostics", method: "GET" },
+      { path: "/v1/owner/audit/fatigue", method: "GET" },
+      { path: "/v1/owner/reminders", method: "GET" },
+      { path: "/v1/owner/mcp/status", method: "GET" },
+    ]
+    for (const item of cases) {
+      const res = await app.request(item.path, {
+        method: item.method,
+        headers: { "content-type": "application/json" },
+        ...(item.method === "GET" || item.method === "DELETE" ? {} : { body: "{}" }),
+      })
+      expect(res.status, item.path).toBe(401)
+      // 未鉴权响应与资源是否存在无关：统一固定文案。
+      expect(await res.text()).toBe("未授权")
+    }
+  })
+
+  it("returns 429 + Retry-After and isolates owner keys", async () => {
+    const prevWindow = process.env["BUTLER_V5_OWNER_RATE_LIMIT_WINDOW_MS"]
+    const prevMax = process.env["BUTLER_V5_OWNER_RATE_LIMIT_MAX"]
+    process.env["BUTLER_V5_OWNER_RATE_LIMIT_WINDOW_MS"] = "60000"
+    process.env["BUTLER_V5_OWNER_RATE_LIMIT_MAX"] = "1"
+    try {
+      const app = build()
+      const first = await app.request("/v1/owner/mcp/status")
+      expect(first.status).toBe(200)
+      const second = await app.request("/v1/owner/mcp/status")
+      expect(second.status).toBe(429)
+      expect(second.headers.get("retry-after")).toBe("60")
+      // 不同 owner 身份互不影响。
+      const other = await app.request("/v1/owner/mcp/status", {
+        headers: { "x-owner-id": "owner-b" },
+      })
+      expect(other.status).toBe(200)
+    } finally {
+      if (prevWindow === undefined) delete process.env["BUTLER_V5_OWNER_RATE_LIMIT_WINDOW_MS"]
+      else process.env["BUTLER_V5_OWNER_RATE_LIMIT_WINDOW_MS"] = prevWindow
+      if (prevMax === undefined) delete process.env["BUTLER_V5_OWNER_RATE_LIMIT_MAX"]
+      else process.env["BUTLER_V5_OWNER_RATE_LIMIT_MAX"] = prevMax
+    }
   })
 })

@@ -133,11 +133,15 @@ function approvalQuestion(capability: string, resource: string): string {
   return `需要 ${capability} 操作 ${resource}，请确认`
 }
 
+/** Default approval window shared by legacy and task approvals. */
+export const DEFAULT_APPROVAL_TTL_MS = 30 * 60_000
+
 export function decidePolicy(
   request: ActionRequest,
   policy: PermissionPolicy,
   nowMs: number,
   grant: ScopedGrantRecord | null,
+  approvalTtlMs: number = DEFAULT_APPROVAL_TTL_MS,
 ): PolicyDecision {
   // Read-only `run_command` short-circuit Allow for owner (P1 fix 2026-09-04):
   // `git log` / `pnpm test` / `cat foo.txt` etc. don't mutate host/workspace, so
@@ -182,7 +186,7 @@ export function decidePolicy(
       // "[待审批] 需要 mcp_todoist_lst-tasks 操作 mcp_todoist_lst-tasks，请确认"
       // (L4-5). Name the external service once instead of echoing the id twice.
       question: approvalQuestion(request.capability, request.resource),
-      expiresAtMs: nowMs + 15 * 60_000,
+      expiresAtMs: approvalTtlMs <= 0 ? Number.MAX_SAFE_INTEGER : nowMs + approvalTtlMs,
     }
   }
 

@@ -9,12 +9,8 @@ import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 // formatDecision: maps run-decision enums to Chinese (e.g. "Respond" → "已回复").
 // formatSubagentRoleForOwner: maps subagent role enums (e.g. "developer" → "开发").
 import { formatDecision, formatSubagentRoleForOwner } from "./owner-jargon.js"
-import { finalizeReply } from "@butler/runtime/butler/presentation.js"
 import { present, presentAsync } from "@butler/runtime/butler/presentation-pipeline.js"
-import type {
-  PresentOptions,
-  RawOutbound,
-} from "@butler/runtime/butler/presentation-pipeline.js"
+import type { PresentOptions, RawOutbound } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "./presentation-observer.js"
 import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
 import {
@@ -46,8 +42,7 @@ export function createNotifyObservation(
     conversationId: conversationId ?? null,
   })
   return {
-    observer:
-      combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
+    observer: combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
     flush: async () => {
       await audit?.flush()
     },
@@ -279,7 +274,12 @@ export async function sendWechatText(args: {
   // Every outbox push (task completion, subagent completion, sweepers) leaves
   // here, so this is the one place that guarantees the owner never sees
   // markdown, raw tool names or internal vocabulary in a push.
-  const text = finalizeReply(rawText)
+  // B1: route the raw text through the single presentation exit as well.
+  const text = present({
+    kind: "chat",
+    body: rawText,
+    correlationId: "wechat-text",
+  }).parts.join("")
   // D2.4 step 1: when Composition Root registers a WeChat ChannelPort, prefer the
   // port path; fall back to direct ilinkSendMessage when not present so tests /
   // existing call sites continue to work without DI changes.

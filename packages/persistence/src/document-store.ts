@@ -15,6 +15,7 @@ export interface DocumentStore {
   readonly listBySubject: (input: {
     readonly subject: string
     readonly limit?: number
+    readonly offset?: number
   }) => Promise<readonly DocumentRecord[]>
 }
 
@@ -75,12 +76,14 @@ export function createDocumentStore(db: ButlerDb): DocumentStore {
 
     async listBySubject(input) {
       const limit = input.limit ?? 50
+      const offset = Math.max(input.offset ?? 0, 0)
       const rows = await db
         .select()
         .from(documents)
         .where(eq(documents.subject, input.subject))
         .orderBy(desc(documents.updatedAt))
         .limit(limit)
+        .offset(offset)
       return rows.map(toRecord)
     },
   }

@@ -213,12 +213,12 @@
 | `BUTLER_V5_KILL_SWITCH` | bool | `0` | `1` 启用全局 kill switch（拒绝新 Run） | [`apps/api/src/kill-switch.ts`](../apps/api/src/kill-switch.ts) | 🟡 |
 | `BUTLER_V5_STUCK_LOOP_THRESHOLD` | int | — | Run stuck 检测阈值 | [`packages/runtime/src/run-engine.ts`](../packages/runtime/src/run-engine.ts) | 🟡 |
 | `BUTLER_V5_POST_APPROVAL_LOOP` | bool | `0` | `1` 审批后 Run 自动继续 | `run-engine.ts` | 🟡 |
-| `BUTLER_V5_APPROVAL_TTL_MS` | int | `1800000` | pi 任务审批等待上限（毫秒）；`<=0` 关闭过期判定 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
+| `BUTLER_V5_APPROVAL_TTL_MS` | int | `1800000` | legacy 审批与 pi 任务审批共用的等待上限（毫秒）；`<=0` 关闭过期判定 | [`apps/api/src/approval-config.ts`](../apps/api/src/approval-config.ts), [`packages/runtime/src/approval-runtime.ts`](../packages/runtime/src/approval-runtime.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
 | `BUTLER_V5_TASK_TIMEOUT_MS` | int | `1800000` | 单个任务轮次上限（毫秒），与审批窗对齐；超时中止并回报失败；`<=0` 关闭 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
 | `BUTLER_V5_DETACHED_TASKS` | bool | `1` | 任务默认后台执行：`start` 立即回执，完成/失败/待审批主动推送；`0/false/no/off` 关闭 | [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts) | ✅ |
 | `BUTLER_V5_MAX_CONCURRENT_TASKS` | int | `2` | 全局并发任务上限；按项目串行，同项目第二个任务与超上限均明确拒绝而非排队 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
 | `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/inbound-ordering.ts`](../apps/api/src/inbound-ordering.ts) | ✅ |
-| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带 `write_file` diff / `run_command` 全文 | [`apps/api/src/approval-preview.ts`](../apps/api/src/approval-preview.ts) | 🟡 |
+| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/approval-preview.ts`](../apps/api/src/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/reminder-config.ts`](../apps/api/src/reminder-config.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_TICK_MS` | int | `30000` | 提醒轮询间隔（限定 5s–5min） | `reminder-config.ts` | 🟡 |
 | `BUTLER_V5_REMINDERS_MAX_PER_OWNER` | int | `20` | 每个 owner 的 active 提醒上限（1–100） | `reminder-config.ts` | 🟡 |

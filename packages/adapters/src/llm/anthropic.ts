@@ -6,12 +6,19 @@ import type {
   LLMToolCall,
   LLMStopReason,
 } from "../llm-provider.js"
+import { postJsonWithRetry } from "./http-retry.js"
 
 interface AnthropicConfig {
   readonly apiKey: string
   readonly model?: string
   readonly baseUrl?: string
   readonly fetch?: typeof fetch
+  /** 单次请求超时；默认见 http-retry。 */
+  readonly timeoutMs?: number
+  /** 5xx / 超时重试次数；默认见 http-retry。 */
+  readonly maxRetries?: number
+  /** 重试退避基数；测试可注入 0。 */
+  readonly retryDelayMs?: number
 }
 
 /**
@@ -221,18 +228,23 @@ export function makeAnthropicAdapter(config: AnthropicConfig) {
     if (tools && tools.length > 0) {
       body["tools"] = toAnthropicTools(tools)
     }
-    const res = await fetchImpl(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "x-api-key": config.apiKey,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
+    const res = await postJsonWithRetry({
+      provider: "anthropic",
+      fetch: fetchImpl,
+      url: `${baseUrl}/v1/messages`,
+      init: {
+        method: "POST",
+        headers: {
+          "x-api-key": config.apiKey,
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
+      ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
+      ...(config.maxRetries !== undefined ? { maxRetries: config.maxRetries } : {}),
+      ...(config.retryDelayMs !== undefined ? { retryDelayMs: config.retryDelayMs } : {}),
     })
-    if (!res.ok) {
-      return Promise.reject(new Error(`anthropic api error: ${res.status}`))
-    }
     const data = (await res.json()) as AnthropicResponse
     return parseAnthropicResponse(data)
   }
@@ -241,13 +253,14 @@ export function makeAnthropicAdapter(config: AnthropicConfig) {
     complete: (messages: readonly LLMMessage[], opts?: AnthropicCallOptions) =>
       Effect.tryPromise({
         try: () => call(messages, opts),
-        catch: (err: unknown) => new Error(err instanceof Error ? err.message : String(err)),
+        // 保留已结构化的 LLMRequestError，避免被包装成普通 Error 丢失 code/attempts。
+        catch: (err: unknown) => (err instanceof Error ? err : new Error(String(err))),
       }),
     stream: (messages: readonly LLMMessage[], opts?: AnthropicCallOptions) =>
       Stream.fromEffect(
         Effect.tryPromise({
           try: () => call(messages, opts),
-          catch: (err: unknown) => new Error(err instanceof Error ? err.message : String(err)),
+          catch: (err: unknown) => (err instanceof Error ? err : new Error(String(err))),
         }),
       ),
   }

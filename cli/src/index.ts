@@ -76,25 +76,35 @@ program
   .requiredOption("--project <id>", "project id (e.g. wechat, WFXM, proj-x)")
   .option("--api <url>", "API base URL", "http://127.0.0.1:3000")
   .option("--limit <n>", "max rows", "50")
+  .option("--offset <n>", "skip newest rows", "0")
   .option("--json", "pretty-print JSON response")
-  .action(async (opts: { api: string; project: string; limit: string; json?: boolean }) => {
-    const qs = new URLSearchParams({
-      projectId: opts.project,
-      limit: opts.limit,
-    })
-    const res = await fetch(`${opts.api}/v1/owner/conversations?${qs.toString()}`)
-    const text = await res.text()
-    if (opts.json) {
-      try {
-        console.log(JSON.stringify(JSON.parse(text), null, 2))
-      } catch {
+  .action(
+    async (opts: {
+      api: string
+      project: string
+      limit: string
+      offset: string
+      json?: boolean
+    }) => {
+      const qs = new URLSearchParams({
+        projectId: opts.project,
+        limit: opts.limit,
+        offset: opts.offset,
+      })
+      const res = await fetch(`${opts.api}/v1/owner/conversations?${qs.toString()}`)
+      const text = await res.text()
+      if (opts.json) {
+        try {
+          console.log(JSON.stringify(JSON.parse(text), null, 2))
+        } catch {
+          console.log(text)
+        }
+      } else {
         console.log(text)
       }
-    } else {
-      console.log(text)
-    }
-    if (!res.ok) process.exit(1)
-  })
+      if (!res.ok) process.exit(1)
+    },
+  )
 
 program
   .command("approvals")
@@ -643,6 +653,7 @@ program
   .option("--conversation-id <id>", "filter by conversationId")
   .option("--kind <kind>", "run|step|capability|policy|grant|approval")
   .option("--limit <n>", "max events", "100")
+  .option("--offset <n>", "skip newest events", "0")
   .action(
     async (
       action: string,
@@ -652,6 +663,7 @@ program
         conversationId?: string
         kind?: string
         limit: string
+        offset: string
       },
     ) => {
       const headers = {
@@ -672,6 +684,7 @@ program
       if (opts.conversationId) qs.set("conversationId", opts.conversationId)
       if (opts.kind) qs.set("kind", opts.kind)
       qs.set("limit", opts.limit)
+      qs.set("offset", opts.offset)
       const res = await fetch(`${opts.api}/v1/owner/traces?${qs.toString()}`, { headers })
       console.log(await res.text())
       if (!res.ok) process.exit(1)

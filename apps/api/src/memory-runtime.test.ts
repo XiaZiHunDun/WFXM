@@ -71,6 +71,16 @@ describe("memory chain", () => {
     expect(chain.state().chain).toBe("http>durable")
   })
 
+  it("forwards userId through the chain so owners cannot share recall", async () => {
+    const primary = fakeAdapter("http")
+    const fallback = fakeAdapter("durable")
+    const chain = createMemoryChain({ primary, fallback })
+
+    await chain.ports.butler.recallUserMemory("q", 3, "u-2")
+    expect(primary.calls.recall).toHaveBeenCalledWith("q", 3, "u-2")
+    expect(fallback.calls.recall).toHaveBeenCalledWith("q", 3, "u-2")
+  })
+
   it("falls back to durable memory when the primary is empty", async () => {
     const primary = fakeAdapter("http")
     const fallback = fakeAdapter("durable", {
@@ -177,6 +187,23 @@ describe("memory chain", () => {
 
     await expect(chain.ports.butler.recordSessionSummary(sessionEvent)).resolves.toBeUndefined()
     expect(chain.state().lastError).toContain("durable down")
+  })
+
+  it("never throws when the primary is the only adapter", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    try {
+      const primary = fakeAdapter("http", {
+        task: async () => {
+          throw new Error("http only down")
+        },
+      })
+      const chain = createMemoryChain({ primary })
+
+      await expect(chain.ports.task.recordTaskOutcome(taskEvent)).resolves.toBeUndefined()
+      expect(chain.state().lastError).toContain("http only down")
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 
   it("opens the breaker and probes again after the cooldown", async () => {

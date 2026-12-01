@@ -41,6 +41,7 @@ import {
   type ButlerDecision,
 } from "./butler-decision.js"
 import { buildApprovalNotice, type ButlerApprovalNotice } from "./approval-notice.js"
+import type { ButlerApprovalResult } from "./approval-result.js"
 import { finalizeReply, taskStatusLabel } from "./presentation.js"
 import { MemoryButlerSessionStore } from "./session-store.js"
 
@@ -332,6 +333,92 @@ export class ButlerRuntime {
   }
 
   /**
+   * P13-C：任务审批单一转发。卡片按钮与文字「确认/拒绝」共用此路径，
+   * 统一 not-found/forbidden/duplicate/expired/approved/denied/error 七种结果。
+   */
+  private async forwardTaskApproval(input: {
+    readonly taskId: string
+    readonly approved: boolean
+    readonly conversationId: string
+    readonly projectId?: string
+    /** 规则路径保留旧的 duplicate 探测；卡片路径不重复调用 approve。 */
+    readonly probeDuplicate?: boolean
+  }): Promise<ButlerApprovalResult> {
+    const tasks = this.options.tasks
+    if (!tasks?.approve) {
+      return { kind: "error", reply: "任务层尚未接入，暂时无法处理审批。" }
+    }
+    let current: ButlerTaskRef | null
+    try {
+      current = await tasks.status(input.taskId)
+    } catch (error) {
+      this.logger.warn(`[butler] ${input.conversationId} task lookup failed`, error)
+      return { kind: "error", reply: "任务操作暂时失败，请稍后再试。" }
+    }
+    if (!current) {
+      return { kind: "not-found", reply: `没有找到任务 ${input.taskId}。` }
+    }
+    if (!taskBelongsToConversation(current, input.conversationId, input.projectId)) {
+      return { kind: "forbidden", reply: `任务 ${input.taskId} 不属于当前会话，无法操作。` }
+    }
+    if (current.status !== "paused") {
+      // 规则路径保留旧的 duplicate 探测；卡片路径直接按已处理返回。
+      if (input.probeDuplicate === true) {
+        try {
+          const duplicate = await tasks.approve(input.taskId, input.approved)
+          if (duplicate?.approvalOutcome === "duplicate") {
+            return { kind: "duplicate", task: duplicate, reply: "该审批已处理，未重复执行。" }
+          }
+        } catch {
+          // 状态已不是 paused，不把内部错误暴露给 owner。
+        }
+      }
+      return {
+        kind: "duplicate",
+        task: current,
+        reply: `任务 ${input.taskId} 当前不在等待审批（可能已处理）。`,
+      }
+    }
+
+    let task: ButlerTaskRef | null
+    try {
+      task = await tasks.approve(input.taskId, input.approved)
+    } catch (error) {
+      this.logger.warn(`[butler] ${input.conversationId} approval failed`, error)
+      return {
+        kind: "error",
+        reply: describeTaskAdmissionError(error) ?? "审批暂时没提交成功，请稍后再试。",
+      }
+    }
+    if (!task) {
+      return { kind: "not-found", reply: `任务 ${input.taskId} 当前不在等待审批。` }
+    }
+    if (task.approvalOutcome === "expired") {
+      return { kind: "expired", task, reply: "审批已过期，本步未执行。" }
+    }
+    if (task.approvalOutcome === "duplicate") {
+      return { kind: "duplicate", task, reply: "该审批已处理，未重复执行。" }
+    }
+    const detail =
+      task.status === "paused"
+        ? ""
+        : task.error
+          ? `\n执行失败：${task.error}`
+          : task.lastReply
+            ? `\n${task.lastReply}`
+            : ""
+    const decision = input.approved
+      ? `已确认，继续执行 ${task.taskId}。`
+      : `已拒绝 ${task.taskId} 的待执行步骤。`
+    const notice = buildApprovalNotice(task)
+    return {
+      kind: input.approved ? "approved" : "denied",
+      task,
+      reply: notice ? `${decision}${detail}\n\n${notice.text}` : `${decision}${detail}`,
+    }
+  }
+
+  /**
    * Card callback entry: the WeChat adapter parses a button payload into
    * `{taskId, approved}` and calls this instead of going through the model.
    */
@@ -349,71 +436,13 @@ export class ButlerRuntime {
       role: "user",
       content: input.approved ? "确认" : "拒绝",
     }
-    const tasks = this.options.tasks
-    if (!tasks?.approve) {
-      const reply = finalizeReply("任务层尚未接入，暂时无法处理审批。")
-      await this.safePersist(
-        session,
-        [userMessage, { role: "assistant", content: reply }],
-        now,
-        traces,
-      )
-      return { reply, route: "rule", rule: "approval-card", traces, usage: ZERO_USAGE }
-    }
-
-    const deny = async (message: string): Promise<ButlerTurnResult> => {
-      const reply = finalizeReply(message)
-      await this.safePersist(
-        session,
-        [userMessage, { role: "assistant", content: reply }],
-        now,
-        traces,
-      )
-      return { reply, route: "rule", rule: "approval-card", traces, usage: ZERO_USAGE }
-    }
-
-    let current: ButlerTaskRef | null
-    try {
-      current = await tasks.status(input.taskId)
-    } catch (error) {
-      this.logger.warn(`[butler] ${input.conversationId} task lookup failed`, error)
-      return deny("任务操作暂时失败，请稍后再试。")
-    }
-    if (!current) return deny(`没有找到任务 ${input.taskId}。`)
-    if (!taskBelongsToConversation(current, input.conversationId, session.projectId)) {
-      return deny(`任务 ${input.taskId} 不属于当前会话，无法操作。`)
-    }
-    if (current.status !== "paused") {
-      return deny(`任务 ${input.taskId} 当前不在等待审批（可能已处理）。`)
-    }
-
-    let task: ButlerTaskRef | null
-    try {
-      task = await tasks.approve(input.taskId, input.approved)
-    } catch (error) {
-      this.logger.warn(`[butler] ${input.conversationId} approval failed`, error)
-      return deny(describeTaskAdmissionError(error) ?? "审批暂时没提交成功，请稍后再试。")
-    }
-    if (!task) return deny(`任务 ${input.taskId} 当前不在等待审批。`)
-    if (task.approvalOutcome === "expired") return deny("审批已过期，本步未执行。")
-    if (task.approvalOutcome === "duplicate") return deny("该审批已处理，未重复执行。")
-
-    const decision = input.approved
-      ? `已确认，继续执行 ${task.taskId}。`
-      : `已拒绝 ${task.taskId} 的待执行步骤。`
-    const detail =
-      task.status === "paused"
-        ? ""
-        : task.error
-          ? `\n执行失败：${task.error}`
-          : task.lastReply
-            ? `\n${task.lastReply}`
-            : ""
-    // Approving one step can immediately pause on the next one.
-    const notice = buildApprovalNotice(task)
-    const reply = finalizeReply(
-      notice ? `${decision}${detail}\n\n${notice.text}` : `${decision}${detail}`,
-    )
+    const result = await this.forwardTaskApproval({
+      taskId: input.taskId,
+      approved: input.approved,
+      conversationId: input.conversationId,
+      ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
+    })
+    const reply = finalizeReply(result.reply)
     await this.safePersist(
       session,
       [userMessage, { role: "assistant", content: reply }],
@@ -424,7 +453,7 @@ export class ButlerRuntime {
       reply,
       route: "rule",
       rule: "approval-card",
-      taskId: task.taskId,
+      ...(result.task === undefined ? {} : { taskId: result.task.taskId }),
       traces,
       usage: ZERO_USAGE,
     }
@@ -639,19 +668,22 @@ export class ButlerRuntime {
       if (!tasks?.continue) return { reply: "任务层尚未接入，暂时无法继续任务。" }
       const target = await this.latestTask(tasks, input.conversationId)
       if (!target) return { reply: "这个会话还没有可继续的任务，可以用 /new 新建一个。" }
-      const continued = await tasks.continue(
-        target.taskId,
-        rule.goal ?? "继续完成任务。",
-      )
+      const continued = await tasks.continue(target.taskId, rule.goal ?? "继续完成任务。")
       if (!continued) return { reply: `没有找到任务 ${target.taskId}。` }
       if (continued.status === "paused") {
-        return { reply: `任务 ${continued.taskId} 正在等待审批，请先确认或拒绝。`, taskId: continued.taskId }
+        return {
+          reply: `任务 ${continued.taskId} 正在等待审批，请先确认或拒绝。`,
+          taskId: continued.taskId,
+        }
       }
       if (continued.status === "closed") {
         return { reply: `任务 ${continued.taskId} 已结束，不能继续。`, taskId: continued.taskId }
       }
       if (continued.status === "running") {
-        return { reply: `任务 ${continued.taskId} 正在执行，完成后我会汇报。`, taskId: continued.taskId }
+        return {
+          reply: `任务 ${continued.taskId} 正在执行，完成后我会汇报。`,
+          taskId: continued.taskId,
+        }
       }
       return {
         reply: continued.lastReply?.trim()
@@ -719,46 +751,17 @@ export class ButlerRuntime {
         }
       }
       case "approve": {
-        if (!tasks.approve) return { reply: "任务层不支持审批转发。" }
-        const current = await tasks.status(rule.taskId)
-        if (!current) return { reply: `没有找到任务 ${rule.taskId}。` }
-        if (
-          !taskBelongsToConversation(
-            current,
-            input.conversationId,
-            sessionProjectId ?? input.projectId,
-          )
-        ) {
-          return { reply: `任务 ${rule.taskId} 不属于当前会话，无法操作。` }
-        }
-        if (current.status !== "paused") {
-          const duplicate = await tasks.approve(rule.taskId, rule.approved)
-          if (duplicate?.approvalOutcome === "duplicate") {
-            return { reply: "该审批已处理，未重复执行。", taskId: rule.taskId }
-          }
-          return { reply: `任务 ${rule.taskId} 当前不在等待审批。` }
-        }
-        const task = await tasks.approve(rule.taskId, rule.approved)
-        if (!task) return { reply: `没有找到任务 ${rule.taskId}。` }
-        if (task.approvalOutcome === "expired") {
-          return { reply: "审批已过期，本步未执行。", taskId: task.taskId }
-        }
-        if (task.approvalOutcome === "duplicate") {
-          return { reply: "该审批已处理，未重复执行。", taskId: task.taskId }
-        }
-        const detail =
-          task.status === "paused"
-            ? ""
-            : task.error
-              ? `\n执行失败：${task.error}`
-              : task.lastReply
-                ? `\n${task.lastReply}`
-                : ""
+        const projectId = sessionProjectId ?? input.projectId
+        const result = await this.forwardTaskApproval({
+          taskId: rule.taskId,
+          approved: rule.approved,
+          conversationId: input.conversationId,
+          ...(projectId === undefined ? {} : { projectId }),
+          probeDuplicate: true,
+        })
         return {
-          reply: rule.approved
-            ? `已确认，继续执行 ${task.taskId}。${detail}`
-            : `已拒绝 ${task.taskId} 的待执行步骤。${detail}`,
-          taskId: task.taskId,
+          reply: result.reply,
+          ...(result.task === undefined ? {} : { taskId: result.task.taskId }),
         }
       }
     }
@@ -1126,11 +1129,7 @@ export class ButlerRuntime {
               ? await this.latestTask(tasks, input.conversationId)
               : await tasks.status(decision.taskId)
           if (!target) return { output: "这个会话还没有可继续的任务。", failed: true }
-          const continued = await tasks.continue(
-            target.taskId,
-            decision.goal,
-            decision.constraints,
-          )
+          const continued = await tasks.continue(target.taskId, decision.goal, decision.constraints)
           if (!continued) return { output: `没有找到任务 ${target.taskId}。`, failed: true }
           return {
             output:
@@ -1164,9 +1163,7 @@ export class ButlerRuntime {
             ...(decision.idempotencyKey === undefined
               ? {}
               : { idempotencyKey: decision.idempotencyKey }),
-            ...(decision.constraints === undefined
-              ? {}
-              : { constraints: decision.constraints }),
+            ...(decision.constraints === undefined ? {} : { constraints: decision.constraints }),
           })
           const output =
             task.status === "failed"

@@ -320,14 +320,20 @@ export function filterTraceEvents(
     readonly turnId?: string
     readonly kind?: TraceKind
     readonly limit?: number
+    readonly offset?: number
   },
 ): readonly TraceEvent[] {
   const limit = filter.limit ?? 100
   if (limit <= 0) return []
-  return events
+  const offset = Math.max(filter.offset ?? 0, 0)
+  const filtered = events
     .filter((e) => (filter.runId ? e.runId === filter.runId : true))
     .filter((e) => (filter.conversationId ? e.conversationId === filter.conversationId : true))
     .filter((e) => (filter.turnId ? e.turnId === filter.turnId : true))
     .filter((e) => (filter.kind ? e.kind === filter.kind : true))
-    .slice(-limit)
+  // 环形缓冲按时间升序；offset 表示「跳过最新的 N 条」，与 trace-store 的
+  // createdAt desc + offset 语义保持一致。
+  const end = filtered.length - offset
+  if (end <= 0) return []
+  return filtered.slice(Math.max(0, end - limit), end)
 }

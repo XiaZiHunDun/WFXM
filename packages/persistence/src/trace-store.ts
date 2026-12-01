@@ -9,6 +9,8 @@ export interface TraceListFilter {
   readonly turnId?: string
   readonly kind?: TraceKind
   readonly limit?: number
+  /** 跳过最新的 N 条（配合 limit 做 owner 列表分页）。 */
+  readonly offset?: number
   /** Inclusive lower bound on `createdAt` (epoch ms) — used by trace:export. */
   readonly sinceMs?: number
   /** Inclusive upper bound on `createdAt` (epoch ms) — used by trace:export. */
@@ -112,6 +114,7 @@ export function createTraceStore(db: ButlerDb): TraceStore {
     async list(filter = {}) {
       const limit = filter.limit ?? 100
       if (limit <= 0) return []
+      const offset = Math.max(filter.offset ?? 0, 0)
       const conditions = [
         filter.runId ? eq(traceEvents.runId, filter.runId) : undefined,
         filter.conversationId ? eq(traceEvents.conversationId, filter.conversationId) : undefined,
@@ -130,6 +133,7 @@ export function createTraceStore(db: ButlerDb): TraceStore {
         .where(conditions.length === 0 ? undefined : and(...conditions))
         .orderBy(desc(traceEvents.createdAt))
         .limit(limit)
+        .offset(offset)
       return rows.reverse().map(toEvent)
     },
 

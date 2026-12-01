@@ -115,6 +115,28 @@ describe("runCandidateExpiresTick", () => {
     expect(infoCalls[0]).toContain("scanned=0")
   })
 
+  it("forwards the configured batch limit to the store", async () => {
+    let captured: { olderThanMs: number; limit?: number } | null = null
+    const wiring = {
+      durableMemoryStore: {
+        listExpiredCandidates: async (input: { olderThanMs: number; limit?: number }) => {
+          captured = input
+          return []
+        },
+        markExpired: async () => [],
+      },
+    }
+    await runCandidateExpiresTick({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test stub
+      wiring: wiring as any,
+      ttlMs: 1000,
+      batchLimit: 7,
+      logger,
+      now: () => new Date(2000),
+    })
+    expect(captured).toMatchObject({ olderThanMs: 1000, limit: 7 })
+  })
+
   it("logs and returns zeros when store throws", async () => {
     const wiring = {
       durableMemoryStore: {

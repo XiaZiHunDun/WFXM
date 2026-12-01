@@ -14,6 +14,7 @@ import {
 } from "../project-knowledge-sources-config.js"
 import { syncProjectKnowledgeFromManifest } from "../project-knowledge-sync.js"
 import { safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage } from "./pagination.js"
 
 /**
  * Owner control-surface routes for project knowledge, including file-backed
@@ -27,7 +28,13 @@ export function registerProjectKnowledgeRoutes(app: Hono, wiring: Wiring): void 
     if (!store) return c.json({ ok: false, reason: "项目知识库暂不可用" }, 503)
     const projectId = (c.req.query("projectId") ?? "").trim()
     if (!projectId) return c.text("缺少 projectId 参数", 400)
-    const items = await store.listByProject({ projectId, limit: 100 })
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
+    const items = await store.listByProject({
+      projectId,
+      limit: parsed.page.limit,
+      offset: parsed.page.offset,
+    })
     return c.json({
       items: items.map((item) => ({
         ...item,
@@ -148,6 +155,23 @@ export function registerProjectKnowledgeRoutes(app: Hono, wiring: Wiring): void 
       manifest: loaded.manifest,
       env: process.env,
     })
+    // E6（P13-E）：知识库同步会写业务表，必须留审计。
+    try {
+      await wiring.runtimeStore.appendAuditEvent({
+        auditId: crypto.randomUUID(),
+        runId: null,
+        conversationId: null,
+        correlationId: null,
+        action: "project_knowledge.synced",
+        actor: "owner-direct",
+        subject: "owner",
+        detail: { stats },
+        createdAt: new Date(),
+      })
+    } catch (err) {
+      // eslint-disable-next-line no-console -- operator log when no logger injected
+      console.error("[project-knowledge] appendAuditEvent (project_knowledge.synced) failed:", err)
+    }
     return c.json({ ok: true, stats, watchEnabled: isProjectKnowledgeWatchEnabled(process.env) })
   })
 

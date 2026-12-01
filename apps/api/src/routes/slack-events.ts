@@ -23,6 +23,7 @@ import { ChannelInboundError, handleChannelInbound } from "../channel-inbound.js
 import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
 import { deliverSlackChannelReply, slackBotToken } from "../channel-outbound.js"
 import { parseSlackEventPayload, verifySlackSignature } from "@butler/adapters/slack/index.js"
+import { markChannelSeen } from "../lib/channel-seen-ids.js"
 
 export function registerSlackEventsRoutes(
   app: Hono,
@@ -77,6 +78,11 @@ export function registerSlackEventsRoutes(
       return c.text(parsed.reason, 400)
     }
     if (parsed.kind === "ignore") {
+      return c.body(null, 204)
+    }
+    // Slack retries event deliveries; drop a replay before it reaches the
+    // butler/LLM path. messageId is `slack-<event ts>`, unique per event.
+    if (parsed.messageId && !markChannelSeen("slack", parsed.messageId)) {
       return c.body(null, 204)
     }
     try {

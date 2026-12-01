@@ -16,25 +16,20 @@ import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import type { ButlerLoopResult } from "../wechat-inbound-butler.js"
 import { runButlerLoop } from "../wechat-inbound-butler.js"
-import {
-  isWechatIntakeEnabled,
-  routeWechatIntake,
-} from "../wechat-intake.js"
+import { isWechatIntakeEnabled, routeWechatIntake } from "../wechat-intake.js"
 import { resolveWechatInboundProjectId } from "../wechat-active-project.js"
 import { tryWechatInboundCommand } from "../wechat-inbound-commands.js"
 import { captureWechatSessionSnapshot } from "../wechat-session-snapshot.js"
 import { maybePrependSessionDigest } from "../wechat-session-digest.js"
 import { envTruthy, requireInboundSharedSecret } from "../env-util.js"
+import { markChannelSeen } from "../lib/channel-seen-ids.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
 import { createPresentationObserver } from "../presentation-observer.js"
 import {
   combinePresentationObservers,
   createAuditPresentationObserver,
 } from "../presentation-audit.js"
-import {
-  PRESENTATION_PROFILE_HEADER,
-  resolvePresentationProfile,
-} from "../presentation-profile.js"
+import { PRESENTATION_PROFILE_HEADER, resolvePresentationProfile } from "../presentation-profile.js"
 import { handleButlerInboundHttp } from "./butler.js"
 
 const presentationObserver = createPresentationObserver()
@@ -95,14 +90,14 @@ export function registerInboundRoutes(
     if (approvalPayload === undefined && typeof parsed.content !== "string") {
       return c.text("invalid body", 400)
     }
+    // Replay dedup: a retried gateway delivery must not run the turn twice.
+    if (parsed.messageId && !markChannelSeen("wechat", parsed.messageId)) {
+      return c.body(null, 204)
+    }
 
     // Commands and deterministic shortcuts run inside the butler turn; the
     // route only authenticates, normalizes and forwards.
-    const inboundProjectId = resolveWechatInboundProjectId(
-      parsed.fromUserId,
-      parsed.projectId,
-      env,
-    )
+    const inboundProjectId = resolveWechatInboundProjectId(parsed.fromUserId, parsed.projectId, env)
     const normalized = normalizeWechatInbound({
       fromUserId: parsed.fromUserId,
       content: parsed.content,
@@ -236,8 +231,7 @@ async function respondLoop(args: {
   const presented = present(
     { kind: "chat", body: reply, correlationId: value.conversationId },
     {
-      observer:
-        combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
+      observer: combinePresentationObservers(presentationObserver, audit) ?? presentationObserver,
       profile: args.profile,
     },
   )
@@ -274,6 +268,10 @@ function registerLegacyWechatInboundRoute(
     if (invalidBody(body)) return c.text("invalid body", 400)
     const parsed = body as InboundBody & { fromUserId: string; content: string }
     const env = process.env
+    // Replay dedup for the legacy fixture too, so retries stay idempotent.
+    if (parsed.messageId && !markChannelSeen("wechat", parsed.messageId)) {
+      return c.body(null, 204)
+    }
     const presentationProfile = resolvePresentationProfile(
       c.req.header(PRESENTATION_PROFILE_HEADER),
     )
@@ -301,11 +299,7 @@ function registerLegacyWechatInboundRoute(
         env,
       })
     }
-    const inboundProjectId = resolveWechatInboundProjectId(
-      parsed.fromUserId,
-      parsed.projectId,
-      env,
-    )
+    const inboundProjectId = resolveWechatInboundProjectId(parsed.fromUserId, parsed.projectId, env)
     const normalized = normalizeWechatInbound({
       fromUserId: parsed.fromUserId,
       content: parsed.content,
@@ -411,6 +405,11 @@ function registerChannelInboundRoute(
       typeof body.content !== "string"
     ) {
       return c.text("invalid body", 400)
+    }
+    // Replay dedup before normalization/LLM work. messageId is the transport
+    // identity; the content-fingerprint fallback still flows through normalize.
+    if (body.messageId && !markChannelSeen(body.channelId, body.messageId)) {
+      return c.body(null, 204)
     }
     try {
       const engine = resolveChannelEngine(process.env, body.channelId)

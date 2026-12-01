@@ -116,6 +116,28 @@ export function parsePendingCapabilityInput(
   }
 }
 
+/** P13-C：认领 waiting 审批步骤；生产 store 用条件 UPDATE，内存/测试实现用同步检查。 */
+async function claimStep(
+  store: RuntimeStore,
+  stepId: string,
+  subject: string,
+): Promise<StoredStep | null> {
+  if (store.claimApprovalStep) return store.claimApprovalStep(stepId, subject)
+  const step = await store.getStep(stepId)
+  if (!step || step.kind !== "approval" || step.status !== "waiting") return null
+  const claimedAt = step.output?.["claimedAt"]
+  if (claimedAt !== undefined && claimedAt !== null) return null
+  return store.updateStep({
+    stepId,
+    output: {
+      ...(step.output ?? {}),
+      claimedAt: new Date().toISOString(),
+      claimedBy: subject,
+    },
+    updatedAt: new Date(),
+  })
+}
+
 export async function createWaitingApprovalStep(
   store: RuntimeStore,
   request: PendingApprovalRequest,
@@ -230,6 +252,17 @@ export async function approveWaitingStep(
   if (Date.now() > pending.expiresAtMs) {
     await denyWaitingStep(store, stepId, ownerSubject, "expired")
     return { _tag: "alreadyProcessed", step, runId: step.runId, reason: "expired" }
+  }
+  // P13-C：先原子认领，保证并发 approve/deny 只有一个执行副作用。
+  const claimed = await claimStep(store, stepId, ownerSubject)
+  if (!claimed) {
+    const latest = (await store.getStep(stepId)) ?? step
+    return {
+      _tag: "alreadyProcessed",
+      step: latest,
+      runId: latest.runId,
+      reason: "approval already claimed",
+    }
   }
   const run = await store.getRun(step.runId)
   if (!run) {
@@ -352,7 +385,10 @@ export async function denyWaitingStep(
   if (step.status !== "waiting") {
     return { alreadyProcessed: true }
   }
-  const pending = parsePendingCapabilityInput(step.input)
+  // P13-C：deny 同样先认领，避免与 approve 并发时双终态。
+  const claimed = await claimStep(store, stepId, ownerSubject)
+  if (!claimed) return { alreadyProcessed: true }
+  const pending = parsePendingCapabilityInput(claimed.input)
   const now = new Date()
   await store.updateStep({
     stepId,
@@ -382,4 +418,52 @@ export async function denyWaitingStep(
     correlationId: step.runId ?? null,
   })
   return { alreadyProcessed: false }
+}
+
+/**
+ * P13-C：启动恢复。认领后进程崩溃会让步骤停在 waiting + claimedAt；
+ * 这里统一结算为 failed 并写 approval.recovered，避免永久悬挂或被重复执行。
+ */
+export async function recoverClaimedApprovalSteps(store: RuntimeStore): Promise<number> {
+  const waiting = await store.listWaitingApprovalSteps()
+  let recovered = 0
+  for (const step of waiting) {
+    const claimedAt = step.output?.["claimedAt"]
+    if (typeof claimedAt !== "string" || claimedAt.length === 0) continue
+    const pending = parsePendingCapabilityInput(step.input)
+    const now = new Date()
+    await store.updateStep({
+      stepId: step.id,
+      status: "failed",
+      output: {
+        ...(step.output ?? {}),
+        recoveredAt: now.toISOString(),
+        reason: "claimed-but-unfinished",
+      },
+      updatedAt: now,
+    })
+    try {
+      await transitionRunToTerminal(store, step.runId, {
+        from: ["waiting_approval"],
+        to: "failed",
+        now,
+        subject: "system",
+        reason: "approval claimed but not completed",
+      })
+    } catch {
+      // Run 可能已被其他路径结算；步骤恢复本身仍然有效。
+    }
+    await store.appendAuditEvent({
+      auditId: crypto.randomUUID(),
+      runId: step.runId,
+      conversationId: pending?.conversationId ?? null,
+      action: "approval.recovered",
+      subject: "system",
+      detail: { stepId: step.id, claimedAt },
+      createdAt: now,
+      correlationId: step.runId ?? null,
+    })
+    recovered += 1
+  }
+  return recovered
 }

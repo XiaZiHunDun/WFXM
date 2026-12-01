@@ -10,6 +10,30 @@ import { ownerAuthorized } from "../owner-auth.js"
 import { handleTaskRun } from "./tasks-run.js"
 import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
 import { collectDiagnostics } from "../diagnostics.js"
+import { parseOwnerPage } from "./pagination.js"
+
+/**
+ * E7：task 视图经任务记录映射到 conversationId。
+ * UUID 列的非法 id 在 PG 上会抛语法错误，这里统一折算为「未找到」，
+ * 与 memories-rollback 的 404 语义一致。
+ */
+async function lookupTaskConversation(
+  wiring: Wiring,
+  taskId: string,
+): Promise<
+  | { readonly ok: true; readonly conversationId: string | null }
+  | { readonly ok: false; readonly status: 404 | 503; readonly reason: string }
+> {
+  const store = wiring.taskStore
+  if (!store) return { ok: false, status: 503, reason: "任务存储暂不可用" }
+  try {
+    const task = await store.get(taskId)
+    if (!task) return { ok: false, status: 404, reason: "未找到对应记录" }
+    return { ok: true, conversationId: task.conversationId }
+  } catch {
+    return { ok: false, status: 404, reason: "未找到对应记录" }
+  }
+}
 
 /**
  * Owner control-surface routes for traces, procedures and tasks.
@@ -18,15 +42,36 @@ import { collectDiagnostics } from "../diagnostics.js"
 export function registerTracesProceduresTasksRoutes(app: Hono, wiring: Wiring): void {
   app.get("/v1/owner/diagnostics", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
-    return c.json(await collectDiagnostics(wiring, process.env))
+    // E7（P13-E）：诊断可按 conversation / run / task 收窄失败聚类。
+    const runId = c.req.query("runId")?.trim() || undefined
+    let conversationId = c.req.query("conversationId")?.trim() || undefined
+    const taskId = c.req.query("taskId")?.trim()
+    if (taskId) {
+      const task = await lookupTaskConversation(wiring, taskId)
+      if (!task.ok) return c.json({ ok: false, reason: task.reason }, task.status)
+      conversationId = task.conversationId ?? conversationId
+    }
+    return c.json(
+      await collectDiagnostics(wiring, process.env, Date.now(), {
+        ...(runId ? { runId } : {}),
+        ...(conversationId ? { conversationId } : {}),
+      }),
+    )
   })
 
   app.get("/v1/owner/traces", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const tracer = getSharedLocalTracer()
     const runId = c.req.query("runId")?.trim()
-    const conversationId = c.req.query("conversationId")?.trim()
+    let conversationId = c.req.query("conversationId")?.trim()
     const turnId = c.req.query("turnId")?.trim()
+    const taskId = c.req.query("taskId")?.trim()
+    // E7：task 视图经任务记录映射到 conversationId，复用同一 trace 查询。
+    if (taskId) {
+      const task = await lookupTaskConversation(wiring, taskId)
+      if (!task.ok) return c.json({ ok: false, reason: task.reason }, task.status)
+      conversationId = task.conversationId ?? conversationId
+    }
     const kindRaw = c.req.query("kind")?.trim()
     const kind: TraceKind | undefined =
       kindRaw === "run" ||
@@ -37,14 +82,15 @@ export function registerTracesProceduresTasksRoutes(app: Hono, wiring: Wiring): 
       kindRaw === "approval"
         ? kindRaw
         : undefined
-    const limitRaw = Number(c.req.query("limit") ?? 100)
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 100
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 1000 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
     const filter = {
       ...(runId ? { runId } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(turnId ? { turnId } : {}),
       ...(kind ? { kind } : {}),
-      limit,
+      limit: parsed.page.limit,
+      offset: parsed.page.offset,
     }
     // Prefer the durable store (survives restarts); fall back to the
     // in-process ring buffer when dual-write is disabled.
@@ -60,6 +106,23 @@ export function registerTracesProceduresTasksRoutes(app: Hono, wiring: Wiring): 
   app.post("/v1/owner/traces/clear", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     resetSharedLocalTracer(process.env)
+    // E6（P13-E）：控制面变更必须留审计（清空进程内 trace 也是变更）。
+    try {
+      await wiring.runtimeStore.appendAuditEvent({
+        auditId: crypto.randomUUID(),
+        runId: null,
+        conversationId: null,
+        correlationId: null,
+        action: "trace.cleared",
+        actor: "owner-direct",
+        subject: "owner",
+        detail: {},
+        createdAt: new Date(),
+      })
+    } catch (err) {
+      // eslint-disable-next-line no-console -- operator log when no logger injected
+      console.error("[traces-procedures-tasks] appendAuditEvent (trace.cleared) failed:", err)
+    }
     return c.json({ ok: true })
   })
 
@@ -67,7 +130,9 @@ export function registerTracesProceduresTasksRoutes(app: Hono, wiring: Wiring): 
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const store = wiring.procedureStore
     if (!store) return c.json({ ok: false, reason: "流程存储暂不可用" }, 503)
-    return c.json({ items: await store.list(100) })
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
+    return c.json({ items: await store.list(parsed.page.limit, parsed.page.offset) })
   })
 
   app.post("/v1/owner/procedures", async (c) => {
@@ -133,10 +198,13 @@ export function registerTracesProceduresTasksRoutes(app: Hono, wiring: Wiring): 
       statusRaw === "open" || statusRaw === "done" || statusRaw === "cancelled"
         ? statusRaw
         : undefined
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
     const items = await store.listBySubject({
       subject,
       ...(status ? { status } : {}),
-      limit: 100,
+      limit: parsed.page.limit,
+      offset: parsed.page.offset,
     })
     return c.json({ items })
   })

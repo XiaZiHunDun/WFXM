@@ -18,6 +18,7 @@ import type { PiTaskSessionRecord } from "@butler/ports/core/pi-task-session.js"
 import type { PiTaskRunner } from "../execution/pi-task-runner.js"
 import { buildRepoMap } from "../execution/repo-map.js"
 import { DEFAULT_PI_TASK_SYSTEM_PROMPT } from "../execution/pi-task-prompt.js"
+import { buildApprovalPreview } from "./approval-preview.js"
 
 export interface PiTaskPortAdapterOptions {
   /** Project id -> workspace directory. */
@@ -73,7 +74,8 @@ function composePrompt(goal: string, constraints: readonly string[] | undefined)
   return `${goal}\n\n约束：\n${items.map((item) => `- ${item}`).join("\n")}`
 }
 
-function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {  if (record.status === "running") return "progress"
+function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {
+  if (record.status === "running") return "progress"
   if (record.status === "paused") return "blocked"
   if (record.status === "failed") return "failed"
   if (record.status === "closed") return "dropped"
@@ -86,7 +88,10 @@ function redactWorkspacePath(text: string | undefined, cwd: string): string | un
 }
 
 /** Owner-facing paths stay relative to the project root. */
-function relativeChangedFiles(files: readonly string[] | undefined, cwd: string): readonly string[] {
+function relativeChangedFiles(
+  files: readonly string[] | undefined,
+  cwd: string,
+): readonly string[] {
   if (files === undefined || files.length === 0) return []
   const prefix = cwd.endsWith("/") ? cwd : `${cwd}/`
   const relative = files.map((file) => (file.startsWith(prefix) ? file.slice(prefix.length) : file))
@@ -98,6 +103,14 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
   const lastReply = redactWorkspacePath(record.snapshot.lastReply, record.cwd)
   const lastError = redactWorkspacePath(record.snapshot.lastError, record.cwd)
   const changedFiles = relativeChangedFiles(record.snapshot.changedFiles, record.cwd)
+  const preview =
+    pending === null
+      ? undefined
+      : buildApprovalPreview({
+          toolName: pending.toolName,
+          args: pending.args,
+          cwd: record.cwd,
+        })
   return {
     taskId: record.taskId,
     projectId: record.projectId,
@@ -117,6 +130,7 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
             toolName: pending.toolName,
             reason: pending.reason,
             requestedAt: pending.requestedAt,
+            ...(preview === undefined ? {} : { preview }),
           },
         }),
   }
@@ -275,9 +289,7 @@ export function createPiTaskPortAdapter(
             status: "running",
             outcome: "progress",
             summary: input.goal,
-            ...(input.conversationId === undefined
-              ? {}
-              : { conversationId: input.conversationId }),
+            ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
           }
         )
       }
@@ -330,9 +342,7 @@ export function createPiTaskPortAdapter(
             status: "running",
             outcome: "progress",
             summary: input.goal,
-            ...(input.conversationId === undefined
-              ? {}
-              : { conversationId: input.conversationId }),
+            ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
           }
         )
       }
@@ -351,11 +361,7 @@ export function createPiTaskPortAdapter(
               }),
         })
 
-        const run = runner.start(
-          taskId,
-          composePrompt(input.goal, input.constraints),
-          turnOptions,
-        )
+        const run = runner.start(taskId, composePrompt(input.goal, input.constraints), turnOptions)
         if (detached) {
           void track(taskId, run, notify)
           return { ...toRef(record), status: "running" }
@@ -446,11 +452,7 @@ export function createPiTaskPortAdapter(
             release(taskId)
             return null
           }
-          run = runner.start(
-            taskId,
-            composePrompt(goal, record.snapshot.constraints),
-            turnOptions,
-          )
+          run = runner.start(taskId, composePrompt(goal, record.snapshot.constraints), turnOptions)
         }
         await track(taskId, run, false)
         return (await statusOf(taskId)) ?? toRef(record)

@@ -3,6 +3,7 @@ import type { Wiring } from "../wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage } from "./pagination.js"
 
 /**
  * Owner read-only reminder view (debugging / acceptance).
@@ -12,8 +13,13 @@ export function registerReminderRoutes(app: Hono, wiring: Wiring): void {
   app.get("/v1/owner/reminders", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     if (!wiring.reminderStore) return c.json({ items: [] })
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
     try {
-      const rows = await wiring.reminderStore.listActive()
+      const rows = await wiring.reminderStore.listActive({
+        limit: parsed.page.limit,
+        offset: parsed.page.offset,
+      })
       const items = rows.map((row) => ({
         id: row.id,
         subject: row.subject,

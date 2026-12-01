@@ -207,6 +207,17 @@ describe("PiTaskRunner", () => {
       changedFiles: ["d.txt"],
       tests: { command: "node --test x.test.mjs", passed: true },
     })
+    // 任务记忆只允许派生摘要字段，原始转录/消息/工具参数不得跨端口。
+    expect(Object.keys(events[0] as Record<string, unknown>).sort()).toEqual([
+      "changedFiles",
+      "goal",
+      "occurredAt",
+      "projectId",
+      "status",
+      "summary",
+      "taskId",
+      "tests",
+    ])
   })
 
   it("does not report a paused turn to the memory port", async () => {

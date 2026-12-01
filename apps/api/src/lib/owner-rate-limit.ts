@@ -39,6 +39,13 @@ export function resetOwnerRateLimitForTests(): void {
   recentRequestMs.clear()
 }
 
+/** Retry-After（秒）建议值：等于限流窗口，便于客户端退避。 */
+export function ownerRateLimitRetryAfterSeconds(env: NodeJS.ProcessEnv): number {
+  const windowMs = ownerRateLimitWindowMs(env)
+  if (windowMs <= 0) return 0
+  return Math.max(1, Math.ceil(windowMs / 1000))
+}
+
 export function _peekOwnerRateLimitForTests(key: string): readonly number[] {
   return recentRequestMs.get(key) ?? []
 }

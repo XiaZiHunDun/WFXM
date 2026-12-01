@@ -30,7 +30,10 @@ export interface ReminderStore {
     readonly limit?: number
   }) => Promise<readonly ReminderRecord[]>
   /** All active reminders (owner debugging view). */
-  readonly listActive: (input?: { readonly limit?: number }) => Promise<readonly ReminderRecord[]>
+  readonly listActive: (input?: {
+    readonly limit?: number
+    readonly offset?: number
+  }) => Promise<readonly ReminderRecord[]>
   readonly countActiveBySubject: (subject: string) => Promise<number>
   /** Active reminders whose time has come and whose retry cooldown elapsed. */
   readonly listDue: (input: {
@@ -116,6 +119,7 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
         .where(eq(reminders.status, "active"))
         .orderBy(asc(reminders.fireAt))
         .limit(input?.limit ?? 100)
+        .offset(Math.max(input?.offset ?? 0, 0))
       return rows.map(toRecord)
     },
 

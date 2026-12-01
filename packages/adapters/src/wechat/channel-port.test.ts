@@ -65,4 +65,35 @@ describe("createWechatChannelPort", () => {
     if (!result.ok) expect(result.reason).toMatch(/empty/i)
     expect(called).toBe(false)
   })
+
+  it("returns ok:false instead of throwing on transport errors", async () => {
+    const port = createWechatChannelPort({
+      ...baseConfig,
+      fetch: async () => {
+        throw new Error("econnrefused")
+      },
+    })
+    const result = await port.sendText({
+      recipient: { address: "user-1", channelKind: "wechat" },
+      content: "hello",
+    })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.reason).toContain("econnrefused")
+  })
+
+  it("returns ok:false with a timeout reason when the request aborts", async () => {
+    const port = createWechatChannelPort({
+      ...baseConfig,
+      fetch: async () => {
+        const err = new Error("aborted")
+        err.name = "AbortError"
+        throw err
+      },
+    })
+    const result = await port.sendText({
+      recipient: { address: "user-1", channelKind: "wechat" },
+      content: "hello",
+    })
+    expect(result).toEqual({ ok: false, reason: "timeout" })
+  })
 })

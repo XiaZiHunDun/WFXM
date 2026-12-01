@@ -21,6 +21,7 @@ import {
   type CapabilityRegistry,
 } from "@butler/runtime/policy-gate.js"
 import { isMcpReadonlyAutoAllowEnabled } from "./mcp-readonly-policy.js"
+import { DEFAULT_APPROVAL_TTL_MS, resolveApprovalTtlMs } from "./approval-config.js"
 import type { ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { devSessionRunId } from "./dev-session-grant.js"
 import { markGrantConsumed } from "./tool-boundary-helpers.js"
@@ -122,10 +123,7 @@ export function makeToolExecutor(args: {
   readonly ownerSubject: string
   readonly subject: string
   readonly conversationId: string
-  readonly timeoutMsFor: (
-    toolName: string,
-    args?: Readonly<Record<string, unknown>>,
-  ) => number
+  readonly timeoutMsFor: (toolName: string, args?: Readonly<Record<string, unknown>>) => number
   readonly grant?: ScopedGrantRecord | null
   readonly nowMs?: () => number
   readonly store?: RuntimeStore
@@ -153,7 +151,10 @@ export function makeToolExecutor(args: {
       mcpReadonlyAutoAllow: isMcpReadonlyAutoAllowEnabled(process.env),
     }),
     args.nowMs ?? Date.now,
-    { killSwitch: readKillSwitch(process.env) },
+    {
+      killSwitch: readKillSwitch(process.env),
+      approvalTtlMs: resolveApprovalTtlMs(process.env) ?? DEFAULT_APPROVAL_TTL_MS,
+    },
   )
   const approval =
     args.store && args.runId

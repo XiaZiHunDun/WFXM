@@ -10,14 +10,12 @@
  * Memory stays an injection point on purpose: WFXM does not import agent-rag.
  */
 import { Effect } from "effect"
+import { resolveApprovalTtlMs } from "./approval-config.js"
 import { pickLLMForRole, type LLMAdapter, type LLMMessage, type LLMTool } from "@butler/adapters"
 import { DrizzleButlerSessionStore, type ButlerDb } from "@butler/persistence"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ButlerMessage, ButlerSessionStore } from "@butler/ports/core/butler-session.js"
-import {
-  DEFAULT_MAX_CONCURRENT_TASKS,
-  type ButlerTaskRef,
-} from "@butler/ports/core/butler-task.js"
+import { DEFAULT_MAX_CONCURRENT_TASKS, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { ButlerRuntime, type ButlerRuntimeOptions } from "@butler/runtime/butler/butler-runtime.js"
@@ -80,14 +78,7 @@ export function resolvePiApprovalTtlMs(
   env: NodeJS.ProcessEnv = process.env,
   logger?: { warn(message: string): void },
 ): number | undefined {
-  const raw = (env["BUTLER_V5_APPROVAL_TTL_MS"] ?? "").trim()
-  if (!raw) return undefined
-  const parsed = Number(raw)
-  if (!Number.isFinite(parsed)) {
-    logger?.warn(`[butler] invalid BUTLER_V5_APPROVAL_TTL_MS=${raw}; using default`)
-    return undefined
-  }
-  return parsed <= 0 ? 0 : parsed
+  return resolveApprovalTtlMs(env, logger)
 }
 
 /**

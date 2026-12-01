@@ -9,6 +9,7 @@ import type { ButlerAssembly } from "../butler-assembly.js"
 import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
 import type { Wiring } from "../wiring.js"
 import { registerInboundRoutes } from "./inbound.js"
+import { _resetChannelSeenForTest } from "../lib/channel-seen-ids.js"
 
 const SECRET = "test-inbound-secret"
 
@@ -80,6 +81,7 @@ let stateDir = ""
 beforeEach(() => {
   stateDir = mkdtempSync(join(tmpdir(), "wfxm-inbound-c-"))
   process.env["BUTLER_V5_WECHAT_SESSION_STATE"] = join(stateDir, "session.json")
+  _resetChannelSeenForTest()
 })
 
 afterEach(() => {
@@ -117,6 +119,35 @@ describe("M5 C entry /v1/wechat/inbound", () => {
     expect(body.meta.finalDecision).toBe("Respond")
     expect(body.meta.toolCalls).toBe(1)
     expect(body.meta.traces).toContain("entry:c")
+  })
+
+  it("drops a replayed WeChat messageId before running a second turn", async () => {
+    process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = SECRET
+    let calls = 0
+    const provider = fakeProvider(async () => {
+      calls += 1
+      return {
+        reply: "好的",
+        route: "agent",
+        traces: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      }
+    })
+    const app = makeApp(provider)
+    const payload = {
+      apiVersion: "v1",
+      fromUserId: "u1",
+      conversationId: "c1",
+      content: "重放消息",
+      messageId: "wechat-msg-1",
+    }
+
+    const first = await post(app, payload)
+    const second = await post(app, payload)
+
+    expect(first.status).toBe(201)
+    expect(second.status).toBe(204)
+    expect(calls).toBe(1)
   })
 
   it("returns 503 when the butler runtime cannot be assembled", async () => {
@@ -168,5 +199,47 @@ describe("M5 C entry /v1/wechat/inbound", () => {
       body: JSON.stringify({ apiVersion: "v1", fromUserId: "u1", content: "你好" }),
     })
     expect(res.status).toBe(404)
+  })
+
+  it("rejects a WeChat request without the inbound secret", async () => {
+    process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = SECRET
+    const app = makeApp(
+      fakeProvider(async () => ({
+        reply: "ok",
+        route: "agent",
+        traces: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      })),
+    )
+    const res = await app.request("/v1/wechat/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiVersion: "v1", fromUserId: "u1", content: "你好" }),
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it("rejects a generic channel request without the channel secret", async () => {
+    process.env["BUTLER_V5_CHANNEL_API_ENABLED"] = "1"
+    process.env["BUTLER_V5_CHANNEL_INBOUND_SECRET"] = "channel-secret"
+    const app = makeApp(
+      fakeProvider(async () => ({
+        reply: "ok",
+        route: "agent",
+        traces: [],
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      })),
+    )
+    const res = await app.request("/v1/channel/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        apiVersion: "v1",
+        channelId: "slack",
+        fromSubject: "u1",
+        content: "你好",
+      }),
+    })
+    expect(res.status).toBe(401)
   })
 })

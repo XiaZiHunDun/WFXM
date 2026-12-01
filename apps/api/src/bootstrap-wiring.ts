@@ -1,6 +1,7 @@
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { envTruthy } from "./env-util.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
+import { recoverClaimedApprovalSteps } from "@butler/runtime/approval-runtime.js"
 import {
   openButlerDatabase,
   createRuntimeStore,
@@ -64,6 +65,13 @@ export async function createProductionWiring(
   const workerId = env["WORKER_ID"] ?? "w-default"
   const bridge = new EventBridge({ db, workerId })
   const runtimeStore = createRuntimeStore(db)
+  // P13-C：认领后崩溃的审批步骤在启动时结算，避免永久悬挂。
+  try {
+    await recoverClaimedApprovalSteps(runtimeStore)
+  } catch (err) {
+    // eslint-disable-next-line no-console -- operator log when no logger injected
+    console.error("[butler-v5] approval recovery scan failed on startup:", err)
+  }
   const durableMemoryStore = createDurableMemoryStore(db)
   const documentStore = createDocumentStore(db)
   const projectKnowledgeStore = createProjectKnowledgeStore(db)

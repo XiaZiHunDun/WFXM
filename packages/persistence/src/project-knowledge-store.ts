@@ -15,6 +15,7 @@ export interface ProjectKnowledgeStore {
   readonly listByProject: (input: {
     readonly projectId: string
     readonly limit?: number
+    readonly offset?: number
   }) => Promise<readonly ProjectKnowledgeRecord[]>
   readonly listAllProjects: () => Promise<readonly string[]>
   readonly listByProjects: (input: {
@@ -94,12 +95,14 @@ export function createProjectKnowledgeStore(db: ButlerDb): ProjectKnowledgeStore
 
     async listByProject(input) {
       const limit = input.limit ?? 50
+      const offset = Math.max(input.offset ?? 0, 0)
       const rows = await db
         .select()
         .from(projectKnowledgeItems)
         .where(eq(projectKnowledgeItems.projectId, input.projectId.trim()))
         .orderBy(desc(projectKnowledgeItems.updatedAt))
         .limit(limit)
+        .offset(offset)
       return rows.map(toRecord)
     },
 

@@ -66,14 +66,18 @@ export class PolicyGate {
   constructor(
     private readonly policy: PermissionPolicy,
     private readonly nowMs: () => number,
-    private readonly options: { readonly killSwitch?: boolean } = {},
+    private readonly options: {
+      readonly killSwitch?: boolean
+      /** Approval window; `<= 0` disables expiry. Defaults to 30 minutes. */
+      readonly approvalTtlMs?: number
+    } = {},
   ) {}
 
   evaluate(request: ActionRequest, grant: ScopedGrantRecord | null = null): PolicyDecision {
     if (this.options.killSwitch === true && SIDE_EFFECT_KINDS.includes(request.kind)) {
       return { _tag: "Deny", reason: "global kill switch is active (BUTLER_V5_KILL_SWITCH)" }
     }
-    return decidePolicy(request, this.policy, this.nowMs(), grant)
+    return decidePolicy(request, this.policy, this.nowMs(), grant, this.options.approvalTtlMs)
   }
 }
 

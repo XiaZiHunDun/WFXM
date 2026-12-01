@@ -56,6 +56,8 @@ v4 时期的 archive / comparisons / corpus / roadmaps / templates / pilot-repor
 | [`active/phase8-agent-rag-2026-11-30/spec.md`](active/phase8-agent-rag-2026-11-30/spec.md) | Phase 8：接入 agent-rag 公共记忆仓库（HTTP 共享模式，进行中） |
 | [`active/phase10-layered-architecture-anchoring-2026-12-01/spec.md`](active/phase10-layered-architecture-anchoring-2026-12-01/spec.md) | Phase 10：分层需求与边界锚定（管家层先行；配 ADR-0003） |
 | [`active/phase11-task-concurrency-detached-2026-12-01/spec.md`](active/phase11-task-concurrency-detached-2026-12-01/spec.md) | Phase 11：按项目串行 + 全局并发上限、detached 默认、完成通知带改动文件 |
+| [`active/phase12-task-layer-design-2026-12-01/spec.md`](active/phase12-task-layer-design-2026-12-01/spec.md) | Phase 12：任务层需求与功能设计（工具面、审批、沙箱、报告、取消、子代理、恢复；§9 决策已定） |
+| [`active/phase13-layered-requirements-design-2026-12-01/spec.md`](active/phase13-layered-requirements-design-2026-12-01/spec.md) | Phase 13：全层需求与功能设计总纲（渠道、呈现、治理、记忆、控制面、端口、运行时、持久化、适配器、调度、观测、评测、配置；P13-A~H 任务清单见同目录 `tasks.md`） |
 
 其余 `v5-*.md` 为各专题 handoff / proposal / 触发说明，按文件名查阅。
 

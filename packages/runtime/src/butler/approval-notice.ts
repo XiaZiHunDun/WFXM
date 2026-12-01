@@ -38,6 +38,9 @@ export function buildApprovalNotice(task: ButlerTaskRef): ButlerApprovalNotice |
     title,
     ...(summary.length === 0 ? [] : [`目标：${summary}`]),
     `待执行：${toolActionLabel(pending.toolName)}`,
+    ...(pending.preview === undefined || pending.preview.trim().length === 0
+      ? []
+      : [`预览：${sanitizeForWechat(pending.preview)}`]),
     ...(reason.length === 0 ? [] : [`原因：${reason}`]),
     "回复「确认」继续，或「拒绝」取消。",
   ].join("\n")

@@ -9,6 +9,7 @@ import { ownerAuthorized } from "../owner-auth.js"
 import { makeDedupChecker } from "./memory-dedup.js"
 import { handlePromoteMemory } from "./documents-promote-memory.js"
 import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage } from "./pagination.js"
 
 /**
  * Owner control-surface routes for documents, including document→memory and
@@ -24,7 +25,13 @@ export function registerDocumentsRoutes(app: Hono, wiring: Wiring): void {
     const store = wiring.documentStore
     if (!store) return c.json({ ok: false, reason: "文档库暂不可用" }, 503)
     const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
-    const items = await store.listBySubject({ subject, limit: 100 })
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
+    const items = await store.listBySubject({
+      subject,
+      limit: parsed.page.limit,
+      offset: parsed.page.offset,
+    })
     return c.json({
       items: items.map((d) => ({
         ...d,

@@ -151,15 +151,16 @@ export function createInMemoryRuntimeStore(): RuntimeStore {
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
     },
 
-    async listConversationsByProject({ projectId, limit }) {
+    async listConversationsByProject({ projectId, limit, offset }) {
       // S-H parity: production trims projectId and clamps limit to [1, 200]
       // (default 50), ordered by updatedAt desc.
       const trimmed = projectId.trim()
       const clamped = Math.min(Math.max(limit ?? 50, 1), 200)
+      const skip = Math.max(offset ?? 0, 0)
       return [...conversations.values()]
         .filter((c) => c.projectId === trimmed)
         .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-        .slice(0, clamped)
+        .slice(skip, skip + clamped)
     },
 
     async appendMessage(input) {
@@ -200,6 +201,21 @@ export function createInMemoryRuntimeStore(): RuntimeStore {
 
     async getStep(stepId) {
       return steps.get(stepId) ?? null
+    },
+
+    async claimApprovalStep(stepId, subject) {
+      const step = steps.get(stepId)
+      if (!step || step.kind !== "approval" || step.status !== "waiting") return null
+      const claimedAt = step.output?.["claimedAt"]
+      if (claimedAt !== undefined && claimedAt !== null) return null
+      const now = new Date()
+      const next: StoredStep = {
+        ...step,
+        output: { ...(step.output ?? {}), claimedAt: now.toISOString(), claimedBy: subject },
+        updatedAt: now,
+      }
+      steps.set(stepId, next)
+      return next
     },
 
     async updateStep({ stepId, status, output, updatedAt }) {

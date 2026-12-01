@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { buildApprovalNotice } from "./approval-notice.js"
+import { buildApprovalPreview, isApprovalPreviewEnabled } from "./approval-preview.js"
+
+const prevEnv = { ...process.env }
+
+beforeEach(() => {
+  process.env = { ...prevEnv }
+  process.env["BUTLER_V5_APPROVAL_PREVIEW"] = "1"
+})
+
+afterEach(() => {
+  process.env = { ...prevEnv }
+})
+
+describe("approval preview", () => {
+  it("shows a clipped bash command", () => {
+    const preview = buildApprovalPreview({
+      toolName: "bash",
+      args: { command: `rm -rf build && ${"echo ok && ".repeat(40)}` },
+    })
+    expect(preview).toBeDefined()
+    expect(preview).toContain("rm -rf build")
+    expect(preview?.length).toBeLessThanOrEqual(200)
+  })
+
+  it("shows a relative path and line count for write", () => {
+    const preview = buildApprovalPreview({
+      toolName: "write",
+      args: { path: "/repo/src/a.ts", content: "a\nb\nc" },
+      cwd: "/repo",
+    })
+    expect(preview).toBe("src/a.ts（约 3 行）")
+  })
+
+  it("shows a relative path for edit and nothing for unknown tools", () => {
+    expect(
+      buildApprovalPreview({ toolName: "edit", args: { path: "/repo/src/a.ts" }, cwd: "/repo" }),
+    ).toBe("src/a.ts")
+    expect(buildApprovalPreview({ toolName: "read", args: { path: "/repo/a.ts" } })).toBeUndefined()
+  })
+
+  it("can be disabled by env", () => {
+    process.env["BUTLER_V5_APPROVAL_PREVIEW"] = "0"
+    expect(isApprovalPreviewEnabled()).toBe(false)
+    expect(
+      buildApprovalPreview({ toolName: "bash", args: { command: "ls" }, cwd: "/repo" }),
+    ).toBeUndefined()
+  })
+
+  it("renders the preview in the approval notice", () => {
+    const notice = buildApprovalNotice({
+      taskId: "t1",
+      projectId: "p1",
+      status: "paused",
+      summary: "修复登录",
+      pending: {
+        toolName: "bash",
+        reason: "执行命令需要确认",
+        preview: "pnpm test",
+      },
+    })
+    expect(notice?.text).toContain("预览：pnpm test")
+  })
+})

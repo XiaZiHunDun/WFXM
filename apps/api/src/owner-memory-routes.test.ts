@@ -1,9 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Hono } from "hono"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
-import { createDurableMemoryStore, createRuntimeStore } from "@butler/persistence"
+import {
+  createDurableMemoryStore,
+  createRuntimeStore,
+  type DurableMemoryStore,
+} from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { createOwnerRoutes } from "./owner-routes.js"
@@ -97,5 +101,51 @@ describe("owner durable memory routes", () => {
     })
     expect(prefix).toContain("Durable Memory")
     expect(prefix).toContain("时区上海")
+  })
+
+  it("truncates the injected prefix to the configured char budget", async () => {
+    const store = wiring.durableMemoryStore
+    if (!store) throw new Error("store not wired")
+    for (let i = 0; i < 2; i += 1) {
+      const created = createDurableMemoryRecord({
+        subject: "owner",
+        content: `${i}-${"长".repeat(1200)}`,
+        sourceKind: "owner",
+        nowMs: Date.now() + i,
+      })
+      if (!created.ok) throw new Error(created.reason)
+      await store.create(created.value)
+    }
+
+    const prefix = await loadDurableMemorySystemPrefix({
+      store,
+      subject: "owner",
+      env: { BUTLER_V5_DURABLE_MEMORY: "1" },
+      maxChars: 200,
+    })
+    expect(prefix).not.toBeNull()
+    expect(prefix?.length).toBe(200)
+    expect(prefix?.endsWith("…")).toBe(true)
+  })
+
+  it("returns null instead of throwing when the memory store fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    try {
+      const failing = {
+        listBySubject: async () => {
+          throw new Error("db down")
+        },
+      } as unknown as DurableMemoryStore
+      await expect(
+        loadDurableMemorySystemPrefix({
+          store: failing,
+          subject: "owner",
+          env: { BUTLER_V5_DURABLE_MEMORY: "1" },
+        }),
+      ).resolves.toBeNull()
+      expect(errorSpy).toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })

@@ -37,19 +37,15 @@ export class ButlerTaskAdmissionError extends Error {
  * tells the butler what to do with the result: push it, ask a question, or
  * stay quiet.
  */
-export type ButlerTaskOutcome =
-  | "progress"
-  | "waiting"
-  | "ready"
-  | "blocked"
-  | "failed"
-  | "dropped"
+export type ButlerTaskOutcome = "progress" | "waiting" | "ready" | "blocked" | "failed" | "dropped"
 
 /** What the owner must confirm before the task can continue. */
 export interface ButlerTaskPending {
   readonly toolName: string
   readonly reason: string
   readonly requestedAt?: string
+  /** P13-C：给 owner 判断用的最小事实（命令/文件/行数）。 */
+  readonly preview?: string
 }
 
 /** Result of forwarding an owner decision; only `approve()` returns it. */
@@ -110,7 +106,11 @@ export interface ButlerTaskPort {
   status(taskId: string): Promise<ButlerTaskRef | null>
   list(projectId?: string): Promise<readonly ButlerTaskRef[]>
   /** Continue an existing task with a follow-up requirement. */
-  continue?(taskId: string, goal: string, constraints?: readonly string[]): Promise<ButlerTaskRef | null>
+  continue?(
+    taskId: string,
+    goal: string,
+    constraints?: readonly string[],
+  ): Promise<ButlerTaskRef | null>
   /** Forward an owner approval decision for a paused task. */
   approve?(taskId: string, approved: boolean): Promise<ButlerTaskRef | null>
   /**

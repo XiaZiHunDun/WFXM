@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { Effect } from "effect"
 import { makeAnthropicAdapter } from "./anthropic.js"
 import { makeOpenAICompatibleAdapter } from "./openai-compatible.js"
+import { LLMRequestError } from "./http-retry.js"
 
 describe("LLM adapters", () => {
   it("anthropic adapter wires complete + stream", () => {
@@ -562,5 +563,74 @@ describe("LLM adapters", () => {
     })
     const result = await Effect.runPromise(adapter.complete([{ role: "user", content: "hi" }]))
     expect(result.usage).toBeUndefined()
+  })
+
+  // ── G1: 5xx / 超时有限重试 + 结构化错误 ──────────────────────
+
+  it("anthropic retries a transient 5xx and then parses the success response", async () => {
+    let calls = 0
+    const fetchMock = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: "overloaded" }), { status: 503 })
+      }
+      return new Response(
+        JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }),
+        { status: 200 },
+      )
+    })
+    const adapter = makeAnthropicAdapter({
+      apiKey: "k",
+      fetch: fetchMock as unknown as typeof fetch,
+      maxRetries: 1,
+      retryDelayMs: 0,
+    })
+    const result = await Effect.runPromise(adapter.complete([{ role: "user", content: "hi" }]))
+    expect(result.content).toBe("ok")
+    expect(calls).toBe(2)
+  })
+
+  it("openai-compatible returns a structured error after retries are exhausted", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ error: "down" }), { status: 503 }),
+    )
+    const adapter = makeOpenAICompatibleAdapter({
+      apiKey: "k",
+      baseUrl: "https://api.example.com",
+      fetch: fetchMock as unknown as typeof fetch,
+      maxRetries: 1,
+      retryDelayMs: 0,
+    })
+    const err = await Effect.runPromise(
+      Effect.flip(adapter.complete([{ role: "user", content: "hi" }])),
+    )
+    expect(err).toBeInstanceOf(LLMRequestError)
+    if (err instanceof LLMRequestError) {
+      expect(err.code).toBe("provider_5xx")
+      expect(err.status).toBe(503)
+      expect(err.attempts).toBe(2)
+    }
+  })
+
+  it("openai-compatible does not retry a 4xx response", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ error: "bad" }), { status: 400 }),
+    )
+    const adapter = makeOpenAICompatibleAdapter({
+      apiKey: "k",
+      baseUrl: "https://api.example.com",
+      fetch: fetchMock as unknown as typeof fetch,
+      maxRetries: 2,
+      retryDelayMs: 0,
+    })
+    const err = await Effect.runPromise(
+      Effect.flip(adapter.complete([{ role: "user", content: "hi" }])),
+    )
+    expect(err).toBeInstanceOf(LLMRequestError)
+    if (err instanceof LLMRequestError) {
+      expect(err.code).toBe("provider_4xx")
+      expect(err.attempts).toBe(1)
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

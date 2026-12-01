@@ -6,6 +6,7 @@ import { ownerAuthorized } from "../owner-auth.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { handleApproveStep } from "./approvals-approve.js"
 import { unauthorizedForOwner } from "../owner-jargon.js"
+import { parseOwnerPage, sliceOwnerPage } from "./pagination.js"
 
 /**
  * Owner control-surface routes for approvals and run lifecycle.
@@ -18,7 +19,9 @@ import { unauthorizedForOwner } from "../owner-jargon.js"
 export function registerApprovalsRunsRoutes(app: Hono, wiring: Wiring): void {
   app.get("/v1/owner/approvals", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
-    const rows = await wiring.runtimeStore.listWaitingApprovalSteps()
+    const parsed = parseOwnerPage(c, { defaultLimit: 100, maxLimit: 200 })
+    if (!parsed.ok) return c.json({ ok: false, reason: parsed.reason }, 400)
+    const rows = sliceOwnerPage(await wiring.runtimeStore.listWaitingApprovalSteps(), parsed.page)
     // P1 acceptance: sensitive parameters are not surfaced to the Owner-facing
     // approvals list. The pending tool `args` are needed only for resume and stay
     // inside the Step; the list exposes capability/resource/question/digest etc.

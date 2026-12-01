@@ -21,6 +21,7 @@ import {
 import {
   isWithinWeeklyDigestWindow,
   runWeeklyDigestTick,
+  startWeeklyDigestWorkerIfEnabled,
   type WeeklyDigestConfig,
 } from "./weekly-digest-worker.js"
 import { parseWeeklyDigestConfig } from "./weekly-digest-config.js"
@@ -273,6 +274,20 @@ describe("runWeeklyDigestTick", () => {
         sent: false,
         reason: "no_owner",
       })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("does not start the worker without a recipient", async () => {
+    const { db, wiring } = await setup()
+    try {
+      expect(
+        startWeeklyDigestWorkerIfEnabled({
+          wiring,
+          config: baseConfig({ to: null }),
+        }),
+      ).toBeNull()
     } finally {
       await db.close()
     }

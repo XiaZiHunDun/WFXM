@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, isNotNull } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, isNotNull, sql } from "drizzle-orm"
 import type { ScopedGrantRecord } from "@butler/domain/governance/types.js"
 import { grantMatchesAction, type ActionRequest } from "@butler/domain/governance/types.js"
 import { scopedGrantScopeTargetsMcpServer } from "@butler/domain/governance/mcp-tool-capability.js"
@@ -277,12 +277,14 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
 
     async listConversationsByProject(input) {
       const limit = Math.min(Math.max(input.limit ?? 50, 1), 200)
+      const offset = Math.max(input.offset ?? 0, 0)
       const rows = await db
         .select()
         .from(conversations)
         .where(eq(conversations.projectId, input.projectId.trim()))
         .orderBy(desc(conversations.updatedAt))
         .limit(limit)
+        .offset(offset)
       return rows.map((row): StoredConversation => ({
         id: row.conversationId,
         projectId: row.projectId,
@@ -346,6 +348,32 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
     async getStep(stepId) {
       const rows = await db.select().from(steps).where(eq(steps.stepId, stepId)).limit(1)
       const row = rows[0]
+      return row ? toStoredStep(row) : null
+    },
+
+    async claimApprovalStep(stepId, subject) {
+      const now = new Date()
+      const claim = JSON.stringify({ claimedAt: now.toISOString(), claimedBy: subject })
+      const claimed = await db
+        .update(steps)
+        .set({
+          output:
+            sql`coalesce(${steps.output}, '{}'::jsonb) || ${claim}::jsonb` as unknown as Record<
+              string,
+              unknown
+            >,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(steps.stepId, stepId),
+            eq(steps.kind, "approval"),
+            eq(steps.status, "waiting"),
+            sql`(${steps.output}->>'claimedAt') IS NULL`,
+          ),
+        )
+        .returning()
+      const row = claimed[0]
       return row ? toStoredStep(row) : null
     },
 

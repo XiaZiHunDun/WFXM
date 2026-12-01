@@ -64,6 +64,40 @@ describe("decidePolicy", () => {
     expect(decision._tag).toBe("Ask")
   })
 
+  it("uses a 30-minute default approval window", () => {
+    const decision = decidePolicy(
+      {
+        ...baseRequest,
+        kind: "outbound",
+        capability: "send_wechat_file",
+        risk: "high",
+      },
+      policy,
+      1_000,
+      null,
+    )
+    expect(decision._tag).toBe("Ask")
+    if (decision._tag === "Ask") {
+      expect(decision.expiresAtMs).toBe(1_000 + 30 * 60_000)
+    }
+  })
+
+  it("honors a custom approval window and disables expiry for <= 0", () => {
+    const request = {
+      ...baseRequest,
+      kind: "outbound" as const,
+      capability: "send_wechat_file",
+      risk: "high" as const,
+    }
+    const custom = decidePolicy(request, policy, 1_000, null, 60_000)
+    expect(custom._tag).toBe("Ask")
+    if (custom._tag === "Ask") expect(custom.expiresAtMs).toBe(61_000)
+
+    const disabled = decidePolicy(request, policy, 1_000, null, 0)
+    expect(disabled._tag).toBe("Ask")
+    if (disabled._tag === "Ask") expect(disabled.expiresAtMs).toBe(Number.MAX_SAFE_INTEGER)
+  })
+
   it("names the MCP provider once in the approval question (L4-5)", () => {
     const decision = decidePolicy(
       {

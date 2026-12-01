@@ -154,4 +154,50 @@ describe("schedule run + tick", () => {
     expect(SCHEDULE_SAFE_TOOL_NAMES).toContain("read_file")
     expect(SCHEDULE_SAFE_TOOL_NAMES).toContain("recall_history")
   })
+
+  it("fires at most once per window and only the current window after a restart", async () => {
+    const tickAt = (nowMs: number, lastAttemptByJob: Map<string, number>) =>
+      runScheduleTick({
+        wiring,
+        jobs: [job({ cooldownMs: 0 })],
+        nowMs: () => nowMs,
+        lastAttemptByJob,
+        scheduleInFlight: { value: false },
+        isMainQueueBusy: () => false,
+        env: {},
+        logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      })
+
+    const lastAttemptByJob = new Map<string, number>()
+    const first = await tickAt(125_000, lastAttemptByJob)
+    expect(first.fired).toBe(1)
+    expect(first.firedJobIds).toEqual(["heartbeat"])
+
+    // 同一窗口内的后续 tick 被 lastAttempt 挡住。
+    const second = await tickAt(130_000, lastAttemptByJob)
+    expect(second.fired).toBe(0)
+    expect(second.skipped).toBe(1)
+
+    // 重启后内存状态丢失：只对当前窗口产生一次 Trigger，不补跑历史窗口。
+    const restarted = await tickAt(10_000_000, new Map())
+    expect(restarted.fired).toBe(1)
+    expect(restarted.firedJobIds).toEqual(["heartbeat"])
+  })
+
+  it("replays an already-completed window instead of re-executing after restart", async () => {
+    const input = {
+      wiring,
+      job: job(),
+      conversationId: "schedule-heartbeat",
+      idempotencyKey: "schedule:heartbeat:120000",
+      deadline: null,
+      env: {},
+    }
+    await runScheduleJob(input)
+    const replay = await runScheduleJob(input)
+    // 重启后同一窗口重放：Run 幂等返回旧记录，不得产生第二条 Run / 重复执行。
+    const rows = await db.select().from(runs).where(eq(runs.conversationId, "schedule-heartbeat"))
+    expect(rows).toHaveLength(1)
+    expect(replay.loop.iterations).toBe(0)
+  })
 })

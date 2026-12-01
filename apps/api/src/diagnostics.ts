@@ -62,6 +62,12 @@ export interface DiagnosticsReport {
   readonly eval_baseline: EvalBaselineStatus
 }
 
+/** E7（P13-E）：失败聚类可按 conversation / run 收窄。 */
+export interface DiagnosticsScope {
+  readonly conversationId?: string
+  readonly runId?: string
+}
+
 function emptyChecks(): DiagnosticsChecks {
   return {
     db: { status: "up", latency_ms: 0 },
@@ -82,15 +88,28 @@ async function collectFailures(
   wiring: Wiring,
   env: Readonly<Record<string, string | undefined>>,
   nowMs: number,
+  scope: DiagnosticsScope,
 ): Promise<DiagnosticsChecks["failures"]> {
   const sinceMs = nowMs - DIAGNOSTICS_FAILURE_WINDOW_MS
   const observed = wiring.traceStore
-    ? await wiring.traceStore.list({ sinceMs, untilMs: nowMs, limit: 5000 }).catch(() => null)
+    ? await wiring.traceStore
+        .list({
+          sinceMs,
+          untilMs: nowMs,
+          limit: 5000,
+          ...(scope.conversationId ? { conversationId: scope.conversationId } : {}),
+          ...(scope.runId ? { runId: scope.runId } : {}),
+        })
+        .catch(() => null)
     : null
   const events =
     observed ??
     getSharedLocalTracer(env)
-      .list({ limit: 5000 })
+      .list({
+        limit: 5000,
+        ...(scope.conversationId ? { conversationId: scope.conversationId } : {}),
+        ...(scope.runId ? { runId: scope.runId } : {}),
+      })
       .filter((event) => event.createdAt >= sinceMs && event.createdAt <= nowMs)
   const summary = clusterFailures(events)
   return {
@@ -128,11 +147,12 @@ export async function collectDiagnostics(
   wiring: Wiring,
   env: Readonly<Record<string, string | undefined>> = process.env,
   nowMs: number = Date.now(),
+  scope: DiagnosticsScope = {},
 ): Promise<DiagnosticsReport> {
   const traceStore = wiring.traceStore ?? null
   const persisted = traceStore ? await traceStore.count().catch(() => null) : null
   const trace = traceBlock(env)
-  const failures = await collectFailures(wiring, env, nowMs)
+  const failures = await collectFailures(wiring, env, nowMs, scope)
   const evalBaseline = await readEvalBaseline(env, nowMs)
 
   const db = (wiring as { readonly db?: ButlerDb }).db

@@ -125,4 +125,11 @@ describe("runReminderTick", () => {
       await db.close()
     }
   })
+
+  it("does not start when reminder storage is unavailable", () => {
+    const wiring = { channels: new Map() } as unknown as Wiring
+    expect(
+      startReminderWorkerIfEnabled({ wiring, env: { BUTLER_V5_REMINDERS_ENABLED: "1" } }),
+    ).toBeNull()
+  })
 })

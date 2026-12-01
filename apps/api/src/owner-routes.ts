@@ -10,29 +10,43 @@ import { registerUsageRoutes } from "./owner-routes/usage.js"
 import { registerMcpRoutes } from "./owner-routes/mcp.js"
 import { registerAuditFatigueRoutes } from "./owner-routes/audit-fatigue.js"
 import { registerReminderRoutes } from "./owner-routes/reminders.js"
-import { tryAcquireOwnerSlot } from "./lib/owner-rate-limit.js"
+import { ownerRateLimitRetryAfterSeconds, tryAcquireOwnerSlot } from "./lib/owner-rate-limit.js"
+import { ownerAuthorized } from "./owner-auth.js"
+import { unauthorizedForOwner } from "./owner-jargon.js"
 
 /**
  * Owner control-surface routes — aggregation entry.
  * Route implementations live in ./owner-routes/ submodules (split to stay
  * under the file-size gate); behavior unchanged.
  *
+ * E1（P13-E）：控制面统一鉴权。所有 `/v1/owner/*` 请求先经过同一条
+ * 鉴权中间件，即使未来新增子路由忘记在 handler 内调用 `ownerAuthorized`，
+ * 也不会绕过 owner 边界；未鉴权请求在任何存储查询之前返回 401，
+ * 因此不会泄露资源是否存在。
+ *
  * D70 T4 (audit #11 SEC-002): in-memory sliding-window throttle on every
  * /v1/owner/* path. Constant 120/min by default (env-tunable). Closes
  * the per-IP/per-subject burst-amplification gap on expensive endpoints
  * (audit/fatigue/replay caps batch at 1000 ids; documents/memories have
- * no batch cap at all). The throttle key is "owner" for the loopback
- * control surface — when bearer auth lands (D71+) the key switches to
- * the authenticated subject.
+ * no batch cap at all). The throttle key defaults to "owner"; callers may
+ * pass `x-owner-id` to keep multiple owner identities isolated (E2).
  */
 export function createOwnerRoutes(app: Hono, wiring: Wiring): void {
+  // E1：统一鉴权放在限流之前，未授权请求不消耗限流额度。
   app.use("/v1/owner/*", async (c, next) => {
-    if (!tryAcquireOwnerSlot("owner", process.env)) {
-      // D71 T4 (audit #12 SO-005): owner-jargon Chinese message. D70 T4
-      // closed the throttle but left the operator English string "rate
-      // limit exceeded" — owner UI sees this verbatim. Return Chinese
-      // with a brief cooldown hint matching the operator fallback style.
-      return c.text("请求过于频繁，请稍后再试", 429)
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    await next()
+  })
+
+  // E2：按 owner 身份（x-owner-id，缺省 owner）+ 时间窗限流。
+  app.use("/v1/owner/*", async (c, next) => {
+    const ownerKey = c.req.header("x-owner-id")?.trim() || "owner"
+    if (!tryAcquireOwnerSlot(ownerKey, process.env)) {
+      // D71 T4 (audit #12 SO-005): owner-jargon Chinese message.
+      const retryAfter = ownerRateLimitRetryAfterSeconds(process.env)
+      return c.text("请求过于频繁，请稍后再试", 429, {
+        "Retry-After": String(retryAfter),
+      })
     }
     await next()
   })
