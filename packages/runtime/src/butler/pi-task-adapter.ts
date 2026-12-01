@@ -5,9 +5,10 @@
  * pi-specific details: task ids, project cwd resolution, turn/session status
  * and approval forwarding.
  */
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type {
   ButlerTaskApprovalOutcome,
+  ButlerTaskOutcome,
   ButlerTaskPort,
   ButlerTaskRef,
 } from "@butler/ports/core/butler-task.js"
@@ -52,6 +53,20 @@ function defaultTaskId(): string {
   return `task-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
 }
 
+/** Stable task id for one inbound message: retries land on the same task. */
+export function idempotentTaskId(idempotencyKey: string): string {
+  const digest = createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 20)
+  return `task-${digest}`
+}
+
+function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {
+  if (record.status === "running") return "progress"
+  if (record.status === "paused") return "blocked"
+  if (record.status === "failed") return "failed"
+  if (record.status === "closed") return "dropped"
+  return record.snapshot.lastReply?.trim() ? "ready" : "waiting"
+}
+
 function redactWorkspacePath(text: string | undefined, cwd: string): string | undefined {
   if (text === undefined || cwd.length === 0) return text
   return text.split(cwd).join("项目目录")
@@ -65,6 +80,7 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
     taskId: record.taskId,
     projectId: record.projectId,
     status: record.status,
+    outcome: outcomeOf(record),
     ...(record.snapshot.summary === undefined ? {} : { summary: record.snapshot.summary }),
     ...(record.snapshot.conversationId === undefined
       ? {}
@@ -188,9 +204,17 @@ export function createPiTaskPortAdapter(
     async start(input): Promise<ButlerTaskRef> {
       const detached = input.detached ?? options.detached === true
       const notify = input.notify ?? true
-      const taskId = input.taskId ?? newTaskId(input.projectId)
+      const taskId =
+        input.taskId ??
+        (input.idempotencyKey === undefined
+          ? newTaskId(input.projectId)
+          : idempotentTaskId(input.idempotencyKey))
       const existing = await runner.load(taskId)
       if (existing) {
+        // Same inbound message: return the existing task instead of re-running.
+        if (input.idempotencyKey !== undefined && input.taskId === undefined) {
+          return (await statusOf(taskId)) ?? toRef(existing)
+        }
         if (inFlight.has(taskId)) {
           return (await statusOf(taskId)) ?? { ...toRef(existing), status: "running" }
         }
@@ -248,7 +272,11 @@ export function createPiTaskPortAdapter(
     async approve(taskId, approved): Promise<ButlerTaskRef | null> {
       const record = await runner.load(taskId)
       if (!record) return null
-      if (record.status !== "paused" || record.pendingStep === null) return null
+      if (record.status !== "paused" || record.pendingStep === null) {
+        // Already handled (or not awaiting approval): report explicitly so the
+        // butler does not claim a second execution.
+        return { ...toRef(record), approvalOutcome: "duplicate" }
+      }
       let approvalOutcome: ButlerTaskApprovalOutcome = approved ? "approved" : "denied"
       const run = runner.resume(taskId, { approved }).then((result) => {
         if (result.traces.includes("approval:expired")) approvalOutcome = "expired"

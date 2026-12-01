@@ -131,6 +131,7 @@
 | `BUTLER_V5_MCP_TOKEN` | secret | — | MCP HTTP/SSE Bearer token | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_TIMEOUT_MS` | int | `30000` | MCP 传输超时 | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_REQUIRED` | bool | `0` | `1` 时 bootstrap 失败拒绝启动 | `mcp-bootstrap.ts` | 🟡 |
+| `BUTLER_V5_MCP_READONLY_TOOLS` | csv | — | 允许管家层直接调用的只读 MCP 工具名；未列出的 MCP 只在任务层使用 | [`apps/api/src/butler-extra-tools.ts`](../apps/api/src/butler-extra-tools.ts) | 🟡 |
 | `BUTLER_V5_MCP_REQUIRE_CONSENT` | bool | `0` | `1` 时仅 bootstrap `BUTLER_V5_MCP_CONSENT` 列出的 server | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_CONSENT` | csv | — | 已 consent 的 MCP server id | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_SERVER_ID` | string | — | 显式 server id（覆盖 URL hostname 推导） | `mcp-config.ts` | 🟡 |

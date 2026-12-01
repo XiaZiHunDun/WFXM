@@ -271,7 +271,7 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("tool:start_task:ok")
   })
 
-  it("routes delegate_to_subagent to the task layer instead of a child run", async () => {
+  it("rejects delegate_to_subagent: subagents belong to the task layer", async () => {
     const model = fakeModel([
       {
         content: "",
@@ -294,9 +294,9 @@ describe("ButlerRuntime", () => {
       content: "让子代理调研一下登录超时",
     })
 
-    expect(tasks.started).toEqual([{ projectId: "p1", goal: "调研登录超时" }])
-    expect(result.taskId).toBe("task-1")
-    expect(result.traces).toContain("tool:delegate_to_subagent:ok")
+    expect(tasks.started).toEqual([])
+    expect(result.taskId).toBeUndefined()
+    expect(result.traces).toContain("tool:delegate_to_subagent:error")
   })
 
   it("exposes extra tools and executes them with turn context", async () => {
@@ -385,14 +385,11 @@ describe("ButlerRuntime", () => {
     expect(await store.load("c1")).toBeNull()
   })
 
-  it("runs the project quality gate from a rule", async () => {
-    const seen: { projectId: string; nameFilter?: string }[] = []
+  it("dispatches the project quality gate as a task", async () => {
+    const tasks = fakeTasks()
     const runtime = new ButlerRuntime({
       model: fakeModel(),
-      qualityGate: async (input) => {
-        seen.push(input)
-        return { reply: "【WFXM 质量门禁】\n全部通过。" }
-      },
+      tasks,
       clock,
     })
     const result = await runtime.handle({
@@ -404,26 +401,31 @@ describe("ButlerRuntime", () => {
 
     expect(result.route).toBe("rule")
     expect(result.rule).toBe("quality")
-    expect(seen).toEqual([{ projectId: "p1", nameFilter: "lint" }])
-    expect(result.reply).toContain("全部通过")
+    expect(tasks.started).toEqual([
+      {
+        projectId: "p1",
+        goal: "运行项目质量门禁（lint），汇总通过/失败项与关键日志。",
+      },
+    ])
+    expect(result.reply).toContain("门禁任务")
   })
 
-  it("explains when the quality gate is not wired or no project is bound", async () => {
-    const withoutGate = new ButlerRuntime({ model: fakeModel(), clock })
-    const missing = await withoutGate.handle({
+  it("explains when the task layer is missing or no project is bound", async () => {
+    const withoutTasks = new ButlerRuntime({ model: fakeModel(), clock })
+    const missing = await withoutTasks.handle({
       conversationId: "c1",
       userId: "u1",
       projectId: "p1",
       content: "/门禁",
     })
-    expect(missing.reply).toContain("当前没有接入质量门禁")
+    expect(missing.reply).toContain("任务层尚未接入")
 
-    const withGate = new ButlerRuntime({
+    const withTasks = new ButlerRuntime({
       model: fakeModel(),
-      qualityGate: async () => ({ reply: "unused" }),
+      tasks: fakeTasks(),
       clock,
     })
-    const noProject = await withGate.handle({
+    const noProject = await withTasks.handle({
       conversationId: "c1",
       userId: "u1",
       content: "质量门禁",

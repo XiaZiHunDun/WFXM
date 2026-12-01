@@ -60,6 +60,7 @@
 | [`architecture/v5-r12-verification-2026-08.md`](architecture/v5-r12-verification-2026-08.md) | v5 R12 验证记录 |
 | [`adr/2026-08-08-v4-to-v5-supersession.md`](adr/2026-08-08-v4-to-v5-supersession.md) | v4 → v5 取代决策 |
 | [`adr/effects-integration.md`](adr/effects-integration.md) | Effect-TS 集成决策 |
+| [`plans/active/phase10-layered-architecture-anchoring-2026-12-01/spec.md`](plans/active/phase10-layered-architecture-anchoring-2026-12-01/spec.md) · [`adr/2026-12-01-butler-routing-boundary.md`](adr/2026-12-01-butler-routing-boundary.md) | 分层职责锚定（管家/任务边界）spec 与 ADR |
 
 ## 运维与部署
 

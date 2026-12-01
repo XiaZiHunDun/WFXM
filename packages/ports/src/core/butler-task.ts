@@ -8,6 +8,19 @@
 
 export type ButlerTaskStatus = "idle" | "running" | "paused" | "failed" | "closed"
 
+/**
+ * Structured task report (Phase 10). `status` is the lifecycle; `outcome`
+ * tells the butler what to do with the result: push it, ask a question, or
+ * stay quiet.
+ */
+export type ButlerTaskOutcome =
+  | "progress"
+  | "waiting"
+  | "ready"
+  | "blocked"
+  | "failed"
+  | "dropped"
+
 /** What the owner must confirm before the task can continue. */
 export interface ButlerTaskPending {
   readonly toolName: string
@@ -24,6 +37,7 @@ export interface ButlerTaskRef {
   /** Conversation that created the task; approvals are scoped to it. */
   readonly conversationId?: string
   readonly status: ButlerTaskStatus
+  outcome?: ButlerTaskOutcome
   readonly summary?: string
   readonly pending?: ButlerTaskPending
   /** Latest task reply, surfaced to the owner by status/list. */
@@ -47,6 +61,13 @@ export interface ButlerTaskPort {
      * 让审批/重试可以按同一个 id 找回 pi 任务。
      */
     readonly taskId?: string
+    /**
+     * Phase 10：同一条入站消息只创建一个任务。密钥由管家层按
+     * conversationId + messageId 生成，适配器据此派生稳定的 taskId。
+     */
+    readonly idempotencyKey?: string
+    /** 显式约束（来自用户原话），由任务层注入任务提示。 */
+    readonly constraints?: readonly string[]
     /** 单次覆盖 adapter 的 detached 默认值。 */
     readonly detached?: boolean
     /** detached 时是否触发 onSettled 通知；默认 true。 */

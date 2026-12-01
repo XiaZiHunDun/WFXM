@@ -21,6 +21,8 @@ export interface ButlerInboundInput {
   readonly content: string
   /** Task awaiting approval in this conversation; enables 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
+  /** Inbound message id, used for idempotent task dispatch. */
+  readonly messageId?: string
   /** Card button payload (`approve:<taskId>` / `reject:<taskId>`). */
   readonly approvalPayload?: string
 }
@@ -80,13 +82,20 @@ export function createTaskSettledNotifier<TOwner = string>(args: {
   return async (ref: ButlerTaskRef): Promise<void> => {
     const conversationId = ref.conversationId
     if (conversationId === undefined) return
+    // Structured report: progress/dropped are intentionally silent.
+    if (ref.outcome === "progress" || ref.outcome === "dropped") return
     const owner = args.resolveOwner(conversationId)
     if (owner === undefined) return
     if (typeof owner === "string" && owner.trim().length === 0) return
     const notice = ref.status === "paused" ? await args.approvalNotice(ref.taskId) : null
     const text = (notice?.text ?? formatTaskSettledNotice(ref)).trim()
     if (text.length === 0) return
-    const kind = ref.status === "paused" ? "confirm" : ref.status === "failed" ? "failure" : "result"
+    const kind =
+      ref.outcome === "blocked" || ref.status === "paused"
+        ? "confirm"
+        : ref.outcome === "failed" || ref.status === "failed"
+          ? "failure"
+          : "result"
     const presentation = presentOutbound({
       raw: { kind, body: text, correlationId: ref.taskId },
       conversationId,
@@ -127,6 +136,7 @@ export async function handleButlerInbound(args: {
         ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
         content: input.content,
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
+        ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
       })
   const result = args.transform === undefined ? raw : args.transform(raw)
 

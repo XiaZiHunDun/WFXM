@@ -70,6 +70,29 @@ Butler v5 采用**六边形（端口-适配器）的模块化单体**，内核�
 
 这是**实施缝隙（implementation seam），不是 Core 漂移**。重构为完整 Effect Tag DI 仅在权限 / 数据一致性 / 可测试性出现真实需要时进行；不为兑现架构图而重写已工作的 Loop。权威生产事实见 [`../docs/architecture/v5-production-architecture-2026-08.md`](../docs/architecture/v5-production-architecture-2026-08.md) §1。
 
+### 1.2 分层职责锚定（2026-12-01）
+
+> 依据：[Phase 10 spec](../docs/plans/active/phase10-layered-architecture-anchoring-2026-12-01/spec.md) · [ADR-0003](../docs/adr/2026-12-01-butler-routing-boundary.md)
+
+| 层 | 只做什么 | 不做什么 |
+| --- | --- | --- |
+| L0 渠道/入口 | 协议认证、消息归一化、幂等键、回复寻址 | 意图判断、斜杠命令与短路、项目切换、任务创建 |
+| L1 管家（Concierge + Router） | 身份/会话/项目绑定、命令、闲聊与记忆、意图评估、派发/停止/审批转发、结果交付 | 读写工作区、执行命令、副作用 MCP、质量门禁、任务状态机、创建子代理 |
+| L2 任务 | 独立会话与工作目录、工具执行、审批闸门、恢复、并发、结构化报告、子代理 | 决定是否接单、决定授权、直接发用户消息、回调管家 Agent 循环 |
+| L3 呈现 | 唯一出口、渠道 profile、分条、脱敏、audit | 业务判断、任务状态迁移 |
+| L4 治理 | Policy、Approval、ScopedGrant、Sandbox、Audit | 渠道格式化、对话生成 |
+| L5 记忆 | Butler 对话记忆与 Task 执行记忆严格分离，按 user 维度召回 | 互相冒充、跨用户召回 |
+| L6 控制面 | Owner API、CLI、观测、审计查询 | 绕过 L1/L2 直接执行副作用 |
+
+六条硬规则：
+
+1. **L0 无业务判断**：不得出现「这是不是 dev_task」「要不要切项目」。
+2. **L1 无副作用**：不得直接读写工作区、执行命令、调用 MCP 副作用工具。
+3. **L2 无授权决策**：授权来自 L1/治理，L2 只执行已授权任务与任务内审批闸门。
+4. **呈现唯一出口**：L1/L2 结果都经 L3，不各自拼装渠道文案。
+5. **任务层不回调管家循环**：L2 只通过 TaskReport 回报，不进入管家 Agent 循环。
+6. **一个 Run Engine、一个 Policy Gate、一个副作用出口**（§20 #1）。
+
 ---
 
 ## 2. 产品身份与非目标
@@ -178,6 +201,32 @@ queued
 - 审批与 `waiting_external` 的后续可信消息恢复原 Run，不另开一条抢权的主 Run。
 - Child Run 不受"每对话一条"限制，但计入父 Run 的深度与预算。
 
+### 4.4 ButlerDecision 与 TaskReport
+
+管家层每轮输出一个可审计的路由结论，而不是自由调用工具：
+
+| kind | 含义 | 约束 |
+| --- | --- | --- |
+| `reply` | 直接回答非任务问题 | 文案已脱敏、已按渠道分条 |
+| `clarify` | 信息不足，只问一个具体问题 | 不建任务 |
+| `start_task` | 派发新任务 | 必须带 `projectId` 与 `idempotencyKey`，缺一即转 `clarify`；`goal` 不含实现步骤 |
+| `task_status` | 查询任务状态/列表 | 只读投影，跨项目不可见 |
+| `stop_task` | 停止任务 | 仅 owner 发起 |
+| `approve` | 转发任务审批 | 仅 owner 发起，按会话/项目校验归属 |
+
+未识别的工具名一律拒绝并记录 `decision:rejected`。
+
+任务层用报告回传执行结论，映射到 `ButlerTaskRef.outcome`：
+
+| outcome | 含义 | 管家层动作 |
+| --- | --- | --- |
+| `progress` | 仍在执行 | 不打扰 |
+| `waiting` | 本轮结束，等新输入 | 静默 |
+| `ready` | 结果可交付 | 推送结果 |
+| `blocked` | 需要用户决策或外部条件 | 推送具体问题 |
+| `failed` | 执行失败 | 推送失败原因 |
+| `dropped` | 无需处理或已过时 | 不推送（除非规则要求） |
+
 ---
 
 ## 5. Domain（纯规则层）
@@ -283,6 +332,13 @@ Provider 原生 tool call 和文本 JSON 只是 Decoder 输入格式，不构成
 > - **§6.1 工作集**（D34 case #5 lock）：`packages/runtime/src/working-set.ts` 是 pure transform — 0 DB-write (insert/update/delete-from) + 0 message delete/truncate API。D14 §20 #14 re-locked。`listMessages` 由 caller (run-engine.ts) 传入 working-set，不在 working-set 内调。
 > - **§6.2 ModelDecision ADT 5 tag**（D34 case #4 lock）：`packages/domain/src/runtime/decision.ts` 含 5 `_tag` — `Respond` / `CallCapability` / `StartChildRun` / `WaitForApproval` / `Finish`。模型调用只经 Model Port（继承 D26A §20 #3 + D33 §3 #3 lock）。
 
+### 6.3 管家层与任务层的边界
+
+- **派发幂等**：`start_task` 携带 `idempotencyKey`（来源 `messageId` 等稳定键），同一消息重复入站只建一个任务。
+- **审批只转发**：管家层按 `conversationId + projectId + taskId` 校验归属后调用 `ButlerTaskPort.approve`，用 `approvalOutcome`（approved/denied/expired/duplicate/not-found/forbidden）回复，不实现第二套审批状态机。
+- **任务层拥有生命周期**：会话、工作目录、工具执行、审批闸门、TTL、恢复、并发都在 L2；管家层只做只读投影（`status` / `list`），不复制任务状态机。
+- **子代理归任务层**：`delegate_to_subagent` 只在 L2 内部创建子任务，权限不宽于父任务且禁止递归；管家层不产生 child run。
+
 ---
 
 ## 7. Ports（端口，依赖方向向内的接口）
@@ -363,7 +419,7 @@ Schedule 只负责按时产生 Trigger，不拥有另一套 Workflow、Policy �
 
 外部 Trigger 由 Intake 受理。`parent_run`（以及未来的 `task`）是 Run Engine 写入内部运行队列的 Trigger，复用同一 schema 和去重规则，不反向调用 Intake。Child Run 的 `conversationRef` 可为空；需要继承对话上下文时显式引用父 Conversation。
 
-**边界**：Driving Adapter 不做意图决策；意图分类（如微信 dev_task / 聊天）属于 Core.Application 的用例编排，Adapter 只完成协议适配与 `RunTrigger` 构造。
+**边界**：Driving Adapter 只做协议适配、认证、归一化、幂等键与回复寻址，不做意图决策。斜杠命令与意图短路（如微信 dev_task / 聊天、`/project` 切换）属于管家层（Concierge + Router）；Adapter 只把原始消息归一化为 `RunTrigger` / `InboundMessage`。
 
 > **§8 实施 audit state**（D29, 2026-08-31）：`TriggerSource` union (`packages/domain/src/runtime/types.ts:8`) 覆盖 7 source — `channel` / `cli` / `api` / `webhook` / `schedule` / `parent_run` / `task`（§8 line 313 "至少包括 6 项" superset）。6 个 `build*RunTrigger` builders（wechat/channel/api/cli/task + schedule）按 §8 source literal 配对；`parent_run` 由 `delegate-runtime.ts` 直接 set `triggerSource: "parent_run"` on child Run record（§8 line 327 不反向调 Intake）。Schedule (`apps/api/src/schedule-run.ts`) 仅 build trigger + dispatch runButlerLoop，不另立 Workflow/Policy/engine（§8 line 325）。
 >
@@ -891,3 +947,4 @@ Effect-TS 是可选实现工具，不是架构层级。
 14. 模型输入是有预算的工作集；超预算只压缩工作集，不删除历史；
 15. 工程交接（短 `state.md`）不是产品能力，禁止映射为 Run、Task 或 Conversation；
 16. monorepo 中只保留生产调用链 + 端口 + 单一 schema；未接线脚手架归档。
+17. 管家层不执行文件/命令/门禁/副作用 MCP；任务层不回调管家 Agent 循环。

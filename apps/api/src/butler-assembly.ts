@@ -145,10 +145,10 @@ export interface ButlerAssemblyOptions {
   readonly systemPrompt?: string
   /** Normalizes owner-supplied project names for `/project`. */
   readonly resolveProjectName?: (raw: string) => string | null
-  /** Per-turn extra tools (MCP, file sending). */
+  /** Per-turn extra tools (read-only MCP allowlist, file sending). */
   readonly extraTools?: ButlerRuntimeOptions["extraTools"]
-  /** Project quality gate runner; omit when the project has no gate. */
-  readonly qualityGate?: ButlerRuntimeOptions["qualityGate"]
+  /** Channel commands / shortcuts, injected by the composition root. */
+  readonly preTurn?: ButlerRuntimeOptions["preTurn"]
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -221,7 +221,7 @@ export async function createButlerAssembly(
       ? {}
       : { resolveProjectName: options.resolveProjectName }),
     ...(options.extraTools === undefined ? {} : { extraTools: options.extraTools }),
-    ...(options.qualityGate === undefined ? {} : { qualityGate: options.qualityGate }),
+    ...(options.preTurn === undefined ? {} : { preTurn: options.preTurn }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 

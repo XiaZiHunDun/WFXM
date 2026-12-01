@@ -18,7 +18,6 @@ import type { ButlerLoopResult } from "../wechat-inbound-butler.js"
 import { runButlerLoop } from "../wechat-inbound-butler.js"
 import {
   isWechatIntakeEnabled,
-  resolveWechatShortcut,
   routeWechatIntake,
 } from "../wechat-intake.js"
 import { resolveWechatInboundProjectId } from "../wechat-active-project.js"
@@ -97,30 +96,8 @@ export function registerInboundRoutes(
       return c.text("invalid body", 400)
     }
 
-    // Slash commands stay deterministic and never reach the model.
-    if (approvalPayload === undefined) {
-      const slash = await tryWechatInboundCommand({
-        wiring,
-        fromUserId: parsed.fromUserId,
-        content: parsed.content,
-        env,
-        mcpBundle: wiring.mcp,
-      })
-      if (slash) {
-        return respondLoop({
-          c,
-          wiring,
-          fromUserId: parsed.fromUserId,
-          content: parsed.content,
-          projectId: parsed.projectId,
-          conversationId: parsed.conversationId,
-          loop: slash,
-          profile: presentationProfile,
-          env,
-        })
-      }
-    }
-
+    // Commands and deterministic shortcuts run inside the butler turn; the
+    // route only authenticates, normalizes and forwards.
     const inboundProjectId = resolveWechatInboundProjectId(
       parsed.fromUserId,
       parsed.projectId,
@@ -154,29 +131,6 @@ export function registerInboundRoutes(
       },
     })
 
-    // Deterministic shortcuts (dev session / project switch / digest).
-    const shortcut = await resolveWechatShortcut({
-      wiring,
-      content: value.content,
-      fromUserId: value.subject,
-      env,
-      mcpBundle: wiring.mcp,
-    })
-    if (shortcut) {
-      return respondLoop({
-        c,
-        wiring,
-        fromUserId: value.subject,
-        content: value.content,
-        projectId: value.projectId,
-        conversationId: value.conversationId,
-        turnId: value.turnId,
-        loop: shortcut,
-        profile: presentationProfile,
-        env,
-      })
-    }
-
     // Free-form turn: the shared C pipeline owns execution + presentation.
     return handleButlerInboundHttp(
       c,
@@ -202,10 +156,15 @@ export function registerInboundRoutes(
           void captureWechatSessionSnapshot({
             wiring,
             userId: value.subject,
-            runResult: {
-              traces: next.traces,
-              finalDecision: next.rule === undefined ? "Respond" : "Finish",
-            },
+            // Deterministic commands are not runs: keep lastRunStatus=none.
+            ...(next.route === "rule"
+              ? {}
+              : {
+                  runResult: {
+                    traces: next.traces,
+                    finalDecision: "Respond",
+                  },
+                }),
             env,
           }).catch((err) => {
             // eslint-disable-next-line no-console -- operator log

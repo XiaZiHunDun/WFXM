@@ -8,9 +8,38 @@ import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore, createTaskStore } from "@butler/persistence"
-import { createRoutes } from "./routes.js"
+import { createRoutes, type RoutesOptions } from "./routes.js"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { readWechatSessionState } from "./wechat-session-state.js"
+
+const USAGE = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+
+function fakeButlerProvider(): NonNullable<RoutesOptions["butler"]> {
+  const assembly = {
+    butler: {
+      async handle() {
+        return {
+          reply: "空闲",
+          route: "rule" as const,
+          rule: "status",
+          traces: [],
+          usage: USAGE,
+        }
+      },
+      async summarizeIfDue() {
+        return null
+      },
+    },
+  }
+  return {
+    async assembly() {
+      return assembly as never
+    },
+    rememberOwner() {
+      // no-op in route tests
+    },
+  }
+}
 
 describe("HTTP API routes", () => {
   it("GET /healthz returns 200 OK", async () => {
@@ -102,7 +131,7 @@ describe("B 方向: session snapshot capture on inbound", () => {
     const origEnv = { ...process.env }
     Object.assign(process.env, env)
     try {
-      createRoutes(app, wiring)
+      createRoutes(app, wiring, { butler: fakeButlerProvider() })
       const res = await app.request("/v1/wechat/inbound", {
         method: "POST",
         headers: {
@@ -131,7 +160,7 @@ describe("B 方向: session snapshot capture on inbound", () => {
     const origEnv = { ...process.env }
     Object.assign(process.env, env)
     try {
-      createRoutes(app, wiring)
+      createRoutes(app, wiring, { butler: fakeButlerProvider() })
       await app.request("/v1/wechat/inbound", {
         method: "POST",
         headers: {

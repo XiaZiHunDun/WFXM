@@ -156,6 +156,40 @@ describe("createPiTaskPortAdapter", () => {
     expect(await adapter.status("missing")).toBeNull()
   })
 
+  it("deduplicates one inbound message by idempotency key", async () => {
+    let calls = 0
+    const base = scriptedStream([{ text: "完成" }])
+    const { adapter } = setup(() => {
+      calls += 1
+      return base()
+    })
+
+    const first = await adapter.start({
+      projectId: "p1",
+      goal: "检查构建",
+      conversationId: "c1",
+      idempotencyKey: "message-1",
+    })
+    const duplicate = await adapter.start({
+      projectId: "p1",
+      goal: "检查构建",
+      conversationId: "c1",
+      idempotencyKey: "message-1",
+    })
+    expect(duplicate.taskId).toBe(first.taskId)
+    expect(calls).toBe(1)
+    expect(first.outcome).toBe("ready")
+
+    const second = await adapter.start({
+      projectId: "p1",
+      goal: "检查构建",
+      conversationId: "c1",
+      idempotencyKey: "message-2",
+    })
+    expect(second.taskId).not.toBe(first.taskId)
+    expect(calls).toBe(2)
+  })
+
   it("reports the failure reason on the task ref", async () => {
     const { adapter } = setup(() => {
       throw new Error("model down")
@@ -215,7 +249,9 @@ describe("createPiTaskPortAdapter", () => {
     expect(resumed?.lastReply).toContain("已写入")
     expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("approved")
 
-    expect(await adapter.approve(paused.taskId, true)).toBeNull()
+    expect(await adapter.approve(paused.taskId, true)).toMatchObject({
+      approvalOutcome: "duplicate",
+    })
     expect(await adapter.approve("missing", true)).toBeNull()
   })
 

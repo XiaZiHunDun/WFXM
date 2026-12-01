@@ -33,8 +33,25 @@ const SEND_FILE_SPEC: ButlerToolSpec = {
 }
 
 /**
- * Builds the per-turn extra tool factory. Returns no tools when the
- * conversation is not bound to a project (nothing to read/send safely).
+ * MCP tools are side effects unless explicitly declared read-only. Phase 10
+ * keeps only the allowlisted read-only subset at the butler layer; execution
+ * tools belong to the task layer.
+ */
+function readOnlyMcpTools(env: NodeJS.ProcessEnv): ReadonlySet<string> {
+  const raw = (env["BUTLER_V5_MCP_READONLY_TOOLS"] ?? "").trim()
+  if (raw.length === 0) return new Set()
+  return new Set(
+    raw
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0),
+  )
+}
+
+/**
+ * Builds the per-turn extra tool factory. Returns no MCP tools unless an
+ * explicit read-only allowlist is configured; `send_wechat_file` stays as an
+ * outbound presentation action.
  */
 export function createButlerExtraTools(args: {
   readonly wiring: Wiring
@@ -46,17 +63,18 @@ export function createButlerExtraTools(args: {
     if (projectId === undefined) return []
     const bundle = args.wiring.mcp
     const tools: ButlerExtraTool[] = []
+    const readOnly = readOnlyMcpTools(args.env)
 
-    if (bundle !== undefined && bundle.runtimeTools.length > 0) {
+    if (bundle !== undefined && bundle.runtimeTools.length > 0 && readOnly.size > 0) {
       const allowed = resolveWechatAllowedToolNames({
         projectId,
         env: args.env,
         mcpBundle: bundle,
       })
-      const allowedSet = allowed === undefined ? undefined : new Set(allowed)
       for (const tool of bundle.runtimeTools) {
         const name = tool.name as string
-        if (allowedSet !== undefined && !allowedSet.has(name)) continue
+        if (!readOnly.has(name)) continue
+        if (allowed !== undefined && !allowed.includes(name)) continue
         const descriptor = bundle.llmTools.find((entry) => entry.name === name)
         tools.push({
           spec: {

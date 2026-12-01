@@ -1,0 +1,114 @@
+/**
+ * Butler routing decisions (Phase 10).
+ *
+ * The butler agent may only express routing intent, never execute work. A
+ * tool call is normalized into one of these decisions and validated before it
+ * reaches `ButlerTaskPort`; unknown tools are rejected.
+ */
+import { createHash } from "node:crypto"
+import type { ButlerToolCall } from "@butler/ports/core/butler-session.js"
+
+export type ButlerDecision =
+  | { readonly kind: "reply"; readonly reply: string }
+  | { readonly kind: "clarify"; readonly question: string }
+  | {
+      readonly kind: "start_task"
+      readonly goal: string
+      readonly projectId: string
+      readonly idempotencyKey?: string
+      readonly constraints?: readonly string[]
+      readonly sourceRef: string
+    }
+  | { readonly kind: "task_status"; readonly taskId?: string }
+  | { readonly kind: "stop_task"; readonly taskId: string }
+  | { readonly kind: "approve"; readonly taskId: string; readonly approved: boolean }
+
+export interface ButlerDecisionContext {
+  readonly projectId?: string
+  readonly idempotencyKey?: string
+  readonly sourceRef: string
+}
+
+/** Tool names the butler agent may call. Everything else is rejected. */
+export const BUTLER_ROUTING_TOOLS = [
+  "start_task",
+  "list_tasks",
+  "task_status",
+  "reply",
+  "clarify",
+] as const
+
+const ROUTING_TOOL_SET = new Set<string>(BUTLER_ROUTING_TOOLS)
+
+export function isButlerRoutingTool(name: string): boolean {
+  return ROUTING_TOOL_SET.has(name)
+}
+
+/**
+ * Stable key for one inbound message. Missing message id means no idempotency
+ * guarantee; the task port then creates a normal task.
+ */
+export function buildIdempotencyKey(input: {
+  readonly conversationId: string
+  readonly messageId?: string
+  readonly turnId?: string
+}): string | undefined {
+  const message = input.messageId?.trim() || input.turnId?.trim()
+  if (!message) return undefined
+  return createHash("sha256").update(`${input.conversationId}:${message}`).digest("hex").slice(0, 32)
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+}
+
+function stringList(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+  return items.length === 0 ? undefined : items.map((item) => item.trim())
+}
+
+/**
+ * Maps one model tool call to a decision. `null` means the call is not
+ * allowed at the butler layer.
+ */
+export function resolveButlerDecision(
+  call: Pick<ButlerToolCall, "name" | "args">,
+  context: ButlerDecisionContext,
+): ButlerDecision | null {
+  const name = call.name.trim()
+  if (!isButlerRoutingTool(name)) return null
+
+  if (name === "reply") {
+    return { kind: "reply", reply: nonEmpty(call.args["reply"]) ?? nonEmpty(call.args["content"]) ?? "" }
+  }
+  if (name === "clarify") {
+    return { kind: "clarify", question: nonEmpty(call.args["question"]) ?? nonEmpty(call.args["content"]) ?? "" }
+  }
+  if (name === "list_tasks") {
+    return { kind: "task_status" }
+  }
+  if (name === "task_status") {
+    const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])
+    return taskId === undefined ? { kind: "task_status" } : { kind: "task_status", taskId }
+  }
+  // start_task: create a task at the task port.
+  const goal = nonEmpty(call.args["goal"])
+  if (goal === undefined) {
+    return { kind: "clarify", question: "请把任务目标说得更具体一些，我再交给任务层。" }
+  }
+  if (context.projectId === undefined) {
+    return { kind: "clarify", question: "请先选择项目（例如 /project <项目ID>），再创建任务。" }
+  }
+  const constraints = stringList(call.args["constraints"])
+  return {
+    kind: "start_task",
+    goal,
+    projectId: context.projectId,
+    ...(context.idempotencyKey === undefined
+      ? {}
+      : { idempotencyKey: context.idempotencyKey }),
+    ...(constraints === undefined ? {} : { constraints }),
+    sourceRef: context.sourceRef,
+  }
+}

@@ -61,34 +61,36 @@ P0–P2 迁移已落地；P1.0–P1.4 治理链路已接入生产：`RunEngine` 
 - 凭证：`~/.config/env`；
 - 工作目录：``。
 
-## 3. 微信主路径
+## 3. 微信主路径（M5 后事实）
 
 ```text
 WeChat phone
   → Tencent iLink getupdates
   → apps/api ilink-poller
   → POST /v1/wechat/inbound
-  → Intake normalizeWechatInbound（conversationId / idempotency / RunTrigger）
-  → (optional) WeChat Intake 意图路由（`wechat-intake.ts`：dev_session / switch / dev_task / chat）
-  → (optional) inline approval: 确认/拒绝 → ScopedGrant + RunEngine.resumeRun（同一 runId）
+  → 鉴权（x-inbound-secret）
+  → 斜杠命令 / 意图短路（将收敛进管家层）
+  → normalizeWechatInbound（conversationId / idempotencyKey）
   → EventBridge append ConversationStarted
-  → runButlerLoop → RunEngine.executeInbound（若已有 active main Run 则拒绝另开）
-  → PolicyGate.executeThroughBoundary (tools)
-  → LLM / tools / delegate
-  → HTTP reply
-  → iLink sendmessage
-  → WeChat phone
+  → ButlerRuntime.handle（规则优先 + Agent 兜底）
+  → ButlerTaskPort（start/status/list/approve/retry）
+  → PiTaskRunner（任务层：独立会话 / 工具 / 审批 / 恢复）
+  → present / audit → HTTP reply → iLink sendmessage
 ```
+
+`/v1/wechat/inbound` 现为**路径 C**，是唯一生产微信入口，不再走 `runButlerLoop` 旧 A 管道；
+`/v1/wechat/butler/inbound` 与主入口共用 `handleButlerInboundHttp`。
+
+- **管家层**只负责对话、意图、派发、审批转发与结果呈现；文件/命令/门禁/MCP 副作用归任务层。
+- **legacy A** 仅在 `BUTLER_V5_LEGACY_INBOUND=1` 时以 `/v1/wechat/legacy/inbound` 注册，只作 acceptance/回归测试夹具，生产默认不存在。
+- `/v1/channel/inbound`、Slack/Telegram 与 `schedule-run` 仍走 `runButlerLoop`（M2b）。
+- 媒体 intake 仍走 `/v1/channel/inbound`，不经微信主入口。
 
 该路径不经过退役的 v4 gateway。
 
 **Intake（A6）**：`packages/runtime/src/intake/` 负责 conversationId 校验/默认、idempotencyKey、`RunTrigger` 构造；Slack/Telegram 协议解析与 channel allowlist 仍在 `apps/api`。
 
-**WeChat 产品 Intake（2026-08，方案 B）**：`apps/api/src/wechat-intake.ts` 在 slash 命令与 inline 审批之后、`runButlerLoop` 之前做意图分类（规则优先；`BUTLER_V5_INTAKE_LLM=1` 时 Flash 补充分类）。**dev_task / continue_dev** 主 Loop 工具面 = plan + `delegate_to_subagent`（**不含** `write_file` / `run_command`）；exec 仅在 Child Run（subagent worker + `MODEL_EXEC`）内执行。Legacy 直调：`BUTLER_V5_DEV_DIRECT_EXEC=1`。Dev Session Grant 经 `dev-session-grant.ts` → `issuePreconfiguredGrants` 写入 `scoped_grants`（合成 Run anchor，与审批/委派 Grant 同表）。
-
 **Model Router**：`packages/adapters/src/model-router.ts` — 主 Loop 用 `plan`（DeepSeek Flash），子代理 worker 用 `exec`（MiniMax M3，需 `MINIMAX_API_KEY`）。
-
-**Dev 验收（P4）**：`dev-quality-gate.ts` — dev_task / exec 子代理结束后可选自动跑 `BUTLER_V5_DEV_VERIFY_CMD`（默认 `pnpm test`），微信回复结构化摘要；项目 dev 状态 JSON 见 `project-state.ts`（`/状态` 展示）。
 
 ### 3.1 Loop
 
@@ -361,3 +363,17 @@ scripts/cutover/butler-v5-sandbox-preflight.sh
 - 不为了“层数完整”创建空包或第二套实现。
 - 任何新持久化结构必须进入唯一 migration/schema。
 - 所有副作用入口必须逐步收敛到统一 Policy → waiting_approval（Ask 时）→ ScopedGrant（需要时）→ Provider Boundary → Audit（需要时）流程。模型调用走独立 Model Port。
+
+---
+
+## 9. 分层锚定（2026-12-01）
+
+目标分层与硬规则见 [DESIGN §1.2](../../DESIGN.md)，路由边界决策见 [ADR-0003](../adr/2026-12-01-butler-routing-boundary.md)，完整设计见 [Phase 10 spec](../plans/active/phase10-layered-architecture-anchoring-2026-12-01/spec.md)。
+
+当前 P0 偏差：
+
+1. 管家层仍可执行工具与副作用 MCP（`read_file` / `run_command` / 门禁回调）。
+2. 派发无幂等键，重复入站可能重复建任务。
+3. 渠道入口仍承载斜杠命令与意图短路。
+4. 审批双轨：legacy ScopedGrant 与 pi pending 并行。
+5. 任务报告只有 `lastReply/error` 文本，无法区分 ready / blocked / dropped。

@@ -80,6 +80,7 @@ afterEach(() => {
 describe("M5 C entry /v1/wechat/inbound", () => {
   it("maps a butler turn to the legacy 201 {conversationId,turnId,reply,meta} shape", async () => {
     process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = SECRET
+    process.env["BUTLER_V5_WECHAT_SESSION_STATE"] = "/tmp/wfxm-inbound-c-missing.json"
     const provider = fakeProvider(async () => ({
       reply: "好的",
       route: "agent",

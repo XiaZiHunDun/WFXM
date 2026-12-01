@@ -166,6 +166,7 @@ export async function handleButlerInboundHttp(
         projectId: inbound.projectId,
         content: approvalPayload === undefined ? inbound.content : "",
         ...(approvalPayload === undefined ? {} : { approvalPayload }),
+        ...(body.messageId === undefined ? {} : { messageId: body.messageId }),
         ...(typeof body.activeTaskId === "string" ? { activeTaskId: body.activeTaskId } : {}),
       },
       runtimeStore: deps.wiring.runtimeStore,

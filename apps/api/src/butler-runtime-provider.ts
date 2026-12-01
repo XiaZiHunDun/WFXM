@@ -7,7 +7,12 @@
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ChannelKind } from "@butler/ports/core/channel.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
-import type { ButlerExtraTool } from "@butler/runtime/butler/butler-runtime.js"
+import type {
+  ButlerExtraTool,
+  ButlerTurnInput,
+  ButlerTurnResult,
+} from "@butler/runtime/butler/butler-runtime.js"
+import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import { createButlerAssembly, type ButlerAssembly } from "./butler-assembly.js"
 import { createButlerExtraTools } from "./butler-extra-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
@@ -21,7 +26,8 @@ import {
 } from "./channel-outbound.js"
 import { envTruthy } from "./env-util.js"
 import { resolveWechatProjectAlias } from "./wechat-active-project.js"
-import { runQualityGate } from "./wechat-quality-gate.js"
+import { tryWechatInboundCommand } from "./wechat-inbound-commands.js"
+import { resolveWechatShortcut } from "./wechat-intake.js"
 import { sendWechatProactiveNotify } from "./wechat-run-notify.js"
 import type { Wiring } from "./wiring.js"
 
@@ -56,18 +62,15 @@ export interface ButlerRuntimeProviderOptions {
     readonly owner: ButlerOwnerRef
     readonly text: string
   }) => Promise<TaskSettledPushResult>
-  /** Overrides the default project quality gate runner. */
-  readonly qualityGate?: (input: {
-    readonly projectId: string
-    readonly nameFilter?: string
-  }) => Promise<{ readonly reply: string; readonly traces?: readonly string[] }>
-  /** Per-turn extra tools (MCP + send_wechat_file); defaults to the WeChat bundle. */
+  /** Per-turn extra tools (read-only MCP allowlist + send_wechat_file). */
   readonly extraTools?: (input: {
     readonly conversationId: string
     readonly userId: string
     readonly projectId?: string
     readonly content: string
   }) => readonly ButlerExtraTool[]
+  /** Test seam / alternate channel commands and shortcuts. */
+  readonly preTurn?: (input: ButlerTurnInput) => Promise<ButlerTurnResult | null>
 }
 
 /** Default proactive transport per channel kind. */
@@ -112,6 +115,19 @@ async function defaultProactivePush(
   }
 }
 
+function loopToTurn(
+  loop: { readonly reply: string; readonly traces: readonly string[] },
+  rule: string,
+): ButlerTurnResult {
+  return {
+    reply: loop.reply,
+    route: "rule",
+    rule,
+    traces: loop.traces,
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+  }
+}
+
 export function createButlerRuntimeProvider(
   wiring: Wiring,
   options: ButlerRuntimeProviderOptions = {},
@@ -123,15 +139,6 @@ export function createButlerRuntimeProvider(
     options.push ??
     ((input: { owner: ButlerOwnerRef; text: string }) =>
       defaultProactivePush(input.owner, input.text, env))
-  const qualityGate =
-    options.qualityGate ??
-    ((input: { projectId: string; nameFilter?: string }) =>
-      runQualityGate({
-        projectId: input.projectId,
-        ...(input.nameFilter === undefined ? {} : { nameFilter: input.nameFilter }),
-        env,
-        ...(wiring.runtimeStore === undefined ? {} : { runtimeStore: wiring.runtimeStore }),
-      }))
   // M3：C 路径的 delegate 走 ButlerTaskPort.start；子代理旧链已删除。
   const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? process.cwd()).trim() || process.cwd()
   const projects: Readonly<Record<string, string>> = {
@@ -140,6 +147,31 @@ export function createButlerRuntimeProvider(
     task: workspaceRoot,
   }
   const extraTools = options.extraTools ?? createButlerExtraTools({ wiring, env, projects })
+  // Channel commands and shortcuts run inside the butler turn, so the HTTP
+  // entry stays protocol-only.
+  const preTurn =
+    options.preTurn ??
+    (async (input: ButlerTurnInput): Promise<ButlerTurnResult | null> => {
+      // Butler rules win: commands that are now routed (e.g. /验) must not be
+      // intercepted by the legacy channel command handler.
+      if (matchButlerRule({ content: input.content }) !== null) return null
+      const command = await tryWechatInboundCommand({
+        wiring,
+        fromUserId: input.userId,
+        content: input.content,
+        env,
+        mcpBundle: wiring.mcp,
+      })
+      if (command) return loopToTurn(command, "command")
+      const shortcut = await resolveWechatShortcut({
+        wiring,
+        content: input.content,
+        fromUserId: input.userId,
+        env,
+        mcpBundle: wiring.mcp,
+      })
+      return shortcut ? loopToTurn(shortcut, "shortcut") : null
+    })
   let cached: Promise<ButlerAssembly> | null = null
 
   async function assembly(): Promise<ButlerAssembly> {
@@ -163,8 +195,8 @@ export function createButlerRuntimeProvider(
                   ? {}
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
-                qualityGate,
                 extraTools,
+                preTurn,
               }),
         )
         .catch((error: unknown) => {

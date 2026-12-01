@@ -31,6 +31,11 @@ import {
   type ButlerToolSpec,
 } from "./model-port.js"
 import { matchApprovalWord, matchButlerRule, type ButlerRuleAction } from "./rule-router.js"
+import {
+  buildIdempotencyKey,
+  resolveButlerDecision,
+  type ButlerDecision,
+} from "./butler-decision.js"
 import { buildApprovalNotice, type ButlerApprovalNotice } from "./approval-notice.js"
 import { finalizeReply, taskStatusLabel } from "./presentation.js"
 import { MemoryButlerSessionStore } from "./session-store.js"
@@ -75,6 +80,8 @@ export interface ButlerTurnInput {
   readonly content: string
   /** Task awaiting approval; enables the 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
+  /** Inbound message id; the idempotency key for task dispatch. */
+  readonly messageId?: string
   /**
    * M4 shadow mode: run the decision path without writes, task creation or
    * notifications. Only read-only tools may touch the task port.
@@ -87,6 +94,8 @@ export interface ButlerTurnResult {
   readonly route: "rule" | "agent"
   readonly rule?: string
   readonly taskId?: string
+  /** Structured routing conclusion, when one was reached. */
+  readonly decision?: ButlerDecision
   readonly traces: readonly string[]
   readonly usage: ButlerTokenUsage
 }
@@ -104,16 +113,13 @@ export interface ButlerExtraTool {
 export interface ButlerRuntimeOptions {
   readonly model: ButlerModelPort
   readonly tasks?: ButlerTaskPort
-  /** Per-turn extra tools (MCP, file sending); resolved by the composition root. */
+  /** Per-turn extra tools (MCP read-only allowlist, file sending). */
   readonly extraTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
   /**
-   * Project quality gate runner. Injected by the composition root so the
-   * legacy `/验` command and the butler rule share one implementation.
+   * Channel-level commands and shortcuts. The composition root injects them
+   * so the channel entry stays protocol-only; the butler runs them first.
    */
-  readonly qualityGate?: (input: {
-    readonly projectId: string
-    readonly nameFilter?: string
-  }) => Promise<{ readonly reply: string; readonly traces?: readonly string[] }>
+  readonly preTurn?: (input: ButlerTurnInput) => Promise<ButlerTurnResult | null>
   readonly memory?: ButlerMemoryPort
   readonly store?: ButlerSessionStore
   readonly systemPrompt?: string
@@ -170,6 +176,21 @@ export class ButlerRuntime {
     const effectiveProjectId = session.projectId ?? input.projectId
     const traces: string[] = []
     const userMessage: ButlerMessage = { role: "user", content: input.content }
+    const pre = await this.options.preTurn?.(input).catch((error: unknown) => {
+      this.logger.warn(`[butler] ${input.conversationId} pre-turn handler failed`, error)
+      return null
+    })
+    if (pre) {
+      const reply = finalizeReply(pre.reply)
+      await this.safePersist(
+        session,
+        [userMessage, { role: "assistant", content: reply }],
+        now,
+        [...pre.traces],
+        input.dryRun === true,
+      )
+      return { ...pre, reply }
+    }
     const rule = matchButlerRule({
       content: input.content,
       ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
@@ -589,18 +610,25 @@ export class ButlerRuntime {
       return { reply: await this.diagnose(session, projectId) }
     }
 
+    const tasks = this.options.tasks
     if (rule.kind === "quality") {
-      const gate = this.options.qualityGate
-      if (!gate) return { reply: "当前没有接入质量门禁。" }
+      if (!tasks) return { reply: "任务层尚未接入，暂时无法运行质量门禁。" }
       if (!projectId) return { reply: "请先选择项目，再运行质量门禁。" }
-      const outcome = await gate({
+      const goal = `运行项目质量门禁${rule.nameFilter === undefined ? "" : `（${rule.nameFilter}）`}，汇总通过/失败项与关键日志。`
+      const task = await tasks.start({
         projectId,
-        ...(rule.nameFilter === undefined ? {} : { nameFilter: rule.nameFilter }),
+        goal,
+        conversationId: input.conversationId,
+        ...(this.turnIdempotencyKey(input) === undefined
+          ? {}
+          : { idempotencyKey: this.turnIdempotencyKey(input) }),
       })
-      return { reply: outcome.reply }
+      return {
+        reply: `已创建门禁任务 ${task.taskId}（${task.status}），完成后我会汇总结果。`,
+        taskId: task.taskId,
+      }
     }
 
-    const tasks = this.options.tasks
     if (rule.kind === "retry") {
       if (!tasks) return { reply: "任务层尚未接入，暂时无法重试。" }
       return this.retryTask(tasks, rule, input, projectId)
@@ -634,6 +662,9 @@ export class ButlerRuntime {
           projectId,
           goal: rule.goal,
           conversationId: input.conversationId,
+          ...(this.turnIdempotencyKey(input) === undefined
+            ? {}
+            : { idempotencyKey: this.turnIdempotencyKey(input) }),
         })
         const notice = buildApprovalNotice(task)
         const created = `已创建任务 ${task.taskId}（${task.status}），完成后我会汇总改动。`
@@ -662,10 +693,14 @@ export class ButlerRuntime {
           return { reply: `任务 ${rule.taskId} 不属于当前会话，无法操作。` }
         }
         if (current.status !== "paused") {
-          return { reply: `任务 ${rule.taskId} 当前不在等待审批（可能已处理）。` }
+          const duplicate = await tasks.approve(rule.taskId, rule.approved)
+          if (duplicate?.approvalOutcome === "duplicate") {
+            return { reply: "该审批已处理，未重复执行。", taskId: rule.taskId }
+          }
+          return { reply: `任务 ${rule.taskId} 当前不在等待审批。` }
         }
         const task = await tasks.approve(rule.taskId, rule.approved)
-        if (!task) return { reply: `任务 ${rule.taskId} 当前不在等待审批。` }
+        if (!task) return { reply: `没有找到任务 ${rule.taskId}。` }
         if (task.approvalOutcome === "expired") {
           return { reply: "审批已过期，本步未执行。", taskId: task.taskId }
         }
@@ -688,6 +723,14 @@ export class ButlerRuntime {
         }
       }
     }
+  }
+
+  /** One inbound message maps to at most one task. */
+  private turnIdempotencyKey(input: ButlerTurnInput): string | undefined {
+    return buildIdempotencyKey({
+      conversationId: input.conversationId,
+      ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    })
   }
 
   /**
@@ -823,6 +866,7 @@ export class ButlerRuntime {
     let executed = 0
     let reply = ""
     let taskId: string | undefined
+    let decision: ButlerDecision | undefined
 
     for (let iteration = 0; iteration < maxIterations; iteration += 1) {
       traces.push(`agent:iteration:${iteration + 1}`)
@@ -866,6 +910,7 @@ export class ButlerRuntime {
         const outcome = await this.executeTool(call, input, projectId)
         traces.push(`tool:${call.name}:${outcome.failed ? "error" : "ok"}`)
         if (outcome.taskId) taskId = outcome.taskId
+        if (outcome.decision) decision = outcome.decision
         messages.push({
           role: "tool",
           content: outcome.output,
@@ -891,6 +936,7 @@ export class ButlerRuntime {
       reply,
       route: "agent",
       ...(taskId === undefined ? {} : { taskId }),
+      ...(decision === undefined ? {} : { decision }),
       traces,
       usage,
     }
@@ -907,6 +953,11 @@ export class ButlerRuntime {
             type: "object",
             properties: {
               goal: { type: "string", description: "任务目标" },
+              constraints: {
+                type: "array",
+                items: { type: "string" },
+                description: "用户明确提出的约束，可选",
+              },
             },
             required: ["goal"],
           },
@@ -929,25 +980,6 @@ export class ButlerRuntime {
         },
       )
     }
-    if (this.options.tasks) {
-      specs.push({
-        name: "delegate_to_subagent",
-        description: "把一段独立工作交给任务层子任务执行，返回任务 ID 与状态。",
-        parameters: {
-          type: "object",
-          properties: {
-            task: { type: "string", description: "子代理任务，需自包含" },
-            role: { type: "string", description: "子代理角色" },
-            capabilities: {
-              type: "array",
-              items: { type: "string" },
-              description: "允许的能力白名单",
-            },
-          },
-          required: ["task"],
-        },
-      })
-    }
     for (const tool of this.options.extraTools?.(input) ?? []) {
       specs.push(tool.spec)
     }
@@ -958,7 +990,12 @@ export class ButlerRuntime {
     call: ButlerToolCall,
     input: ButlerTurnInput,
     sessionProjectId?: string,
-  ): Promise<{ output: string; taskId?: string; failed?: boolean }> {
+  ): Promise<{
+    output: string
+    taskId?: string
+    failed?: boolean
+    decision?: ButlerDecision
+  }> {
     const projectId = sessionProjectId ?? input.projectId
     try {
       const extra = this.options.extraTools?.(input).find((tool) => tool.spec.name === call.name)
@@ -966,46 +1003,54 @@ export class ButlerRuntime {
         const output = await extra.execute(call.args, input)
         return { output }
       }
-      if (call.name === "delegate_to_subagent") {
-        const task = asNonEmptyString(call.args["task"])
-        if (!task) return { output: "缺少子代理任务。", failed: true }
-        if (input.dryRun === true) {
-          return { output: `[dry-run] 将创建任务：${task}` }
-        }
-        // M3：语义改为「创建任务」；管家层不再直接拉起 child run。
-        const tasks = this.options.tasks
-        if (!tasks) return { output: "任务层尚未接入。", failed: true }
-        if (!projectId) {
-          return { output: "当前会话未绑定项目，无法创建任务。", failed: true }
-        }
-        const created = await tasks.start({
-          projectId,
-          goal: task,
-          conversationId: input.conversationId,
-        })
-        const output =
-          created.status === "failed"
-            ? `任务 ${created.taskId} 执行失败：${created.error ?? "未知原因"}`
-            : created.lastReply && created.status !== "running" && created.status !== "paused"
-              ? `任务 ${created.taskId}（${created.status}）：\n${created.lastReply}`
-              : `已创建任务 ${created.taskId}（${created.status}）。`
-        return { output, taskId: created.taskId }
+
+      const idempotencyKey = this.turnIdempotencyKey(input)
+      const decision = resolveButlerDecision(call, {
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        sourceRef: `conversation:${input.conversationId}`,
+      })
+      if (decision === null) {
+        return { output: `未知工具：${call.name}`, failed: true }
       }
 
-      const tasks = this.options.tasks
-      if (!tasks) return { output: "任务层尚未接入。", failed: true }
-      switch (call.name) {
-        case "start_task": {
-          const goal = asNonEmptyString(call.args["goal"])
-          if (!goal) return { output: "缺少任务目标。", failed: true }
-          if (input.dryRun === true) return { output: `[dry-run] 将创建任务：${goal}` }
-          if (!projectId) {
-            return { output: "当前会话未绑定项目，无法创建任务。", failed: true }
+      switch (decision.kind) {
+        case "reply":
+          return { output: decision.reply, decision }
+        case "clarify":
+          return { output: decision.question, decision }
+        case "stop_task":
+        case "approve":
+          return { output: "这个动作需要由主人直接确认，不能在模型循环里执行。", failed: true }
+        case "task_status": {
+          const tasks = this.options.tasks
+          if (!tasks) return { output: "任务层尚未接入。", failed: true }
+          if (decision.taskId === undefined) {
+            const items = await tasks.list(projectId)
+            return { output: formatTaskList(items), decision }
           }
+          const task = await tasks.status(decision.taskId)
+          if (!task || !taskVisibleToProject(task, projectId)) {
+            return { output: `没有找到任务 ${decision.taskId}。`, failed: true }
+          }
+          return { output: describeTask(task), decision }
+        }
+        case "start_task": {
+          if (input.dryRun === true) {
+            return { output: `[dry-run] 将创建任务：${decision.goal}`, decision }
+          }
+          const tasks = this.options.tasks
+          if (!tasks) return { output: "任务层尚未接入。", failed: true }
           const task = await tasks.start({
-            projectId,
-            goal,
+            projectId: decision.projectId,
+            goal: decision.goal,
             conversationId: input.conversationId,
+            ...(decision.idempotencyKey === undefined
+              ? {}
+              : { idempotencyKey: decision.idempotencyKey }),
+            ...(decision.constraints === undefined
+              ? {}
+              : { constraints: decision.constraints }),
           })
           const output =
             task.status === "failed"
@@ -1013,23 +1058,8 @@ export class ButlerRuntime {
               : task.lastReply && task.status !== "running" && task.status !== "paused"
                 ? `任务 ${task.taskId}（${task.status}）：\n${task.lastReply}`
                 : `已创建任务 ${task.taskId}（${task.status}）。`
-          return { output, taskId: task.taskId }
+          return { output, taskId: task.taskId, decision }
         }
-        case "list_tasks": {
-          const items = await tasks.list(projectId)
-          return { output: formatTaskList(items) }
-        }
-        case "task_status": {
-          const taskId = asNonEmptyString(call.args["taskId"]) ?? input.activeTaskId
-          if (!taskId) return { output: "缺少任务 ID。", failed: true }
-          const task = await tasks.status(taskId)
-          if (!task || !taskVisibleToProject(task, projectId)) {
-            return { output: `没有找到任务 ${taskId}。`, failed: true }
-          }
-          return { output: describeTask(task) }
-        }
-        default:
-          return { output: `未知工具：${call.name}`, failed: true }
       }
     } catch (error) {
       this.logger.warn(`[butler] tool ${call.name} failed`, error)

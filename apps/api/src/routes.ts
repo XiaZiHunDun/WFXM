@@ -25,6 +25,7 @@ import { registerWsSubscribeRoutes } from "./routes/ws-subscribe.js"
 import { registerHealthRoutes } from "./routes/health.js"
 import { registerButlerRoutes } from "./routes/butler.js"
 import { createButlerRuntimeProvider } from "./butler-runtime-provider.js"
+import type { ButlerRuntimeProvider } from "./butler-runtime-provider.js"
 import { registerTaskLayerPort } from "./task-layer.js"
 import { collectDiagnostics } from "./diagnostics.js"
 
@@ -51,6 +52,8 @@ export interface RoutesOptions {
     readonly butler?: ButlerMemoryPort
     readonly task?: TaskMemoryPort
   }
+  /** Test seam: inject a prebuilt provider instead of assembling one. */
+  readonly butler?: ButlerRuntimeProvider
 }
 
 export function createRoutes(app: Hono, wiring: Wiring, options: RoutesOptions = {}) {
@@ -94,9 +97,11 @@ export function createRoutes(app: Hono, wiring: Wiring, options: RoutesOptions =
 
   // One provider per process: the assembly is lazy and shared by every
   // channel entry point; per-channel cutover is decided at the route.
-  const butler = createButlerRuntimeProvider(wiring, {
-    ...(options.memory === undefined ? {} : { memory: options.memory }),
-  })
+  const butler =
+    options.butler ??
+    createButlerRuntimeProvider(wiring, {
+      ...(options.memory === undefined ? {} : { memory: options.memory }),
+    })
   // M2：legacy /任务 执行复用同一个任务层端口，不再自建 PiTaskRunner。
   registerTaskLayerPort(async () => (await butler.assembly()).tasks)
   registerInboundRoutes(
