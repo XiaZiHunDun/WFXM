@@ -11,10 +11,13 @@ import {
 import {
   bashNeedsApproval,
   createDefaultApprovalPolicy,
+  defaultCapabilitiesForDelegateRole,
   GlobalAgentLock,
   MemoryPiTaskSessionStore,
+  normalizeDelegateCapabilities,
   PiTaskBusyError,
   PiTaskRunner,
+  piToolNamesForCapabilities,
   type PiApprovalPolicy,
 } from "./pi-task-runner.js"
 
@@ -1111,5 +1114,63 @@ describe("PiTaskRunner", () => {
       expect(result.reply).toContain("完成")
       expect((await store.load("t1"))?.status).toBe("idle")
     })
+  })
+})
+
+describe("PiTaskRunner delegation contract", () => {
+  it("maps capabilities to the pi-native tool set", () => {
+    expect([...piToolNamesForCapabilities(["read_file"])].sort()).toEqual([
+      "find",
+      "grep",
+      "ls",
+      "read",
+    ])
+    expect([...piToolNamesForCapabilities(["write_file"])]).toEqual(["write"])
+    expect([...piToolNamesForCapabilities(["edit_file"])]).toEqual(["edit"])
+    expect([...piToolNamesForCapabilities(["run_command"])]).toEqual(["bash"])
+    expect([...piToolNamesForCapabilities(["general", "unknown"])].sort()).toEqual([
+      "find",
+      "grep",
+      "ls",
+      "read",
+    ])
+  })
+
+  it("falls back to role defaults and rejects unknown capabilities", () => {
+    expect(defaultCapabilitiesForDelegateRole("developer")).toEqual([
+      "read_file",
+      "edit_file",
+      "write_file",
+      "run_command",
+    ])
+    expect(defaultCapabilitiesForDelegateRole("researcher")).toEqual(["general"])
+    expect(normalizeDelegateCapabilities([], "exec")).toEqual({
+      ok: true,
+      capabilities: ["read_file", "edit_file", "write_file", "run_command"],
+    })
+    expect(normalizeDelegateCapabilities(["general"], "general")).toEqual({
+      ok: true,
+      capabilities: ["general"],
+    })
+    expect(normalizeDelegateCapabilities(["nope"], "general")).toEqual({
+      ok: false,
+      invalid: "nope",
+    })
+  })
+
+  it("persists the parent task and capabilities in the snapshot", async () => {
+    const run = runner(scriptedStream([{ text: "ok" }]))
+    await run.open({
+      taskId: "child",
+      projectId: "p1",
+      cwd: root,
+      parentTaskId: "parent",
+      capabilities: ["read_file"],
+      conversationId: "c1",
+    })
+    const record = await run.load("child")
+    expect(record?.snapshot.parentTaskId).toBe("parent")
+    expect(record?.snapshot.capabilities).toEqual(["read_file"])
+    expect(record?.snapshot.conversationId).toBe("c1")
   })
 })

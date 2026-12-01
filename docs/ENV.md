@@ -138,17 +138,13 @@
 | `BUTLER_V5_MCP_ALLOW_PRIVATE_HOSTS` | bool | `0` | MCP HTTP/SSE 是否允许内网 host | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_READONLY_AUTO_ALLOW` | bool | `0` | MCP readonly 工具自动允许 | [`apps/api/src/mcp-readonly-policy.ts`](../apps/api/src/mcp-readonly-policy.ts) | 🟡 |
 
-## §8 Subagent
+## §8 Task layer / Dev session
 
-> DESIGN §4.2 Child Run + delegate-runtime。
+> M5：子代理旧链（child run + outbox worker + loopback WS）已删除；任务执行统一走 `PiTaskRunner`。
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_SUBAGENT_ENABLED` | bool | `0` | `1` 启用 background subagent（loopback WS + outbox worker + `delegate_to_subagent` 工具） | [`apps/api/src/subagent-config.ts`](../apps/api/src/subagent-config.ts) | ✅ |
-| `BUTLER_V5_SUBAGENT_AUDIT_PATH` | path | `~/.config/audit/subagent.jsonl` | Subagent JSONL 审计 | `subagent-config.ts` | 🟡 |
-| `BUTLER_V5_SUBAGENT_WORKER_INTERVAL_MS` | int | — | subagent worker tick 间隔 | [`apps/api/src/subagent-worker.ts`](../apps/api/src/subagent-worker.ts) | 🟡 |
-| `BUTLER_V5_MAX_CHILD_ITERATIONS` | int | `30` | 子代理单次运行轮次上限（工具调用上限固定 40；低于 30 易把「多文件修改 + 门禁」任务误判为未完成） | [`apps/api/src/subagent-worker.ts`](../apps/api/src/subagent-worker.ts) | 🟡 |
-| `WS_PORT` | int | `3001` | subagent loopback WS port | `subagent-config.ts` | 🟡 |
+| `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task-run-background.ts`](../apps/api/src/task-run-background.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_GRANT_MINUTES` | int | — | dev session grant TTL | [`apps/api/src/dev-session-grant.ts`](../apps/api/src/dev-session-grant.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_MAX_USES` | int | — | dev session grant 最大使用次数 | `dev-session-grant.ts` | 🟡 |
 | `BUTLER_V5_DEV_DIRECT_EXEC` | bool | `0` | dev role 直接 exec（绕过 chain） | `dev-session-grant.ts` | 🟡 |
@@ -263,7 +259,8 @@
 | `BUTLER_V5_DEV_VERIFY_TIMEOUT_MS` | int | — | dev verify 单步超时 | `dev-verify.ts` | 🟡 |
 | `BUTLER_V5_TEST_DATABASE_URL` | string | — | 测试专用 DB | `vitest.config.ts` | 🟡 |
 | `BUTLER_V5_TEST_FULL_SANDBOX` | bool | `0` | 测试用 full sandbox（bwrap） | `vitest.config.ts` | 🟡 |
-| `BUTLER_V5_INTAKE_ENABLED` | bool | `0` | intake path 启用 | [`apps/api/src/wechat-intake-llm.ts`](../apps/api/src/wechat-intake-llm.ts) | 🟡 |
+| `BUTLER_V5_INTAKE_ENABLED` | bool | `1` | legacy A intake 短路（仅 `/v1/wechat/legacy/inbound` 测试夹具使用） | [`apps/api/src/wechat-intake.ts`](../apps/api/src/wechat-intake.ts) | 🧪 |
+| `BUTLER_V5_LEGACY_INBOUND` | bool | `0` | `1` 时注册 `/v1/wechat/legacy/inbound`（acceptance 回归用的 A 管道；生产不要开） | [`apps/api/src/routes/inbound.ts`](../apps/api/src/routes/inbound.ts) | 🧪 |
 | `BUTLER_V5_INTAKE_LLM` | bool | `0` | intake 用 LLM | `wechat-intake-llm.ts` | 🟡 |
 | `BUTLER_V5_DEMO_PORT` | int | `4520` | 本地 demo 控制台监听端口（仅 `127.0.0.1`） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |
 | `BUTLER_V5_DEMO_REAL_LLM` | bool | `0` | `1` 时 demo 控制台使用真实 LLM（不加载 fixture） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |

@@ -48,6 +48,10 @@ export interface PiTaskOpenInput {
   readonly systemPrompt?: string
   /** Conversation that owns the task; persisted for approval scoping. */
   readonly conversationId?: string
+  /** Marks this task as a task-layer subagent of `parentTaskId`. */
+  readonly parentTaskId?: string
+  /** Capabilities granted to a subagent; filters the tool set on every turn. */
+  readonly capabilities?: readonly string[]
 }
 
 export type PiApprovalCheck =
@@ -83,6 +87,147 @@ export interface PiTaskTurnResult {
     readonly inputTokens: number
     readonly outputTokens: number
     readonly totalTokens: number
+  }
+}
+
+/** Task-layer subagent dispatch; the adapter owns child session lifecycle. */
+export interface PiTaskDelegationInput {
+  readonly parent: PiTaskSessionRecord
+  readonly task: string
+  readonly role?: string
+  readonly capabilities?: readonly string[]
+}
+
+export interface PiTaskDelegationOutcome {
+  readonly taskId: string
+  readonly output: string
+}
+
+export type PiTaskDelegationHandler = (
+  input: PiTaskDelegationInput,
+) => Promise<PiTaskDelegationOutcome>
+
+/** Capability tool names a task-layer subagent may be granted. */
+export const ALLOWED_CAPABILITIES = [
+  "general",
+  "get_current_time",
+  "summarize_today",
+  "recall_history",
+  "read_file",
+  "edit_file",
+  "write_file",
+  "run_command",
+] as const
+
+/** Role -> default capabilities, aligned with the legacy delegate contract. */
+const DELEGATE_EXEC_ROLES: ReadonlySet<string> = new Set([
+  "developer",
+  "dev",
+  "exec",
+  "executor",
+  "engineer",
+  "coder",
+])
+
+/** Capability -> pi-native tool names. Unknown capabilities grant nothing. */
+const CAPABILITY_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  read_file: ["read", "grep", "find", "ls"],
+  write_file: ["write"],
+  edit_file: ["edit"],
+  run_command: ["bash"],
+  general: ["read", "grep", "find", "ls"],
+}
+
+export function defaultCapabilitiesForDelegateRole(role: string): readonly string[] {
+  return DELEGATE_EXEC_ROLES.has(role.trim().toLowerCase())
+    ? ["read_file", "edit_file", "write_file", "run_command"]
+    : ["general"]
+}
+
+/** Validate requested capabilities and fall back to the role defaults. */
+export function normalizeDelegateCapabilities(
+  requested: readonly string[],
+  role: string,
+): { readonly ok: true; readonly capabilities: readonly string[] } | {
+  readonly ok: false
+  readonly invalid: string
+} {
+  const effective = requested.length > 0 ? requested : defaultCapabilitiesForDelegateRole(role)
+  const allowed = new Set<string>(ALLOWED_CAPABILITIES)
+  const invalid = effective.find((capability) => !allowed.has(capability))
+  return invalid === undefined ? { ok: true, capabilities: effective } : { ok: false, invalid }
+}
+
+export function piToolNamesForCapabilities(
+  capabilities: readonly string[],
+): ReadonlySet<string> {
+  const names = new Set<string>()
+  for (const capability of capabilities) {
+    for (const name of CAPABILITY_TOOLS[capability] ?? []) names.add(name)
+  }
+  return names
+}
+
+function toolResult(
+  text: string,
+  details: Record<string, unknown>,
+  isError = false,
+): AgentToolResult<Record<string, unknown>> {
+  return { content: [{ type: "text", text }], details, isError }
+}
+
+function makeDelegateTool(
+  session: PiTaskSessionRecord,
+  handler: PiTaskDelegationHandler,
+): AgentTool {
+  return {
+    name: "delegate_to_subagent",
+    label: "委派子任务",
+    description:
+      "把一个可独立完成的子任务交给任务层子代理，异步执行；完成后会通过通知告诉你结果。",
+    parameters: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: "子任务目标，需自包含" },
+        role: { type: "string", description: "可选角色，如 general/developer/researcher" },
+        capabilities: {
+          type: "array",
+          items: { type: "string" },
+          description: "允许的能力白名单，默认按 role 推断",
+        },
+      },
+      required: ["task"],
+    },
+    execute: async (_id, raw) => {
+      const params = raw as { task?: unknown; role?: unknown; capabilities?: unknown }
+      const task = typeof params.task === "string" ? params.task.trim() : ""
+      if (!task) return toolResult("[error] task is required", { tool: "delegate" }, true)
+      const role =
+        typeof params.role === "string" && params.role.trim() ? params.role.trim() : "general"
+      const requested = Array.isArray(params.capabilities)
+        ? params.capabilities.filter((value): value is string => typeof value === "string")
+        : []
+      const normalized = normalizeDelegateCapabilities(requested, role)
+      if (!normalized.ok) {
+        return toolResult(
+          `[error] invalid capability: ${normalized.invalid} (allowed: ${ALLOWED_CAPABILITIES.join(", ")})`,
+          { tool: "delegate" },
+          true,
+        )
+      }
+      try {
+        const outcome = await handler({
+          parent: session,
+          task,
+          role,
+          capabilities: normalized.capabilities,
+        })
+        return toolResult(outcome.output, { tool: "delegate", taskId: outcome.taskId })
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        return toolResult(`[error] ${reason}`, { tool: "delegate" }, true)
+      }
+    },
   }
 }
 
@@ -464,6 +609,7 @@ export class PiTaskRunner {
   private readonly maxToolCalls: number
   private readonly approvalTtlMs: number
   private readonly logger: { warn(message: string, extra?: unknown): void }
+  private delegationHandler: PiTaskDelegationHandler | null = null
 
   constructor(private readonly options: PiTaskRunnerOptions) {
     this.store = options.store ?? new MemoryPiTaskSessionStore()
@@ -486,6 +632,14 @@ export class PiTaskRunner {
         console.warn(message, extra ?? "")
       },
     }
+  }
+
+  /**
+   * Enables the `delegate_to_subagent` tool for root tasks. Subagent sessions
+   * never expose it, so delegation cannot recurse.
+   */
+  setDelegationHandler(handler: PiTaskDelegationHandler | null): void {
+    this.delegationHandler = handler
   }
 
   async open(input: PiTaskOpenInput): Promise<PiTaskSessionRecord> {
@@ -514,6 +668,8 @@ export class PiTaskRunner {
           input.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_PI_TASK_SYSTEM_PROMPT,
         ...(input.summary === undefined ? {} : { summary: input.summary }),
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+        ...(input.parentTaskId === undefined ? {} : { parentTaskId: input.parentTaskId }),
+        ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
         messages: [],
       },
       pendingStep: null,
@@ -778,13 +934,22 @@ export class PiTaskRunner {
     }
   }
 
-  private toolsFor(cwd: string): readonly AgentTool[] {
-    return this.options.tools ?? createPiNativeTools({ cwd })
+  private toolsFor(cwd: string, record: PiTaskSessionRecord): readonly AgentTool[] {
+    const base = this.options.tools ?? createPiNativeTools({ cwd })
+    const capabilities = record.snapshot.capabilities
+    const filtered =
+      capabilities === undefined
+        ? base
+        : base.filter((tool) => piToolNamesForCapabilities(capabilities).has(tool.name))
+    if (this.delegationHandler === null || record.snapshot.parentTaskId !== undefined) {
+      return filtered
+    }
+    return [...filtered, makeDelegateTool(record, this.delegationHandler)]
   }
 
   private buildAgent(session: SessionState, messages: AgentMessage[]): Agent {
     const record = session.record
-    const tools = [...this.toolsFor(record.cwd)]
+    const tools = [...this.toolsFor(record.cwd, record)]
     return new Agent({
       initialState: {
         model: this.options.model,
@@ -866,7 +1031,7 @@ export class PiTaskRunner {
     // Resume: execute/deny the blocked step before rebuilding the Agent so the
     // transcript contains the real tool result exactly once.
     if (pending && opts.approved !== undefined) {
-      const tool = this.toolsFor(session.record.cwd).find(
+      const tool = this.toolsFor(session.record.cwd, session.record).find(
         (entry) => entry.name === pending?.toolName,
       )
       const started = Date.now()

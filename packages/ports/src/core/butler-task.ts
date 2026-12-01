@@ -42,6 +42,15 @@ export interface ButlerTaskPort {
     readonly projectId: string
     readonly goal: string
     readonly conversationId?: string
+    /**
+     * M2：用宿主侧的稳定 id（如 TaskRecord.id）对齐任务层会话，
+     * 让审批/重试可以按同一个 id 找回 pi 任务。
+     */
+    readonly taskId?: string
+    /** 单次覆盖 adapter 的 detached 默认值。 */
+    readonly detached?: boolean
+    /** detached 时是否触发 onSettled 通知；默认 true。 */
+    readonly notify?: boolean
   }): Promise<ButlerTaskRef>
   status(taskId: string): Promise<ButlerTaskRef | null>
   list(projectId?: string): Promise<readonly ButlerTaskRef[]>

@@ -12,15 +12,7 @@ import {
   dashScopeEmbeddingFromEnv,
   type EmbeddingProvider,
 } from "@butler/adapters/embeddings/dashscope.js"
-import {
-  ALLOWED_CAPABILITIES,
-  delegate,
-  type Capability,
-  makeCapability,
-} from "@butler/runtime/delegate-runtime.js"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
-import { writeSubagentAudit } from "./audit-service.js"
-import { recordChildRunDelegated } from "./project-state.js"
 import { safeOwnerErrorString } from "./owner-jargon.js"
 import { makeSendWechatFileTool } from "./send-wechat-file.js"
 import {
@@ -33,13 +25,6 @@ import {
 } from "./workspace-tools.js"
 import { loadMcpToolDefinitions, loadMcpLlmTools, type McpToolsOptions } from "./mcp-tools.js"
 import type { McpToolBundle } from "./mcp-bootstrap.js"
-import { isSubagentEnabled } from "./subagent-config.js"
-import { defaultCapabilitiesForRole } from "./delegate-capabilities.js"
-import {
-  findRecentDuplicate,
-  formatDuplicateRejection,
-  formatInFlightRejection,
-} from "./delegation-dedupe.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
 
@@ -327,143 +312,6 @@ export function makeSummarizeTodayTool(ctx: ButlerToolContext): ToolDefinition {
 }
 
 /**
- * `delegate_to_subagent` — R8.x.6: hand off a task to a child agent via
- * the v5 delegate-runtime. The child runs asynchronously (outbox +
- * worker) and reports back through its own conversation stream; this
- * tool returns immediately with the new childConversationId so the
- * parent butler loop can keep iterating or finish. Marked medium-risk:
- * it spawns a child run (writes ChildRunCreated + outbox message).
- *
- * R8.x.9: capabilities arg (optional) must come from
- * `ALLOWED_CAPABILITIES`. Defaults to `["general"]` if unspecified.
- */
-export function makeDelegateToSubagentTool(ctx: ButlerToolContext): ToolDefinition {
-  const defaultActor: { readonly kind: "agent" | "system" | "owner"; readonly id: string } = {
-    kind: "agent",
-    id: "wechat-butler-v5",
-  }
-  return makeTool("delegate_to_subagent", "medium", async (args) => {
-    const taskRaw = args["task"]
-    const roleRaw = args["role"]
-    const capsRaw = args["capabilities"]
-    const task = typeof taskRaw === "string" ? taskRaw.trim() : ""
-    if (!task) return { ok: false, reason: "task is required" }
-    const role = typeof roleRaw === "string" && roleRaw.trim() ? roleRaw.trim() : "general"
-    const requestedCaps: readonly string[] = Array.isArray(capsRaw)
-      ? capsRaw.filter((c): c is string => typeof c === "string")
-      : []
-    const effectiveCaps =
-      requestedCaps.length > 0 ? requestedCaps : defaultCapabilitiesForRole(role)
-    const allowedSet = new Set<string>(ALLOWED_CAPABILITIES)
-    const invalid = effectiveCaps.find((c) => !allowedSet.has(c))
-    if (invalid !== undefined) {
-      writeSubagentAudit(ctx.runtimeStore, {
-        ts: new Date().toISOString(),
-        kind: "rejection",
-        parentConversationId: ctx.conversationId,
-        childConversationId: "",
-        role,
-        task,
-        capabilities: effectiveCaps,
-        reason: `invalid capability: ${invalid} (allowed: ${ALLOWED_CAPABILITIES.join(", ")})`,
-        // D58 T1: thread owner subject if available for audit_events.subject.
-        ownerSubject: ctx.wechatUserId,
-      })
-      return {
-        ok: false,
-        reason: `invalid capability: ${invalid} (allowed: ${ALLOWED_CAPABILITIES.join(", ")})`,
-      }
-    }
-    // Branding via ToolDefinition["name"] keeps us type-compatible
-    // with Capability["tool"] without re-deriving the branded
-    // string elsewhere.
-    const capabilities: Capability[] = effectiveCaps.map((c) => makeCapability(c))
-    // F31/F35: refuse a near-identical re-delegation of a task that already
-    // completed (F31) or is still running (F35) in this same conversation.
-    // Compaction can drop the "done" reply while keeping the old spec, which
-    // made the model replay finished work; one turn can also dispatch the same
-    // task twice concurrently (batch W). Explicit rework wording bypasses this.
-    const duplicate = findRecentDuplicate({
-      task,
-      parentConversationId: ctx.conversationId,
-      ...(ctx.env === undefined ? {} : { env: ctx.env }),
-    })
-    if (duplicate !== undefined) {
-      const reason =
-        duplicate.kind === "in-flight"
-          ? formatInFlightRejection(duplicate.duplicate)
-          : formatDuplicateRejection(duplicate.duplicate)
-      writeSubagentAudit(ctx.runtimeStore, {
-        ts: new Date().toISOString(),
-        kind: "rejection",
-        parentConversationId: ctx.conversationId,
-        childConversationId: duplicate.duplicate.childConversationId,
-        role,
-        task,
-        capabilities: effectiveCaps,
-        reason:
-          duplicate.kind === "in-flight"
-            ? `duplicate-in-flight:${Math.round(duplicate.duplicate.similarity * 100)}%`
-            : `duplicate-of-completed:${Math.round(duplicate.duplicate.similarity * 100)}%`,
-        ...(ctx.wechatUserId === undefined ? {} : { ownerSubject: ctx.wechatUserId }),
-      })
-      return { ok: false, reason }
-    }
-    const outcome = await delegate({
-      role,
-      task,
-      capabilities,
-      parentConversationId: ctx.conversationId,
-      actor: ctx.actor ?? defaultActor,
-      bridge: ctx.bridge,
-      ...(ctx.runtimeStore ? { runtimeStore: ctx.runtimeStore } : {}),
-      ...(ctx.runId ? { parentRunId: ctx.runId } : {}),
-      ...(ctx.turnId ? { turnId: ctx.turnId } : {}),
-      // D5-arch-align §20 #5 (opt-in): thread parent tool allowlist into
-      // delegate. Map string-tool-name to Capability brand so type contract
-      // holds. When parentAllowedToolNames is undefined, no subset check
-      // (legacy / CLI / service-to-service paths).
-      ...(ctx.parentAllowedToolNames
-        ? {
-            parentAllowlist: ctx.parentAllowedToolNames.map((n) => makeCapability(n)),
-          }
-        : {}),
-      ...(ctx.wechatUserId ? { subject: ctx.wechatUserId } : {}),
-      ...(ctx.wechatUserId ? { notifySubject: ctx.wechatUserId } : {}),
-    })
-    writeSubagentAudit(ctx.runtimeStore, {
-      ts: new Date().toISOString(),
-      kind: "delegation",
-      parentConversationId: ctx.conversationId,
-      childConversationId: outcome.childConversationId,
-      role,
-      task,
-      capabilities: effectiveCaps,
-      // D58 T1: thread owner subject if available for audit_events.subject.
-      ownerSubject: ctx.wechatUserId,
-    })
-    if (ctx.wechatUserId) {
-      recordChildRunDelegated({
-        userId: ctx.wechatUserId,
-        projectId: (ctx.projectId ?? "wechat").trim() || "wechat",
-        childRunId: outcome.childRunId,
-        role,
-        task,
-        ...(ctx.env === undefined ? {} : { env: ctx.env }),
-      })
-    }
-    return {
-      ok: true,
-      // D60 T2.5 (audit #3 F-09): drop raw childRunId + childConversationId
-      // from the tool's owner-facing output (passed up to the LLM).
-      // Both IDs remain in the wechat-subagent-commands reply trace
-      // (wechat-subagent: delegated ...) for §14 observability.
-      output: `任务已委派给 ${outcome.role} 子代理。子代理运行后会自动回复。`,
-    }
-  })
-}
-
-/**
  * Provider-agnostic tool descriptors (LLMTool shape) for the wechat
  * butler. The R8.x.3.3 loop passes these to the LLM adapter via the
  * `tools` option so the model can decide whether to call a tool.
@@ -656,33 +504,6 @@ export const WEIBUTLER_LLM_TOOLS: readonly LLMTool[] = [
         },
       },
       required: ["path"],
-    },
-  },
-  {
-    name: "delegate_to_subagent",
-    description:
-      "Delegate a task to a subagent. The subagent runs in the background and returns the result later via its own child conversation stream. Use this when the user's request requires capabilities you don't have directly (e.g., code execution, file operations, web search) or when you want a long-running task to happen asynchronously while you keep replying to the user.",
-    parameters: {
-      type: "object",
-      properties: {
-        task: {
-          type: "string",
-          description:
-            "Description of the task to delegate. Be specific about what the subagent should do.",
-        },
-        role: {
-          type: "string",
-          description:
-            "Optional role hint for the subagent (e.g. 'developer', 'researcher', 'reviewer'). Defaults to 'general'.",
-        },
-        capabilities: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Optional list of capability tool names the subagent may use. Must come from the allowlist (general, get_current_time, summarize_today, recall_history, read_file, edit_file, write_file, run_command). Defaults to ['general'] when unspecified.",
-        },
-      },
-      required: ["task"],
     },
   },
 ]
@@ -1042,9 +863,6 @@ export function makeWeibutlerTools(ctx: ButlerToolContext): readonly ToolDefinit
     makeRunCommandTool(workspaceToolCtx(ctx)),
     makeSendWechatFileTool(ctx),
   ]
-  if (isSubagentEnabled(env)) {
-    core.push(makeDelegateToSubagentTool(ctx))
-  }
   if (isRemindersEnabled(env)) {
     core.push(...makeReminderTools(ctx))
   }
@@ -1077,9 +895,7 @@ export function llmToolsForButler(
     ctx.mcpBundle && ctx.mcpBundle.llmTools.length > 0
       ? ctx.mcpBundle.llmTools
       : loadMcpLlmTools(env, ctx.mcp ?? {})
-  const core = isSubagentEnabled(env)
-    ? WEIBUTLER_LLM_TOOLS
-    : WEIBUTLER_LLM_TOOLS.filter((t) => t.name !== "delegate_to_subagent")
+  const core = WEIBUTLER_LLM_TOOLS
   const reminders = isRemindersEnabled(env) ? REMINDER_LLM_TOOLS : []
   return [...core, ...reminders, ...mcp]
 }

@@ -3,9 +3,6 @@ import { createRoutes } from "./routes.js"
 import { createOwnerRoutes } from "./owner-routes.js"
 import { createProductionWiring } from "./bootstrap-wiring.js"
 import { createButlerMemoryFromEnv } from "./butler-memory-bootstrap.js"
-import { pickLLMForRole } from "@butler/adapters"
-import { runSubagentWorker } from "./subagent-worker.js"
-import { startWsServer, type WsServerHandle } from "./ws-routes.js"
 import { startScheduleWorkerIfEnabled } from "./schedule-worker.js"
 import { startReminderWorkerIfEnabled } from "./reminder-worker.js"
 import { startWeeklyDigestWorkerIfEnabled } from "./weekly-digest-worker.js"
@@ -14,7 +11,6 @@ import { startObservabilityHeartbeatIfEnabled } from "./observability-heartbeat.
 import { startCandidateExpiresSweeperIfEnabled } from "./candidate-expires-sweeper.js"
 import { startAutoPromoteSweeperIfEnabled } from "./auto-promote-sweeper.js"
 import { parseAutoPromoteConfig } from "./auto-promote-config.js"
-import { isSubagentEnabled } from "./subagent-config.js"
 import { parseTraceRetention } from "@butler/domain/observability/local-trace.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import {
@@ -117,34 +113,6 @@ createRoutes(
     : { memory: { butler: butlerMemory.ports.butler, task: butlerMemory.ports.task } },
 )
 createOwnerRoutes(app, wiring)
-
-const vitest = (process.env["VITEST"] ?? "").trim() !== ""
-const subagentEnabled = isSubagentEnabled(process.env)
-let wsHandle: WsServerHandle | undefined
-let stopSubagent: (() => void) | undefined
-
-if (subagentEnabled) {
-  const wsPort = Number(process.env["WS_PORT"] ?? (vitest ? 0 : 3001))
-  const wsHost = process.env["WS_HOST"] ?? "127.0.0.1"
-  wsHandle = await startWsServer({ port: wsPort, host: wsHost })
-  stopSubagent = runSubagentWorker(
-    wiring.eventBridge,
-    (env) => pickLLMForRole(env, "exec"),
-    process.env,
-    {
-      runtimeStore: wiring.runtimeStore,
-    },
-  ).stop
-  if (!vitest) {
-    // eslint-disable-next-line no-console -- operator log when no logger injected
-    console.error("[butler-v5] subagent worker + WS enabled")
-  }
-} else if (!vitest) {
-  // eslint-disable-next-line no-console -- operator log when no logger injected
-  console.error(
-    "[butler-v5] subagent disabled (set BUTLER_V5_SUBAGENT_ENABLED=1 for delegate + WS push)",
-  )
-}
 
 const scheduleHandle = startScheduleWorkerIfEnabled({ wiring, env: process.env })
 if (scheduleHandle) {
@@ -256,8 +224,6 @@ const shutdown = (): void => {
   observabilityHeartbeatHandle?.stop()
   candidateExpiresHandle?.stop()
   autoPromoteHandle?.stop()
-  stopSubagent?.()
-  void wsHandle?.close()
   // Phase 5 P0: flush the trace write queue before closing the DB.
   void (async () => {
     await getSharedLocalTracer().close()

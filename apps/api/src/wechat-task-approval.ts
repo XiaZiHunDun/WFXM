@@ -1,0 +1,101 @@
+/**
+ * M2 — 把微信「确认/拒绝」路由到任务层（PiTaskRunner）。
+ *
+ * legacy 任务的审批原本写在 runtimeStore 的 waiting step 里；切到 pi 后
+ * `pendingStep` 只存在于任务层会话。这里按 conversationId + projectId="task"
+ * 找回唯一的暂停任务，转发 approve/deny，并校验任务归属。
+ */
+import type { ButlerLoopResult } from "./wechat-inbound-butler.js"
+import { resolveTaskLayerPort } from "./task-layer.js"
+import type { Wiring } from "./wiring.js"
+import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
+
+function reply(text: string, trace: string): ButlerLoopResult {
+  return {
+    reply: text,
+    iterations: 0,
+    toolCalls: 0,
+    finalDecision: "Respond",
+    traces: [trace],
+  }
+}
+
+export async function tryPiTaskApproval(args: {
+  readonly wiring: Wiring
+  readonly conversationId: string
+  readonly fromUserId: string
+  readonly intent: InlineApprovalIntent
+}): Promise<ButlerLoopResult | null> {
+  if (args.wiring.taskStore === null || args.wiring.taskStore === undefined) return null
+  let port: Awaited<ReturnType<typeof resolveTaskLayerPort>>
+  try {
+    port = await resolveTaskLayerPort()
+  } catch {
+    // 任务层尚未就绪时交回 legacy 审批，不能阻断「确认」。
+    return null
+  }
+  if (port === null || port.approve === undefined) return null
+
+  let refs: Awaited<ReturnType<typeof port.list>>
+  try {
+    refs = await port.list("task")
+  } catch {
+    return null
+  }
+  const paused = refs.filter(
+    (ref) => ref.status === "paused" && ref.conversationId === args.conversationId,
+  )
+  if (paused.length === 0) return null
+  if (paused.length > 1) {
+    return reply(
+      "当前对话有多个待确认的任务。请回复 /任务 查看，或先处理其中一个。",
+      "pi-approval: ambiguous paused tasks",
+    )
+  }
+  const ref = paused[0]
+  if (ref === undefined) return null
+
+  const task = await args.wiring.taskStore.get(ref.taskId)
+  if (!task || task.subject !== args.fromUserId) return null
+
+  const approved = args.intent === "approve"
+  let result: Awaited<ReturnType<typeof port.approve>>
+  try {
+    result = await port.approve(ref.taskId, approved)
+  } catch {
+    return reply("任务执行失败，请稍后重试。", `pi-approval: approve threw ${ref.taskId}`)
+  }
+  if (result === null) {
+    return reply("任务状态已变化，请回复 /任务 查看。", "pi-approval: approve returned null")
+  }
+
+  const outcome = result.approvalOutcome
+  if (outcome === "expired") {
+    return reply("审批已过期，本步未执行。", `pi-approval: expired ${ref.taskId}`)
+  }
+  if (outcome === "duplicate") {
+    return reply("该操作已处理，无需重复审批。", `pi-approval: duplicate ${ref.taskId}`)
+  }
+  if (!approved) {
+    return reply("已拒绝，任务已停止。", `pi-approval: denied ${ref.taskId}`)
+  }
+  if (result.status === "closed") {
+    return reply(
+      result.lastReply ?? "已确认，任务执行完成。",
+      `pi-approval: approved ${ref.taskId} closed`,
+    )
+  }
+  if (result.status === "paused") {
+    return reply(
+      `已确认，任务还需要下一步确认：${result.pending?.reason ?? "继续执行需要审批"}。`,
+      `pi-approval: approved ${ref.taskId} paused`,
+    )
+  }
+  if (result.status === "failed") {
+    return reply(
+      result.error ?? "已确认，但任务执行失败，请稍后重试。",
+      `pi-approval: approved ${ref.taskId} failed`,
+    )
+  }
+  return reply("已确认，任务已继续执行。", `pi-approval: approved ${ref.taskId}`)
+}

@@ -8,7 +8,7 @@
  */
 import type { ButlerRuntime, ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
-import type { PresentedMessage } from "@butler/runtime/butler/presentation-pipeline.js"
+import type { PresentedMessage, ChannelProfile } from "@butler/runtime/butler/presentation-pipeline.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import { presentOutbound } from "./presentation-outbound.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
@@ -113,9 +113,13 @@ export async function handleButlerInbound(args: {
   readonly input: ButlerInboundInput
   /** P4/M1：用于呈现 audit；缺省时只写 stderr 指标。 */
   readonly runtimeStore?: RuntimeStore | null
+  /** 渠道呈现 profile（A 入口的 `x-presentation-profile`）。 */
+  readonly profile?: ChannelProfile
+  /** 呈现前装饰回复（如 session-open digest），可追加 traces。 */
+  readonly transform?: (result: ButlerTurnResult) => ButlerTurnResult
 }): Promise<ButlerInboundResult> {
   const { butler, channel, recipient, input } = args
-  const result = input.approvalPayload
+  const raw = input.approvalPayload
     ? await resolveApproval(butler, input)
     : await butler.handle({
         conversationId: input.conversationId,
@@ -124,6 +128,7 @@ export async function handleButlerInbound(args: {
         content: input.content,
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
       })
+  const result = args.transform === undefined ? raw : args.transform(raw)
 
   const delivery = await deliver(
     channel,
@@ -131,6 +136,7 @@ export async function handleButlerInbound(args: {
     result.reply,
     input.conversationId,
     args.runtimeStore ?? null,
+    args.profile,
   )
   // Project memory on a cadence; a slow or failing summary never blocks the reply.
   void butler.summarizeIfDue(input.conversationId).catch(() => undefined)
@@ -167,11 +173,13 @@ async function deliver(
   content: string,
   correlationId: string,
   runtimeStore: RuntimeStore | null,
+  profile?: ChannelProfile,
 ): Promise<ButlerSendResult> {
   const presentation = presentOutbound({
     raw: { kind: "chat", body: content, correlationId },
     conversationId: correlationId,
     store: runtimeStore,
+    ...(profile === undefined ? {} : { profile }),
   })
   const { parts } = presentation.message
   try {

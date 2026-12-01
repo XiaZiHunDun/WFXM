@@ -151,6 +151,10 @@ export async function makeAcceptanceApp(opts?: {
   // "u-owner"；不钉住会让测试用户被当成非 owner，连 `rg` 都触发审批。
   const prevOwnerEnv = process.env["BUTLER_OWNER_WECHAT_ID"]
   process.env["BUTLER_OWNER_WECHAT_ID"] = "u-owner"
+  // M5: legacy path-A pipeline is a test-only route. Register it and point
+  // acceptance traffic at `/v1/wechat/legacy/inbound`; production uses C.
+  const prevLegacyEnv = process.env["BUTLER_V5_LEGACY_INBOUND"]
+  process.env["BUTLER_V5_LEGACY_INBOUND"] = "1"
   // 路由以 process.env 判 isWechatIntakeEnabled（默认 1 → routeWechatIntake）。
   // 默认关闭，走 runButlerLoop 真实回退路径（含完整微信工具集 + 审批链路）；
   // 传 intake: true 时才走真实分类/委派路径。
@@ -170,6 +174,13 @@ export async function makeAcceptanceApp(opts?: {
   // matching x-inbound-secret header in sendWechatMessage() below.
   process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = "test-inbound-secret-9c2f"
   process.env["BUTLER_V5_CHANNEL_INBOUND_SECRET"] = "test-channel-secret-7a8b"
+  // M5: the C entry assembles the pi task layer, which validates provider env
+  // even for turns answered by rules. Seed placeholders when the caller has
+  // no real provider configured; fixture/rule turns never dial out.
+  const prevMinimaxBase = process.env["MINIMAX_BASE_URL"]
+  const prevMinimaxKey = process.env["MINIMAX_API_KEY"]
+  process.env["MINIMAX_BASE_URL"] ??= "http://127.0.0.1:9"
+  process.env["MINIMAX_API_KEY"] ??= "test-minimax-key"
 
   const env: NodeJS.ProcessEnv = {
     BUTLER_V5_DB: "pglite",
@@ -181,6 +192,7 @@ export async function makeAcceptanceApp(opts?: {
     // HTTP 路由默认走 runButlerLoop 回退路径（含完整微信工具集 write_file +
     // 审批链路）；intake: true 时改走 wechat-intake 分类/委派路径。
     BUTLER_V5_INTAKE_ENABLED: intakeEnabled ? "1" : "0",
+    BUTLER_V5_LEGACY_INBOUND: "1",
     BUTLER_V5_WECHAT_SESSION_STATE: sessionStatePath,
     ...(opts?.overrides ?? {}),
     ...(opts?.pgliteDataDir ? { BUTLER_V5_PGLITE_DATA_DIR: opts.pgliteDataDir } : {}),
@@ -279,6 +291,11 @@ export async function makeAcceptanceApp(opts?: {
     } else {
       process.env["BUTLER_V5_INTAKE_ENABLED"] = prevIntakeEnv
     }
+    if (prevLegacyEnv === undefined) {
+      delete process.env["BUTLER_V5_LEGACY_INBOUND"]
+    } else {
+      process.env["BUTLER_V5_LEGACY_INBOUND"] = prevLegacyEnv
+    }
     if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true })
     rmSync(workspaceRoot, { recursive: true, force: true })
     // 还原 caller 可能预设的 BUTLER_V5_WECHAT_SESSION_STATE；本 app 的 tmpdir
@@ -293,6 +310,16 @@ export async function makeAcceptanceApp(opts?: {
     // test files don't see them leaking between runs.
     delete process.env["BUTLER_V5_INBOUND_SHARED_SECRET"]
     delete process.env["BUTLER_V5_CHANNEL_INBOUND_SECRET"]
+    if (prevMinimaxBase === undefined) {
+      delete process.env["MINIMAX_BASE_URL"]
+    } else {
+      process.env["MINIMAX_BASE_URL"] = prevMinimaxBase
+    }
+    if (prevMinimaxKey === undefined) {
+      delete process.env["MINIMAX_API_KEY"]
+    } else {
+      process.env["MINIMAX_API_KEY"] = prevMinimaxKey
+    }
   }
 
   return { request, fetch, wiring, db, workspaceRoot, fixtureDir, setFixtures, close }
@@ -300,7 +327,11 @@ export async function makeAcceptanceApp(opts?: {
 
 let msgSeq = 0
 
-/** POST /v1/wechat/inbound，返回状态 + 解析后的字段（含非 2xx 原文）。 */
+/**
+ * POST the legacy path-A fixture route, returning status + parsed fields.
+ * M5: acceptance suites still assert A semantics; production traffic now
+ * goes to `/v1/wechat/inbound` (C) — see `sendWechatMessageC`.
+ */
 export async function sendWechatMessage(
   app: AcceptanceApp,
   msg: {
@@ -315,7 +346,7 @@ export async function sendWechatMessage(
   },
 ): Promise<InboundResult> {
   msgSeq += 1
-  const res = await app.request("/v1/wechat/inbound", {
+  const res = await app.request("/v1/wechat/legacy/inbound", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -335,6 +366,57 @@ export async function sendWechatMessage(
       messageId: msg.messageId ?? `m-${Date.now()}-${msgSeq}`,
       ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
       ...(msg.budget ? { budget: msg.budget } : {}),
+      projectId: "wechat",
+    }),
+  })
+  const text = await res.text()
+  let parsed:
+    | {
+        conversationId?: string
+        meta?: { finalDecision?: string; toolCalls?: number }
+        reply?: string
+      }
+    | undefined
+  try {
+    parsed = JSON.parse(text) as typeof parsed
+  } catch {
+    parsed = undefined
+  }
+  return {
+    status: res.status,
+    conversationId: parsed?.conversationId,
+    reply: parsed?.reply,
+    finalDecision: parsed?.meta?.finalDecision,
+    toolCalls: parsed?.meta?.toolCalls,
+    text,
+  }
+}
+
+/**
+ * POST the production C entry (`/v1/wechat/inbound`). Response shape is the
+ * legacy-compatible one (`meta.*`), so callers can reuse `InboundResult`.
+ */
+export async function sendWechatMessageC(
+  app: AcceptanceApp,
+  msg: {
+    readonly content: string
+    readonly conversationId?: string
+    readonly messageId?: string
+  },
+): Promise<InboundResult> {
+  msgSeq += 1
+  const res = await app.request("/v1/wechat/inbound", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-inbound-secret": "test-inbound-secret-9c2f",
+    },
+    body: JSON.stringify({
+      apiVersion: "v1",
+      fromUserId: "u-owner",
+      content: msg.content,
+      messageId: msg.messageId ?? `c-${Date.now()}-${msgSeq}`,
+      ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
       projectId: "wechat",
     }),
   })

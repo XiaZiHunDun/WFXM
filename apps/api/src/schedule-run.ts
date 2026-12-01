@@ -1,3 +1,11 @@
+/**
+ * Cron execution.
+ *
+ * M2b (pending): scheduled jobs still need `runButlerLoop`'s explicit tool
+ * allowlist (`SCHEDULE_SAFE_TOOL_NAMES`) and `quietSuccess` semantics, which
+ * the pi task layer does not expose yet. Kept out of M5's WeChat cutover; do
+ * not delete until the task port can carry a per-run allowlist.
+ */
 import {
   SCHEDULE_SAFE_TOOL_NAMES,
   SCHEDULE_SUBJECT,

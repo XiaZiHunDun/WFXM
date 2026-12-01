@@ -59,7 +59,7 @@ describe("wechat-intake-corpus (T1)", () => {
       }),
     ).toBe(true)
     if (item.expect.execVia === "child_run") {
-      expect(opts.allowedToolNames).toContain("delegate_to_subagent")
+      expect(opts.allowedToolNames).not.toContain("delegate_to_subagent")
       expect(opts.allowedToolNames).not.toContain("write_file")
       expect(opts.allowedToolNames).not.toContain("run_command")
       expect(opts.includeExecTools).toBe(false)
@@ -86,13 +86,13 @@ describe("wechat-intake-corpus (T1)", () => {
 })
 
 describe("scheme B defaults", () => {
-  it("dev_task uses delegate not direct exec", () => {
+  it("dev_task uses plan-only surface (no direct exec, no legacy delegate)", () => {
     const opts = resolveIntakeLoopOptions({
       intent: { kind: "dev_task", goal: "fix bug" },
       projectId: "wechat",
       env: subagentEnv,
     })
-    expect(opts.allowedToolNames).toContain("delegate_to_subagent")
+    expect(opts.allowedToolNames).not.toContain("delegate_to_subagent")
     expect(opts.allowedToolNames).not.toContain("write_file")
     expect(opts.includeExecTools).toBe(false)
   })

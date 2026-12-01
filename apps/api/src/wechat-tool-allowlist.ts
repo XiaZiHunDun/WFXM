@@ -10,7 +10,6 @@ import {
   type WechatToolAllowlistConfig,
 } from "@butler/domain/runtime.js"
 import type { McpToolBundle } from "./mcp-bootstrap.js"
-import { isSubagentEnabled } from "./subagent-config.js"
 
 function parseProjectEntry(raw: unknown): { readonly mcpTools: readonly string[] | "*" } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -107,6 +106,6 @@ export function resolveWechatAllowedToolNames(args: {
     config,
     projectId: args.projectId,
     availableMcpCapabilities,
-    includeSubagent: isSubagentEnabled(env),
+    includeSubagent: false,
   })
 }

@@ -4,10 +4,6 @@ import type {
   ButlerSessionSummaryEvent,
 } from "@butler/ports/core/butler-memory.js"
 import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
-import type {
-  ButlerSubagentPort,
-  ButlerSubagentRequest,
-} from "@butler/ports/core/butler-subagent.js"
 import {
   ButlerRuntime,
   MemoryButlerSessionStore,
@@ -275,7 +271,7 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("tool:start_task:ok")
   })
 
-  it("delegates to a subagent through the tool loop", async () => {
+  it("routes delegate_to_subagent to the task layer instead of a child run", async () => {
     const model = fakeModel([
       {
         content: "",
@@ -287,31 +283,106 @@ describe("ButlerRuntime", () => {
           },
         ],
       },
-      { content: "已交给子代理。" },
+      { content: "已创建任务。" },
     ])
-    const calls: ButlerSubagentRequest[] = []
-    const subagent: ButlerSubagentPort = {
-      async delegate(input) {
-        calls.push(input)
-        return { ok: true, output: "child-run-1" }
-      },
-    }
-    const runtime = new ButlerRuntime({ model, subagent, clock })
+    const tasks = fakeTasks()
+    const runtime = new ButlerRuntime({ model, tasks, clock })
     const result = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
+      projectId: "p1",
       content: "让子代理调研一下登录超时",
     })
 
-    expect(result.route).toBe("agent")
-    expect(result.reply).toContain("已交给")
-    expect(calls[0]).toMatchObject({
-      task: "调研登录超时",
-      role: "researcher",
+    expect(tasks.started).toEqual([{ projectId: "p1", goal: "调研登录超时" }])
+    expect(result.taskId).toBe("task-1")
+    expect(result.traces).toContain("tool:delegate_to_subagent:ok")
+  })
+
+  it("exposes extra tools and executes them with turn context", async () => {
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [{ id: "call-1", name: "send_wechat_file", args: { path: "a.txt" } }],
+      },
+      { content: "已发送。" },
+    ])
+    const executed: { args: unknown; userId: string }[] = []
+    const runtime = new ButlerRuntime({
+      model,
+      clock,
+      extraTools: (_input) => [
+        {
+          spec: {
+            name: "send_wechat_file",
+            description: "send a workspace file",
+            parameters: {
+              type: "object",
+              properties: { path: { type: "string" } },
+              required: ["path"],
+            },
+          },
+          async execute(args, turn) {
+            executed.push({ args, userId: turn.userId })
+            return "sent"
+          },
+        },
+      ],
+    })
+    const result = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
+      content: "把 a.txt 发我",
     })
-    expect(result.traces).toContain("tool:delegate_to_subagent:ok")
+
+    expect(model.requests[0]?.tools?.map((tool) => tool.name)).toContain("send_wechat_file")
+    expect(executed).toEqual([{ args: { path: "a.txt" }, userId: "u1" }])
+    expect(result.traces).toContain("tool:send_wechat_file:ok")
+  })
+
+  it("dry-run delegates no writes, tasks or persistence", async () => {
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [{ id: "call-1", name: "start_task", args: { goal: "补一版 README" } }],
+      },
+      { content: "已计划。" },
+    ])
+    const tasks = fakeTasks()
+    const store = new MemoryButlerSessionStore()
+    const runtime = new ButlerRuntime({ model, tasks, store, clock })
+
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "创建任务",
+      dryRun: true,
+    })
+
+    expect(result.route).toBe("agent")
+    expect(result.reply).toBe("已计划。")
+    expect(tasks.started).toHaveLength(0)
+    expect(await store.load("c1")).toBeNull()
+  })
+
+  it("dry-run reports mutating rules without running them", async () => {
+    const model = fakeModel([{ content: "不应调用" }])
+    const tasks = fakeTasks()
+    const store = new MemoryButlerSessionStore()
+    const runtime = new ButlerRuntime({ model, tasks, store, clock })
+
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "/new 补一版 README",
+      dryRun: true,
+    })
+
+    expect(result.reply).toContain("[dry-run]")
+    expect(tasks.started).toHaveLength(0)
+    expect(await store.load("c1")).toBeNull()
   })
 
   it("runs the project quality gate from a rule", async () => {

@@ -1,7 +1,6 @@
 /** Shared WeChat tool surface: plan (read-only) vs exec (write/command). */
 import { WEIBUTLER_LLM_TOOLS } from "./tools.js"
 import { envTruthy } from "./env-util.js"
-import { isSubagentEnabled } from "./subagent-config.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { REMINDER_TOOL_NAMES } from "./reminder-tools.js"
 
@@ -13,8 +12,7 @@ const EXEC_TOOL_NAMES = ["run_command", "write_file", "edit_file"] as const
 function allWechatCoreToolNames(env: NodeJS.ProcessEnv = process.env): readonly string[] {
   const names: string[] = WEIBUTLER_LLM_TOOLS.map((t) => t.name)
   if (isRemindersEnabled(env)) names.push(...REMINDER_TOOL_NAMES)
-  if (isSubagentEnabled(env)) return names
-  return names.filter((n) => n !== "delegate_to_subagent")
+  return names
 }
 
 /** Opt-in legacy: main Loop direct write/run (scheme B default is Child Run only). */
@@ -42,28 +40,19 @@ export function resolveToolNamesForIntake(args: {
   const directExec = devWork && isDevDirectExecEnabled(env)
 
   if (directExec) {
-    let names: readonly string[] = base
-    if (isSubagentEnabled(env)) {
-      names = names.filter((name) => name !== "delegate_to_subagent")
-    }
-    return names
+    return base
   }
 
-  let names = base.filter((name) => !execSet.has(name))
-  if (devWork && isSubagentEnabled(env) && !names.includes("delegate_to_subagent")) {
-    names = [...names, "delegate_to_subagent"]
-  }
-  return names
+  return base.filter((name) => !execSet.has(name))
 }
 
+/** M5: delegation now happens inside the task layer, never via this surface. */
 export function shouldAdvertiseDelegate(args: {
   readonly includeExecTools: boolean
   readonly env?: NodeJS.ProcessEnv
 }): boolean {
-  const env = args.env ?? process.env
-  if (!isSubagentEnabled(env)) return false
-  if (args.includeExecTools) return false
-  return true
+  void args
+  return false
 }
 
 export function isExecCapability(name: string): boolean {
@@ -77,12 +66,13 @@ export function toolSurfaceMatchesCorpus(args: {
   readonly env?: NodeJS.ProcessEnv
 }): boolean {
   const hasExec = args.allowedToolNames.some((n) => isExecCapability(n))
-  const hasDelegate = args.allowedToolNames.includes("delegate_to_subagent")
   switch (args.expectToolSurface) {
     case "plan":
       return !hasExec
     case "plan+delegate":
-      return !hasExec && hasDelegate
+      // M5: delegation is no longer a visible tool; execution goes through the
+      // task layer, so the owner-facing surface stays plan-only (no exec).
+      return !hasExec
     default:
       return false
   }

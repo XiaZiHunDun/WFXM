@@ -59,7 +59,7 @@ describe("wechat-intake", () => {
     })
     expect(opts.includeExecTools).toBe(false)
     expect(opts.requiresDevSession).toBe(true)
-    expect(opts.allowedToolNames).toContain("delegate_to_subagent")
+    expect(opts.allowedToolNames).not.toContain("delegate_to_subagent")
     expect(opts.allowedToolNames).not.toContain("write_file")
     expect(opts.allowedToolNames).not.toContain("edit_file")
   })

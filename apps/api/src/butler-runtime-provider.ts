@@ -6,12 +6,13 @@
  */
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ChannelKind } from "@butler/ports/core/channel.js"
-import type { ButlerSubagentPort } from "@butler/ports/core/butler-subagent.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import type { ButlerExtraTool } from "@butler/runtime/butler/butler-runtime.js"
 import { createButlerAssembly, type ButlerAssembly } from "./butler-assembly.js"
+import { createButlerExtraTools } from "./butler-extra-tools.js"
+import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./butler-inbound.js"
 import { parseProjectRoots } from "./butler-projects.js"
-import { createButlerSubagentPort } from "./butler-subagent-port.js"
 import {
   deliverSlackChannelReply,
   deliverTelegramChannelReply,
@@ -60,8 +61,13 @@ export interface ButlerRuntimeProviderOptions {
     readonly projectId: string
     readonly nameFilter?: string
   }) => Promise<{ readonly reply: string; readonly traces?: readonly string[] }>
-  /** Overrides the default subagent dispatch (e.g. in tests). */
-  readonly subagent?: ButlerSubagentPort
+  /** Per-turn extra tools (MCP + send_wechat_file); defaults to the WeChat bundle. */
+  readonly extraTools?: (input: {
+    readonly conversationId: string
+    readonly userId: string
+    readonly projectId?: string
+    readonly content: string
+  }) => readonly ButlerExtraTool[]
 }
 
 /** Default proactive transport per channel kind. */
@@ -126,7 +132,14 @@ export function createButlerRuntimeProvider(
         env,
         ...(wiring.runtimeStore === undefined ? {} : { runtimeStore: wiring.runtimeStore }),
       }))
-  const subagent = options.subagent ?? createButlerSubagentPort(wiring, env)
+  // M3：C 路径的 delegate 走 ButlerTaskPort.start；子代理旧链已删除。
+  const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? process.cwd()).trim() || process.cwd()
+  const projects: Readonly<Record<string, string>> = {
+    ...parseProjectRoots(env),
+    // M2：legacy /任务 的 projectId 固定为 "task"，映射到工作区根目录。
+    task: workspaceRoot,
+  }
+  const extraTools = options.extraTools ?? createButlerExtraTools({ wiring, env, projects })
   let cached: Promise<ButlerAssembly> | null = null
 
   async function assembly(): Promise<ButlerAssembly> {
@@ -137,17 +150,21 @@ export function createButlerRuntimeProvider(
             ? options.createAssembly(wiring, env)
             : createButlerAssembly({
                 db: wiring.db,
-                projects: parseProjectRoots(env),
+                projects,
+                // M2：pi 任务会话落库，/确认 与重启后恢复才能找回同一任务。
+                taskSessionStore: new DrizzlePiTaskSessionStore(wiring.db),
                 env,
                 detachedTasks: detached,
                 resolveProjectName: (raw) => resolveWechatProjectAlias(raw, env),
-                ...(detached ? { onTaskSettled: notifier } : {}),
+                // M3：子任务完成/暂停都要通知；非 detached 的 track(..., false)
+                // 不会触发 onSettled，所以这里始终注入。
+                onTaskSettled: notifier,
                 ...(options.memory?.butler === undefined
                   ? {}
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
                 qualityGate,
-                ...(subagent === undefined ? {} : { subagent }),
+                extraTools,
               }),
         )
         .catch((error: unknown) => {

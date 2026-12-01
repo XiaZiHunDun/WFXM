@@ -20,6 +20,7 @@ import { makeWiring, type Wiring } from "./wiring.js"
 import { createRoutes } from "./routes.js"
 import { createOwnerRoutes } from "./owner-routes.js"
 import { runScheduleJob } from "./schedule-run.js"
+import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./task-layer.js"
 import type { ScheduleJobSpec } from "@butler/domain/runtime.js"
 
 describe("P4 acceptance harness", () => {
@@ -36,6 +37,8 @@ describe("P4 acceptance harness", () => {
     // so the FAIL-CLOSED auth checks pass.
     vi.stubEnv("BUTLER_V5_INBOUND_SHARED_SECRET", "test-inbound-secret-9c2f")
     vi.stubEnv("BUTLER_V5_CHANNEL_INBOUND_SECRET", "test-channel-secret-7a8b")
+    // M5: this acceptance case asserts path-A Run rows; use the test-only route.
+    vi.stubEnv("BUTLER_V5_LEGACY_INBOUND", "1")
     resetSharedLocalTracer({
       BUTLER_V5_TRACE: "1",
       BUTLER_V5_TRACE_REDACT: "1",
@@ -57,10 +60,28 @@ describe("P4 acceptance harness", () => {
     app = new Hono()
     createRoutes(app, wiring)
     createOwnerRoutes(app, wiring)
+    // M5: task steps execute through the task layer; stub it here.
+    registerTaskLayerPort(async () => ({
+      async start(input) {
+        return {
+          taskId: input.taskId ?? "generated",
+          projectId: input.projectId,
+          status: "closed",
+          lastReply: "pi 执行完成",
+        }
+      },
+      async status() {
+        return null
+      },
+      async list() {
+        return []
+      },
+    }))
   })
 
   afterEach(async () => {
     vi.unstubAllEnvs()
+    resetTaskLayerPortForTests()
     await db.close()
   })
 
@@ -79,7 +100,7 @@ describe("P4 acceptance harness", () => {
 
     // 1) Simulate WeChat message (HTTP intake, no iLink)
     const wxConversationId = "c-p4-wechat-accept"
-    const wxRes = await app.request("/v1/wechat/inbound", {
+    const wxRes = await app.request("/v1/wechat/legacy/inbound", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -185,15 +206,8 @@ describe("P4 acceptance harness", () => {
     expect(runBody.task.procedureStepIndex).toBe(1)
     expect(runBody.task.goal).toBe("写摘要")
 
-    const taskConversationId = `task-${taskBody.item.id}`
-    const [taskRun] = await db
-      .select()
-      .from(runs)
-      .where(eq(runs.conversationId, taskConversationId))
-    expect(taskRun?.triggerSource).toBe("task")
-
     // 4) Traces visible via Owner API for each conversation
-    for (const conversationId of [wxConversationId, scheduleConversationId, taskConversationId]) {
+    for (const conversationId of [wxConversationId, scheduleConversationId]) {
       const tr = await app.request(
         `/v1/owner/traces?conversationId=${encodeURIComponent(conversationId)}`,
       )

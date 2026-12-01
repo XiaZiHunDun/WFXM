@@ -10,7 +10,6 @@ import { createProjectKnowledgeRecord } from "@butler/domain/knowledge/project-k
 import {
   WEIBUTLER_LLM_TOOLS,
   findTool,
-  makeDelegateToSubagentTool,
   makeGetCurrentTimeTool,
   makeGreetWithTimeTool,
   makeRecallDurableMemoryTool,
@@ -47,11 +46,10 @@ describe("weibutler tools", () => {
     rmSync(auditDir, { recursive: true, force: true })
   })
 
-  it("WEIBUTLER_LLM_TOOLS exposes 14 provider-agnostic tool descriptors", () => {
-    expect(WEIBUTLER_LLM_TOOLS).toHaveLength(14)
+  it("WEIBUTLER_LLM_TOOLS exposes 13 provider-agnostic tool descriptors", () => {
+    expect(WEIBUTLER_LLM_TOOLS).toHaveLength(13)
     const names = WEIBUTLER_LLM_TOOLS.map((t) => t.name).sort()
     expect(names).toEqual([
-      "delegate_to_subagent",
       "edit_file",
       "get_current_time",
       "greet_with_time",
@@ -101,17 +99,6 @@ describe("weibutler tools", () => {
     for (const t of tools) {
       expect(typeof t.run).toBe("function")
     }
-  })
-
-  it("makeWeibutlerTools includes delegate when subagent enabled", () => {
-    const tools = makeWeibutlerTools({
-      bridge,
-      conversationId,
-      env: { BUTLER_V5_SUBAGENT_ENABLED: "1" },
-    })
-    expect(tools).toHaveLength(14)
-    const delegate = tools.find((t) => (t.name as string) === "delegate_to_subagent")
-    expect(delegate?.risk).toBe("medium")
   })
 
   it("makeWeibutlerTools appends MCP tools when opt-in enabled", () => {
@@ -405,119 +392,6 @@ describe("weibutler tools", () => {
       expect(output).toContain("2 条消息")
       expect(output).toContain("user: 1")
       expect(output).toContain("assistant: 1")
-    }
-  })
-
-  it("delegate_to_subagent writes ChildRunCreated + outbox and returns child id", async () => {
-    const tool = makeDelegateToSubagentTool({
-      bridge,
-      conversationId,
-      actor: { kind: "agent", id: "wechat-butler-v5" },
-    })
-    const result = await runTool(
-      tool,
-      { task: "find docs", role: "researcher" },
-      { timeoutMs: 2000 },
-    )
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      const output = String(result.output)
-      expect(output).toContain("researcher")
-      expect(output).toContain("已委派")
-      // D60 T2.5 (audit #3 F-09): raw childRunId / childConversationId
-      // no longer echo to the LLM. Both IDs are still emitted as the
-      // `ChildRunCreated` event below — owner-side trace coverage.
-      expect(output).not.toMatch(/child conversation:/)
-      expect(output).not.toMatch(/child run:/)
-    }
-    const events = await bridge.loadStream(conversationId)
-    const childEvents = events.filter((e) => e.eventType === "ChildRunCreated")
-    expect(childEvents.length).toBe(1)
-  })
-
-  it("delegate_to_subagent returns error envelope when task is missing", async () => {
-    const tool = makeDelegateToSubagentTool({ bridge, conversationId })
-    const result = await runTool(tool, {}, { timeoutMs: 1000 })
-    expect(result.ok).toBe(false)
-    if (!result.ok) {
-      expect(result.reason).toBe("task is required")
-    }
-  })
-
-  it("delegate_to_subagent defaults role to 'general' when missing or blank", async () => {
-    const tool = makeDelegateToSubagentTool({ bridge, conversationId })
-    const result = await runTool(tool, { task: "do something", role: "  " }, { timeoutMs: 1000 })
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      expect(String(result.output)).toContain("general")
-    }
-  })
-
-  it("delegate_to_subagent is exposed in WEIBUTLER_LLM_TOOLS", () => {
-    const names = WEIBUTLER_LLM_TOOLS.map((t) => t.name)
-    expect(names).toContain("delegate_to_subagent")
-  })
-
-  it("delegate_to_subagent silently returns error envelope on bridge failure", async () => {
-    const brokenBridge = {
-      appendConversationEventWithOutbox: vi.fn(async () => {
-        throw new Error("outbox-down")
-      }),
-    } as unknown as EventBridge
-    const tool = makeDelegateToSubagentTool({ bridge: brokenBridge, conversationId })
-    const result = await runTool(tool, { task: "x" }, { timeoutMs: 1000 })
-    expect(result.ok).toBe(false)
-    if (!result.ok) {
-      expect(result.reason).toContain("outbox-down")
-    }
-  })
-
-  it("R8.x.9: delegate_to_subagent with invalid capability returns error envelope", async () => {
-    const tool = makeDelegateToSubagentTool({ bridge, conversationId })
-    const result = await runTool(
-      tool,
-      { task: "x", capabilities: ["general", "shell_bomb"] },
-      { timeoutMs: 1000 },
-    )
-    expect(result.ok).toBe(false)
-    if (!result.ok) {
-      expect(result.reason).toContain("invalid capability: shell_bomb")
-      expect(result.reason).toContain("general")
-    }
-    // No outbox message should have been written.
-    const events = await bridge.loadStream(conversationId)
-    expect(events.filter((e) => e.eventType === "ChildRunCreated")).toHaveLength(0)
-  })
-
-  it("R8.x.9: delegate_to_subagent without capabilities defaults to general", async () => {
-    const tool = makeDelegateToSubagentTool({ bridge, conversationId })
-    const result = await runTool(tool, { task: "default cap" }, { timeoutMs: 1000 })
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      const events = await bridge.loadStream(conversationId)
-      const child = events.find((e) => e.eventType === "ChildRunCreated")
-      expect(child).toBeDefined()
-      const payload = child?.payload as { capabilities?: { tool: string }[] }
-      expect(payload?.capabilities?.length).toBe(1)
-      expect(payload?.capabilities?.[0]?.tool).toBe("general")
-    }
-  })
-
-  it("developer role without capabilities gets exec caps (scheme B)", async () => {
-    const tool = makeDelegateToSubagentTool({ bridge, conversationId })
-    const result = await runTool(
-      tool,
-      { task: "implement feature", role: "developer" },
-      { timeoutMs: 1000 },
-    )
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      const events = await bridge.loadStream(conversationId)
-      const child = events.find((e) => e.eventType === "ChildRunCreated")
-      const payload = child?.payload as { capabilities?: { tool: string }[] }
-      const caps = (payload?.capabilities ?? []).map((c) => c.tool)
-      expect(caps).toContain("write_file")
-      expect(caps).toContain("run_command")
     }
   })
 

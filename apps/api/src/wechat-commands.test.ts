@@ -7,7 +7,6 @@ import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memo
 import { setWechatActiveProjectId } from "./wechat-active-project.js"
 import { tryWechatInboundCommand } from "./wechat-inbound-commands.js"
 import { tryWechatMemoryCommand } from "./wechat-memory-commands.js"
-import { tryWechatSubagentCommand } from "./wechat-subagent-commands.js"
 import {
   makeWechatCommandHarness,
   type WechatCommandHarness,
@@ -376,42 +375,5 @@ describe("observability commands", () => {
       env: ownerEnv,
     })
     expect(result).toBeNull()
-  })
-})
-
-describe("subagent commands", () => {
-  it("shows usage for a bare /委派", async () => {
-    const result = await tryWechatSubagentCommand({
-      wiring: h.wiring,
-      fromUserId: "u-sub",
-      content: "/委派",
-      env: h.env,
-    })
-    expect(result?.reply).toContain("用法")
-  })
-
-  it("shows recent delegations from the audit log", async () => {
-    await h.wiring.runtimeStore.appendAuditEvent({
-      auditId: "11111111-1111-4111-8111-111111111111",
-      runId: null,
-      conversationId: "c-wechat-u-sub",
-      correlationId: "c-wechat-u-sub",
-      action: "subagent.delegation",
-      subject: "general",
-      detail: {
-        childConversationId: "child-c-wechat-u-sub-1",
-        task: "smoke summary",
-        capabilities: ["general"],
-      },
-      createdAt: new Date(),
-    })
-    const status = await tryWechatSubagentCommand({
-      wiring: h.wiring,
-      fromUserId: "u-sub",
-      content: "/委派状态",
-      env: h.env,
-    })
-    expect(status?.reply).toContain("最近委派")
-    expect(status?.reply).toContain("smoke")
   })
 })

@@ -22,7 +22,6 @@ import type {
   ButlerToolCall,
 } from "@butler/ports/core/butler-session.js"
 import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
-import type { ButlerSubagentPort } from "@butler/ports/core/butler-subagent.js"
 import {
   DEFAULT_BUTLER_SYSTEM_PROMPT,
   ZERO_USAGE,
@@ -76,6 +75,11 @@ export interface ButlerTurnInput {
   readonly content: string
   /** Task awaiting approval; enables the 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
+  /**
+   * M4 shadow mode: run the decision path without writes, task creation or
+   * notifications. Only read-only tools may touch the task port.
+   */
+  readonly dryRun?: boolean
 }
 
 export interface ButlerTurnResult {
@@ -87,11 +91,21 @@ export interface ButlerTurnResult {
   readonly usage: ButlerTokenUsage
 }
 
+/**
+ * Channel-owned tool exposed to the butler agent for one turn (e.g. MCP tools
+ * or `send_wechat_file`). The executor receives the turn input so per-owner
+ * context (userId, conversationId) is available without storing it globally.
+ */
+export interface ButlerExtraTool {
+  readonly spec: ButlerToolSpec
+  execute(args: Readonly<Record<string, unknown>>, input: ButlerTurnInput): Promise<string>
+}
+
 export interface ButlerRuntimeOptions {
   readonly model: ButlerModelPort
   readonly tasks?: ButlerTaskPort
-  /** Subagent dispatch; omitted when BUTLER_V5_SUBAGENT_ENABLED is off. */
-  readonly subagent?: ButlerSubagentPort
+  /** Per-turn extra tools (MCP, file sending); resolved by the composition root. */
+  readonly extraTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
   /**
    * Project quality gate runner. Injected by the composition root so the
    * legacy `/验` command and the butler rule share one implementation.
@@ -184,6 +198,7 @@ export class ButlerRuntime {
         [userMessage, { role: "assistant", content: reply }],
         now,
         traces,
+        input.dryRun === true,
       )
       return {
         reply,
@@ -497,7 +512,9 @@ export class ButlerRuntime {
     messages: readonly ButlerMessage[],
     now: string,
     traces: string[],
+    dryRun = false,
   ): Promise<void> {
+    if (dryRun) return
     try {
       await this.persist(session, messages, now)
     } catch (error) {
@@ -537,6 +554,15 @@ export class ButlerRuntime {
     session: ButlerSessionRecord,
     sessionProjectId?: string,
   ): Promise<RuleOutcome> {
+    if (input.dryRun === true) {
+      const mutating =
+        rule.kind === "start_task" ||
+        rule.kind === "approve" ||
+        rule.kind === "retry" ||
+        rule.kind === "quality" ||
+        rule.kind === "remember"
+      if (mutating) return { reply: `[dry-run] 将执行：${rule.kind}` }
+    }
     if (rule.kind === "reply") return { reply: rule.reply }
 
     if (rule.kind === "remember") {
@@ -790,7 +816,7 @@ export class ButlerRuntime {
       ...bounded.messages.filter((message) => message.role !== "system"),
       userMessage,
     ]
-    const toolSpecs = this.toolSpecs()
+    const toolSpecs = this.toolSpecs(input)
     const maxIterations = this.options.maxIterations ?? DEFAULT_MAX_ITERATIONS
     const maxToolCalls = this.options.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS
     let usage = ZERO_USAGE
@@ -859,6 +885,7 @@ export class ButlerRuntime {
       [userMessage, { role: "assistant", content: reply }],
       now,
       traces,
+      input.dryRun === true,
     )
     return {
       reply,
@@ -869,7 +896,7 @@ export class ButlerRuntime {
     }
   }
 
-  private toolSpecs(): readonly ButlerToolSpec[] {
+  private toolSpecs(input: ButlerTurnInput): readonly ButlerToolSpec[] {
     const specs: ButlerToolSpec[] = []
     if (this.options.tasks) {
       specs.push(
@@ -902,10 +929,10 @@ export class ButlerRuntime {
         },
       )
     }
-    if (this.options.subagent) {
+    if (this.options.tasks) {
       specs.push({
         name: "delegate_to_subagent",
-        description: "把一段独立工作交给后台子代理执行，返回子代理结果。",
+        description: "把一段独立工作交给任务层子任务执行，返回任务 ID 与状态。",
         parameters: {
           type: "object",
           properties: {
@@ -921,6 +948,9 @@ export class ButlerRuntime {
         },
       })
     }
+    for (const tool of this.options.extraTools?.(input) ?? []) {
+      specs.push(tool.spec)
+    }
     return specs
   }
 
@@ -931,21 +961,35 @@ export class ButlerRuntime {
   ): Promise<{ output: string; taskId?: string; failed?: boolean }> {
     const projectId = sessionProjectId ?? input.projectId
     try {
+      const extra = this.options.extraTools?.(input).find((tool) => tool.spec.name === call.name)
+      if (extra) {
+        const output = await extra.execute(call.args, input)
+        return { output }
+      }
       if (call.name === "delegate_to_subagent") {
-        const subagent = this.options.subagent
-        if (!subagent) return { output: "子代理尚未接入。", failed: true }
         const task = asNonEmptyString(call.args["task"])
         if (!task) return { output: "缺少子代理任务。", failed: true }
-        const role = asNonEmptyString(call.args["role"])
-        const capabilities = asStringList(call.args["capabilities"])
-        const result = await subagent.delegate({
-          task,
+        if (input.dryRun === true) {
+          return { output: `[dry-run] 将创建任务：${task}` }
+        }
+        // M3：语义改为「创建任务」；管家层不再直接拉起 child run。
+        const tasks = this.options.tasks
+        if (!tasks) return { output: "任务层尚未接入。", failed: true }
+        if (!projectId) {
+          return { output: "当前会话未绑定项目，无法创建任务。", failed: true }
+        }
+        const created = await tasks.start({
+          projectId,
+          goal: task,
           conversationId: input.conversationId,
-          userId: input.userId,
-          ...(role === undefined ? {} : { role }),
-          ...(capabilities === undefined ? {} : { capabilities }),
         })
-        return result.ok ? { output: result.output } : { output: result.reason, failed: true }
+        const output =
+          created.status === "failed"
+            ? `任务 ${created.taskId} 执行失败：${created.error ?? "未知原因"}`
+            : created.lastReply && created.status !== "running" && created.status !== "paused"
+              ? `任务 ${created.taskId}（${created.status}）：\n${created.lastReply}`
+              : `已创建任务 ${created.taskId}（${created.status}）。`
+        return { output, taskId: created.taskId }
       }
 
       const tasks = this.options.tasks
@@ -954,6 +998,7 @@ export class ButlerRuntime {
         case "start_task": {
           const goal = asNonEmptyString(call.args["goal"])
           if (!goal) return { output: "缺少任务目标。", failed: true }
+          if (input.dryRun === true) return { output: `[dry-run] 将创建任务：${goal}` }
           if (!projectId) {
             return { output: "当前会话未绑定项目，无法创建任务。", failed: true }
           }

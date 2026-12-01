@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { ALLOWED_CAPABILITIES } from "@butler/runtime/delegate-runtime.js"
+import { ALLOWED_CAPABILITIES } from "@butler/runtime/execution/pi-task-runner.js"
 import { revokeScopedGrantsForMcpServer } from "@butler/runtime/mcp-grant-lifecycle.js"
 import {
   grantMatchesAction,

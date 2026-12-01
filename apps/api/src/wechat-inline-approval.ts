@@ -4,6 +4,7 @@ import {
   parsePendingCapabilityInput,
 } from "@butler/runtime/approval-runtime.js"
 import { parseInlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
+import { tryPiTaskApproval } from "./wechat-task-approval.js"
 import { parseCsvIds } from "./ilink-config.js"
 import { resumeApprovedCapability } from "./approval-resume.js"
 import { safeOwnerError } from "./safe-owner-error.js"
@@ -77,6 +78,14 @@ export async function tryWechatInlineApproval(args: {
       env,
     }))
   if (!step) {
+    // M2：legacy waiting step 不存在时，再看任务层是否有 pi 暂停任务。
+    const piApproval = await tryPiTaskApproval({
+      wiring: args.wiring,
+      conversationId: args.conversationId,
+      fromUserId: args.fromUserId,
+      intent,
+    })
+    if (piApproval !== null) return piApproval
     return {
       // D63 T2 (audit #9 F-02/F-03): unify the no-pending reply and add a
       // recovery hint. Previously `可拒绝的待审批操作` was awkward

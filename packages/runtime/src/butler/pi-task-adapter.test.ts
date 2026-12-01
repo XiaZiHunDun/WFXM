@@ -3,7 +3,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { StreamFn } from "@butler/pi-agent"
-import type { PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
+import type {
+  PiTaskSessionRecord,
+  PiTaskSessionStore,
+} from "@butler/ports/core/pi-task-session.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import {
   createAssistantMessageEventStream,
@@ -359,5 +362,181 @@ describe("createPiTaskPortAdapter", () => {
   it("returns null when retrying an unknown task", async () => {
     const { adapter } = setup(scriptedStream([{ text: "ok" }]))
     expect(await adapter.retry("missing")).toBeNull()
+  })
+})
+
+describe("pi-task-adapter M3: 任务层内建子代理", () => {
+  it("委派创建带父任务/能力/会话的子任务，并在结束时通知", async () => {
+    const settled: ButlerTaskRef[] = []
+    const { runner, adapter } = setup(
+      scriptedStream([
+        {
+          tools: [
+            {
+              id: "d1",
+              name: "delegate_to_subagent",
+              args: { task: "读 a.txt", role: "developer" },
+            },
+          ],
+        },
+        { text: "已委派" },
+        { text: "子任务完成" },
+      ]),
+      {
+        onSettled: (ref) => {
+          settled.push(ref)
+        },
+      },
+    )
+
+    const parent = await adapter.start({
+      projectId: "p1",
+      goal: "主任务",
+      conversationId: "c1",
+    })
+    expect(parent.lastReply).toContain("已委派")
+
+    await adapter.idle()
+
+    const tasks = await adapter.list("p1")
+    const child = tasks.find((task) => task.taskId !== parent.taskId)
+    expect(child).toBeDefined()
+    const record = await runner.load(child?.taskId ?? "")
+    expect(record?.snapshot.parentTaskId).toBe(parent.taskId)
+    expect(record?.snapshot.capabilities).toEqual([
+      "read_file",
+      "edit_file",
+      "write_file",
+      "run_command",
+    ])
+    expect(record?.snapshot.conversationId).toBe("c1")
+    expect(settled.map((ref) => ref.taskId)).toContain(child?.taskId)
+  })
+
+  it("拒绝非法能力且不创建子任务", async () => {
+    const { adapter } = setup(
+      scriptedStream([
+        {
+          tools: [
+            {
+              id: "d1",
+              name: "delegate_to_subagent",
+              args: { task: "越权", capabilities: ["root_shell"] },
+            },
+          ],
+        },
+        { text: "未能委派" },
+      ]),
+    )
+
+    const parent = await adapter.start({ projectId: "p1", goal: "主任务", conversationId: "c1" })
+    await adapter.idle()
+
+    const tasks = await adapter.list("p1")
+    expect(tasks.map((task) => task.taskId)).toEqual([parent.taskId])
+    expect(parent.lastReply).toContain("未能委派")
+  })
+})
+
+describe("pi-task-adapter M2: 稳定 taskId 复用", () => {
+  function record(overrides: Partial<PiTaskSessionRecord> = {}): PiTaskSessionRecord {
+    return {
+      taskId: "task-1",
+      projectId: "task",
+      cwd: "/tmp",
+      status: "idle",
+      snapshot: { version: 1, systemPrompt: "x", messages: [] },
+      pendingStep: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      ...overrides,
+    }
+  }
+
+  function fakeRunner(records: Map<string, PiTaskSessionRecord>) {
+    const calls = { open: 0, start: 0 }
+    const runner = {
+      async load(taskId: string) {
+        return records.get(taskId) ?? null
+      },
+      async open(input: { taskId: string; projectId: string; cwd: string }) {
+        calls.open += 1
+        const next = record({
+          taskId: input.taskId,
+          projectId: input.projectId,
+          cwd: input.cwd,
+        })
+        records.set(input.taskId, next)
+        return next
+      },
+      async start() {
+        calls.start += 1
+        return {}
+      },
+      async listStored() {
+        return [...records.values()]
+      },
+    }
+    return { runner: runner as unknown as PiTaskRunner, calls }
+  }
+
+  function adapterFor(runner: PiTaskRunner) {
+    return createPiTaskPortAdapter(runner, { resolveCwd: () => "/tmp", repoMap: false })
+  }
+
+  it("暂停会话按 taskId 返回 paused，不覆盖也不启动新轮", async () => {
+    const records = new Map<string, PiTaskSessionRecord>([
+      [
+        "task-1",
+        record({
+          status: "paused",
+          pendingStep: {
+            toolCallId: "c1",
+            toolName: "write",
+            args: {},
+            reason: "需要确认写入",
+            requestedAt: "2026-12-01T00:00:00.000Z",
+          },
+        }),
+      ],
+    ])
+    const { runner, calls } = fakeRunner(records)
+    const ref = await adapterFor(runner).start({
+      projectId: "task",
+      goal: "写文件",
+      taskId: "task-1",
+    })
+    expect(ref.status).toBe("paused")
+    expect(ref.pending).toMatchObject({ reason: "需要确认写入" })
+    expect(calls.start).toBe(0)
+    expect(calls.open).toBe(0)
+  })
+
+  it("已关闭会话不再启动新轮", async () => {
+    const records = new Map<string, PiTaskSessionRecord>([
+      ["task-1", record({ status: "closed" })],
+    ])
+    const { runner, calls } = fakeRunner(records)
+    const ref = await adapterFor(runner).start({
+      projectId: "task",
+      goal: "再跑一次",
+      taskId: "task-1",
+    })
+    expect(ref.status).toBe("closed")
+    expect(calls.start).toBe(0)
+  })
+
+  it("新 taskId 直接沿用调用方 id 打开会话", async () => {
+    const records = new Map<string, PiTaskSessionRecord>()
+    const { runner, calls } = fakeRunner(records)
+    const ref = await adapterFor(runner).start({
+      projectId: "task",
+      goal: "做点什么",
+      taskId: "task-42",
+    })
+    expect(ref.taskId).toBe("task-42")
+    expect(records.has("task-42")).toBe(true)
+    expect(calls.open).toBe(1)
+    expect(calls.start).toBe(1)
   })
 })

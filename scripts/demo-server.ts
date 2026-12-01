@@ -23,20 +23,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { pickLLMForRole } from "@butler/adapters"
 import { makeAcceptanceApp, type AcceptanceApp } from "../tests/acceptance/harness.js"
-import { isSubagentEnabled } from "../apps/api/src/subagent-config.js"
 import {
   createButlerMemoryFromEnv,
   type ButlerMemoryBootstrap,
 } from "../apps/api/src/butler-memory-bootstrap.js"
 import type { RoutesOptions } from "../apps/api/src/routes.js"
 import type { Wiring } from "../apps/api/src/wiring.js"
-import {
-  runSubagentWorker,
-  type SubagentWorkerEvent,
-  type SubagentWorkerHandle,
-} from "../apps/api/src/subagent-worker.js"
 
 const HOST = "127.0.0.1"
 const DEFAULT_PORT = 4520
@@ -122,12 +115,10 @@ let app: AcceptanceApp
 let conversationId: string | undefined
 let messageSeq = 0
 let queue: Promise<unknown> = Promise.resolve()
-let subagentWorker: SubagentWorkerHandle | undefined
 
 /**
- * Phase 7 fix F10: /demo/api/chat returns as soon as the parent turn
- * responds, while delegated work keeps running in the outbox. Track worker
- * activity so callers can poll real progress instead of watching files.
+ * Kept for API compatibility: the old outbox worker is gone, so queued
+ * delegated work is reported as idle.
  */
 interface WorkerStatus {
   running: boolean
@@ -148,20 +139,6 @@ const workerStatus: WorkerStatus = {
   lastError: null,
 }
 
-function recordWorkerEvent(event: SubagentWorkerEvent): void {
-  workerStatus.lastEvent = event.type
-  workerStatus.lastEventAt = new Date().toISOString()
-  if (event.type === "task-start") {
-    workerStatus.busy += 1
-    workerStatus.startedTasks += 1
-  } else if (event.type === "task-done" || event.type === "task-error") {
-    workerStatus.busy = Math.max(0, workerStatus.busy - 1)
-    workerStatus.lastError = event.type === "task-error" ? event.error : null
-  } else if (event.type === "idle" && workerStatus.busy === 0) {
-    // idle ticks keep lastEventAt fresh so callers can detect a live worker.
-  }
-}
-
 /** 串行执行：避免 reset 与在途 chat/approve 交错。 */
 function serialize<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(() => task())
@@ -170,29 +147,6 @@ function serialize<T>(task: () => Promise<T>): Promise<T> {
     () => undefined,
   )
   return run
-}
-
-/** 真实模式 + 子代理开启时，启动 outbox worker 消费委派任务（与生产一致）。 */
-function startSubagentWorker(): void {
-  if (!REAL_INTAKE || !isSubagentEnabled(process.env)) return
-  workerStatus.running = true
-  subagentWorker = runSubagentWorker(
-    app.wiring.eventBridge,
-    (env) => pickLLMForRole(env, "exec"),
-    process.env,
-    {
-      runtimeStore: app.wiring.runtimeStore,
-      intervalMs: 2000,
-      onEvent: recordWorkerEvent,
-    },
-  )
-}
-
-function stopSubagentWorker(): void {
-  subagentWorker?.stop()
-  subagentWorker = undefined
-  workerStatus.running = false
-  workerStatus.busy = 0
 }
 
 let memoryBoot: ButlerMemoryBootstrap | null = null
@@ -234,11 +188,6 @@ async function buildApp(): Promise<AcceptanceApp> {
     next.setFixtures(DEMO_FIXTURES)
     return next
   }
-  if (REAL_INTAKE && !process.env["BUTLER_V5_SUBAGENT_ENABLED"]) {
-    // intake 的 dev_task 会委派子代理；没有 worker 消费 outbox 会永远停在
-    // 「已转到后台」。默认开启，与生产网关一致。
-    process.env["BUTLER_V5_SUBAGENT_ENABLED"] = "1"
-  }
   mkdirSync(WORKSPACE, { recursive: true })
   const next = await makeAcceptanceApp({ noFixture: true, intake: REAL_INTAKE, ...memoryArg })
   // Harness pins a temp workspace; real mode must write to the project dir.
@@ -248,10 +197,8 @@ async function buildApp(): Promise<AcceptanceApp> {
 }
 
 async function rebuild(): Promise<void> {
-  stopSubagentWorker()
   await app.close()
   app = await buildApp()
-  startSubagentWorker()
 }
 
 async function callApp(path: string, init?: RequestInit): Promise<Response> {
@@ -492,7 +439,6 @@ const port = Number.parseInt(process.env["BUTLER_V5_DEMO_PORT"] ?? "", 10) || DE
 
 async function main(): Promise<void> {
   app = await buildApp()
-  startSubagentWorker()
 
   const server = createServer((req, res) => {
     void route(req, res).catch((err: unknown) => {
@@ -520,7 +466,6 @@ async function main(): Promise<void> {
 
   const shutdown = (signal: string): void => {
     console.log("\n收到 " + signal + "，正在关闭…")
-    stopSubagentWorker()
     server.close(() => {
       void app.close().finally(() => process.exit(0))
     })

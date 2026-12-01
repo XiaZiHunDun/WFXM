@@ -145,8 +145,8 @@ export interface ButlerAssemblyOptions {
   readonly systemPrompt?: string
   /** Normalizes owner-supplied project names for `/project`. */
   readonly resolveProjectName?: (raw: string) => string | null
-  /** Subagent dispatch; omit when subagents are disabled. */
-  readonly subagent?: ButlerRuntimeOptions["subagent"]
+  /** Per-turn extra tools (MCP, file sending). */
+  readonly extraTools?: ButlerRuntimeOptions["extraTools"]
   /** Project quality gate runner; omit when the project has no gate. */
   readonly qualityGate?: ButlerRuntimeOptions["qualityGate"]
   readonly logger?: { warn(message: string, extra?: unknown): void }
@@ -220,7 +220,7 @@ export async function createButlerAssembly(
     ...(options.resolveProjectName === undefined
       ? {}
       : { resolveProjectName: options.resolveProjectName }),
-    ...(options.subagent === undefined ? {} : { subagent: options.subagent }),
+    ...(options.extraTools === undefined ? {} : { extraTools: options.extraTools }),
     ...(options.qualityGate === undefined ? {} : { qualityGate: options.qualityGate }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })

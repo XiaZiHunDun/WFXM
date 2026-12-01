@@ -80,16 +80,12 @@ describe("wechat-inbound-llm", () => {
       }
     })
 
-    it("advertises StartChildRun only when delegate is actually available", () => {
-      expect(systemPrompt(WITH_DELEGATE, { includeExecTools: false })).toContain(
-        '"_tag":"StartChildRun"',
-      )
-      // includeExecTools hides delegate regardless of the env flag.
-      expect(systemPrompt(WITH_DELEGATE, { includeExecTools: true })).not.toContain(
-        '"_tag":"StartChildRun"',
-      )
-      // subagent disabled hides it too.
-      expect(systemPrompt({}, { includeExecTools: false })).not.toContain('"_tag":"StartChildRun"')
+    it("never advertises StartChildRun now that delegation lives in the task layer", () => {
+      for (const shape of PROMPT_SHAPES) {
+        expect(systemPrompt(shape.env, shape.opts), `shape: ${shape.name}`).not.toContain(
+          '"_tag":"StartChildRun"',
+        )
+      }
     })
   })
 })

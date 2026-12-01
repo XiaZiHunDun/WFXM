@@ -5,7 +5,6 @@ import { tryWechatObservabilityCommand } from "./wechat-observability-commands.j
 import { tryWechatProjectCommand } from "./wechat-project-surface.js"
 import { tryWechatQualityGateCommand } from "./wechat-quality-gate.js"
 import { tryWechatReplayCommand } from "./wechat-replay-commands.js"
-import { tryWechatSubagentCommand } from "./wechat-subagent-commands.js"
 import { tryWechatTaskCommand } from "./wechat-task-commands.js"
 import { tryWechatUndoCommand } from "./wechat-undo-command.js"
 import { tryWechatWeeklyDigestCommand } from "./wechat-weekly-digest-command.js"
@@ -71,13 +70,6 @@ export async function tryWechatInboundCommand(args: {
         content: args.content,
         ...(args.env === undefined ? {} : { env: args.env }),
         runtimeStore: args.wiring.runtimeStore,
-      }),
-    () =>
-      tryWechatSubagentCommand({
-        wiring: args.wiring,
-        fromUserId: args.fromUserId,
-        content: args.content,
-        ...(args.env === undefined ? {} : { env: args.env }),
       }),
     () =>
       tryWechatObservabilityCommand({

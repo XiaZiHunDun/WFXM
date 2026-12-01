@@ -15,9 +15,9 @@
 
 | 路径 | 入口 | 执行机制 | 状态 |
 | --- | --- | --- | --- |
-| A | `/v1/wechat/inbound` | `runButlerLoop` + `conversation-loop` + `delegate_to_subagent` → child run/outbox | 生产默认 |
-| B | `/任务` 命令 / 定时 | `TaskRecord` → `runTaskGoal` → **重新进入 `runButlerLoop`** | 生产默认 |
-| C | `/v1/wechat/butler/inbound` | `ButlerRuntime`（规则 × Agent）→ `ButlerTaskPort` → `PiTaskRunner` | 已实现，未 cutover |
+| A | `/v1/wechat/inbound`（M5 前） | `runButlerLoop` + `conversation-loop` + `delegate_to_subagent` → child run/outbox | 微信入口已下线；仅 cli/channel/schedule 与 legacy 测试路由 |
+| B | `/任务` 命令 / 定时 | `TaskRecord` → `runTaskGoal` → **任务端口**（定时仍走 `runButlerLoop`，M2b） | 生产默认 |
+| C | `/v1/wechat/inbound` | `ButlerRuntime`（规则 × Agent）→ `ButlerTaskPort` → `PiTaskRunner` | ✅ 生产微信入口（M5） |
 
 偏离点：
 
@@ -62,14 +62,26 @@ Phase 9 的呈现/审计/通知链目前接在路径 A 的出口与 subagent 通
 
 ### M2 — 任务执行回归任务层
 
-- `/任务` 命令与定时触发改走 `ButlerTaskPort.start()`；`task-run-background` 改为任务端口适配器。
+- `/任务` 命令与 owner `/tasks/:id/run` 改走 `ButlerTaskPort.start()`；`task-run-background` 继续负责通知与去重。
 - `runTaskGoal → runButlerLoop` 保留在 `BUTLER_V5_TASK_LEGACY_LOOP=1` 下，仅用于回滚。
-- 验收：任务创建/执行/审批/重试 E2E 走任务端口；任务路径不再调用 `runButlerLoop`；任务测试全绿。
+- 状态：✅ 已落地（2026-12-01）。
+  - pi task id 直接复用 `TaskRecord.id`（端口 `start({ taskId })`），无需 schema 变更。
+  - `PiTaskRunner` 会话落 `DrizzlePiTaskSessionStore`，重启后 `/确认` 仍可找回。
+  - `/确认`、`拒绝` 经 `tryPiTaskApproval` 转发 `ports.approve()`；legacy waiting step 优先，避免两套审批互抢。
+  - 暂停任务的通知使用 `confirm` 模板，永不压缩。
+- 边界：cron `schedule-run` 不基于 `TaskRecord`，且需要工具白名单/`quietSuccess`，暂留 legacy 循环，列为 M2b。
+- 验收：`/任务` 创建/执行/审批/拒绝 E2E 走任务端口；任务路径不再调用 `runButlerLoop`；任务测试全绿。
 
 ### M3 — 子代理归属任务层
 
 - `delegate_to_subagent` 改为 `ButlerTaskPort.start({ goal })`；child run 只在任务层内部创建。
 - 验收：管家层不再产生 `ChildRunCreated`；子代理完成通知仍经统一呈现出口。
+- 状态：✅ 已落地（2026-12-01）。
+  - `PiTaskRunner` 内建 `delegate_to_subagent`：根任务可见，子任务不可见（禁止递归）。
+  - 子任务带 `parentTaskId` / `capabilities`，落在 `PiTaskSessionSnapshot`（无 schema 迁移）。
+  - 能力白名单映射到 pi 工具子集（`read_file → read/grep/find/ls` 等），非法能力拒绝且不建子任务。
+  - 子任务继承父任务 `conversationId`，经 `onSettled` → 统一呈现出口通知。
+  - C 管家 `delegate_to_subagent` 优先 `tasks.start()`；provider 默认不再注入旧 subagent port。
 
 ### M4 — 影子对比 + 入口切换
 
@@ -77,11 +89,24 @@ Phase 9 的呈现/审计/通知链目前接在路径 A 的出口与 subagent 通
 - 灰度：切换 `V5_INBOUND_URL` 到 `/v1/wechat/butler/inbound`，按用户/比例放量。
 - 回滚：改回 URL 即回滚，不改代码。
 - 验收：影子差异率与 P0 告警达标；回滚演练通过；观察期结束。
+- 状态：✅ 已落地（2026-12-01），后由 M5 收敛为单一入口。
+  - 影子期实现 `BUTLER_V5_SHADOW=1`（A 回复后异步 C `dryRun`，5s 超时，不落库/建任务/投递）。
+  - 差异分类 `match/reply-diff/route-diff/task-diff`，日志不含正文。
+  - Owner 决策（M5）不再等待观察期阈值，直接收敛；影子代码随 M5 删除。
 
 ### M5 — 清理旧路径
 
-- 删除 `runButlerLoop` 入口分支、`runTaskGoal` 兼容 shim、A 专属通知适配；迁移测试到 C。
+- 删除 `runTaskGoal` 兼容 shim、A 的微信主入口分支、子代理旧链；测试迁移到 C。
 - 验收：无死代码；`pnpm typecheck` + 全量测试 + 文档更新。
+- 状态：✅ 已落地（2026-12-01，Owner 决策「最终形态是 C，立即执行」）。
+  - `/v1/wechat/inbound` 现在是 C 入口：鉴权 → 斜杠命令 → 规范化/`ConversationStarted` → 意图短路 → `butler.handle` → digest/snapshot → present/audit；响应保留 `{conversationId,turnId,reply,meta}`。
+  - 保留用户能力：斜杠命令（`/任务` 等）、`dev_session`/`switch_project`/`task_digest` 短路、session-open digest、session snapshot、呈现 profile、MCP 工具与 `send_wechat_file`（经 `ButlerRuntime.extraTools` 注入）。
+  - 媒体 intake 不在该入口（`/v1/channel/inbound` 保留，未改动）。
+  - `runButlerLoop` 仍服务 `cli-run`、`channel-inbound`（Slack/Telegram/generic）与 `schedule-run`（M2b）。
+  - 子代理旧链（worker/outbox/delegate-runtime/WS）删除；`ChildRunCreated` 不再由管家层产生。
+  - 测试夹具例外：`BUTLER_V5_LEGACY_INBOUND=1` 时注册 `/v1/wechat/legacy/inbound`（仅 acceptance/回归用，生产默认不存在）。
+  - 影子代码（`shadow-compare`/`shadow-metrics`）与 `BUTLER_V5_SHADOW` 删除。
+  - `BUTLER_V5_TASK_LEGACY_LOOP` 删除；`task-run` 只走任务端口。
 
 ## Consequences
 

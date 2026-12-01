@@ -45,9 +45,6 @@ export async function makeWechatCommandHarness(
     durableMemoryStore: createDurableMemoryStore(db.db),
   })
   const storeDir = mkdtempSync(join(tmpdir(), `butler-${workerId}-`))
-  const subagentAudit = join(storeDir, "subagent.jsonl")
-  const previousAuditPath = process.env["BUTLER_V5_SUBAGENT_AUDIT_PATH"]
-  process.env["BUTLER_V5_SUBAGENT_AUDIT_PATH"] = subagentAudit
 
   const env: NodeJS.ProcessEnv = {
     BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE: join(storeDir, "active.json"),
@@ -57,8 +54,6 @@ export async function makeWechatCommandHarness(
     BUTLER_V5_QUALITY_GATE_CONFIG: join(process.cwd(), "config/quality-gate.json"),
     BUTLER_V5_WORKSPACE_ROOT: join(process.cwd(), ".."),
     BUTLER_V5_MEMORY_DEDUP_ENABLED: "1",
-    BUTLER_V5_SUBAGENT_ENABLED: "1",
-    BUTLER_V5_SUBAGENT_AUDIT_PATH: subagentAudit,
   }
 
   return {
@@ -69,8 +64,6 @@ export async function makeWechatCommandHarness(
     close: async () => {
       await db.close()
       rmSync(storeDir, { recursive: true, force: true })
-      if (previousAuditPath === undefined) delete process.env["BUTLER_V5_SUBAGENT_AUDIT_PATH"]
-      else process.env["BUTLER_V5_SUBAGENT_AUDIT_PATH"] = previousAuditPath
     },
   }
 }

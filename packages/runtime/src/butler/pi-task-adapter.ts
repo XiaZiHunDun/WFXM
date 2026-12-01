@@ -97,7 +97,7 @@ export function createPiTaskPortAdapter(
     },
   }
 
-  const track = (taskId: string, run: Promise<unknown>): Promise<unknown> => {
+  const track = (taskId: string, run: Promise<unknown>, notify: boolean): Promise<unknown> => {
     inFlight.add(taskId)
     const settled = run
       .catch((error) => {
@@ -110,7 +110,7 @@ export function createPiTaskPortAdapter(
     pending.add(settled)
 
     const onSettled = options.onSettled
-    if (options.detached === true && onSettled) {
+    if (notify && onSettled) {
       // Notifications must not delay or break the run; idle() still waits.
       const notified = settled
         .then(async () => {
@@ -154,9 +154,62 @@ export function createPiTaskPortAdapter(
     return inFlight.has(taskId) ? { ...toRef(record), status: "running" } : toRef(record)
   }
 
+  // M3：子代理归任务层。子任务作为独立 pi 会话异步执行，完成后经 onSettled
+  // 走统一呈现出口；管家层不再创建 child run / outbox。
+  runner.setDelegationHandler?.(async ({ parent, task, capabilities }) => {
+    if (parent.snapshot.parentTaskId !== undefined) {
+      throw new Error("子任务不能再委派子任务")
+    }
+    const childId = `${parent.taskId}-sub-${randomUUID().slice(0, 8)}`
+    const repoMap = await repoMapFor(parent.cwd)
+    const basePrompt = options.systemPrompt ?? DEFAULT_PI_TASK_SYSTEM_PROMPT
+    const systemPrompt = `${basePrompt}\n\n你是任务层子代理，只完成父任务委派的子任务；完成后给出结论。${
+      repoMap.length === 0 ? "" : `\n\n${repoMap}`
+    }`
+    const record = await runner.open({
+      taskId: childId,
+      projectId: parent.projectId,
+      cwd: parent.cwd,
+      summary: task,
+      ...(parent.snapshot.conversationId === undefined
+        ? {}
+        : { conversationId: parent.snapshot.conversationId }),
+      parentTaskId: parent.taskId,
+      ...(capabilities === undefined ? {} : { capabilities }),
+      systemPrompt,
+    })
+    const run = runner.start(childId, task, turnOptions)
+    // 子任务排队等父轮次释放全局锁后再跑，不阻塞父任务的工具返回。
+    void track(childId, run, true)
+    return { taskId: record.taskId, output: `已委派子任务 ${record.taskId}，完成后会通知你。` }
+  })
+
   return {
     async start(input): Promise<ButlerTaskRef> {
-      const taskId = newTaskId(input.projectId)
+      const detached = input.detached ?? options.detached === true
+      const notify = input.notify ?? true
+      const taskId = input.taskId ?? newTaskId(input.projectId)
+      const existing = await runner.load(taskId)
+      if (existing) {
+        if (inFlight.has(taskId)) {
+          return (await statusOf(taskId)) ?? { ...toRef(existing), status: "running" }
+        }
+        // 已暂停的任务不能被 start 覆盖：审批必须显式走 approve()。
+        if (existing.status === "paused" && existing.pendingStep !== null) {
+          return (await statusOf(taskId)) ?? toRef(existing)
+        }
+        if (existing.status === "closed") {
+          return (await statusOf(taskId)) ?? toRef(existing)
+        }
+        const run = runner.start(taskId, input.goal, turnOptions)
+        if (detached) {
+          void track(taskId, run, notify)
+          return { ...((await statusOf(taskId)) ?? toRef(existing)), status: "running" }
+        }
+        await track(taskId, run, false)
+        return (await statusOf(taskId)) ?? { ...toRef(existing), status: "failed" }
+      }
+
       const cwd = await options.resolveCwd(input.projectId)
       const repoMap = await repoMapFor(cwd)
       const record = await runner.open({
@@ -173,12 +226,12 @@ export function createPiTaskPortAdapter(
       })
 
       const run = runner.start(taskId, input.goal, turnOptions)
-      if (options.detached === true) {
-        void track(taskId, run)
+      if (detached) {
+        void track(taskId, run, notify)
         return { ...toRef(record), status: "running" }
       }
 
-      await track(taskId, run)
+      await track(taskId, run, false)
       return (await statusOf(taskId)) ?? { ...toRef(record), status: "failed" }
     },
 
@@ -201,7 +254,7 @@ export function createPiTaskPortAdapter(
         if (result.traces.includes("approval:expired")) approvalOutcome = "expired"
         else if (result.traces.includes("approval:duplicate")) approvalOutcome = "duplicate"
       })
-      await track(taskId, run)
+      await track(taskId, run, false)
       const ref = (await statusOf(taskId)) ?? toRef(record)
       return { ...ref, approvalOutcome }
     },
@@ -224,7 +277,7 @@ export function createPiTaskPortAdapter(
         if (!goal) return null
         run = runner.start(taskId, goal, turnOptions)
       }
-      await track(taskId, run)
+      await track(taskId, run, false)
       return (await statusOf(taskId)) ?? toRef(record)
     },
 

@@ -91,7 +91,6 @@ describe("apps layer boundaries", () => {
   it("every LLM entry point reaches the canonical loop via runButlerLoop", () => {
     const entryPoints = [
       "cli-run.ts",
-      "task-run.ts",
       "schedule-run.ts",
       "wechat-intake.ts",
       "channel-inbound.ts",
@@ -104,6 +103,10 @@ describe("apps layer boundaries", () => {
         /import\s*\{[^}]*runButlerLoop[^}]*\}\s*from\s*["']\.{1,2}\/wechat-inbound-butler\.js["']/,
       )
     }
+    // M5: task-run owns the task port directly; it must not fall back to A.
+    const taskRun = readFileSync(join(API_SRC, "task-run.ts"), "utf8")
+    expect(taskRun).toMatch(/resolveTaskLayerPort/)
+    expect(taskRun).not.toMatch(/runButlerLoop/)
     // Health probe is deliberately outside the LLM path.
     const health = join(API_SRC, "routes/health.ts")
     if (existsSync(health)) {

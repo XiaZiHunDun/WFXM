@@ -116,27 +116,6 @@ function doneResult(
   }
 }
 
-/**
- * Appended to a reply whose turn delegated work asynchronously. Owner-facing:
- * no "子代理" / "开发验收" jargon — dev verification is an internal gate and
- * the user only needs to know the work continues and will report back here.
- */
-const DELEGATE_ASYNC_NOTICE = "（已转到后台继续处理，完成后我会在这里回复你）"
-
-function enrichDelegateAsyncNotice(loop: ButlerLoopResult): ButlerLoopResult {
-  const delegated = loop.traces.some((t) => t.startsWith("delegate_to_subagent@"))
-  if (!delegated) return loop
-  if (loop.reply.includes("【开发验收】") || loop.reply.includes("转到后台")) {
-    return loop
-  }
-  const body = loop.reply.trim()
-  return {
-    ...loop,
-    reply: body ? `${body}\n\n${DELEGATE_ASYNC_NOTICE}` : DELEGATE_ASYNC_NOTICE,
-    traces: [...loop.traces, "intake:delegate-async-notice"],
-  }
-}
-
 function switchProjectReply(args: {
   readonly projectId: string
   readonly env: NodeJS.ProcessEnv
@@ -156,72 +135,17 @@ function switchProjectReply(args: {
   ].join("\n")
 }
 
-export type WechatIntakeLoopOptions = {
-  readonly goal?: string
-  /** Main Loop exposes write/run (legacy direct-exec only). */
-  readonly includeExecTools: boolean
-  /** Dev session grant + project WIP for dev_task / continue_dev / dev_session. */
-  readonly requiresDevSession: boolean
-  readonly allowedToolNames: readonly string[]
-  readonly traces: readonly string[]
-}
-
-export function resolveIntakeLoopOptions(args: {
-  readonly intent: WechatIntent
-  readonly projectId: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly mcpBundle?: McpToolBundle
-}): WechatIntakeLoopOptions {
-  const env = args.env ?? process.env
-  const baseAllowlist = resolveWechatAllowedToolNames({
-    projectId: args.projectId,
-    env,
-    mcpBundle: args.mcpBundle,
-  })
-  const isDevWork = isDevWorkIntent(args.intent.kind)
-  const allowedToolNames = resolveToolNamesForIntake({
-    intentKind: args.intent.kind,
-    baseAllowlist,
-    env,
-  })
-  const includeExecTools = allowedToolNames.some(
-    (name) => name === "write_file" || name === "edit_file" || name === "run_command",
-  )
-  const requiresDevSession =
-    isDevWork || args.intent.kind === "dev_session" || args.intent.kind === "continue_dev"
-  return {
-    ...(args.intent.goal ? { goal: args.intent.goal } : {}),
-    includeExecTools,
-    requiresDevSession,
-    allowedToolNames,
-    traces: [`intake:${args.intent.kind}`],
-  }
-}
-
 /**
- * Route inbound after slash commands and inline approval.
- * Returns null when the caller should fall through to the default loop.
+ * Deterministic shortcut paths kept on the C entry: no model loop, no tasks.
+ * Returns null when the message should go to the butler runtime.
  */
-export async function routeWechatIntake(args: {
+export async function resolveWechatShortcut(args: {
   readonly wiring: Wiring
-  readonly conversationId: string
   readonly content: string
   readonly fromUserId: string
-  readonly projectId: string
-  readonly idempotencyKey?: string
-  /** Phase 5 P0: intake turn id, threaded into Run / LLM / approval traces. */
-  readonly turnId?: string
-  readonly runTrigger?: RunTrigger
-  /** Run budget（来自入口请求）；maxToolCalls 会注入对话循环。 */
-  readonly budget?: Readonly<Record<string, unknown>>
   readonly env?: NodeJS.ProcessEnv
   readonly mcpBundle?: McpToolBundle
-  /** Phase 8: shared agent-rag ports, threaded into runButlerLoop. */
-  readonly memory?: {
-    readonly butler?: ButlerMemoryPort
-    readonly task?: TaskMemoryPort
-  }
-}): Promise<ButlerLoopResult> {
+}): Promise<ButlerLoopResult | null> {
   const env = args.env ?? process.env
   const ruleIntent = classifyWechatIntent(args.content)
   const classified = await classifyWechatIntentWithLlm({
@@ -261,9 +185,7 @@ export async function routeWechatIntake(args: {
   }
 
   if (intent.kind === "task_digest") {
-    // Read-only digest fan-out. Bypasses runButlerLoop entirely (zero LLM
-    // calls, zero tool calls) and reuses the same on-demand helpers that
-    // /状态 /待办 /记忆候选 use, so per-section wording stays in lockstep.
+    // Read-only digest fan-out: zero LLM calls, zero tool calls, zero tasks.
     const digest = await formatTaskDigestReply({
       wiring: args.wiring,
       fromUserId: args.fromUserId,
@@ -279,6 +201,104 @@ export async function routeWechatIntake(args: {
     }
   }
 
+  return null
+}
+
+/**
+ * Legacy (path A) intake routing. Only reachable from the test-only
+ * `/v1/wechat/legacy/inbound` fixture; production WeChat traffic uses
+ * `resolveWechatShortcut` + the butler runtime.
+ */
+export type WechatIntakeLoopOptions = {
+  readonly goal?: string
+  readonly includeExecTools: boolean
+  readonly requiresDevSession: boolean
+  readonly allowedToolNames: readonly string[]
+  readonly traces: readonly string[]
+}
+
+export function resolveIntakeLoopOptions(args: {
+  readonly intent: WechatIntent
+  readonly projectId: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly mcpBundle?: McpToolBundle
+}): WechatIntakeLoopOptions {
+  const env = args.env ?? process.env
+  const baseAllowlist = resolveWechatAllowedToolNames({
+    projectId: args.projectId,
+    env,
+    mcpBundle: args.mcpBundle,
+  })
+  const isDevWork = isDevWorkIntent(args.intent.kind)
+  const allowedToolNames = resolveToolNamesForIntake({
+    intentKind: args.intent.kind,
+    baseAllowlist,
+    env,
+  })
+  const includeExecTools = allowedToolNames.some(
+    (name) => name === "write_file" || name === "edit_file" || name === "run_command",
+  )
+  const requiresDevSession =
+    isDevWork || args.intent.kind === "dev_session" || args.intent.kind === "continue_dev"
+  return {
+    ...(args.intent.goal ? { goal: args.intent.goal } : {}),
+    includeExecTools,
+    requiresDevSession,
+    allowedToolNames,
+    traces: [`intake:${args.intent.kind}`],
+  }
+}
+
+const DELEGATE_ASYNC_NOTICE = "（已转到后台继续处理，完成后我会在这里回复你）"
+
+function enrichDelegateAsyncNotice(loop: ButlerLoopResult): ButlerLoopResult {
+  const delegated = loop.traces.some((t) => t.startsWith("delegate_to_subagent@"))
+  if (!delegated) return loop
+  if (loop.reply.includes("【开发验收】") || loop.reply.includes("转到后台")) {
+    return loop
+  }
+  const body = loop.reply.trim()
+  return {
+    ...loop,
+    reply: body ? `${body}\n\n${DELEGATE_ASYNC_NOTICE}` : DELEGATE_ASYNC_NOTICE,
+    traces: [...loop.traces, "intake:delegate-async-notice"],
+  }
+}
+
+export async function routeWechatIntake(args: {
+  readonly wiring: Wiring
+  readonly conversationId: string
+  readonly content: string
+  readonly fromUserId: string
+  readonly projectId: string
+  readonly idempotencyKey?: string
+  readonly turnId?: string
+  readonly runTrigger?: RunTrigger
+  readonly budget?: Readonly<Record<string, unknown>>
+  readonly env?: NodeJS.ProcessEnv
+  readonly mcpBundle?: McpToolBundle
+  readonly memory?: {
+    readonly butler?: ButlerMemoryPort
+    readonly task?: TaskMemoryPort
+  }
+}): Promise<ButlerLoopResult> {
+  const env = args.env ?? process.env
+  const shortcut = await resolveWechatShortcut({
+    wiring: args.wiring,
+    content: args.content,
+    fromUserId: args.fromUserId,
+    env,
+    ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
+  })
+  if (shortcut) return shortcut
+
+  const ruleIntent = classifyWechatIntent(args.content)
+  const classified = await classifyWechatIntentWithLlm({
+    content: args.content,
+    fallback: ruleIntent,
+    env,
+  })
+  const intent = classified.intent
   const loopOpts = resolveIntakeLoopOptions({
     intent,
     projectId: args.projectId,

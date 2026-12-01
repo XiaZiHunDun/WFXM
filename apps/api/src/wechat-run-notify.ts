@@ -86,15 +86,20 @@ function taskRunRaw(input: {
   readonly reply: string
   readonly ok: boolean
 }): RawOutbound {
-  const status = input.ok ? "完成" : "失败"
+  const waiting = input.ok && input.decision === "WaitForApproval"
+  const status = waiting ? "待确认" : input.ok ? "完成" : "失败"
   const short = input.taskId.slice(0, 8)
   const reply = input.reply.trim()
   return {
-    kind: input.ok ? "result" : "failure",
+    kind: waiting ? "confirm" : input.ok ? "result" : "failure",
     title: `【待办${status}】${short} ${input.title.slice(0, 60)}`,
-    body: [`决策：${formatDecision(input.decision)}`, reply ? `回复：${reply}` : ""]
-      .filter((line) => line.length > 0)
-      .join("\n"),
+    body: waiting
+      ? [reply || "下一步操作需要确认。", "回复「确认」继续，或「拒绝」取消。"]
+          .filter((line) => line.length > 0)
+          .join("\n")
+      : [`决策：${formatDecision(input.decision)}`, reply ? `回复：${reply}` : ""]
+          .filter((line) => line.length > 0)
+          .join("\n"),
     correlationId: input.taskId,
     detailRef: short,
   }
