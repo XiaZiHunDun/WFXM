@@ -292,7 +292,12 @@ async function chat(content: string): Promise<ChatResult> {
   }
   const res = await callApp("/v1/wechat/inbound", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-inbound-secret": inboundSecret() },
+    headers: {
+      "content-type": "application/json",
+      "x-inbound-secret": inboundSecret(),
+      // Phase 9 P3：demo 控制台会渲染 Markdown，显式请求 demo 呈现 profile。
+      "x-presentation-profile": "demo",
+    },
     body: JSON.stringify(body),
   })
   const raw = await res.text()
@@ -552,6 +557,16 @@ const DASHBOARD_HTML = `<!doctype html>
   .bubble.user { background:var(--user); color:#fff; align-self:flex-end; }
   .who { display:block; font-size:11px; opacity:.7; margin-bottom:4px; }
   .bubble p { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.5; }
+  .bubble p.md { white-space:normal; }
+  .bubble .md-p { margin:0 0 6px; }
+  .bubble .md-p:last-child { margin-bottom:0; }
+  .bubble .md-h { font-weight:600; margin:6px 0 4px; }
+  .bubble ul { margin:4px 0 6px; padding-left:18px; }
+  .bubble li { margin:2px 0; }
+  .bubble strong { font-weight:600; }
+  .bubble code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; background:rgba(0,0,0,.06); padding:1px 4px; border-radius:4px; }
+  .bubble pre { background:#0f172a; color:#e2e8f0; padding:8px 10px; border-radius:8px; overflow-x:auto; margin:6px 0; }
+  .bubble pre code { background:none; color:inherit; padding:0; }
   .composer { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
   .composer input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; outline:none; }
   .composer input:focus { border-color:var(--accent); }
@@ -611,6 +626,62 @@ const DASHBOARD_HTML = `<!doctype html>
     send.disabled = next
     resetBtn.disabled = next
   }
+  function escapeHtml(text) {
+    return text.replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+    })
+  }
+  // Phase 9 P3：demo profile 保留 Markdown，控制台做最小安全渲染。
+  // 先整段转义再插入受控标签，避免把模型输出当 HTML 执行。
+  var TICK = String.fromCharCode(96)
+  var FENCE = new RegExp(
+    TICK + TICK + TICK + '[^\\\\n]*\\\\n([\\\\s\\\\S]*?)' + TICK + TICK + TICK,
+    'g'
+  )
+  var INLINE_CODE = new RegExp(TICK + '([^' + TICK + '\\\\n]+)' + TICK, 'g')
+  function renderMarkdown(text) {
+    var blocks = []
+    var src = escapeHtml(text).replace(FENCE, function (_, code) {
+      blocks.push('<pre><code>' + code.replace(/\\n$/, '') + '</code></pre>')
+      return '\\u0000' + (blocks.length - 1) + '\\u0000'
+    })
+    src = src.replace(INLINE_CODE, '<code>$1</code>')
+    src = src.replace(/\\*\\*([^*\\n]+)\\*\\*/g, '<strong>$1</strong>')
+    var out = []
+    var list = []
+    function flushList() {
+      if (!list.length) return
+      out.push('<ul>' + list.join('') + '</ul>')
+      list = []
+    }
+    src.split('\\n').forEach(function (line) {
+      var placeholder = line.match(/^\\u0000(\\d+)\\u0000$/)
+      if (placeholder) {
+        flushList()
+        out.push(blocks[Number(placeholder[1])])
+        return
+      }
+      if (/^\\s*$/.test(line)) {
+        flushList()
+        return
+      }
+      var heading = line.match(/^#{1,6}\\s+(.+)$/)
+      if (heading) {
+        flushList()
+        out.push('<div class="md-h">' + heading[1] + '</div>')
+        return
+      }
+      var item = line.match(/^\\s*[-*+]\\s+(.+)$/)
+      if (item) {
+        list.push('<li>' + item[1] + '</li>')
+        return
+      }
+      flushList()
+      out.push('<p class="md-p">' + line + '</p>')
+    })
+    flushList()
+    return out.join('')
+  }
   function bubble(role, text) {
     var div = document.createElement('div')
     div.className = 'bubble ' + role
@@ -619,7 +690,12 @@ const DASHBOARD_HTML = `<!doctype html>
     who.className = 'who'
     who.textContent = role === 'user' ? '你' : 'Butler'
     var p = document.createElement('p')
-    p.textContent = text
+    if (role === 'user') {
+      p.textContent = text
+    } else {
+      p.className = 'md'
+      p.innerHTML = renderMarkdown(text)
+    }
     div.appendChild(who)
     div.appendChild(p)
     transcript.appendChild(div)

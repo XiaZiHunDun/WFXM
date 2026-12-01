@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { RuntimeStore } from "@butler/domain/runtime.js"
+import { createDeliveryLedger } from "./presentation-audit.js"
 import {
   formatSubagentCompletionNotify,
   isRunNotifyEnabled,
@@ -75,35 +77,46 @@ describe("wechat-run-notify", () => {
     )
   })
 
-  it("P4：同一 deliveryKey 只投递一次", async () => {
+  it("P4：并发同一 deliveryKey 只投递一次", async () => {
     const path = `/tmp/butler-notify-dedupe-${Date.now()}.jsonl`
-    const seen = new Set<string>()
-    const ledger = {
-      hasDelivered: async (key: string) => seen.has(key),
-      markDelivered: async (key: string) => {
-        seen.add(key)
+    const auditIds = new Set<string>()
+    type AppendInput = Parameters<RuntimeStore["appendAuditEvent"]>[0]
+    const store = {
+      async appendAuditEvent(input: AppendInput) {
+        if (auditIds.has(input.auditId)) {
+          throw Object.assign(new Error("duplicate key value violates unique constraint"), {
+            code: "23505",
+          })
+        }
+        auditIds.add(input.auditId)
+      },
+      async listRecentAuditEvents() {
+        return []
       },
     }
+    const ledger = createDeliveryLedger(store)
     const env = {
       BUTLER_V5_RUN_NOTIFY_ENABLED: "1",
       BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX: path,
     }
-    const first = await sendWechatProactiveNotify({
-      to: "u-mock",
-      text: "hello",
-      env,
-      deliveryKey: "task-1:result:7",
-      ledger,
-    })
-    const second = await sendWechatProactiveNotify({
-      to: "u-mock",
-      text: "hello",
-      env,
-      deliveryKey: "task-1:result:7",
-      ledger,
-    })
-    expect(first.ok).toBe(true)
-    expect(second.ok).toBe(true)
+    const results = await Promise.all([
+      sendWechatProactiveNotify({
+        to: "u-mock",
+        text: "hello",
+        env,
+        deliveryKey: "task-1:result:7",
+        ledger,
+      }),
+      sendWechatProactiveNotify({
+        to: "u-mock",
+        text: "hello",
+        env,
+        deliveryKey: "task-1:result:7",
+        ledger,
+      }),
+    ])
+    // 一路抢到并发送；另一路判定 in-flight，不重复推送。
+    expect(results.filter((result) => result.ok)).toHaveLength(1)
     const { readFileSync, rmSync } = await import("node:fs")
     const lines = readFileSync(path, "utf8")
       .trim()

@@ -195,7 +195,8 @@ P3 落地决策（2026-12-01 评审）：
 
 P4 落地决策（2026-12-01 评审）：
 
-- **投递幂等**：`createDeliveryLedger`（[presentation-audit.ts](file:///home/ailearn/projects/WFXM/apps/api/src/presentation-audit.ts)）复用 `audit_events`，发送前按 `deliveryKey` 查最近 10 分钟记录，成功后写 `presentation.sent`；写/读账本失败分别按「未投递」与「静默」处理，宁可重试也不漏发。
+- **投递幂等**：`createDeliveryLedger`（[presentation-audit.ts](file:///home/ailearn/projects/WFXM/apps/api/src/presentation-audit.ts)）复用 `audit_events` 的 UUID 主键做原子抢锁：发送前插入 `presentation.claim`，`auditId` 由 `deliveryKey + 分钟桶` 确定性派生，主键冲突即代表另一路已抢到；成功后补 `presentation.sent`，10 分钟内直接判定为已投递。读写账本失败时分别放行/静默，宁可重复也不漏发；失败后的重试最多被推迟一分钟。
+- **demo 控制台**：[demo-server.ts](file:///home/ailearn/projects/WFXM/scripts/demo-server.ts) 显式发送 `x-presentation-profile: demo`，气泡改为「先转义、再插入受控标签」的最小 Markdown 渲染（标题、列表、粗体、行内代码、围栏代码），用户消息仍按纯文本显示。
 - **呈现事件落 audit**：`createAuditPresentationObserver` 对每次呈现写 `presentation.rendered`（kind/channel/correlationId/字数/summarized/degraded/latency），不含正文；微信入站、提醒、任务/子代理通知均已接入。audit 写失败被吞掉，不影响投递。
 - **密钥脱敏**：`sanitizeRedactions` 新增 `sk-`、`Bearer <token>`、`api_key/access_token/secret/password = <value>` 三类形态，只替换值、保留键名；微信与 demo 共用。
 - 不新增独立的 trace id：失败/完成通知沿用 `correlationId`（runId / 任务短 id）作为报障 id，深排障走 `/详情`。

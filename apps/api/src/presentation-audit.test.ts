@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { AuditEventRecord, RuntimeStore } from "@butler/domain/runtime.js"
+import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
+import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import type { PresentationEvent } from "@butler/runtime/butler/presentation-pipeline.js"
 import {
+  DELIVERY_CLAIM_BUCKET_MS,
   DELIVERY_DEDUPE_WINDOW_MS,
+  PRESENTATION_CLAIM_ACTION,
   PRESENTATION_RENDERED_ACTION,
   PRESENTATION_SENT_ACTION,
   combinePresentationObservers,
@@ -12,19 +16,37 @@ import {
 } from "./presentation-audit.js"
 
 type AppendInput = Parameters<RuntimeStore["appendAuditEvent"]>[0]
+type ListQuery = Parameters<RuntimeStore["listRecentAuditEvents"]>[0]
 
-function makeStore(
-  options: { rows?: readonly AuditEventRecord[]; failRead?: boolean; failWrite?: boolean } = {},
-): { store: PresentationAuditStore; appended: AppendInput[] } {
+interface FakeStoreOptions {
+  readonly rows?: readonly AuditEventRecord[]
+  readonly failRead?: boolean
+  readonly failWrite?: boolean
+}
+
+function makeStore(options: FakeStoreOptions = {}): {
+  store: PresentationAuditStore
+  appended: AppendInput[]
+} {
   const appended: AppendInput[] = []
+  const auditIds = new Set<string>()
   const store: PresentationAuditStore = {
     async appendAuditEvent(input) {
       if (options.failWrite) throw new Error("audit down")
+      if (auditIds.has(input.auditId)) {
+        // 模拟 Postgres 主键冲突，供 claim 抢锁测试使用。
+        throw Object.assign(new Error("duplicate key value violates unique constraint"), {
+          code: "23505",
+        })
+      }
+      auditIds.add(input.auditId)
       appended.push(input)
     },
-    async listRecentAuditEvents() {
+    async listRecentAuditEvents(query: ListQuery) {
       if (options.failRead) throw new Error("audit down")
-      return options.rows ?? []
+      return (options.rows ?? []).filter(
+        (row) => query.actor === undefined || row.actor === query.actor,
+      )
     },
   }
   return { store, appended }
@@ -37,7 +59,7 @@ function sentRow(deliveryKey: string): AuditEventRecord {
     conversationId: null,
     action: PRESENTATION_SENT_ACTION,
     subject: "presentation",
-    actor: "presentation",
+    actor: "delivery",
     detail: { deliveryKey },
     createdAt: new Date(),
   }
@@ -54,28 +76,56 @@ const resultEvent: PresentationEvent = {
   latencyMs: 3,
 }
 
+const fixedNow = (): number => 1_765_000_000_000
+
 describe("presentation-audit：投递幂等账本（P4）", () => {
   it("无 store 时不启用账本", () => {
     expect(createDeliveryLedger(null)).toBeNull()
     expect(createDeliveryLedger(undefined)).toBeNull()
   })
 
-  it("窗口内同一 deliveryKey 判定为已投递", async () => {
+  it("同一分钟桶内并发抢锁：只有一个 claimed", async () => {
+    const { store } = makeStore()
+    const ledger = createDeliveryLedger(store, { now: fixedNow })
+    expect(await ledger?.claim("task-1:result:0")).toBe("claimed")
+    expect(await ledger?.claim("task-1:result:0")).toBe("in-flight")
+  })
+
+  it("不同 deliveryKey 各自可抢到", async () => {
+    const { store } = makeStore()
+    const ledger = createDeliveryLedger(store, { now: fixedNow })
+    expect(await ledger?.claim("task-1:result:0")).toBe("claimed")
+    expect(await ledger?.claim("task-2:result:0")).toBe("claimed")
+  })
+
+  it("窗口内已有成功投递时直接返回 delivered", async () => {
     const { store } = makeStore({ rows: [sentRow("task-1:result:0")] })
-    const ledger = createDeliveryLedger(store)
-    expect(await ledger?.hasDelivered("task-1:result:0")).toBe(true)
-    expect(await ledger?.hasDelivered("task-1:result:1")).toBe(false)
+    const ledger = createDeliveryLedger(store, { now: fixedNow })
+    expect(await ledger?.claim("task-1:result:0")).toBe("delivered")
+    expect(await ledger?.claim("task-1:result:1")).toBe("claimed")
   })
 
-  it("其他 action 的同名字段不算重复", async () => {
-    const row = { ...sentRow("task-1:result:0"), action: "tool.call" }
-    const { store } = makeStore({ rows: [row] })
-    expect(await createDeliveryLedger(store)?.hasDelivered("task-1:result:0")).toBe(false)
-  })
-
-  it("读账本失败按未投递处理，避免漏发", async () => {
+  it("读账本失败时仍放行发送（宁可重复也不漏发）", async () => {
     const { store } = makeStore({ failRead: true })
-    expect(await createDeliveryLedger(store)?.hasDelivered("task-1:result:0")).toBe(false)
+    expect(await createDeliveryLedger(store)?.claim("task-1:result:0")).toBe("claimed")
+  })
+
+  it("写账本非冲突失败时放行发送", async () => {
+    const { store } = makeStore({ failWrite: true })
+    expect(await createDeliveryLedger(store)?.claim("task-1:result:0")).toBe("claimed")
+  })
+
+  it("claim 行落 presentation.claim 且使用独立 actor", async () => {
+    const { store, appended } = makeStore()
+    await createDeliveryLedger(store, { now: fixedNow })?.claim("task-1:result:0")
+    expect(appended).toHaveLength(1)
+    expect(appended[0]?.action).toBe(PRESENTATION_CLAIM_ACTION)
+    expect(appended[0]?.actor).toBe("delivery")
+    expect(appended[0]?.detail["deliveryKey"]).toBe("task-1:result:0")
+    // 抢锁 ID 必须是合法 UUID，否则真实 Postgres 会拒绝插入并退化成败发。
+    expect(appended[0]?.auditId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
   })
 
   it("记录成功投递：写 presentation.sent 且只带计数不含正文", async () => {
@@ -84,7 +134,8 @@ describe("presentation-audit：投递幂等账本（P4）", () => {
     expect(appended).toHaveLength(1)
     const row = appended[0]
     expect(row?.action).toBe(PRESENTATION_SENT_ACTION)
-    expect(row?.actor).toBe("presentation")
+    expect(row?.actor).toBe("delivery")
+    expect(row?.correlationId).toBe("task-1:result:0")
     expect(row?.detail["deliveryKey"]).toBe("task-1:result:0")
     expect(row?.detail["kind"]).toBe("result")
     expect(JSON.stringify(row)).not.toContain("正文")
@@ -97,8 +148,9 @@ describe("presentation-audit：投递幂等账本（P4）", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("去重窗口为 10 分钟", () => {
+  it("去重窗口 10 分钟、抢锁桶 1 分钟", () => {
     expect(DELIVERY_DEDUPE_WINDOW_MS).toBe(10 * 60_000)
+    expect(DELIVERY_CLAIM_BUCKET_MS).toBe(60_000)
   })
 })
 
@@ -176,5 +228,29 @@ describe("presentation-audit：呈现事件落 audit（P4）", () => {
     )
     expect(() => combined?.observe(resultEvent)).not.toThrow()
     expect(seen).toEqual(["task-1"])
+  })
+})
+
+describe("presentation-audit：真实 PGlite 主键抢锁（P4）", () => {
+  let db: TestDb
+
+  beforeAll(async () => {
+    db = await makeTestDb()
+  })
+
+  afterAll(async () => {
+    await db.close()
+  })
+
+  it("并发 claim 同一 key 只有一个成功，投递后返回 delivered", async () => {
+    const ledger = createDeliveryLedger(createRuntimeStore(db), { now: fixedNow })
+    expect(ledger).not.toBeNull()
+    const claims = await Promise.all([
+      ledger?.claim("real-pglite:result:0"),
+      ledger?.claim("real-pglite:result:0"),
+    ])
+    expect([...claims].sort()).toEqual(["claimed", "in-flight"])
+    await ledger?.markDelivered("real-pglite:result:0", resultEvent)
+    expect(await ledger?.claim("real-pglite:result:0")).toBe("delivered")
   })
 })

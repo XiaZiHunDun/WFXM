@@ -233,10 +233,14 @@ export async function sendWechatProactiveNotify(args: {
   const key = args.deliveryKey?.trim() ?? ""
   const ledger = args.ledger ?? null
   if (key.length > 0 && ledger !== null) {
-    if (await ledger.hasDelivered(key)) {
+    // P4：先原子抢锁再发送，避免并发两路都看到「未投递」而重复推送。
+    const claim = await ledger.claim(key)
+    if (claim !== "claimed") {
       // eslint-disable-next-line no-console -- operator log when no logger injected
-      console.error(`[wechat-run-notify] skipped reason=duplicate deliveryKey=${key}`)
-      return { ok: true }
+      console.error(`[wechat-run-notify] skipped reason=${claim} deliveryKey=${key}`)
+      return claim === "delivered"
+        ? { ok: true }
+        : { ok: false, reason: "duplicate delivery in flight" }
     }
     const result = await sendWechatText(args)
     if (result.ok) await ledger.markDelivered(key)
