@@ -156,4 +156,32 @@ describe("channel cutover", () => {
     }
     expect(provider.assemblyCalls).toBe(0)
   })
+
+  it("forwards a stable idempotency id without a transport message id", async () => {
+    const butler = new ButlerRuntime({ model: fakeModel() })
+    const seen: (string | undefined)[] = []
+    const original = butler.handle.bind(butler)
+    butler.handle = async (input) => {
+      seen.push(input.messageId)
+      return original(input)
+    }
+    const provider = fakeProvider(butler)
+    const input = {
+      wiring: fakeWiring(),
+      channelId: "slack",
+      fromSubject: "U1",
+      content: "/help",
+      conversationId: "c1",
+      engine: "butler" as const,
+      butler: provider,
+      channel: fakeChannel(),
+    }
+
+    await handleChannelInbound(input)
+    await handleChannelInbound(input)
+
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toBeDefined()
+    expect(seen[1]).toBe(seen[0])
+  })
 })

@@ -19,7 +19,30 @@ import {
   createButlerAssembly,
   createButlerModelPort,
   resolvePiApprovalTtlMs,
+  resolvePiTaskTimeoutMs,
 } from "./butler-assembly.js"
+
+describe("resolvePiTaskTimeoutMs", () => {
+  const DEFAULT = 30 * 60_000
+
+  it("defaults to the 30-minute task cap", () => {
+    expect(resolvePiTaskTimeoutMs({})).toBe(DEFAULT)
+    const warnings: string[] = []
+    expect(
+      resolvePiTaskTimeoutMs(
+        { BUTLER_V5_TASK_TIMEOUT_MS: "soon" },
+        { warn: (message) => warnings.push(message) },
+      ),
+    ).toBe(DEFAULT)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it("reads positive values and treats non-positive values as disabled", () => {
+    expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "60000" })).toBe(60_000)
+    expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "0" })).toBe(0)
+    expect(resolvePiTaskTimeoutMs({ BUTLER_V5_TASK_TIMEOUT_MS: "-5" })).toBe(0)
+  })
+})
 
 describe("resolvePiApprovalTtlMs", () => {
   it("keeps the runner default when unset or invalid", () => {

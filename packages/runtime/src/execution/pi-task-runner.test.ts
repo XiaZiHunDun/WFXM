@@ -883,6 +883,61 @@ describe("PiTaskRunner", () => {
       expect((await second.load("t1"))?.pendingStep).toBeNull()
       expect((await second.load("t1"))?.snapshot.lastReply).toContain("过期")
     })
+
+    it("expires stale approvals during restart recovery", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const counter = { runs: 0 }
+      await pausedTask(store, counter)
+
+      const record = await store.load("t1")
+      if (!record?.pendingStep) throw new Error("expected a pending step")
+      await store.save({
+        ...record,
+        pendingStep: {
+          ...record.pendingStep,
+          requestedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+        },
+      })
+
+      const restarted = runner(scriptedStream([{ text: "不应运行" }]), {
+        store,
+        approvalPolicy: alwaysApprove,
+        tools: [countingWriteTool(counter)],
+      })
+      expect(await restarted.expirePendingApprovals()).toBe(1)
+
+      const after = await restarted.load("t1")
+      expect(after?.status).toBe("idle")
+      expect(after?.pendingStep).toBeNull()
+      expect(after?.snapshot.lastReply).toContain("过期")
+      expect(counter.runs).toBe(0)
+      expect(await restarted.expirePendingApprovals()).toBe(0)
+    })
+
+    it("never re-runs a claimed pending step after a restart", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const counter = { runs: 0 }
+      await pausedTask(store, counter)
+
+      const record = await store.load("t1")
+      if (!record?.pendingStep) throw new Error("expected a pending step")
+      await store.save({
+        ...record,
+        pendingStep: { ...record.pendingStep, decidedAt: new Date().toISOString() },
+      })
+
+      const restarted = runner(scriptedStream([{ text: "不应运行" }]), {
+        store,
+        approvalPolicy: alwaysApprove,
+        tools: [countingWriteTool(counter)],
+      })
+      expect(await restarted.expirePendingApprovals()).toBe(1)
+
+      const after = await restarted.load("t1")
+      expect(after?.status).toBe("idle")
+      expect(after?.pendingStep).toBeNull()
+      expect(counter.runs).toBe(0)
+    })
   })
 
   describe("persistence lifecycle", () => {

@@ -824,6 +824,41 @@ export class PiTaskRunner {
     return [...byId.values()]
   }
 
+  /**
+   * Restart recovery for owner attention. A pending step persisted by a
+   * previous process stays actionable only until its TTL; a claimed step
+   * (`decidedAt`) must never run again after a crash. Called once when the
+   * assembly is built so `/status` reflects reality without waiting for the
+   * owner to ask again.
+   */
+  async expirePendingApprovals(nowMs = Date.now()): Promise<number> {
+    const stored = this.store.listByStatus
+      ? await this.store.listByStatus("paused")
+      : this.store.list
+        ? (await this.store.list()).filter((record) => record.status === "paused")
+        : []
+    let settled = 0
+    for (const record of stored) {
+      if (record.pendingStep === null) continue
+      const claimed = record.pendingStep.decidedAt !== undefined
+      if (!claimed && !this.isPendingExpired(record.pendingStep, nowMs)) continue
+      const session = await this.requireSession(record.taskId)
+      await this.refresh(session)
+      const pending = session.record.pendingStep
+      if (pending === null) continue
+      const decisionClaimed = pending.decidedAt !== undefined
+      if (!decisionClaimed && !this.isPendingExpired(pending, nowMs)) continue
+      await this.settlePendingWithoutRun(
+        session,
+        pending,
+        decisionClaimed ? "该审批已处理，未重复执行。" : "审批已过期，本步未执行。",
+        decisionClaimed ? "approval:duplicate" : "approval:expired",
+      )
+      settled += 1
+    }
+    return settled
+  }
+
   private async requireSession(taskId: string): Promise<SessionState> {
     const cached = this.sessions.get(taskId)
     if (cached) return cached
@@ -851,11 +886,11 @@ export class PiTaskRunner {
     session.record = fresh
   }
 
-  private isPendingExpired(pending: PiTaskPendingStep): boolean {
+  private isPendingExpired(pending: PiTaskPendingStep, nowMs = Date.now()): boolean {
     if (this.approvalTtlMs <= 0) return false
     const requested = Date.parse(pending.requestedAt)
     if (Number.isNaN(requested)) return true
-    return Date.now() - requested > this.approvalTtlMs
+    return nowMs - requested > this.approvalTtlMs
   }
 
   /**

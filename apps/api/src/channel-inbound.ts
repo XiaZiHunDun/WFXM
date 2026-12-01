@@ -164,6 +164,10 @@ export async function handleChannelInbound(
         userId: value.subject,
         projectId: resolveChannelProjectId(channelId, process.env),
         content: value.content,
+        // F-04: the transport id when present; otherwise the content
+        // fingerprint window from normalize, so a webhook redelivery does
+        // not create a second task.
+        messageId: value.idempotencyKey,
       },
       runtimeStore: input.wiring.runtimeStore,
     })

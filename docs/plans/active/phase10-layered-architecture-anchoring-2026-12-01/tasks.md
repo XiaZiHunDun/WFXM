@@ -1,7 +1,7 @@
 # Phase 10 — 分层锚定任务清单
 
 > 依据：[`spec.md`](./spec.md)（2026-12-01 已批准）
-> 状态：A / B / C / D 完成（C5 暂缓）
+> 状态：A / B / C / D / E 完成（C5 暂缓，E5 不做）
 > 验证：`pnpm typecheck`、`pnpm exec eslint packages/ apps/ tests/ --ext .ts --max-warnings 0`、`pnpm test` 全绿。
 
 ---
@@ -59,7 +59,19 @@
 
 ---
 
-## E. 完成定义（DoD）
+## E. P2 收尾（按单项目串行场景调整）
+
+| 完成 | ID | 任务 | 主要文件 | 说明 |
+| --- | --- | --- | --- | --- |
+| [x] | F1 | 无 messageId 的稳定幂等键 | `apps/api/src/channel-inbound.ts` | 通用渠道 butler 路径透传归一化 `idempotencyKey`：传输层无消息 ID 时用「内容指纹 + 60s 窗口」，重投不新建任务，窗口外重复仍可执行 |
+| [x] | F2 | 任务轮次 30 分钟上限 | `apps/api/src/butler-assembly.ts`、`docs/ENV.md` | 默认 `BUTLER_V5_TASK_TIMEOUT_MS=1800000`，与审批窗对齐；超时中止并回报失败；`<=0` 关闭 |
+| [x] | F3 | 重启恢复：审批 attention | `packages/runtime/src/execution/pi-task-runner.ts`、`apps/api/src/butler-assembly.ts` | 装配时扫描 `paused` 任务：已认领（`decidedAt`）的步骤不重跑，过期审批结算为「审批已过期，本步未执行」；仍有效的审批保持等待 |
+| [x] | F4 | `queued` 语义 | — | 明确不做持久化：`queued` 是进程内全局锁等待标志，重启即消失；单项目串行下不存在跨进程排队，恢复只需快照 + 审批 TTL |
+| [ ] | F5 | 多任务优先级/公平调度 | — | 不做：同一时间只有一个项目、一个活跃任务；引入调度器没有真实收益 |
+
+---
+
+## F. 完成定义（DoD）
 
 - [x] Owner 已批准 spec §10 的 D1–D7。
 - [x] 管家层不再持有任何执行类能力。

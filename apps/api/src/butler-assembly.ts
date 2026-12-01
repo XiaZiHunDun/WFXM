@@ -60,6 +60,7 @@ function toLlmTools(tools: readonly ButlerToolSpec[]): readonly LLMTool[] {
 }
 
 const DEFAULT_MODEL_CALL_TIMEOUT_MS = 30_000
+const DEFAULT_TASK_TURN_TIMEOUT_MS = 30 * 60_000
 
 function resolveModelCallTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = (env["BUTLER_V5_LLM_TIMEOUT_MS"] ?? "").trim()
@@ -82,6 +83,24 @@ export function resolvePiApprovalTtlMs(
   if (!Number.isFinite(parsed)) {
     logger?.warn(`[butler] invalid BUTLER_V5_APPROVAL_TTL_MS=${raw}; using default`)
     return undefined
+  }
+  return parsed <= 0 ? 0 : parsed
+}
+
+/**
+ * Upper bound for one task turn. Aligns background work with the 30-minute
+ * approval window; `<= 0` disables the cap.
+ */
+export function resolvePiTaskTimeoutMs(
+  env: NodeJS.ProcessEnv = process.env,
+  logger?: { warn(message: string): void },
+): number {
+  const raw = (env["BUTLER_V5_TASK_TIMEOUT_MS"] ?? "").trim()
+  if (!raw) return DEFAULT_TASK_TURN_TIMEOUT_MS
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) {
+    logger?.warn(`[butler] invalid BUTLER_V5_TASK_TIMEOUT_MS=${raw}; using default`)
+    return DEFAULT_TASK_TURN_TIMEOUT_MS
   }
   return parsed <= 0 ? 0 : parsed
 }
@@ -193,6 +212,15 @@ export async function createButlerAssembly(
     })
   }
 
+  // Restart recovery: expire stale approvals before serving turns so status
+  // reflects a task the owner can no longer approve.
+  try {
+    await runner.expirePendingApprovals()
+  } catch (error) {
+    options.logger?.warn("[butler] task recovery scan failed", error)
+  }
+
+  const taskTimeoutMs = options.taskTimeoutMs ?? resolvePiTaskTimeoutMs(env, options.logger)
   const tasks = createPiTaskPortAdapter(runner, {
     resolveCwd: (projectId) => {
       const root = options.projects[projectId]
@@ -200,7 +228,7 @@ export async function createButlerAssembly(
       return root
     },
     ...(options.newTaskId === undefined ? {} : { newTaskId: options.newTaskId }),
-    ...(options.taskTimeoutMs === undefined ? {} : { timeoutMs: options.taskTimeoutMs }),
+    timeoutMs: taskTimeoutMs,
     ...(options.detachedTasks === undefined ? {} : { detached: options.detachedTasks }),
     ...(options.onTaskSettled === undefined ? {} : { onSettled: options.onTaskSettled }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),

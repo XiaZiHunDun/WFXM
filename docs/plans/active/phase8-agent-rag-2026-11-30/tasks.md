@@ -4,7 +4,7 @@
 
 ## T1 方案与文档
 - [x] spec.md：现状、HTTP 架构、配置、验收、风险、实测记录
-- [ ] plans 索引与 PROGRESS 台账（收尾时回填）
+- [x] plans 索引与 PROGRESS 台账（收尾时回填）
 
 ## T2 HTTP 记忆端口
 - [x] `apps/api/src/butler-memory-http.ts`：butler/task 两端口 + `rememberUserMemory`

@@ -348,14 +348,14 @@ idle → running → idle
 | --- | --- | --- | --- |
 | T1 | 任务会话 | ✅ `PiTaskRunner.open/start` | 保留 |
 | T2 | 独立工作目录 | ❌ 项目根目录 | 场景调整：不引入 worktree；用「单会话单活跃任务」避免污染 |
-| T3 | 状态机 | ✅ idle/running/paused/failed/closed | 补 `queued` 可观测 |
+| T3 | 状态机 | ✅ idle/running/paused/failed/closed | `queued` 仅进程内（全局锁等待），不持久化 |
 | T4 | 审批闸门 | ✅ write/edit/危险 bash + TTL + 恰好一次 | 与治理单一契约 |
 | T5 | 结构化报告 | ❌ 仅 `lastReply/error` | 增加 `outcome` 与 `attachments` |
 | T6 | 子代理 | ✅ 任务层内部 | 保留；禁止递归 |
 | T7 | 并发 | 全局 FIFO 单 Agent | 场景调整：不做并行；同一会话拒绝第二个 running 任务 |
 | T8 | 跟进 | ❌ | ✅ `/continue` + `continue_task` 复用最近任务 |
 | T9 | 授权范围 | ❌ | ✅ constraints 持久化并进入每轮提示 |
-| T10 | 恢复 | ✅ snapshot + 跨进程 | 补进程重启后的 queued 恢复 |
+| T10 | 恢复 | ✅ snapshot + 跨进程 | ✅ 装配时结算过期/已认领审批；`queued` 不跨重启 |
 
 ### 4.5 端口契约（目标形态）
 
@@ -461,11 +461,11 @@ interface ButlerTaskRef {
 8. ✅ 任务 constraints 透传：持久化到任务快照并进入每轮提示。
 9. 结果附件：暂缓；用户直接工作在项目目录，主动推送附件待真实需求。
 
-### P2（长期）
+### P2（长期；按单项目串行场景裁剪）
 
-10. 后台作业生命周期与 30 分钟上限对齐。
-11. 重启恢复的 queued/attention 语义。
-12. 多任务优先级与公平调度。
+10. ✅ 后台作业生命周期与 30 分钟上限对齐：任务轮次默认 `BUTLER_V5_TASK_TIMEOUT_MS=1800000`，超时中止并回报失败。
+11. ✅ 重启恢复的 attention 语义：装配时结算已过期/已认领的审批；`queued` 为进程内状态，明确不持久化。
+12. ❌ 多任务优先级与公平调度：不做，单项目串行无真实收益。
 
 ---
 
