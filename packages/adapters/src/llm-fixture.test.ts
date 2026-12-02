@@ -12,7 +12,8 @@ describe("llm-fixture", () => {
     const first = await Effect.runPromise(adapter.complete([]))
     expect(first.content).toContain("Respond")
     const second = await Effect.runPromise(adapter.complete([]))
-    expect(second.content).toContain("Delegate")
+    expect(second.content).toBe("")
+    expect(second.toolCalls?.[0]).toMatchObject({ name: "start_task" })
   })
 
   it("fixtureLLMPath resolves role file", () => {

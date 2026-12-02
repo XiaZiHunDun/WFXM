@@ -42,6 +42,12 @@ const REAL_LLM = process.env["BUTLER_V5_DEMO_REAL_LLM"] === "1"
  * 关回旧的 runButlerLoop 回退路径。脚本化模式始终关闭 intake，保持既有剧本。
  */
 const REAL_INTAKE = REAL_LLM && process.env["BUTLER_V5_DEMO_INTAKE"] !== "0"
+/**
+ * 脚本化模式走 legacy A 管道：只有它会把 TurnOpened / AssistantMessageProduced
+ * 写入 event_store，控制台的 /demo/api/messages 才能投影出对话；真实模式仍走
+ * 生产 C 入口。
+ */
+const INBOUND_PATH = REAL_LLM ? "/v1/wechat/inbound" : "/v1/wechat/legacy/inbound"
 // Phase 7 fix F8: the console accepts MAX_MESSAGE_CHARS, so the inbound spam
 // guard must not reject long specs the console itself let through.
 if (!process.env["BUTLER_V5_SPAM_MAX_CHARS"]) {
@@ -237,7 +243,7 @@ async function chat(content: string): Promise<ChatResult> {
     ...(conversationId !== undefined ? { conversationId } : {}),
     projectId: "wechat",
   }
-  const res = await callApp("/v1/wechat/inbound", {
+  const res = await callApp(INBOUND_PATH, {
     method: "POST",
     headers: {
       "content-type": "application/json",

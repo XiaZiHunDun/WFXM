@@ -46,7 +46,6 @@
     "smoke:dev-tools": "node scripts/cutover/smoke-wechat-dev-tools.mjs",
     "smoke:prod-tune": "node scripts/cutover/smoke-wechat-prod-tune.mjs",
     "smoke:product-contract": "node scripts/cutover/smoke-wechat-product-contract.mjs",
-    "smoke:productivity": "node scripts/cutover/smoke-wechat-productivity.mjs",
     "smoke:notify-acceptance": "node scripts/cutover/smoke-wechat-notify-acceptance.mjs",
     "smoke:regression": "node scripts/cutover/smoke-regression.mjs",
     "smoke:regression:quick": "node scripts/cutover/smoke-regression.mjs --quick",

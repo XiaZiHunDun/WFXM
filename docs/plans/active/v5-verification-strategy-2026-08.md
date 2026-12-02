@@ -25,8 +25,7 @@
 | --- | --- | --- |
 | `smoke-wechat-inbound-commands.mjs` | `smoke:wechat-commands` | `/记住` `/记忆` `/待办` `/完成` `/验` |
 | `smoke-wechat-project-surface.mjs` | `smoke:project-surface` | `/项目` `/切换` `/状态` `/项目概况` `/项目 体检` |
-| `smoke-wechat-productivity.mjs` | `smoke:productivity` | `/委派` `/委派状态` |
-| `smoke-wechat-notify-acceptance.mjs` | `smoke:notify-acceptance` | 委派+待办异步 + **audit**（`--audit-only` 不依赖 mock outbox） |
+| `smoke-wechat-notify-acceptance.mjs` | `smoke:notify-acceptance` | 异步任务回执 + **audit**（`--audit-only` 不依赖 mock outbox） |
 | `smoke-project-knowledge.mjs` | _(direct)_ | PK inject/recall · wechat/LingWen1 映射 |
 | `smoke-mcp-hardened.mjs` | `smoke:mcp` | MCP status/allowlist · Grant 或 readonly-auto |
 | `smoke-durable-memory.mjs` | `smoke:durable-memory` | Durable Memory 路径 |

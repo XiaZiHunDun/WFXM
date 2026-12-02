@@ -74,7 +74,6 @@ async function main() {
   runStep("commands", "smoke-wechat-inbound-commands.mjs")
   runStep("surface", "smoke-wechat-project-surface.mjs")
   runStep("product-contract", "smoke-wechat-product-contract.mjs")
-  runStep("productivity", "smoke-wechat-productivity.mjs")
   runStep("notify", "smoke-wechat-notify-acceptance.mjs", ["--audit-only"])
   // F4 fix (D81): 4 channel webhooks (wechat + slack + telegram + iLink).
   // Smoke regression must cover all enabled channels.

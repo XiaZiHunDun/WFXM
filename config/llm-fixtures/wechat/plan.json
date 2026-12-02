@@ -6,12 +6,20 @@
       "stopReason": "end_turn"
     },
     {
-      "content": "{\"_tag\":\"Delegate\",\"role\":\"developer\",\"task\":\"write tmp-product-contract.txt with content contract-ok\"}",
-      "toolCalls": [],
-      "stopReason": "end_turn"
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "fixture-task-1",
+          "name": "start_task",
+          "args": {
+            "goal": "写入 tmp-product-contract.txt 内容 contract-ok 并验证"
+          }
+        }
+      ],
+      "stopReason": "tool_use"
     },
     {
-      "content": "{\"_tag\":\"Respond\",\"content\":\"已委派开发子代理处理写入任务\"}",
+      "content": "已交给任务层处理，稍后汇总结果。",
       "toolCalls": [],
       "stopReason": "end_turn"
     }

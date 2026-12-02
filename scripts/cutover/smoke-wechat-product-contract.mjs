@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * T3: Scheme B product contract smoke (loopback, asserts traces not LLM prose).
+ * T3: 产品契约 smoke（loopback，断言 trace/tool 链，不断言 LLM 措辞）。
+ *
+ * 覆盖当前 C 入口架构：开发模式下的写文件请求必须由 butler 主循环通过
+ * `start_task` 交给任务层，主循环自身不得直接 `write_file`。
+ * （Scheme B 的旧子代理链已在 Phase 9 移除。）
  *
  * Requires gateway with:
  *   BUTLER_V5_LLM_FIXTURE_DIR=config/llm-fixtures/wechat
- *   BUTLER_V5_SUBAGENT_ENABLED=1
- *   BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX=/tmp/butler-v5-product-contract.jsonl
+ *   BUTLER_V5_PROJECT_ROOTS={"wechat":"<task workspace>"}
  */
-import { readFileSync, rmSync, writeFileSync, existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -21,12 +23,8 @@ const base = api.replace(/\/$/, "")
 const fromUserId =
   (process.env.BUTLER_OWNER_WECHAT_ID ?? "").trim() || `product-contract-${Date.now()}`
 const conversationId = `c-wechat-product-contract-${Date.now()}`
-const mockOutbox = process.env.BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX ?? "/tmp/butler-v5-ci-notify.jsonl"
 const fixtureDir =
   process.env.BUTLER_V5_LLM_FIXTURE_DIR ?? join(repoRoot, "config/llm-fixtures/wechat")
-// D81 (audit #27 fix): propagate BUTLER_V5_INBOUND_SHARED_SECRET as
-// x-inout-secret header for D63/D72 FAIL-CLOSED auth. Env unset = no
-// header (backward-compat with pre-D63 prod gateway).
 const inboundSecret = (process.env.BUTLER_V5_INBOUND_SHARED_SECRET ?? "").trim()
 
 function fail(step, detail) {
@@ -34,16 +32,22 @@ function fail(step, detail) {
   process.exit(1)
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function readOutbox() {
-  if (!existsSync(mockOutbox)) return []
-  return readFileSync(mockOutbox, "utf8")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
+/**
+ * 任务层同一项目只允许一个在途任务；等上一轮 smoke 的任务结算后再创建。
+ * healthz 的 runs.oldest_running_age_ms 为 null 表示没有 running run。
+ */
+async function waitForIdle(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const res = await fetch(`${base}/healthz`)
+    if (!res.ok) fail("idle", `healthz ${res.status}`)
+    const body = await res.json()
+    if (body?.checks?.runs?.oldest_running_age_ms == null) return
+    await sleep(500)
+  }
+  fail("idle", "project still has a running task after 30s")
 }
 
 async function inbound(content) {
@@ -66,29 +70,12 @@ async function inbound(content) {
   return JSON.parse(text)
 }
 
-async function pollOutbox(includes, timeoutMs = 120_000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const lines = readOutbox()
-    if (lines.some((line) => line.includes(includes))) return lines
-    await sleep(500)
-  }
-  fail("async-outbox", `timeout waiting for "${includes}" in ${mockOutbox}`)
-}
-
 async function main() {
   if (!process.env.BUTLER_V5_LLM_FIXTURE_DIR) {
     console.warn(
       "product-contract WARN: BUTLER_V5_LLM_FIXTURE_DIR unset — gateway should use live LLM (T4); CI expects fixture mode",
     )
   }
-
-  try {
-    rmSync(mockOutbox, { force: true })
-  } catch {
-    // ignore
-  }
-  writeFileSync(mockOutbox, "")
 
   if (!(await fetch(`${base}/healthz`)).ok) fail("healthz", "down")
   console.log("product-contract ok [healthz]")
@@ -102,21 +89,21 @@ async function main() {
   }
   console.log("product-contract ok [ping]")
 
+  await waitForIdle()
   const dev = await inbound("帮我写入 tmp-product-contract.txt 内容 contract-ok")
-  const traces = dev.meta?.traces ?? []
-  if (traces.some((t) => String(t).startsWith("write_file@"))) {
-    fail("scheme-b", `main loop must not write_file: ${JSON.stringify(traces)}`)
+  const traces = (dev.meta?.traces ?? []).map((t) => String(t))
+  if (traces.some((t) => t.startsWith("tool:write_file"))) {
+    fail("task-delegate", `main loop must not write_file: ${JSON.stringify(traces)}`)
   }
-  const delegated =
-    traces.some((t) => String(t).startsWith("delegate_to_subagent@")) ||
-    String(dev.reply).includes("子代理")
-  if (!delegated) {
-    fail("scheme-b", `expected delegate trace or reply: ${JSON.stringify(traces.slice(-8))}`)
+  if (!traces.includes("tool:start_task:ok")) {
+    fail(
+      "task-delegate",
+      `expected start_task trace: ${JSON.stringify(traces.slice(-8))} ` +
+        "(check BUTLER_V5_PROJECT_ROOTS maps projectId=wechat; fixture 按调用序回放，" +
+        "同一 gateway 重复运行请先重启)",
+    )
   }
-  console.log("product-contract ok [scheme-b-delegate]")
-
-  const outboxLines = await pollOutbox("【开发验收】")
-  console.log(`product-contract ok [async-verify-outbox] lines=${outboxLines.length}`)
+  console.log("product-contract ok [task-delegate]")
 
   console.log(`product-contract PASS (fixtureDir=${fixtureDir})`)
 }

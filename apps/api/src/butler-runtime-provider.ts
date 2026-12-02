@@ -128,6 +128,14 @@ function loopToTurn(
   }
 }
 
+/**
+ * 记忆命令必须由渠道处理器接管（写 durable candidate，支持 /确认记忆）。
+ * 若被 butler rule 的 remember 抢先，会写入另一套长期记忆，导致 /记住 与
+ * /记忆 不同源。
+ */
+const CHANNEL_MEMORY_COMMAND =
+  /^(?:\/(?:记住|纠错|确认记忆|记忆候选|记忆)(?:$|\s)|(?:请?帮我记住|记住|记一下)\s*[:：,，])/
+
 export function createButlerRuntimeProvider(
   wiring: Wiring,
   options: ButlerRuntimeProviderOptions = {},
@@ -155,8 +163,14 @@ export function createButlerRuntimeProvider(
     options.preTurn ??
     (async (input: ButlerTurnInput): Promise<ButlerTurnResult | null> => {
       // Butler rules win: commands that are now routed (e.g. /验) must not be
-      // intercepted by the legacy channel command handler.
-      if (matchButlerRule({ content: input.content }) !== null) return null
+      // intercepted by the legacy channel command handler. 记忆命令例外：
+      // 它们必须落到 wechat-memory-commands，才能走 candidate → /确认记忆。
+      if (
+        !CHANNEL_MEMORY_COMMAND.test(input.content.trim()) &&
+        matchButlerRule({ content: input.content }) !== null
+      ) {
+        return null
+      }
       const command = await tryWechatInboundCommand({
         wiring,
         fromUserId: input.userId,

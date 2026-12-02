@@ -45,6 +45,13 @@ export BUTLER_V5_TRACE=0
 # scripts (also updated to send the header from this env var) can
 # authenticate. Value is test-only (NODE_ENV=test above) — no prod impact.
 export BUTLER_V5_INBOUND_SHARED_SECRET="ci-smoke-loopback-secret"
+# fixture 剧本按调用序回放；butler 记忆改写会额外调用 LLM，打乱 plan.json
+# 的索引（product-contract 依赖 ping→pong、写请求→start_task）。
+export BUTLER_V5_MEMORY_MODE=off
+# product-contract 走当前任务层：start_task 需要项目根映射；用临时目录
+# 隔离 smoke 写入，避免污染仓库或宿主目录。
+SMOKE_TASK_WS="$(mktemp -d "${TMPDIR:-/tmp}/butler-v5-smoke-ws.XXXXXX")"
+export BUTLER_V5_PROJECT_ROOTS="{\"wechat\":\"${SMOKE_TASK_WS}\",\"cmd-smoke\":\"${SMOKE_TASK_WS}\"}"
 
 API="http://127.0.0.1:${PORT}"
 
@@ -53,6 +60,7 @@ cleanup() {
     kill "$GATEWAY_PID" 2>/dev/null || true
     wait "$GATEWAY_PID" 2>/dev/null || true
   fi
+  rm -rf "$SMOKE_TASK_WS"
 }
 trap cleanup EXIT
 

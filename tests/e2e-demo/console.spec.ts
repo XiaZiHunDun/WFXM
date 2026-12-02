@@ -51,8 +51,9 @@ test.describe("Butler v5 demo console", () => {
     await item.getByRole("button", { name: "批准" }).click()
     await expect(page.getByTestId("approval-item")).toHaveCount(0)
     await expect(page.getByTestId("pending-count")).toHaveText("0")
-    await expect(page.getByTestId("status")).toHaveText("已批准")
-    await expect(page.getByTestId("bubble-bot").last()).toContainText("已批准")
+    // 状态会附带工具输出摘要；执行回执按 owner 消息投影，工具结果写在 user 气泡。
+    await expect(page.getByTestId("status")).toContainText("已批准")
+    await expect(page.getByTestId("bubble-user").last()).toContainText("wrote demo-note.txt")
   })
 
   test("拒绝后审批项消失", async ({ page }) => {
@@ -65,7 +66,8 @@ test.describe("Butler v5 demo console", () => {
 
     await expect(page.getByTestId("approval-item")).toHaveCount(0)
     await expect(page.getByTestId("status")).toHaveText("已拒绝")
-    await expect(page.getByTestId("bubble-bot").last()).toContainText("已拒绝")
+    await expect(page.getByTestId("pending-count")).toHaveText("0")
+    await expect(page.getByTestId("approval-empty")).toBeVisible()
   })
 
   test("聊天框文字「确认」完成审批", async ({ page }) => {
@@ -81,7 +83,8 @@ test.describe("Butler v5 demo console", () => {
     await expect(page.getByTestId("approval-item")).toHaveCount(0)
     await expect(page.getByTestId("pending-count")).toHaveText("0")
     await expect(page.getByTestId("status")).toHaveText("就绪")
-    await expect(page.getByTestId("bubble-bot").last()).toContainText("wrote demo-note.txt")
+    // 工具回执以 owner 消息进入会话，最终助手回复是剧本第三轮。
+    await expect(page.getByTestId("bubble-user").last()).toContainText("wrote demo-note.txt")
   })
 
   test("重置会话清空消息与待审批", async ({ page }) => {
@@ -91,7 +94,8 @@ test.describe("Butler v5 demo console", () => {
     await page.getByTestId("reset").click()
     await expect(page.getByTestId("status")).toHaveText("会话已重置")
     await expect(page.getByTestId("bubble-user")).toHaveCount(0)
-    await expect(page.getByTestId("bubble-bot")).toHaveCount(0)
+    // 空会话会渲染一条欢迎语。
+    await expect(page.getByTestId("bubble-bot")).toHaveCount(1)
     await expect(page.getByTestId("pending-count")).toHaveText("0")
     await expect(page.getByTestId("approval-empty")).toBeVisible()
   })
