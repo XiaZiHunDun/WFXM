@@ -67,8 +67,7 @@
 | `BUTLER_V5_WECHAT_SESSION_STATE` | path | — | wechat session state 持久化 | [`apps/api/src/wechat-session-state.ts`](../apps/api/src/wechat-session-state.ts) | 🟡 |
 | `BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE` | path | — | active project store 路径 | [`apps/api/src/wechat-active-project.ts`](../apps/api/src/wechat-active-project.ts) | 🟡 |
 | `BUTLER_V5_WECHAT_PROJECT_PATHS` | csv | — | wechat project paths 列表 | [`apps/api/src/wechat-project-switch.ts`](../apps/api/src/wechat-project-switch.ts) | 🟡 |
-| `BUTLER_V5_WECHAT_TOOL_ALLOWLIST` | csv | — | wechat tool allowlist（覆盖 default） | [`apps/api/src/wechat-tool-profile.ts`](../apps/api/src/wechat-tool-profile.ts) | 🟡 |
-| `BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH` | path | — | wechat tool allowlist 文件路径 | `wechat-tool-profile.ts` | 🟡 |
+| `BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH` | path | — | wechat tool allowlist 文件路径 | [`apps/api/src/wechat-tool-allowlist.ts`](../apps/api/src/wechat-tool-allowlist.ts) | 🟡 |
 | `WECHAT_APP_ID` | string | — | 微信 AppID（v4 compat） | `.env.example` | 🟡 |
 | `WECHAT_APP_SECRET` | string | — | 微信 AppSecret（v4 compat） | `.env.example` | 🟡 |
 
@@ -167,12 +166,13 @@
 | `BUTLER_V5_CANDIDATE_EXPIRES_TTL_MS` | int | `604800000` (7d) | G1 stale 阈值 | `candidate-expires-sweeper.ts` | 🟡 |
 | `BUTLER_V5_CANDIDATE_EXPIRES_INTERVAL_MS` | int | — | G1 sweeper tick | `candidate-expires-sweeper.ts` | 🟡 |
 | `BUTLER_V5_CANDIDATE_EXPIRES_BATCH_LIMIT` | int | — | G1 sweeper 单 tick 处理上限 | `candidate-expires-sweeper.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_DEDUP_ENABLED` | bool | `0` | `1` 启用 G2 trigram Jaccard dedup | [`apps/api/src/dedup-config.ts`](../apps/api/src/dedup-config.ts) | 🟡 |
-| `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 dedup 阈值 | `dedup-config.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 trigram Jaccard dedup 阈值；设为 `0` 关闭去重 | [`apps/api/src/dedup-config.ts`](../apps/api/src/dedup-config.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_LIMIT` | int | — | G2 dedup 候选上限 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_RECENT_MS` | int | — | G2 dedup 候选时间窗 | `dedup-config.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_MODE` | enum | `auto` | `auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`local`：只走 `_PATH` embedded；`off`：关闭记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
-| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址（优先于 `_PATH`）；`auto` 下共享不可用/召回为空时回落本地 durable | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_MODE` | enum | `local` | 默认只走 WFXM 自带本地 JSON，**不接 agent-rag**；`auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`off`：关闭记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址；`auto` 下共享不可用/未安装时回落 WFXM 自带本地记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_PATH` | path | `~/.butler/memory/memory.json` | `local` / `auto` 的本地 JSON 记忆文件；不依赖 agent-rag | [`apps/api/src/local-memory-store.ts`](../apps/api/src/local-memory-store.ts) | 🟡 |
+| `BUTLER_V5_OWNER_ID` | string | `owner` | 记忆 owner；单 owner 部署可省略，多用户部署必须显式设置 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_TOKEN` | string | — | HTTP 模式 token；回退 `AGENT_RAG_TOKEN` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CLIENT` | string | `wfxm` | 写入记录的 `source.client` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_PROJECT_PATH` | string | — | 项目解析用工作区路径（如 `/home/ailearn/projects/LingWen`） | `butler-memory-bootstrap.ts` | 🟡 |
@@ -186,7 +186,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_SANDBOX` | enum | unset | unset = 进程内约束；`bubblewrap` = bwrap 隔离（缺 bwrap 时 fail-closed） | [`apps/api/src/sandbox-config.ts`](../apps/api/src/sandbox-config.ts), DESIGN §10.4 | 🟡 |
+| `BUTLER_V5_SANDBOX` | enum | unset | unset = 进程内约束；`bubblewrap` = bwrap 隔离（缺 bwrap 时 fail-closed）；同时作用于任务层 `bash` | [`apps/api/src/sandbox-config.ts`](../apps/api/src/sandbox-config.ts), DESIGN §10.4 | 🟡 |
 | `BUTLER_V5_SANDBOX_WORKSPACE_ROOT` | path | — | bwrap 沙箱 workspace 根 | `sandbox-config.ts` | 🟡 |
 | `BUTLER_V5_SANDBOX_ALLOW_PRIVATE_EGRESS` | bool | `0` | `1` 时 Owner 审批 `networkAllowlist` 可含内网 | `sandbox-config.ts` | 🟡 |
 | `BUTLER_V5_SANDBOX_NETWORK_MODE` | enum | `binary` | `allowlist` 启用 P2c egress proxy | `sandbox-config.ts` | 🟡 |
@@ -196,6 +196,17 @@
 | `BUTLER_V5_SANDBOX_MAX_FILE_BYTES` | int | — | bwrap 内单文件大小上限 | `sandbox-config.ts` | 🟡 |
 | `BUTLER_V5_GRANT_NETWORK_HOSTS` | csv | — | 审批 ScopedGrant 时额外允许的出站 host；MCP 能力自动合并 `MCP_URL` hostname | [`packages/runtime/src/policy-gate.ts`](../packages/runtime/src/policy-gate.ts), DESIGN §10.3 | 🟡 |
 | `BUTLER_V5_RUN_COMMAND_CREDENTIALS` | json | — | run_command 注入凭证（fail-closed） | [`packages/adapters/src/credentials/host-credentials.ts`](../packages/adapters/src/credentials/host-credentials.ts) | 🟡 |
+
+## §10.1 Attachments（Phase 14）
+
+| 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
+|------|------|------|------|------------|------|
+| `BUTLER_V5_ATTACHMENTS_DIR` | path | `<cwd>/.butler/attachments` | 附件文件根目录（owner 上传 + 频道入站） | [`apps/api/src/attachment-service.ts`](../apps/api/src/attachment-service.ts) | 🟡 |
+| `BUTLER_V5_ATTACHMENT_MAX_BYTES` | int | `26214400`（25 MiB） | 单附件大小上限 | `attachment-service.ts` | 🟡 |
+| `BUTLER_V5_ATTACHMENT_MAX_CHARS` | int | `200000` | 解析文本存储上限 | `attachment-service.ts` | 🟡 |
+| `BUTLER_V5_ATTACHMENT_INLINE_CHARS` | int | `2000` | 频道入站时注入消息的解析摘要上限 | [`apps/api/src/ilink-poller.ts`](../apps/api/src/ilink-poller.ts) | 🟡 |
+
+> 一期只解析文本类（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅存储元数据，不做 OCR。
 
 ## §11 Schedule / Loop / Decoder
 
@@ -217,6 +228,25 @@
 | `BUTLER_V5_TASK_TIMEOUT_MS` | int | `1800000` | 单个任务轮次上限（毫秒），与审批窗对齐；超时中止并回报失败；`<=0` 关闭 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
 | `BUTLER_V5_DETACHED_TASKS` | bool | `1` | 任务默认后台执行：`start` 立即回执，完成/失败/待审批主动推送；`0/false/no/off` 关闭 | [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts) | ✅ |
 | `BUTLER_V5_MAX_CONCURRENT_TASKS` | int | `2` | 全局并发任务上限；按项目串行，同项目第二个任务与超上限均明确拒绝而非排队 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
+| `BUTLER_V5_TASK_CONTEXT_MAX_CHARS` | int | `48000` | 任务层单次模型请求的消息字符预算；超限折叠旧消息为摘要；`<=0` 关闭压缩 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/task-context.ts`](../packages/runtime/src/execution/task-context.ts) | ✅ |
+| `BUTLER_V5_SPILL_RETENTION_HOURS` | number | `24` | 任务 bash 大输出 spill 文件保留小时数；`<=0` 关闭清理 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts) | ✅ |
+| `BUTLER_V5_WEB` | bool | `1` | `0/false/no/off` 关闭任务层 `web_search` / `web_fetch` | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
+| `BUTLER_V5_TAVILY_API_KEY` | secret | — | Tavily 搜索密钥；缺失时 `web_search` 返回“未配置”而不是发起请求 | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
+| `BUTLER_V5_WEB_FETCH_ALLOWLIST` | csv | — | 非空时 `web_fetch` 只允许这些域名及其子域 | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
+| `BUTLER_V5_BROWSER` | bool | `0` | `1/true/yes/on` 才启用 `browser_*` 工具；默认关闭，需要 `@playwright/mcp` 与 Chromium（`pnpm --filter @butler/runtime exec playwright install chromium`） | [`packages/runtime/src/web/browser-tools.ts`](../packages/runtime/src/web/browser-tools.ts) | 🟡 |
+| `BUTLER_V5_BROWSER_ALLOWLIST` | csv | — | 浏览器域名白名单；非空时只允许这些域名及其子域，并传给 MCP 的 `--allowed-origins` | [`packages/runtime/src/web/browser-tools.ts`](../packages/runtime/src/web/browser-tools.ts) | 🟡 |
+| `BUTLER_V5_BROWSER_HEADLESS` | bool | `1` | 是否无头运行 Chromium | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_ISOLATED` | bool | `1` | 使用内存隔离 profile，不落盘登录态 | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_NO_SANDBOX` | bool | `0` | 容器内 Chromium 无法启动时设为 `1` | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_MAX_SESSIONS` | int | `2` | 同时保留的浏览器会话数（上限 8），超出按 LRU 回收 | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_IDLE_MS` | int | `300000` | 浏览器会话空闲回收时间（毫秒） | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_MAX_CHARS` | int | `20000` | 单次浏览器快照回灌上限；超出保留头尾并提示用 `browser_find` 缩小 | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_TIMEOUT_MS` | int | `60000` | 单次浏览器工具调用超时（毫秒） | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_MCP_COMMAND` | string | — | 覆盖 MCP 启动命令；缺省从 `@playwright/mcp` 解析，失败回退 `npx` | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_MCP_ARGS` | json | `[]` | 追加给 MCP 的额外参数（JSON 字符串数组） | 同上 | 🟡 |
+| `BUTLER_V5_BROWSER_APPROVAL` | enum | `risky` | `off/risky/always`：`risky` 对 click/type/press_key/select_option/handle_dialog 逐动作审批；`always` 覆盖所有 `browser_*` | [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | 🟡 |
+| `BUTLER_V5_TASK_VERIFY` | bool | `1` | `0/false/no/off` 关闭 write/edit 后的自动验证 | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
+| `BUTLER_V5_TASK_VERIFY_COMMANDS` | string | — | 验证命令，分号/换行分隔；缺省时读 `<cwd>/.butler/verify.json` 的 `commands` | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
 | `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/inbound-ordering.ts`](../apps/api/src/inbound-ordering.ts) | ✅ |
 | `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/approval-preview.ts`](../apps/api/src/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/reminder-config.ts`](../apps/api/src/reminder-config.ts) | 🟡 |
@@ -313,6 +343,7 @@
 | 分析 | `BUTLER_V5_ALERT_INTERVAL_MS` | `300000`（5 分钟） | 心跳检查间隔 | — |
 | 分析 | `BUTLER_V5_ALERT_SILENCE_MS` | `21600000`（6 小时） | 同一告警 key 的静默窗，防刷屏 | — |
 | 分析 | `BUTLER_V5_ALERT_FAILURE_THRESHOLD` | `20` | 近 7 天失败数超过该值才告警 | — |
+| 分析 | `BUTLER_V5_ALERT_RUN_STUCK_MS` | `1800000`（30 分钟） | running 任务超过该时长无更新时告警；按 runId 去重 | — |
 
 > **注意**：`BUTLER_V5_DEV_VERIFY_CMD` 必须是**真实项目门禁**（例如
 > `["pnpm","typecheck"]`）。历史配置曾指向

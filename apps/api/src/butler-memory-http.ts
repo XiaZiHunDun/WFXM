@@ -10,8 +10,6 @@
  * contract. Memory failures must never break a task, so every port method
  * degrades to a no-op (with an operator log) instead of throwing.
  */
-import { AgentRagHttpClient } from "@agent-rag/client"
-import type { ProjectLocator } from "@agent-rag/core"
 import type {
   ButlerMemoryFact,
   ButlerMemoryPort,
@@ -36,14 +34,123 @@ export interface SharedMemoryPorts {
   readonly task: TaskMemoryPort
 }
 
+/**
+ * agent-rag 允许以 git remote 或本地路径定位项目。这里用结构化类型，
+ * 避免 apps/api 在编译期依赖 `@agent-rag/*`（未安装时也能构建/运行）。
+ */
+export interface ProjectLocator {
+  readonly localPath?: string
+  readonly remoteUrl?: string
+}
+
+export interface HttpMemoryProfile {
+  readonly displayName?: string
+  readonly communicationStyle?: string
+  readonly preferences?: readonly string[]
+  readonly commitments?: readonly string[]
+  readonly relationships?: readonly {
+    readonly name: string
+    readonly relation: string
+    readonly notes?: string
+  }[]
+}
+
+export interface HttpMemoryFact {
+  readonly title: string
+  readonly text: string
+  readonly kind?: string
+  readonly tags?: readonly string[]
+}
+
+export interface HttpMemoryReportSessionInput {
+  readonly ownerId: string
+  readonly sessionId: string
+  readonly summary: string
+  readonly profile?: HttpMemoryProfile
+  readonly facts?: readonly HttpMemoryFact[]
+  readonly client?: string
+  readonly occurredAt: string
+}
+
+export interface HttpMemoryReportTaskInput {
+  readonly ownerId: string
+  readonly projectId?: string
+  readonly project?: ProjectLocator
+  readonly taskId: string
+  readonly goal: string
+  readonly summary: string
+  readonly status: string
+  readonly changedFiles?: readonly string[]
+  readonly tests?: {
+    readonly command: string
+    readonly passed: boolean
+    readonly summary?: string
+  }
+  readonly client?: string
+  readonly occurredAt: string
+}
+
+export interface HttpMemoryRecallInput {
+  readonly ownerId: string
+  readonly text: string
+  readonly limit: number
+  readonly projectId?: string
+}
+
+export interface HttpMemoryRememberInput {
+  readonly ownerId: string
+  readonly scope: string
+  readonly kind: string
+  readonly title: string
+  readonly text: string
+  readonly tags?: readonly string[]
+  readonly client?: string
+}
+
 /** Minimal client surface used by the ports (keeps tests free of the class). */
 export interface HttpMemoryClient {
-  reportSession(input: Parameters<AgentRagHttpClient["reportSession"]>[0]): Promise<unknown>
-  reportTask(input: Parameters<AgentRagHttpClient["reportTask"]>[0]): Promise<unknown>
+  reportSession(input: HttpMemoryReportSessionInput): Promise<unknown>
+  reportTask(input: HttpMemoryReportTaskInput): Promise<unknown>
   recall(
-    input: Parameters<AgentRagHttpClient["recall"]>[0],
+    input: HttpMemoryRecallInput,
   ): Promise<readonly { readonly record: { readonly title: string; readonly text: string } }[]>
-  remember(input: Parameters<AgentRagHttpClient["remember"]>[0]): Promise<unknown>
+  remember(input: HttpMemoryRememberInput): Promise<unknown>
+}
+
+/** HTTP client also resolves the shared project id. */
+export interface AgentRagClientLike extends HttpMemoryClient {
+  resolveProject(input: ProjectLocator): Promise<{ readonly projectId: string }>
+}
+
+/**
+ * 动态加载 agent-rag client：未部署/未安装 agent-rag 时返回 null，
+ * 由 bootstrap 回落到本地记忆，而不是让进程启动失败。
+ */
+export async function loadAgentRagClient(options: {
+  readonly baseUrl: string
+  readonly ownerId: string
+  readonly clientName?: string
+  readonly token?: string
+  readonly timeoutMs?: number
+  readonly fetchImpl?: typeof fetch
+}): Promise<AgentRagClientLike | null> {
+  try {
+    const specifier = "@agent-rag/client"
+    const mod = (await import(specifier)) as {
+      AgentRagHttpClient?: new (config: Record<string, unknown>) => AgentRagClientLike
+    }
+    if (mod.AgentRagHttpClient === undefined) return null
+    return new mod.AgentRagHttpClient({
+      baseUrl: options.baseUrl,
+      ownerId: options.ownerId,
+      client: options.clientName ?? "wfxm",
+      ...(options.token === undefined || options.token.length === 0 ? {} : { token: options.token }),
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      ...(options.fetchImpl === undefined ? {} : { fetch: options.fetchImpl }),
+    })
+  } catch {
+    return null
+  }
 }
 
 export interface HttpMemoryPortsOptions {
@@ -78,9 +185,7 @@ function logMemoryIssue(message: string): void {
   console.error(`[butler-memory] ${message}`)
 }
 
-function profileOf(
-  profile: ButlerProfileSnapshot | undefined,
-): Parameters<AgentRagHttpClient["reportSession"]>[0]["profile"] {
+function profileOf(profile: ButlerProfileSnapshot | undefined): HttpMemoryProfile | undefined {
   if (profile === undefined) return undefined
   return {
     ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
@@ -250,6 +355,8 @@ export interface HttpMemoryBootstrapOptions {
   /** Minimum gap between lazy re-resolution attempts; default 5000ms. */
   readonly projectRetryMs?: number
   readonly fetchImpl?: typeof fetch
+  /** 测试/宿主注入的 agent-rag client；缺省动态加载 `@agent-rag/client`。 */
+  readonly client?: AgentRagClientLike
   /** Phase 8 §9: forwarded to the ports so the chain can observe failures. */
   readonly onFailure?: (operation: string, error: unknown) => void
 }
@@ -268,15 +375,22 @@ export interface HttpMemoryBootstrap {
  */
 export async function createHttpMemory(
   options: HttpMemoryBootstrapOptions,
-): Promise<HttpMemoryBootstrap> {
-  const client = new AgentRagHttpClient({
-    baseUrl: options.baseUrl,
-    ownerId: options.ownerId,
-    client: options.clientName ?? "wfxm",
-    ...(options.token === undefined || options.token.length === 0 ? {} : { token: options.token }),
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-    ...(options.fetchImpl === undefined ? {} : { fetch: options.fetchImpl }),
-  })
+): Promise<HttpMemoryBootstrap | null> {
+  const client =
+    options.client ??
+    (await loadAgentRagClient({
+      baseUrl: options.baseUrl,
+      ownerId: options.ownerId,
+      ...(options.clientName === undefined ? {} : { clientName: options.clientName }),
+      ...(options.token === undefined ? {} : { token: options.token }),
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    }))
+  if (client === null) {
+    logMemoryIssue("agent-rag client unavailable; fall back to local memory")
+    return null
+  }
+  const resolvedClient: AgentRagClientLike = client
 
   let projectId: string | undefined
   let lastProjectAttemptAt = 0
@@ -289,7 +403,7 @@ export async function createHttpMemory(
     if (now - lastProjectAttemptAt < projectRetryMs) return undefined
     lastProjectAttemptAt = now
     try {
-      projectId = (await client.resolveProject(options.project)).projectId
+      projectId = (await resolvedClient.resolveProject(options.project)).projectId
       logMemoryIssue(`project resolved: ${projectId}`)
       return projectId
     } catch (error) {
@@ -301,7 +415,7 @@ export async function createHttpMemory(
 
   return {
     ports: createHttpMemoryPorts({
-      client,
+      client: resolvedClient,
       ownerId: options.ownerId,
       ...(options.clientName === undefined ? {} : { clientName: options.clientName }),
       ...(projectId === undefined ? {} : { projectId }),

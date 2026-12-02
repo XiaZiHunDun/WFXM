@@ -18,6 +18,7 @@ import type {
 import type {
   ButlerMessage,
   ButlerSessionRecord,
+  ButlerSessionSearchHit,
   ButlerSessionStore,
   ButlerToolCall,
 } from "@butler/ports/core/butler-session.js"
@@ -48,6 +49,10 @@ import { MemoryButlerSessionStore } from "./session-store.js"
 const DEFAULT_MAX_ITERATIONS = 3
 const DEFAULT_MAX_TOOL_CALLS = 8
 const DEFAULT_RECALL_LIMIT = 4
+const DEFAULT_SESSION_SEARCH_LIMIT = 5
+const MAX_SESSION_SEARCH_LIMIT = 10
+/** 检索片段注入总量上限，避免历史检索把上下文预算吃回去。 */
+const SESSION_SEARCH_SNIPPET_BUDGET = 1_500
 const DEFAULT_SUMMARY_EVERY_MESSAGES = 20
 const MAX_TRANSCRIPT_CHARS = 6_000
 const DEFAULT_WINDOW_TURNS = 12
@@ -128,6 +133,8 @@ export interface ButlerRuntimeOptions {
   readonly memory?: ButlerMemoryPort
   readonly store?: ButlerSessionStore
   readonly systemPrompt?: string
+  /** P14-C: 按项目解析提示词覆盖；undefined 时回退 systemPrompt / 默认值。 */
+  readonly resolveSystemPrompt?: (projectId: string | undefined) => string | undefined
   readonly maxIterations?: number
   readonly maxToolCalls?: number
   readonly recallLimit?: number
@@ -919,12 +926,16 @@ export class ButlerRuntime {
   ): Promise<ButlerTurnResult> {
     const memoryBlock = await this.recallBlock(session, input.content, traces)
     const projectId = session.projectId ?? input.projectId
-    const bounded = this.enforcePromptBudget(session, memoryBlock, input.content, now)
+    const basePrompt =
+      this.options.resolveSystemPrompt?.(projectId) ??
+      this.options.systemPrompt ??
+      DEFAULT_BUTLER_SYSTEM_PROMPT
+    const bounded = this.enforcePromptBudget(session, memoryBlock, input.content, now, basePrompt)
     const summaryBlock = bounded.summary ? `\n\n[此前对话摘要]\n${bounded.summary}` : ""
     const messages: ButlerMessage[] = [
       {
         role: "system",
-        content: `${this.options.systemPrompt ?? DEFAULT_BUTLER_SYSTEM_PROMPT}${memoryBlock}${summaryBlock}`,
+        content: `${basePrompt}${memoryBlock}${summaryBlock}`,
       },
       ...bounded.messages.filter((message) => message.role !== "system"),
       userMessage,
@@ -953,6 +964,12 @@ export class ButlerRuntime {
         break
       }
       usage = addUsage(usage, completion.usage)
+      if (completion.usage?.cacheReadTokens !== undefined) {
+        traces.push(`cache:read:${completion.usage.cacheReadTokens}`)
+      }
+      if (completion.usage?.cacheCreationTokens !== undefined) {
+        traces.push(`cache:write:${completion.usage.cacheCreationTokens}`)
+      }
       traces.push(`agent:reply:${completion.toolCalls?.length ? "tools" : "text"}`)
 
       if (!completion.toolCalls || completion.toolCalls.length === 0) {
@@ -1013,7 +1030,21 @@ export class ButlerRuntime {
   }
 
   private toolSpecs(input: ButlerTurnInput): readonly ButlerToolSpec[] {
-    const specs: ButlerToolSpec[] = []
+    const specs: ButlerToolSpec[] = [
+      {
+        name: "session_search",
+        description:
+          "检索本用户过去的会话历史，用于回答“上次那个问题怎么处理的”这类问题。只读，不修改任何状态。",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "检索关键词或短句" },
+            limit: { type: "number", description: "最多返回几条，默认 5" },
+          },
+          required: ["query"],
+        },
+      },
+    ]
     if (this.options.tasks) {
       specs.push(
         {
@@ -1088,6 +1119,9 @@ export class ButlerRuntime {
       if (extra) {
         const output = await extra.execute(call.args, input)
         return { output }
+      }
+      if (call.name === "session_search") {
+        return { output: await this.runSessionSearch(call.args, input, projectId) }
       }
 
       const idempotencyKey = this.turnIdempotencyKey(input)
@@ -1183,6 +1217,53 @@ export class ButlerRuntime {
         failed: true,
       }
     }
+  }
+
+  /**
+   * P14-B：只读历史检索。按当前 owner 隔离，注入片段受总预算限制；
+   * 检索失败只降级为“不可用”，不影响本轮回复。
+   */
+  private async runSessionSearch(
+    args: Readonly<Record<string, unknown>>,
+    input: ButlerTurnInput,
+    projectId: string | undefined,
+  ): Promise<string> {
+    const query = typeof args["query"] === "string" ? args["query"].trim() : ""
+    if (query.length === 0) return "请提供检索关键词。"
+
+    const rawLimit = args["limit"]
+    const limit =
+      typeof rawLimit === "number" && Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.floor(rawLimit), 1), MAX_SESSION_SEARCH_LIMIT)
+        : DEFAULT_SESSION_SEARCH_LIMIT
+
+    let hits: readonly ButlerSessionSearchHit[]
+    try {
+      hits = await this.store.search({
+        userId: input.userId,
+        query,
+        limit,
+        ...(projectId === undefined ? {} : { projectId }),
+      })
+    } catch (error) {
+      this.logger.warn(`[butler] ${input.conversationId} session search failed`, error)
+      return "会话历史检索暂时不可用，先按当前上下文处理。"
+    }
+    if (hits.length === 0) return "没有找到相关的历史会话。"
+
+    const lines: string[] = ["历史会话检索结果（只读，仅供参考）："]
+    let budget = SESSION_SEARCH_SNIPPET_BUDGET
+    for (const hit of hits) {
+      if (budget <= 0) break
+      const snippet = hit.snippet.slice(0, budget)
+      if (snippet.length === 0) continue
+      const project = hit.projectId === null ? "" : ` / ${hit.projectId}`
+      const date = hit.updatedAt.slice(0, 10)
+      const line = `- [${hit.conversationId.slice(0, 8)}${project} ${date}] ${snippet}`
+      lines.push(line)
+      budget -= line.length
+    }
+    return lines.join("\n")
   }
 
   private async recallBlock(
@@ -1333,10 +1414,12 @@ export class ButlerRuntime {
     memoryBlock: string,
     current: string,
     now: string,
+    basePrompt?: string,
   ): ButlerSessionRecord {
     const max = this.options.maxPromptChars ?? DEFAULT_MAX_PROMPT_CHARS
     const base =
-      (this.options.systemPrompt ?? DEFAULT_BUTLER_SYSTEM_PROMPT).length + memoryBlock.length
+      (basePrompt ?? this.options.systemPrompt ?? DEFAULT_BUTLER_SYSTEM_PROMPT).length +
+      memoryBlock.length
     let turns = splitTurns(session.messages)
     let summary = session.summary
     let size = turns.reduce((total, turn) => total + turnChars(turn), 0)
@@ -1607,9 +1690,13 @@ function formatTaskList(items: readonly ButlerTaskRef[]): string {
 
 function addUsage(base: ButlerTokenUsage, extra: ButlerTokenUsage | undefined): ButlerTokenUsage {
   if (!extra) return base
+  const cacheReadTokens = (base.cacheReadTokens ?? 0) + (extra.cacheReadTokens ?? 0)
+  const cacheCreationTokens = (base.cacheCreationTokens ?? 0) + (extra.cacheCreationTokens ?? 0)
   return {
     inputTokens: base.inputTokens + extra.inputTokens,
     outputTokens: base.outputTokens + extra.outputTokens,
     totalTokens: base.totalTokens + extra.totalTokens,
+    ...(cacheReadTokens === 0 ? {} : { cacheReadTokens }),
+    ...(cacheCreationTokens === 0 ? {} : { cacheCreationTokens }),
   }
 }

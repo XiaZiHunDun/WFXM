@@ -25,7 +25,11 @@ function report(overrides: Partial<DiagnosticsReport["checks"]> = {}): Diagnosti
       db: { status: "up", latency_ms: 1 },
       outbox: { pending: 0, failed: 0, oldest_pending_age_ms: null },
       approvals: { waiting: 0 },
-      runs: { last_succeeded_at: null },
+      runs: {
+        last_succeeded_at: null,
+        oldest_running_age_ms: null,
+        oldest_running_run_id: null,
+      },
       traces: { memory: 0, pending_write: 0, dropped: 0, persisted: 0 },
       failures: { window_ms: 604_800_000, total: 0, clusters: [] },
       ...overrides,
@@ -54,6 +58,7 @@ const baseConfig = (overrides: Partial<AlertConfig> = {}): AlertConfig => ({
   intervalMs: 300_000,
   silenceMs: 6 * 60 * 60_000,
   failureThreshold: 20,
+  runStuckMs: 30 * 60_000,
   to: "owner-1",
   ...overrides,
 })
@@ -65,6 +70,7 @@ describe("parseAlertConfig", () => {
       intervalMs: 300_000,
       silenceMs: 6 * 60 * 60_000,
       failureThreshold: 20,
+      runStuckMs: 30 * 60_000,
       to: null,
     })
   })
@@ -75,6 +81,7 @@ describe("parseAlertConfig", () => {
       BUTLER_V5_ALERT_INTERVAL_MS: "60000",
       BUTLER_V5_ALERT_SILENCE_MS: "900000",
       BUTLER_V5_ALERT_FAILURE_THRESHOLD: "3",
+      BUTLER_V5_ALERT_RUN_STUCK_MS: "120000",
       BUTLER_OWNER_WECHAT_ID: "owner-1, owner-2",
     } as NodeJS.ProcessEnv)
     expect(config).toEqual({
@@ -82,6 +89,7 @@ describe("parseAlertConfig", () => {
       intervalMs: 60_000,
       silenceMs: 900_000,
       failureThreshold: 3,
+      runStuckMs: 120_000,
       to: "owner-1",
     })
   })
@@ -122,6 +130,30 @@ describe("evaluateAlertSignals", () => {
     )
     expect(stale.map((signal) => signal.key)).toContain("eval_baseline_stale")
     expect(evaluateAlertSignals(withData, 20)).toEqual([])
+  })
+
+  it("alerts when the oldest running task exceeds the stuck threshold", () => {
+    const stuck = report({
+      runs: {
+        last_succeeded_at: null,
+        oldest_running_age_ms: 31 * 60_000,
+        oldest_running_run_id: "11111111-2222-3333-4444-555555555555",
+      },
+    })
+    const signals = evaluateAlertSignals(stuck, 20, 30 * 60_000)
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "run_stuck:11111111-2222-3333-4444-555555555555",
+    ])
+    expect(signals[0]?.text).toContain("31 分钟无进展")
+
+    const fresh = report({
+      runs: {
+        last_succeeded_at: null,
+        oldest_running_age_ms: 5 * 60_000,
+        oldest_running_run_id: "11111111-2222-3333-4444-555555555555",
+      },
+    })
+    expect(evaluateAlertSignals(fresh, 20, 30 * 60_000)).toEqual([])
   })
 })
 

@@ -19,6 +19,35 @@ interface AnthropicConfig {
   readonly maxRetries?: number
   /** 重试退避基数；测试可注入 0。 */
   readonly retryDelayMs?: number
+  /** 期望的输出上限；会被上下文窗口钳制。默认 4096。 */
+  readonly maxTokens?: number
+  /** 模型上下文窗口；默认 200k。 */
+  readonly contextWindowTokens?: number
+}
+
+const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000
+const OUTPUT_RESERVE_TOKENS = 1024
+const MIN_OUTPUT_TOKENS = 512
+
+/** 粗略 token 估算：优先真实 usage，缺失时按 chars/4。 */
+export function estimateInputTokens(
+  messages: readonly { readonly content: string }[],
+  tools?: readonly unknown[],
+): number {
+  const textChars = messages.reduce((total, message) => total + message.content.length, 0)
+  const toolChars = tools === undefined ? 0 : JSON.stringify(tools).length
+  return Math.ceil((textChars + toolChars) / 4)
+}
+
+/** `maxTokens = min(请求值, 上下文窗口 - 估算输入 - reserve)`，并保留下限。 */
+export function clampMaxTokens(
+  requested: number,
+  contextWindowTokens: number,
+  estimatedInputTokens: number,
+): number {
+  const available = contextWindowTokens - estimatedInputTokens - OUTPUT_RESERVE_TOKENS
+  return Math.max(MIN_OUTPUT_TOKENS, Math.min(requested, available))
 }
 
 /**
@@ -57,6 +86,10 @@ interface AnthropicResponse {
   readonly usage?: {
     readonly input_tokens: number
     readonly output_tokens: number
+    /** prompt cache 命中读取的 token 数（Anthropic 扩展）。 */
+    readonly cache_read_input_tokens?: number
+    /** 本轮写入缓存的 token 数（Anthropic 扩展）。 */
+    readonly cache_creation_input_tokens?: number
   }
 }
 
@@ -74,6 +107,8 @@ export interface AnthropicTool {
     readonly properties?: Record<string, unknown>
     readonly required?: readonly string[]
   }
+  /** 稳定工具前缀的缓存断点；只标在最后一个工具上。 */
+  readonly cache_control?: { readonly type: "ephemeral" }
 }
 
 /**
@@ -86,23 +121,27 @@ export interface AnthropicCallOptions {
 }
 
 function toAnthropicTools(tools: readonly LLMTool[]): readonly AnthropicTool[] {
-  return tools.map((t) => {
+  return tools.map((t, index) => {
     const input_schema: {
       readonly type: "object"
       readonly properties?: Record<string, unknown>
       readonly required?: readonly string[]
     } = { type: "object", properties: t.parameters.properties ?? {} }
+    // 只给最后一个工具加 cache_control：缓存断点覆盖“system + 全部工具”前缀。
+    const cache = index === tools.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}
     if (t.parameters.required) {
       return {
         name: t.name,
         description: t.description,
         input_schema: { ...input_schema, required: t.parameters.required },
+        ...cache,
       }
     }
     return {
       name: t.name,
       description: t.description,
       input_schema,
+      ...cache,
     }
   })
 }
@@ -187,6 +226,12 @@ function parseAnthropicResponse(data: AnthropicResponse): LLMAssistantResponse {
         inputTokens: data.usage.input_tokens,
         outputTokens: data.usage.output_tokens,
         totalTokens: data.usage.input_tokens + data.usage.output_tokens,
+        ...(data.usage.cache_read_input_tokens === undefined
+          ? {}
+          : { cacheReadTokens: data.usage.cache_read_input_tokens }),
+        ...(data.usage.cache_creation_input_tokens === undefined
+          ? {}
+          : { cacheCreationTokens: data.usage.cache_creation_input_tokens }),
       }
     : undefined
   return {
@@ -219,12 +264,31 @@ export function makeAnthropicAdapter(config: AnthropicConfig) {
     messages: readonly LLMMessage[],
     opts?: AnthropicCallOptions,
   ): Promise<LLMAssistantResponse> {
-    const body: Record<string, unknown> = {
-      model,
-      max_tokens: 4096,
-      messages: toAnthropicMessages(messages),
+    // Anthropic 的 system 是顶层字段；抽出来才能挂 cache_control，
+    // 也避免把 system 当成普通 user/assistant 消息发出去。
+    const systemParts: string[] = []
+    const dialog: LLMMessage[] = []
+    for (const message of messages) {
+      if (message.role === "system") systemParts.push(message.content)
+      else dialog.push(message)
     }
     const tools = opts?.tools
+    const estimatedInput = estimateInputTokens(messages, tools)
+    const maxTokens = clampMaxTokens(
+      config.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+      config.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
+      estimatedInput,
+    )
+    const body: Record<string, unknown> = {
+      model,
+      max_tokens: maxTokens,
+      messages: toAnthropicMessages(dialog),
+    }
+    if (systemParts.length > 0) {
+      body["system"] = [
+        { type: "text", text: systemParts.join("\n\n"), cache_control: { type: "ephemeral" } },
+      ]
+    }
     if (tools && tools.length > 0) {
       body["tools"] = toAnthropicTools(tools)
     }

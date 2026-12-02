@@ -804,6 +804,47 @@ describe("PiTaskRunner", () => {
       })
     })
 
+    it("requires approval for risky browser actions by default", async () => {
+      const policy = createDefaultApprovalPolicy({})
+      for (const toolName of [
+        "browser_click",
+        "browser_type",
+        "browser_press_key",
+        "browser_select_option",
+        "browser_handle_dialog",
+      ]) {
+        expect(await policy.check({ toolName, args: {}, cwd: root })).toMatchObject({
+          required: true,
+        })
+      }
+      expect(
+        await policy.check({ toolName: "browser_snapshot", args: {}, cwd: root }),
+      ).toEqual({ required: false })
+      expect(
+        await policy.check({ toolName: "browser_navigate", args: {}, cwd: root }),
+      ).toEqual({ required: false })
+    })
+
+    it("honors BUTLER_V5_BROWSER_APPROVAL and the PI_APPROVAL override", async () => {
+      const off = createDefaultApprovalPolicy({ BUTLER_V5_BROWSER_APPROVAL: "off" })
+      expect(await off.check({ toolName: "browser_click", args: {}, cwd: root })).toEqual({
+        required: false,
+      })
+
+      const always = createDefaultApprovalPolicy({ BUTLER_V5_BROWSER_APPROVAL: "always" })
+      expect(
+        await always.check({ toolName: "browser_navigate", args: {}, cwd: root }),
+      ).toMatchObject({ required: true })
+
+      const never = createDefaultApprovalPolicy({
+        BUTLER_V5_PI_APPROVAL: "never",
+        BUTLER_V5_BROWSER_APPROVAL: "always",
+      })
+      expect(await never.check({ toolName: "browser_click", args: {}, cwd: root })).toEqual({
+        required: false,
+      })
+    })
+
     it("does not execute or retry a denied step", async () => {
       const counter = { runs: 0 }
       const run = runner(

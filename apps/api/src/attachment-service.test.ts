@@ -1,0 +1,159 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import type { AttachmentStore } from "@butler/persistence"
+import { createAttachmentStore } from "@butler/persistence"
+import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
+import {
+  createAttachmentService,
+  formatAttachmentInline,
+  resolveAttachmentRootDir,
+} from "./attachment-service.js"
+
+const enc = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+describe("createAttachmentService", () => {
+  let root: string
+  let db: TestDb
+  let store: AttachmentStore
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "attachments-"))
+    db = await makeTestDb()
+    store = createAttachmentStore(db.db)
+  })
+
+  afterEach(async () => {
+    await db.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("stores the file, parses text and can read it back", async () => {
+    const service = createAttachmentService({ store, rootDir: root, env: {} })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "../../notes.txt",
+      mimeType: "text/plain",
+      bytes: enc("hello attachment"),
+    })
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.record.filename).toBe("notes.txt")
+    expect(result.record.parseStatus).toBe("parsed")
+    expect(result.record.extractedText).toBe("hello attachment")
+
+    const abs = join(root, result.record.storagePath)
+    expect(existsSync(abs)).toBe(true)
+    expect(readFileSync(abs, "utf8")).toBe("hello attachment")
+
+    const read = await service.read(result.record.id)
+    expect(read?.bytes.toString("utf8")).toBe("hello attachment")
+  })
+
+  it("stores images as metadata_only", async () => {
+    const service = createAttachmentService({ store, rootDir: root, env: {} })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "photo.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    })
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.record.kind).toBe("image")
+    expect(result.record.parseStatus).toBe("metadata_only")
+    expect(result.record.extractedText).toBe("")
+  })
+
+  it("rejects oversize files and disallowed mimes", async () => {
+    const service = createAttachmentService({
+      store,
+      rootDir: root,
+      env: { BUTLER_V5_ATTACHMENT_MAX_BYTES: "4" },
+    })
+    expect(
+      await service.ingest({
+        subject: "owner",
+        filename: "a.txt",
+        mimeType: "text/plain",
+        bytes: enc("too big"),
+      }),
+    ).toMatchObject({ ok: false })
+
+    const normal = createAttachmentService({ store, rootDir: root, env: {} })
+    expect(
+      await normal.ingest({
+        subject: "owner",
+        filename: "a.exe",
+        mimeType: "application/x-msdownload",
+        bytes: enc("MZ"),
+      }),
+    ).toMatchObject({ ok: false })
+  })
+
+  it("deletes the DB row and the stored file", async () => {
+    const service = createAttachmentService({ store, rootDir: root, env: {} })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "a.txt",
+      mimeType: "text/plain",
+      bytes: enc("bye"),
+    })
+    if (!result.ok) throw new Error(result.reason)
+    const dir = join(root, result.record.id)
+    expect(existsSync(dir)).toBe(true)
+
+    expect(await service.delete(result.record.id)).toBe(true)
+    expect(existsSync(dir)).toBe(false)
+    expect(await service.get(result.record.id)).toBeNull()
+    expect(await service.delete(result.record.id)).toBe(false)
+  })
+
+  it("cleans up the file when the DB write fails", async () => {
+    const failing: AttachmentStore = {
+      create: async () => {
+        throw new Error("db down")
+      },
+      get: async () => null,
+      listBySubject: async () => [],
+      delete: async () => false,
+    }
+    const service = createAttachmentService({ store: failing, rootDir: root, env: {} })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "a.txt",
+      mimeType: "text/plain",
+      bytes: enc("x"),
+    })
+    expect(result).toMatchObject({ ok: false })
+    // 根目录下不应残留任何附件子目录。
+    const leftovers = existsSync(root) ? readdirSync(root) : []
+    expect(leftovers).toEqual([])
+  })
+})
+
+describe("attachment helpers", () => {
+  it("resolves the root dir from env", () => {
+    expect(resolveAttachmentRootDir({ BUTLER_V5_ATTACHMENTS_DIR: "/tmp/x" })).toBe("/tmp/x")
+    expect(resolveAttachmentRootDir({})).toContain(".butler/attachments")
+  })
+
+  it("formats a bounded inline excerpt", () => {
+    const record = {
+      id: "a",
+      subject: "owner",
+      filename: "a.txt",
+      mimeType: "text/plain",
+      byteSize: 10,
+      kind: "document" as const,
+      storagePath: "a/a.txt",
+      extractedText: "x".repeat(20),
+      parseStatus: "parsed" as const,
+      parseError: null,
+      provenance: {},
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    expect(formatAttachmentInline(record, 5)).toBe("[附件] a.txt\nxxxxx…")
+    expect(formatAttachmentInline(record, 0)).toBe("")
+  })
+})

@@ -10,6 +10,11 @@ import type {
   ButlerTurnInput,
 } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
+import {
+  createSkillRegistry,
+  formatSkillCatalog,
+  type SkillRegistry,
+} from "@butler/runtime/skills/index.js"
 import { makeSendWechatFileTool } from "./send-wechat-file.js"
 import { resolveWechatAllowedToolNames } from "./wechat-tool-allowlist.js"
 import type { Wiring } from "./wiring.js"
@@ -58,6 +63,17 @@ export function createButlerExtraTools(args: {
   readonly env: NodeJS.ProcessEnv
   readonly projects: Readonly<Record<string, string>>
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
+  // P14-C：每个项目根目录一个 Skill 注册表，首次使用时扫描，之后可手动重载。
+  const skillRegistries = new Map<string, SkillRegistry>()
+  const skillsFor = (root: string): SkillRegistry => {
+    let registry = skillRegistries.get(root)
+    if (registry === undefined) {
+      registry = createSkillRegistry({ cwd: root })
+      skillRegistries.set(root, registry)
+    }
+    return registry
+  }
+
   return (input) => {
     const projectId = input.projectId
     if (projectId === undefined) return []
@@ -99,6 +115,36 @@ export function createButlerExtraTools(args: {
 
     const workspaceRoot = args.projects[projectId]
     if (workspaceRoot !== undefined) {
+      const registry = skillsFor(workspaceRoot)
+      tools.push({
+        spec: {
+          name: "skill",
+          description: `加载一个 Skill 的完整说明。任务匹配某个 Skill，或用户点名某个 Skill 时先加载。可用 Skill：\n${formatSkillCatalog(registry.list())}`,
+          parameters: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "Skill 名称，取自可用列表" },
+              reload: { type: "boolean", description: "新增/修改 Skill 文件后先重载目录" },
+            },
+          },
+        },
+        async execute(raw) {
+          const reload = raw["reload"] === true
+          if (reload) registry.reload()
+          const name = typeof raw["name"] === "string" ? raw["name"].trim() : ""
+          if (name.length === 0) {
+            return reload
+              ? `已重载。可用 Skill：\n${formatSkillCatalog(registry.list())}`
+              : "[error] name is required"
+          }
+          const skill = registry.get(name)
+          if (!skill) {
+            const names = registry.list().map((entry) => entry.name).join("、")
+            return `[error] 未知 Skill "${name}"。可用：${names || "（无）"}`
+          }
+          return `${skill.name}（来源：${skill.source}）\n\n${skill.content}`
+        },
+      })
       const sendFile = makeSendWechatFileTool({
         workspaceRoot,
         wechatUserId: input.userId,

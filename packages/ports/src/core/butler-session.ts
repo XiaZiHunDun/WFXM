@@ -32,8 +32,98 @@ export interface ButlerSessionRecord {
   readonly updatedAt: string
 }
 
+/** P14-B 会话历史检索入参；userId 必填，用于 owner 隔离。 */
+export interface ButlerSessionSearchInput {
+  readonly userId: string
+  readonly query: string
+  /** 收窄到某个项目；缺省表示该 owner 的所有项目。 */
+  readonly projectId?: string
+  /** 收窄到单个会话（任务层回看自身历史时使用）。 */
+  readonly conversationId?: string
+  readonly limit?: number
+}
+
+/** 单条检索命中；只带片段，不返回整段转录。 */
+export interface ButlerSessionSearchHit {
+  readonly conversationId: string
+  readonly projectId: string | null
+  readonly summary: string | null
+  readonly snippet: string
+  readonly updatedAt: string
+}
+
 export interface ButlerSessionStore {
   load(conversationId: string): Promise<ButlerSessionRecord | null>
   save(record: ButlerSessionRecord): Promise<void>
   delete(conversationId: string): Promise<void>
+  /**
+   * P14-B：跨会话检索该 owner 的历史。实现必须按 userId 过滤，
+   * 不能跨 owner 召回；检索失败应由调用方降级，不影响主流程。
+   */
+  search(input: ButlerSessionSearchInput): Promise<readonly ButlerSessionSearchHit[]>
+}
+
+const SEARCH_SNIPPET_MAX_CHARS = 200
+
+function searchTokens(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0)
+}
+
+function firstMatchIndex(text: string, tokens: readonly string[]): number {
+  const lower = text.toLowerCase()
+  let best = -1
+  for (const token of tokens) {
+    const index = lower.indexOf(token)
+    if (index < 0) continue
+    if (best < 0 || index < best) best = index
+  }
+  return best
+}
+
+function clipText(text: string, max: number): string {
+  const trimmed = text.trim()
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`
+}
+
+function excerpt(text: string, tokens: readonly string[], max: number): string {
+  const index = firstMatchIndex(text, tokens)
+  if (index < 0) return clipText(text, max)
+  const start = Math.max(0, index - 40)
+  const slice = text.slice(start, start + max).trim()
+  const prefix = start > 0 ? "…" : ""
+  const suffix = start + max < text.length ? "…" : ""
+  return `${prefix}${slice}${suffix}`
+}
+
+/**
+ * P14-B：从命中会话里截取一小段可读片段。
+ *
+ * 优先取命中的用户/助手消息，最多两条；都没有命中时退回摘要。
+ * 结果长度受 maxChars 限制，避免把整段历史塞回上下文。
+ */
+export function buildSessionSearchSnippet(
+  messages: readonly ButlerMessage[],
+  summary: string | null | undefined,
+  query: string,
+  maxChars = SEARCH_SNIPPET_MAX_CHARS,
+): string {
+  const tokens = searchTokens(query)
+  const parts: string[] = []
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "assistant") continue
+    const content = message.content.trim()
+    if (content.length === 0) continue
+    if (firstMatchIndex(content, tokens) < 0) continue
+    const label = message.role === "user" ? "用户" : "管家"
+    parts.push(`${label}：${excerpt(content, tokens, maxChars)}`)
+    if (parts.length >= 2) break
+  }
+  if (parts.length === 0 && typeof summary === "string" && summary.trim().length > 0) {
+    parts.push(`摘要：${excerpt(summary, tokens, maxChars)}`)
+  }
+  return clipText(parts.join(" / "), maxChars)
 }

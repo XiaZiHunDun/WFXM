@@ -20,10 +20,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agent-rag/adapters": "link:../../../agent-rag/packages/adapters",
-    "@agent-rag/client": "link:../../../agent-rag/packages/client",
-    "@agent-rag/core": "link:../../../agent-rag/packages/core",
-    "@agent-rag/store-text": "link:../../../agent-rag/packages/store-text",
     "@butler/adapters": "workspace:*",
     "@butler/domain": "workspace:*",
     "@butler/persistence": "workspace:*",

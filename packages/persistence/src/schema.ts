@@ -299,8 +299,29 @@ export const documents = pgTable(
   }),
 )
 
-export const projectKnowledgeItems = pgTable(
-  "project_knowledge_items",
+export const attachments = pgTable(
+  "attachments",
+  {
+    attachmentId: uuid("attachment_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    kind: text("kind").notNull(),
+    storagePath: text("storage_path").notNull(),
+    extractedText: text("extracted_text").notNull().default(""),
+    parseStatus: text("parse_status").notNull(),
+    parseError: text("parse_error"),
+    provenance: jsonb("provenance").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectCreatedIdx: index("attachments_subject_created_idx").on(t.subject, t.createdAt),
+  }),
+)
+
+export const projectKnowledgeItems = pgTable(  "project_knowledge_items",
   {
     itemId: uuid("item_id").primaryKey().notNull(),
     projectId: text("project_id").notNull(),

@@ -52,7 +52,16 @@ jobs:
     steps:
       - name: Checkout WFXM
         uses: actions/checkout@v4
+      # agent-eval 默认不接入；仓库变量 AGENT_EVAL_ENABLED=true 才启用发布前测评。
+      # 即使启用，agent-eval 不可访问时也只跳过测评，不阻塞构建。
+      - name: agent-eval disabled notice
+        if: vars.AGENT_EVAL_ENABLED != 'true'
+        run: |
+          echo "::notice::agent-eval 默认不接入；设置仓库变量 AGENT_EVAL_ENABLED=true 后启用 eval-gate"
       - name: Checkout agent-eval
+        if: vars.AGENT_EVAL_ENABLED == 'true'
+        id: checkout_agent_eval
+        continue-on-error: true
         uses: actions/checkout@v4
         with:
           repository: XiaZiHunDun/agent-eval
@@ -60,6 +69,10 @@ jobs:
           # 固定引擎版本：agent-eval 主干变更不能直接卡住 WFXM 发版。
           # 升级引擎时改这里的默认 sha，或设仓库变量 AGENT_EVAL_REF 临时覆盖。
           ref: ${{ vars.AGENT_EVAL_REF || 'bb6a2e01a380f3cad5617cbcdef3eaa621f513db' }}
+      - name: agent-eval unavailable notice
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome != 'success'
+        run: |
+          echo "::warning::agent-eval 不可用（仓库不存在/无权限/网络失败），跳过 eval-gate；不影响构建与运行"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -69,9 +82,11 @@ jobs:
       - name: Install WFXM dependencies
         run: pnpm install --frozen-lockfile
       - name: agent-eval framework tests
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         run: npm test
       - name: Multi-metric gate (deterministic + RAG when key present)
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         env:
           WFXM_ROOT: ${{ github.workspace }}
@@ -88,11 +103,13 @@ jobs:
           fi
           node src/cli.mjs gate --with-rag --real --repeats 1
       - name: L3 trajectory suite
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         env:
           WFXM_ROOT: ${{ github.workspace }}
         run: node src/cli.mjs run --suite trajectory --runtime wfxm
       - name: Real-model capability subset (if configured)
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         env:
           WFXM_ROOT: ${{ github.workspace }}
@@ -110,6 +127,7 @@ jobs:
             --tasks cap-code-edit-clamp,cap-code-edit-parse-duration,cap-code-edit-port-env,cap-code-edit-slugify,cap-debug-async-await,cap-debug-loop-bound,cap-debug-null-guard,cap-debug-range-end,cap-planning-env-migration,cap-planning-release-order \
             --baseline baselines/capability-real.json
       - name: Real-model repo-task suite (if configured)
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         env:
           WFXM_ROOT: ${{ github.workspace }}
@@ -126,6 +144,7 @@ jobs:
           node src/cli.mjs run --suite repo --runtime wfxm --real --repeats 2 \
             --baseline baselines/repo-real.json
       - name: Real-model heldout subset (if configured)
+        if: vars.AGENT_EVAL_ENABLED == 'true' && steps.checkout_agent_eval.outcome == 'success'
         working-directory: agent-eval
         env:
           WFXM_ROOT: ${{ github.workspace }}

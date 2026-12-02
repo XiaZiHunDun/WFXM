@@ -91,6 +91,10 @@ export interface LLMUsage {
   readonly inputTokens: number
   readonly outputTokens: number
   readonly totalTokens: number
+  /** P14-E：Anthropic prompt cache 命中读取的 token 数（其他 provider 可省略）。 */
+  readonly cacheReadTokens?: number
+  /** P14-E：本轮写入 prompt cache 的 token 数。 */
+  readonly cacheCreationTokens?: number
 }
 
 /**

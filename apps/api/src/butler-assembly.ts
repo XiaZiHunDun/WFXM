@@ -12,6 +12,10 @@
 import { Effect } from "effect"
 import { resolveApprovalTtlMs } from "./approval-config.js"
 import { pickLLMForRole, type LLMAdapter, type LLMMessage, type LLMTool } from "@butler/adapters"
+import {
+  buildBubblewrapArgs,
+  resolveSandboxProfile,
+} from "@butler/adapters/sandbox/bubblewrap-runner.js"
 import { DrizzleButlerSessionStore, type ButlerDb } from "@butler/persistence"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ButlerMessage, ButlerSessionStore } from "@butler/ports/core/butler-session.js"
@@ -25,6 +29,15 @@ import {
   type PiTaskPortAdapter,
 } from "@butler/runtime/butler/pi-task-adapter.js"
 import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
+import type { PiBashSandbox } from "@butler/runtime/execution/pi-native-tools.js"
+import { readPromptOverride } from "@butler/runtime/prompts/index.js"
+import { createSkillRegistry } from "@butler/runtime/skills/index.js"
+import {
+  createBrowserTools,
+  createWebTools,
+  resolveBrowserToolsConfig,
+} from "@butler/runtime/web/index.js"
+import { resolveVerifyConfig } from "@butler/runtime/execution/write-verify.js"
 
 function toLlmMessages(messages: readonly ButlerMessage[]): readonly LLMMessage[] {
   return messages.map((message) => ({
@@ -62,6 +75,8 @@ function toLlmTools(tools: readonly ButlerToolSpec[]): readonly LLMTool[] {
 
 const DEFAULT_MODEL_CALL_TIMEOUT_MS = 30_000
 const DEFAULT_TASK_TURN_TIMEOUT_MS = 30 * 60_000
+const DEFAULT_TASK_CONTEXT_MAX_CHARS = 48_000
+const DEFAULT_SPILL_RETENTION_MS = 24 * 60 * 60_000
 
 function resolveModelCallTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = (env["BUTLER_V5_LLM_TIMEOUT_MS"] ?? "").trim()
@@ -79,6 +94,67 @@ export function resolvePiApprovalTtlMs(
   logger?: { warn(message: string): void },
 ): number | undefined {
   return resolveApprovalTtlMs(env, logger)
+}
+
+/**
+ * Per-request context budget for task transcripts. `<= 0` disables compaction.
+ */
+export function resolveTaskContextMaxChars(
+  env: NodeJS.ProcessEnv = process.env,
+  logger?: { warn(message: string): void },
+): number {
+  const raw = (env["BUTLER_V5_TASK_CONTEXT_MAX_CHARS"] ?? "").trim()
+  if (!raw) return DEFAULT_TASK_CONTEXT_MAX_CHARS
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed)) {
+    logger?.warn(`[butler] invalid BUTLER_V5_TASK_CONTEXT_MAX_CHARS=${raw}; using default`)
+    return DEFAULT_TASK_CONTEXT_MAX_CHARS
+  }
+  return parsed <= 0 ? 0 : parsed
+}
+
+/**
+ * Retention for task bash spill files. `<= 0` disables pruning.
+ */
+export function resolveSpillRetentionMs(
+  env: NodeJS.ProcessEnv = process.env,
+  logger?: { warn(message: string): void },
+): number {
+  const raw = (env["BUTLER_V5_SPILL_RETENTION_HOURS"] ?? "").trim()
+  if (!raw) return DEFAULT_SPILL_RETENTION_MS
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) {
+    logger?.warn(`[butler] invalid BUTLER_V5_SPILL_RETENTION_HOURS=${raw}; using default`)
+    return DEFAULT_SPILL_RETENTION_MS
+  }
+  return parsed <= 0 ? 0 : Math.floor(parsed * 60 * 60_000)
+}
+
+/**
+ * 任务层 bash 的 bwrap 包装。
+ *
+ * 仅在 `BUTLER_V5_SANDBOX=bubblewrap` 时启用；参数构建失败直接 fail-closed，
+ * 不回落宿主 bash（回落会绕过沙箱，等于没有沙箱）。
+ */
+export function resolveTaskBashSandbox(
+  env: NodeJS.ProcessEnv = process.env,
+): PiBashSandbox | undefined {
+  if ((env["BUTLER_V5_SANDBOX"] ?? "").trim() !== "bubblewrap") return undefined
+  return ({ command, cwd }) => {
+    try {
+      const profile = resolveSandboxProfile({
+        workspaceRoot: cwd,
+        profileName: "workspace-write-network-deny",
+      })
+      return { command: "bwrap", args: buildBubblewrapArgs(profile, ["bash", "-lc", command]) }
+    } catch (error) {
+      return {
+        error: `bubblewrap sandbox unavailable: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      }
+    }
+  }
 }
 
 /**
@@ -217,6 +293,12 @@ export async function createButlerAssembly(
     const { PiTaskRunner } = await import("@butler/runtime/execution/pi-task-runner.js")
     const config = resolvePiModelFromEnv(env)
     const approvalTtlMs = options.approvalTtlMs ?? resolvePiApprovalTtlMs(env, options.logger)
+    // 浏览器会话管理器只建一次：跨轮复用同一个 taskId 的 MCP 会话。
+    const browserTools = createBrowserTools({
+      ...resolveBrowserToolsConfig(env),
+      ...(options.logger === undefined ? {} : { logger: options.logger }),
+    })
+    const bashSandbox = resolveTaskBashSandbox(env)
     runner = new PiTaskRunner({
       model: config.model,
       apiKey: config.apiKey,
@@ -224,7 +306,31 @@ export async function createButlerAssembly(
       ...(options.taskSessionStore === undefined ? {} : { store: options.taskSessionStore }),
       ...(options.taskMemory === undefined ? {} : { memory: options.taskMemory }),
       ...(approvalTtlMs === undefined ? {} : { approvalTtlMs }),
+      ...(bashSandbox === undefined ? {} : { bashSandbox }),
       maxConcurrentTasks,
+      contextMaxChars: resolveTaskContextMaxChars(env, options.logger),
+      spillRetentionMs: resolveSpillRetentionMs(env, options.logger),
+      // P14-C：任务层按项目目录发现 Skill；项目可用 .butler/prompts/ 覆盖提示词。
+      skills: (cwd) =>
+        createSkillRegistry({
+          cwd,
+          ...(options.logger === undefined ? {} : { logger: options.logger }),
+        }),
+      resolveSystemPrompt: (input) =>
+        readPromptOverride(input.cwd, input.parentTaskId === undefined ? "task" : "subagent") ??
+        undefined,
+      // P14-D：每轮构建一组 Web / 浏览器工具；浏览器默认关闭，按 ENV opt-in。
+      verify: (cwd) => resolveVerifyConfig(cwd, env),
+      extraTools: ({ cwd, taskId }) => [
+        ...createWebTools({
+          env,
+          ...(options.logger === undefined ? {} : { logger: options.logger }),
+        }),
+        ...(browserTools?.toolsFor({ cwd, taskId }) ?? []),
+      ],
+      onTaskClosed: async (taskId) => {
+        await browserTools?.close(taskId)
+      },
       ...(options.logger === undefined ? {} : { logger: options.logger }),
     })
   }
@@ -262,7 +368,15 @@ export async function createButlerAssembly(
     tasks,
     store: sessionStore,
     ...(options.butlerMemory === undefined ? {} : { memory: options.butlerMemory }),
-    ...(options.systemPrompt === undefined ? {} : { systemPrompt: options.systemPrompt }),
+    ...(options.systemPrompt === undefined
+      ? {
+          // P14-C：未显式指定提示词时，允许项目用 .butler/prompts/butler.md 覆盖。
+          resolveSystemPrompt: (projectId: string | undefined) => {
+            const root = projectId === undefined ? undefined : options.projects[projectId]
+            return root === undefined ? undefined : (readPromptOverride(root, "butler") ?? undefined)
+          },
+        }
+      : { systemPrompt: options.systemPrompt }),
     ...(options.resolveProjectName === undefined
       ? {}
       : { resolveProjectName: options.resolveProjectName }),

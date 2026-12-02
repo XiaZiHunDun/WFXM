@@ -166,6 +166,8 @@ P3 只建立安全扩展面，不默认安装具体能力。
 ### 隔离浏览器
 
 > **Owner 2026-08-21：不立项。** 当前 Butler v5 产品无浏览器操控需求；保留为边界上的条件准入项，不在 active backlog。
+>
+> **2026-12-01 更新**：已按 P14-D 落地 opt-in 浏览器工具（`BUTLER_V5_BROWSER=1`，Playwright MCP，a11y+ref，隔离 profile + 可选域名白名单）；bubblewrap 共享 session 与逐动作审批仍未做。
 
 - Playwright 独立 profile；
 - origin allowlist；

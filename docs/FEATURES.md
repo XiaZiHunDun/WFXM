@@ -104,7 +104,9 @@
 | **MCP readonly 政策** | MCP 工具分级 read-only | mcp-readonly-policy | [`apps/api/src/mcp-readonly-policy.ts`](../apps/api/src/mcp-readonly-policy.ts) | ✅ |
 | **MCP manifest** | 工具 manifest 描述 + 信任 | mcp-manifest | [`apps/api/src/mcp-manifest.ts`](../apps/api/src/mcp-manifest.ts) | ✅ |
 | **MCP tools dispatch** | 已注册 MCP 工具路由 | mcp-tools | [`apps/api/src/mcp-tools.ts`](../apps/api/src/mcp-tools.ts) | ✅ |
-| **Browser capability** | bubblewrap + Playwright 共享 session | sandbox | DESIGN §7.1 条件准入 | ❌ **未实现** (Playwright 0 dep + 0 source + 0 test; DESIGN §7.1 条件准入未触发; 不应标记为 "partial" 误导 owner) |
+| **Browser capability** | Playwright MCP 浏览器工具（navigate/snapshot/click/type 等，a11y+ref，按 task 复用会话，默认关闭） | `BUTLER_V5_BROWSER`, `BUTLER_V5_BROWSER_APPROVAL`, `@playwright/mcp`, Chromium | [`browser-tools.ts`](../packages/runtime/src/web/browser-tools.ts), [`browser-mcp.ts`](../packages/runtime/src/web/browser-mcp.ts), [`pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts), P14-D | 🟡 工具可用 + 逐动作审批（默认 `risky`；bubblewrap 共享 session 未做；默认关闭 + 可选域名白名单） |
+| **Task bash sandbox** | 任务层 `bash` 支持注入 bubblewrap（workspace 可写、网络拒绝、缺 bwrap 时 fail-closed） | `BUTLER_V5_SANDBOX=bubblewrap` | [`pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts), [`butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
+| **Attachments** | owner 上传 + 微信入站文件/图片统一存储与文本解析（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅元数据，不 OCR | `BUTLER_V5_ATTACHMENTS_DIR` | [`attachment-service.ts`](../apps/api/src/attachment-service.ts), [`attachment-parser.ts`](../packages/adapters/src/attachments/attachment-parser.ts), P14 | ✅ 一期 |
 | **Network allowlist (P2b)** | `ScopedGrant.networkAllowlist` 限制 workspace write 类跨网络出口 | governance | DESIGN §10.3 line 459 | ✅ (validateNetworkAllowlist + IDN/private-IP reject + ScopedGrant.networkAllowlist + 3 sandbox profiles wiring + approval-runtime elevateNetwork 互斥) |
 
 ## §5 权限与治理（Policy / Governance）
@@ -149,6 +151,7 @@
 | **runtime-store (postgres)** | Drizzle/postgres 生产 store | persistence | [`packages/persistence/src/runtime-store.ts`](../packages/persistence/src/runtime-store.ts) | ✅ |
 | **memory runtime-store (in-memory)** | 第二持久化实现（demo / 测试） | persistence | [`packages/persistence/src/memory/runtime-store.ts`](../packages/persistence/src/memory/runtime-store.ts) | ✅ (D46 触发) |
 | **`/诊断` 入口** | owner 视角健康快照 + 阈值 | diagnostic-thresholds | [`apps/api/src/owner-routes/`](../apps/api/src/owner-routes/) | ✅ |
+| **卡住任务告警** | running 任务超过 `BUTLER_V5_ALERT_RUN_STUCK_MS` 无更新时按 runId 告警 | diagnostics + heartbeat | [`diagnostics.ts`](../apps/api/src/diagnostics.ts), [`observability-heartbeat.ts`](../apps/api/src/observability-heartbeat.ts) | ✅ |
 | **`/health` (liveness + readiness)** | K8s/Docker 健康探针；§20 KNOWN_ENTRY_POINTS non-LLM 2-tier | health route | [`apps/api/src/routes/health.ts`](../apps/api/src/routes/health.ts) | ✅ (D77 T5 `4d423c11`) |
 
 ## §7 运维与部署（Operations / Deployment）
@@ -186,7 +189,7 @@
 | **通用 Event Bus** | DESIGN §7 line 60 explicit 默认直调 | 📅 not trigger | DESIGN §11.4 |
 | **Kafka / Redis Stream / 独立 Broker** | 单进程故障隔离实测不足 | 📅 not trigger | DESIGN §11.4 |
 | **Telegram Channel 完整化** | wechat + slack + telegram 已承载；无新触发 | ✅ not relevant (已 ship; D62/D71/D74 hardening) | DESIGN §18 |
-| **浏览器 UI (第二 Loop)** | DESIGN §7.1 条件准入；Playwright 0 dep + 0 source code | 📅 not trigger (Browser capability 也未实现; 0 evidence 触发条件) | DESIGN §7.1 |
+| **浏览器 UI (第二 Loop)** | DESIGN §7.1 条件准入；P14-D 已提供浏览器工具，但不做第二套 Loop/UI | 📅 not trigger（browser tools 已实现；UI 仍无立项） | DESIGN §7.1 |
 | **外部 OTEL exporter** | 本地 trace 无法定位生产问题 | 📅 not trigger | DESIGN §18 |
 | **独立 worker 进程** | 同进程 Outbox worker 资源隔离不足 | 📅 not trigger | DESIGN §18 |
 | **LLM 输出质量量化** | temperature model 单 round 不可靠；multi-round methodology 待 owner 撞真问题 | ❌ declined | D51 + D53c |

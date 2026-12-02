@@ -3,8 +3,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -141,6 +143,39 @@ describe("resource limits", () => {
     expect(result.isError).toBe(false)
     expect(textOf(result)).toContain("truncated")
   })
+
+  it("spills full bash output and keeps a bounded preview", async () => {
+    const tools = createPiNativeTools({ cwd: root, maxOutputBytes: 16 })
+    const result = await call(tools, "bash", {
+      command: "printf 'line-%s\\n' $(seq 1 200)",
+    })
+    const text = textOf(result)
+    expect(result.isError).toBe(false)
+    expect(text).toContain("full output:")
+    expect(text).toContain(".butler/spill")
+    expect(text.length).toBeLessThan(9_000)
+
+    const spillDir = join(root, ".butler", "spill")
+    const files = readdirSync(spillDir)
+    expect(files).toHaveLength(1)
+    const file = files[0]
+    if (!file) throw new Error("spill file missing")
+    const full = readFileSync(join(spillDir, file), "utf8")
+    expect(full).toContain("line-200")
+  })
+
+  it("prunes spill files older than the retention window", async () => {
+    const spillDir = join(root, ".butler", "spill")
+    mkdirSync(spillDir, { recursive: true })
+    const old = join(spillDir, "old.log")
+    writeFileSync(old, "old")
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60_000)
+    utimesSync(old, twoDaysAgo, twoDaysAgo)
+
+    const tools = createPiNativeTools({ cwd: root, spillRetentionMs: 60 * 60_000 })
+    await call(tools, "bash", { command: "printf ok" })
+    expect(existsSync(old)).toBe(false)
+  })
 })
 
 describe("bash containment", () => {
@@ -225,5 +260,42 @@ describe("tool protocol", () => {
     const works = await call(tools, "read", { path: "ok.txt" })
     expect(works.isError).toBe(false)
     expect(textOf(works)).toContain("ok")
+  })
+})
+
+describe("bash sandbox injection", () => {
+  it("runs the injected command and marks the result sandboxed", async () => {
+    let seen: { command: string; cwd: string } | undefined
+    const tools = createPiNativeTools({
+      cwd: root,
+      bashSandbox: (input) => {
+        seen = { command: input.command, cwd: input.cwd }
+        return { command: "bash", args: ["-lc", "printf sandboxed"] }
+      },
+    })
+    const result = await call(tools, "bash", { command: "ignored" })
+    expect(result.isError).toBe(false)
+    expect(textOf(result)).toContain("sandboxed")
+    expect(result.details).toMatchObject({ sandboxed: true })
+    expect(seen).toMatchObject({ command: "ignored", cwd: root })
+  })
+
+  it("fails closed when the sandbox refuses to build a command", async () => {
+    const tools = createPiNativeTools({
+      cwd: root,
+      bashSandbox: () => ({ error: "no bwrap" }),
+    })
+    const result = await call(tools, "bash", { command: "echo should-not-run" })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain("no bwrap")
+    expect(textOf(result)).not.toContain("should-not-run")
+  })
+
+  it("keeps the host behavior when no sandbox is injected", async () => {
+    const tools = createPiNativeTools({ cwd: root })
+    const result = await call(tools, "bash", { command: "printf host" })
+    expect(result.isError).toBe(false)
+    expect(textOf(result)).toContain("host")
+    expect(result.details).toMatchObject({ sandboxed: false })
   })
 })

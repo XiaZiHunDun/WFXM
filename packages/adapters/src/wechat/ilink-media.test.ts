@@ -197,4 +197,47 @@ describe("enrichIlinkInboundContent", () => {
     expect(text).toMatch(/收到语音，已保存到 /)
     expect(text).not.toContain("转写")
   })
+
+  it("appends parsed text from onMediaSaved", async () => {
+    const plain = Buffer.from("file-bytes")
+    const fetchMock = vi.fn(async () => new Response(encryptEcb(plain), { status: 200 }))
+    const seen: { fileName?: string; size: number } = { size: 0 }
+    const text = await enrichIlinkInboundContent(
+      [{ type: 4, file_item: { media: { full_url: CDN_HOST, aes_key: KEY.toString("base64") } } }],
+      "",
+      {
+        cacheDir: tmpCache(),
+        cdnBaseUrl: "https://novac2c.cdn.weixin.qq.com/c2c",
+        fetch: fetchMock,
+        maxBytes: 1024,
+        onMediaSaved: async ({ fileName, bytes }) => {
+          seen.fileName = fileName
+          seen.size = bytes.byteLength
+          return { text: "[附件] notes.txt\nhello" }
+        },
+      },
+    )
+    expect(text).toContain("[附件] notes.txt")
+    expect(text).toContain("hello")
+    expect(seen.size).toBe(plain.byteLength)
+  })
+
+  it("keeps the saved-path note when onMediaSaved throws", async () => {
+    const plain = Buffer.from("file-bytes")
+    const fetchMock = vi.fn(async () => new Response(encryptEcb(plain), { status: 200 }))
+    const text = await enrichIlinkInboundContent(
+      [{ type: 4, file_item: { media: { full_url: CDN_HOST, aes_key: KEY.toString("base64") } } }],
+      "",
+      {
+        cacheDir: tmpCache(),
+        cdnBaseUrl: "https://novac2c.cdn.weixin.qq.com/c2c",
+        fetch: fetchMock,
+        maxBytes: 1024,
+        onMediaSaved: () => {
+          throw new Error("ingest down")
+        },
+      },
+    )
+    expect(text).toMatch(/收到文件，已保存到 /)
+  })
 })

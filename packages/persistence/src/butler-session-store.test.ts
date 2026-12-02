@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { describe, expect, it } from "vitest"
 import type { ButlerSessionRecord } from "@butler/ports/core/butler-session.js"
 import { DrizzleButlerSessionStore } from "./butler-session-store.js"
@@ -93,5 +94,105 @@ describe("DrizzleButlerSessionStore", () => {
     } finally {
       await db.close()
     }
+  })
+
+  describe("search", () => {
+    it("finds cross-session hits for the same owner", async () => {
+      const db = await makeTestDb()
+      try {
+        const store = new DrizzleButlerSessionStore(db)
+        await store.save(record())
+        await store.save(
+          record({
+            conversationId: "conv-2",
+            projectId: "proj-2",
+            messages: [{ role: "user", content: "部署脚本报错了" }],
+            updatedAt: "2026-11-18T00:00:00.000Z",
+          }),
+        )
+
+        const hits = await store.search({ userId: "user-1", query: "登录" })
+        expect(hits).toHaveLength(1)
+        expect(hits[0]?.conversationId).toBe("conv-1")
+        expect(hits[0]?.snippet).toContain("登录")
+      } finally {
+        await db.close()
+      }
+    })
+
+    it("never returns another owner's sessions", async () => {
+      const db = await makeTestDb()
+      try {
+        const store = new DrizzleButlerSessionStore(db)
+        await store.save(record())
+        await store.save(
+          record({
+            conversationId: "conv-other",
+            userId: "user-2",
+            messages: [{ role: "user", content: "登录也超时" }],
+          }),
+        )
+
+        const hits = await store.search({ userId: "user-1", query: "登录" })
+        expect(hits.map((hit) => hit.conversationId)).toEqual(["conv-1"])
+      } finally {
+        await db.close()
+      }
+    })
+
+    it("narrows by projectId", async () => {
+      const db = await makeTestDb()
+      try {
+        const store = new DrizzleButlerSessionStore(db)
+        await store.save(record())
+        await store.save(
+          record({
+            conversationId: "conv-2",
+            projectId: "proj-2",
+            messages: [{ role: "user", content: "登录也超时" }],
+          }),
+        )
+
+        const hits = await store.search({ userId: "user-1", query: "登录", projectId: "proj-2" })
+        expect(hits.map((hit) => hit.conversationId)).toEqual(["conv-2"])
+      } finally {
+        await db.close()
+      }
+    })
+
+    it("respects the result limit", async () => {
+      const db = await makeTestDb()
+      try {
+        const store = new DrizzleButlerSessionStore(db)
+        for (let index = 0; index < 3; index += 1) {
+          await store.save(
+            record({
+              conversationId: `conv-${index}`,
+              messages: [{ role: "user", content: "登录问题" }],
+            }),
+          )
+        }
+
+        const hits = await store.search({ userId: "user-1", query: "登录", limit: 2 })
+        expect(hits).toHaveLength(2)
+      } finally {
+        await db.close()
+      }
+    })
+
+    it("falls back to ILIKE when the FTS column is unavailable", async () => {
+      const db = await makeTestDb()
+      try {
+        const store = new DrizzleButlerSessionStore(db)
+        await store.save(record())
+        await db.execute(sql`ALTER TABLE butler_sessions DROP COLUMN search_vector`)
+
+        const hits = await store.search({ userId: "user-1", query: "登录" })
+        expect(hits).toHaveLength(1)
+        expect(hits[0]?.snippet).toContain("登录")
+      } finally {
+        await db.close()
+      }
+    })
   })
 })

@@ -36,6 +36,13 @@
     "./execution/pi-native-tools.js": "./src/execution/pi-native-tools.ts",
     "./execution/pi-task-runner.js": "./src/execution/pi-task-runner.ts",
     "./execution/pi-tool-name-map.js": "./src/execution/pi-tool-name-map.ts",
+    "./execution/write-verify.js": "./src/execution/write-verify.ts",
+    "./skills.js": "./src/skills/index.ts",
+    "./skills/index.js": "./src/skills/index.ts",
+    "./prompts.js": "./src/prompts/index.ts",
+    "./prompts/index.js": "./src/prompts/index.ts",
+    "./web.js": "./src/web/index.ts",
+    "./web/index.js": "./src/web/index.ts",
     "./butler.js": "./src/butler/index.ts",
     "./butler/index.js": "./src/butler/index.ts",
     "./butler/butler-runtime.js": "./src/butler/butler-runtime.ts",
@@ -60,7 +67,8 @@
     "@butler/domain": "workspace:*",
     "@butler/pi-agent": "workspace:*",
     "@butler/ports": "workspace:*",
-    "@earendil-works/pi-ai": "1.5.2"
+    "@earendil-works/pi-ai": "1.5.2",
+    "@playwright/mcp": "0.0.86"
   },
   "devDependencies": {
     "@butler/persistence": "workspace:*"

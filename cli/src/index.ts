@@ -14,7 +14,7 @@ program
   .command("start")
   .description("Start the v5 wiring (server)")
   .action(async () => {
-    const { default: app, startIlinkPollerIfEnabled } = await import("@butler/api")
+    const { default: app, startIlinkPollerIfEnabled, __wiring__ } = await import("@butler/api")
     const port = Number(process.env["PORT"] ?? 3000)
     // D63 T4 (audit #9 F-06): default-bind to loopback (127.0.0.1)
     // unless HOST env var is explicitly set. Previously the Hono
@@ -27,7 +27,11 @@ program
     let stopIlink: (() => void) | undefined
     const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
       console.log(`v5 wiring listening on ${host}:${port}`)
-      const handle = startIlinkPollerIfEnabled(process.env)
+      const handle = startIlinkPollerIfEnabled(process.env, {
+        ...(__wiring__.attachmentService === null
+          ? {}
+          : { attachmentService: __wiring__.attachmentService }),
+      })
       stopIlink = handle?.stop
     })
     const shutdown = (): void => {

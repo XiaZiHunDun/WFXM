@@ -57,6 +57,8 @@ describe("collectDiagnostics", () => {
     })
     expect(report.checks.approvals.waiting).toBe(0)
     expect(report.checks.runs.last_succeeded_at).toBeNull()
+    expect(report.checks.runs.oldest_running_age_ms).toBeNull()
+    expect(report.checks.runs.oldest_running_run_id).toBeNull()
     expect(report.trace.retention_days).toBe(30)
     expect(report.trace.max_rows).toBe(200000)
   })
@@ -72,19 +74,34 @@ describe("collectDiagnostics", () => {
       createdAt: new Date(now - 10_000),
       updatedAt: new Date(now),
     })
-    await db.db.insert(runs).values({
-      runId,
-      conversationId,
-      triggerSource: "wechat",
-      idempotencyKey: "diag-run-1",
-      subject: "owner",
-      goal: "test",
-      status: "succeeded",
-      budget: {},
-      version: 2,
-      createdAt: new Date(now - 5_000),
-      updatedAt: new Date(now - 1_000),
-    })
+    await db.db.insert(runs).values([
+      {
+        runId,
+        conversationId,
+        triggerSource: "wechat",
+        idempotencyKey: "diag-run-1",
+        subject: "owner",
+        goal: "test",
+        status: "succeeded",
+        budget: {},
+        version: 2,
+        createdAt: new Date(now - 5_000),
+        updatedAt: new Date(now - 1_000),
+      },
+      {
+        runId: crypto.randomUUID(),
+        conversationId,
+        triggerSource: "wechat",
+        idempotencyKey: "diag-run-running",
+        subject: "owner",
+        goal: "long task",
+        status: "running",
+        budget: {},
+        version: 1,
+        createdAt: new Date(now - 120_000),
+        updatedAt: new Date(now - 60_000),
+      },
+    ])
     await db.db.insert(steps).values({
       stepId: crypto.randomUUID(),
       runId,
@@ -124,6 +141,8 @@ describe("collectDiagnostics", () => {
     expect(report.checks.outbox.oldest_pending_age_ms).toBe(30_000)
     expect(report.checks.approvals.waiting).toBe(1)
     expect(report.checks.runs.last_succeeded_at).toBe(new Date(now - 1_000).toISOString())
+    expect(report.checks.runs.oldest_running_age_ms).toBe(60_000)
+    expect(report.checks.runs.oldest_running_run_id).not.toBeNull()
   })
 
   it("degrades to ok for a wiring stub without db", async () => {

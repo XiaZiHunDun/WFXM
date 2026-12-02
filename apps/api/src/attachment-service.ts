@@ -1,0 +1,184 @@
+/**
+ * 附件服务：本地文件存储 + DB 元数据 + 文本解析。
+ *
+ * 文件落盘失败或 DB 写入失败都会回滚，避免「有记录没文件」或「有文件没记录」。
+ */
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { resolve, sep } from "node:path"
+import { parseAttachment } from "@butler/adapters"
+import {
+  isAllowedAttachmentMime,
+  isBlockedAttachmentMime,
+  resolveAttachmentKind,
+  resolveAttachmentLimits,
+  sanitizeAttachmentFilename,
+  type AttachmentProvenance,
+  type AttachmentRecord,
+} from "@butler/domain"
+import type { AttachmentStore } from "@butler/persistence"
+
+export interface AttachmentIngestInput {
+  readonly subject: string
+  readonly filename: string
+  readonly mimeType: string
+  readonly bytes: Uint8Array
+  readonly provenance?: AttachmentProvenance
+  /** 频道入站允许音视频与未知 mime；owner 上传默认不允许。 */
+  readonly allowUnknown?: boolean
+}
+
+export interface AttachmentService {
+  readonly ingest: (
+    input: AttachmentIngestInput,
+  ) => Promise<{ readonly ok: true; readonly record: AttachmentRecord } | { readonly ok: false; readonly reason: string }>
+  readonly list: (input: {
+    readonly subject: string
+    readonly limit?: number
+    readonly offset?: number
+  }) => Promise<readonly AttachmentRecord[]>
+  readonly get: (attachmentId: string) => Promise<AttachmentRecord | null>
+  readonly read: (
+    attachmentId: string,
+  ) => Promise<{ readonly record: AttachmentRecord; readonly bytes: Buffer } | null>
+  readonly delete: (attachmentId: string) => Promise<boolean>
+}
+
+export interface AttachmentServiceOptions {
+  readonly store: AttachmentStore
+  readonly rootDir: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly logger?: { warn(message: string, extra?: unknown): void }
+}
+
+export function resolveAttachmentRootDir(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = (env["BUTLER_V5_ATTACHMENTS_DIR"] ?? "").trim()
+  return raw ? resolve(raw) : resolve(process.cwd(), ".butler", "attachments")
+}
+
+function safeJoin(root: string, relativePath: string): string | null {
+  const abs = resolve(root, relativePath)
+  return abs === root || abs.startsWith(`${root}${sep}`) ? abs : null
+}
+
+export function createAttachmentService(options: AttachmentServiceOptions): AttachmentService {
+  const { store } = options
+  const rootDir = resolve(options.rootDir)
+  const limits = resolveAttachmentLimits(options.env ?? process.env)
+
+  return {
+    async ingest(input) {
+      const subject = input.subject.trim()
+      if (!subject) return { ok: false, reason: "subject is required" }
+      const filename = sanitizeAttachmentFilename(input.filename)
+      const mimeType = (input.mimeType.split(";")[0] ?? "").trim().toLowerCase()
+      if (!mimeType) return { ok: false, reason: "mimeType is required" }
+      if (isBlockedAttachmentMime(mimeType)) {
+        return { ok: false, reason: "不支持的文件类型" }
+      }
+      if (
+        !isAllowedAttachmentMime(mimeType, { allowMedia: true }) &&
+        !(input.allowUnknown === true && !isBlockedAttachmentMime(mimeType))
+      ) {
+        return { ok: false, reason: `不支持的附件类型：${mimeType}` }
+      }
+      const byteSize = input.bytes.byteLength
+      if (byteSize > limits.maxBytes) {
+        return { ok: false, reason: `附件超过大小上限（${limits.maxBytes} 字节）` }
+      }
+
+      const id = crypto.randomUUID()
+      const storagePath = `${id}/${filename}`
+      const dir = safeJoin(rootDir, id)
+      const abs = safeJoin(rootDir, storagePath)
+      if (dir === null || abs === null) return { ok: false, reason: "非法的附件存储路径" }
+
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      try {
+        await writeFile(abs, input.bytes, { mode: 0o600 })
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+        return {
+          ok: false,
+          reason: `附件写入失败：${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+
+      const parsed = await parseAttachment({
+        filename,
+        mimeType,
+        bytes: input.bytes,
+        maxChars: limits.maxChars,
+      })
+      const nowMs = Date.now()
+      const record: AttachmentRecord = {
+        id,
+        subject,
+        filename,
+        mimeType,
+        byteSize,
+        kind: resolveAttachmentKind(mimeType, filename),
+        storagePath,
+        extractedText: parsed.ok ? parsed.text : "",
+        parseStatus: parsed.status,
+        parseError: parsed.ok ? null : parsed.reason,
+        provenance: input.provenance ?? {},
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      }
+
+      try {
+        await store.create(record)
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+        return {
+          ok: false,
+          reason: `附件入库失败：${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+      return { ok: true, record }
+    },
+
+    async list(input) {
+      return await store.listBySubject(input)
+    },
+
+    async get(attachmentId) {
+      return await store.get(attachmentId)
+    },
+
+    async read(attachmentId) {
+      const record = await store.get(attachmentId)
+      if (!record) return null
+      const abs = safeJoin(rootDir, record.storagePath)
+      if (abs === null) return null
+      try {
+        return { record, bytes: await readFile(abs) }
+      } catch (error) {
+        options.logger?.warn("[attachment] read failed", { attachmentId, error })
+        return null
+      }
+    },
+
+    async delete(attachmentId) {
+      const record = await store.get(attachmentId)
+      if (!record) return false
+      const deleted = await store.delete(attachmentId)
+      if (!deleted) return false
+      const dir = safeJoin(rootDir, record.storagePath.split("/")[0] ?? "")
+      if (dir !== null) {
+        await rm(dir, { recursive: true, force: true }).catch((error: unknown) => {
+          options.logger?.warn("[attachment] file cleanup failed", { attachmentId, error })
+        })
+      }
+      return true
+    },
+  }
+}
+
+/** 附件解析文本注入消息时的摘要。 */
+export function formatAttachmentInline(record: AttachmentRecord, inlineChars: number): string {
+  const text = record.extractedText.trim()
+  if (!text || inlineChars <= 0) return ""
+  const excerpt = text.length > inlineChars ? `${text.slice(0, inlineChars)}…` : text
+  return `[附件] ${record.filename}\n${excerpt}`
+}

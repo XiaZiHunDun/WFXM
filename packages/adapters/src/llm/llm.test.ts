@@ -392,6 +392,96 @@ describe("LLM adapters", () => {
     expect(body["tools"]).toBeUndefined()
   })
 
+  it("anthropic hoists system and marks the stable prefix for prompt caching", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }),
+          { status: 200 },
+        ),
+    )
+    const adapter = makeAnthropicAdapter({
+      apiKey: "k",
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    await Effect.runPromise(
+      adapter.complete(
+        [
+          { role: "system", content: "you are butler" },
+          { role: "user", content: "hi" },
+        ],
+        {
+          tools: [
+            { name: "read", description: "read", parameters: { type: "object", properties: {} } },
+            { name: "grep", description: "grep", parameters: { type: "object", properties: {} } },
+          ],
+        },
+      ),
+    )
+    const call = fetchMock.mock.calls[0]
+    const body = JSON.parse((call?.[1] as { body: string }).body) as Record<string, unknown>
+    expect(body["system"]).toEqual([
+      { type: "text", text: "you are butler", cache_control: { type: "ephemeral" } },
+    ])
+    const messages = body["messages"] as { role: string }[]
+    expect(messages.some((message) => message.role === "system")).toBe(false)
+    const tools = body["tools"] as Record<string, unknown>[]
+    expect(tools[0]?.["cache_control"]).toBeUndefined()
+    expect(tools[1]?.["cache_control"]).toEqual({ type: "ephemeral" })
+  })
+
+  it("anthropic clamps max_tokens to the context window", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }),
+          { status: 200 },
+        ),
+    )
+    const adapter = makeAnthropicAdapter({
+      apiKey: "k",
+      maxTokens: 4096,
+      contextWindowTokens: 2000,
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    await Effect.runPromise(
+      adapter.complete([{ role: "user", content: "x".repeat(4000) }]),
+    )
+    const call = fetchMock.mock.calls[0]
+    const body = JSON.parse((call?.[1] as { body: string }).body) as Record<string, unknown>
+    expect(body["max_tokens"]).toBe(512)
+  })
+
+  it("anthropic exposes prompt cache usage", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            content: [{ type: "text", text: "ok" }],
+            stop_reason: "end_turn",
+            usage: {
+              input_tokens: 10,
+              output_tokens: 5,
+              cache_read_input_tokens: 7,
+              cache_creation_input_tokens: 3,
+            },
+          }),
+          { status: 200 },
+        ),
+    )
+    const adapter = makeAnthropicAdapter({
+      apiKey: "k",
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    const response = await Effect.runPromise(adapter.complete([{ role: "user", content: "hi" }]))
+    expect(response.usage).toMatchObject({
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 7,
+      cacheCreationTokens: 3,
+    })
+  })
+
   it("openai complete serializes tools in OpenAI function-calling format", async () => {
     const fetchMock = vi.fn(
       async () =>

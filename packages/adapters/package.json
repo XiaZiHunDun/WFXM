@@ -28,7 +28,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@butler/domain": "workspace:*",
     "@butler/ports": "workspace:*",
-    "@butler/domain": "workspace:*"
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5"
+  },
+  "devDependencies": {
+    "@types/pdf-parse": "^1.1.5"
   }
 }

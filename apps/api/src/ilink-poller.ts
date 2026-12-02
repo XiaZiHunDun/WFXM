@@ -27,8 +27,14 @@ import {
 import { loadSyncBuf, saveSyncBuf } from "./ilink-sync.js"
 import { resolveWechatInboundProjectId } from "./wechat-active-project.js"
 import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "./mcp-config.js"
+import { basename, extname } from "node:path"
+import { resolveAttachmentLimits } from "@butler/domain"
 import { checkInboundOrder } from "./inbound-ordering.js"
 import { makeGuardedFetch } from "./lib/dns-recheck.js"
+import {
+  formatAttachmentInline,
+  type AttachmentService,
+} from "./attachment-service.js"
 
 export type IlinkPollerLogger = {
   readonly warn: (msg: string, ...args: unknown[]) => void
@@ -258,12 +264,39 @@ function delay(ms: number): Promise<void> {
   })
 }
 
+/** 微信媒体只有 kind，没有可靠 mime；按 kind + 扩展名给出足够解析用的值。 */
+function mimeForIlinkMedia(kind: "image" | "voice" | "video" | "file", filename: string): string {
+  const ext = extname(filename).toLowerCase()
+  if (kind === "image") {
+    if (ext === ".png") return "image/png"
+    if (ext === ".webp") return "image/webp"
+    if (ext === ".gif") return "image/gif"
+    return "image/jpeg"
+  }
+  if (kind === "voice") return "audio/ogg"
+  if (kind === "video") return ext === ".mov" ? "video/quicktime" : "video/mp4"
+  if (ext === ".pdf") return "application/pdf"
+  if (ext === ".docx") {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  }
+  if (ext === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  if (ext === ".pptx") {
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  }
+  if (ext === ".md" || ext === ".markdown") return "text/markdown"
+  if (ext === ".csv") return "text/csv"
+  if (ext === ".json") return "application/json"
+  if (ext === ".txt") return "text/plain"
+  return "application/octet-stream"
+}
+
 function startIlinkPoller(
   config: IlinkPollerConfig,
   opts: {
     readonly fetch?: typeof fetch
     readonly logger?: IlinkPollerLogger
     readonly sleep?: (ms: number) => Promise<void>
+    readonly attachmentService?: AttachmentService
   } = {},
 ): IlinkPollerHandle {
   const logger = opts.logger ?? defaultLogger
@@ -320,6 +353,26 @@ function startIlinkPoller(
               fetch: fetchImpl,
               maxBytes: config.mediaMaxBytes,
               transcribeVoice: makeTranscribeVoice(process.env, fetchImpl),
+              onMediaSaved: async ({ path, kind, bytes, fileName }) => {
+                const service = opts.attachmentService
+                if (!service) return undefined
+                const name = fileName ?? basename(path)
+                const saved = await service.ingest({
+                  subject: "owner",
+                  filename: name,
+                  mimeType: mimeForIlinkMedia(kind, name),
+                  bytes,
+                  provenance: { channel: "wechat", note: path },
+                  allowUnknown: true,
+                })
+                if (!saved.ok) {
+                  logger.warn(`[ilink-poller] attachment ingest failed: ${saved.reason}`)
+                  return undefined
+                }
+                const inlineChars = resolveAttachmentLimits(process.env).inlineChars
+                const text = formatAttachmentInline(saved.record, inlineChars)
+                return text ? { text } : undefined
+              },
             })
           },
         },
@@ -356,6 +409,7 @@ export function startIlinkPollerIfEnabled(
   opts: {
     readonly fetch?: typeof fetch
     readonly logger?: IlinkPollerLogger
+    readonly attachmentService?: AttachmentService
   } = {},
 ): IlinkPollerHandle | undefined {
   const parsed = parseIlinkPollerConfig(env)
@@ -367,5 +421,6 @@ export function startIlinkPollerIfEnabled(
   return startIlinkPoller(parsed.value, {
     logger,
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.attachmentService ? { attachmentService: opts.attachmentService } : {}),
   })
 }

@@ -7,6 +7,7 @@ import {
   createRuntimeStore,
   createDurableMemoryStore,
   createDocumentStore,
+  createAttachmentStore,
   createProjectKnowledgeStore,
   createProcedureStore,
   createTaskStore,
@@ -20,6 +21,7 @@ import { systemClock } from "@butler/ports/core/clock.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 import { createWechatChannelPort } from "@butler/adapters"
 import { makeWiring, type Wiring } from "./wiring.js"
+import { createAttachmentService, resolveAttachmentRootDir } from "./attachment-service.js"
 import { bootstrapMcpTools, type McpToolBundle } from "./mcp-bootstrap.js"
 
 /** Build the ChannelPort registry from env. Empty when no channel is enabled. */
@@ -74,6 +76,12 @@ export async function createProductionWiring(
   }
   const durableMemoryStore = createDurableMemoryStore(db)
   const documentStore = createDocumentStore(db)
+  const attachmentStore = createAttachmentStore(db)
+  const attachmentService = createAttachmentService({
+    store: attachmentStore,
+    rootDir: resolveAttachmentRootDir(env),
+    env,
+  })
   const projectKnowledgeStore = createProjectKnowledgeStore(db)
   const procedureStore = createProcedureStore(db)
   const taskStore = createTaskStore(db)
@@ -98,6 +106,8 @@ export async function createProductionWiring(
     mcp,
     durableMemoryStore,
     documentStore,
+    attachmentStore,
+    attachmentService,
     projectKnowledgeStore,
     procedureStore,
     taskStore,

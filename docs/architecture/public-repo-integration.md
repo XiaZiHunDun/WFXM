@@ -7,16 +7,18 @@
 
 | 公共仓 | 方向 | 机制 | 入口 | 失败语义 |
 |--------|------|------|------|----------|
-| agent-rag | WFXM 消费共享记忆 | 端口注入 + 适配器链 `http → durable → off` | `apps/api/src/butler-memory-bootstrap.ts` | 永不抛错；共享不可用时回落本地或关闭 |
+| agent-rag | WFXM 消费共享记忆（**可选**） | 端口注入 + 适配器链 `http → durable → local` | `apps/api/src/butler-memory-bootstrap.ts` | 永不抛错；未部署/未安装时使用自带本地记忆 |
 | agent-eval | 评测引擎消费 WFXM | 子进程驱动契约（stdin JSON / stdout `__EVAL_RESULT__`） | `scripts/eval/run-task.ts`、`run-butler.mts` | 驱动报错→引擎判失败，不影响生产进程 |
 
 ## 2. agent-rag：组合根端口注入
 
 - 端口定义在 `packages/ports/src/core/butler-memory.ts`，运行时只依赖端口，不 import 存储。
-- **唯一装配点**：`apps/api/src/butler-memory-bootstrap.ts` 是除测试外唯一 import `@agent-rag/*` 的文件。
+- **agent-rag 是可选依赖**：`@agent-rag/client` 通过动态 import 加载，未安装/未部署时不会导致构建或启动失败；`apps/api/package.json` 不再声明 `link:` 依赖。
+- **唯一装配点**：`apps/api/src/butler-memory-bootstrap.ts`。
 - 适配器链：
-  - 主适配器 `butler-memory-http.ts`（`AgentRagHttpClient`，项目解析失败会懒重试）；
-  - 兜底 `local-memory.ts`（本地 `durable_memories`）；
+  - 主适配器 `butler-memory-http.ts`（agent-rag client，项目解析失败会懒重试）；
+  - 兜底 `local-memory.ts`（本地 `durable_memories` 表）；
+  - 默认 `local-memory-store.ts`（WFXM 自带 JSON，**零依赖**，`auto` 无 URL 或 agent-rag 不可用时使用）；
   - 编排 `memory-runtime.ts`（读 800ms / 写 1500ms 超时、3 次熔断、`state()` 诊断）。
 - 调用点：轮首召回 `wechat-inbound-butler.ts`、轮末任务上报同文件、会话摘要 `butler-runtime.ts`。
 - 配置见 `docs/ENV.md`：`BUTLER_V5_MEMORY_URL` > `_PATH`，`BUTLER_V5_MEMORY_MODE=auto|http|local|off`。
@@ -28,7 +30,9 @@
 - 协议：stdin 一个 `EvalTaskInput` JSON；stdout 最后一行 `__EVAL_RESULT__<json>`（`scripts/eval/eval-utils.ts` 的 `emitResult`）。
 - 观测字段是契约：`reply/replies/steps/turns/toolNames/toolCalls/workspaceChanges/durationMs/trace` 等，改名前必须同步 agent-eval。
 - 契约测试：`scripts/eval/driver-contract.test.ts` 真实跑一次最小 fixture，校验协议、字段集合与类型；本地/ release CI 存在 `agent-eval/schema/run-result.schema.json` 时，额外校验 RunResult 必填字段与 `steps/durationMs` 类型。
-- WFXM release 的 eval-gate 固定 agent-eval 版本（`AGENT_EVAL_REF` 可覆盖），引擎主干变更不会直接卡发版。
+- **默认不接入 agent-eval**：release 的 eval-gate 由仓库变量 `AGENT_EVAL_ENABLED=true` 显式开启；未开启时只输出 notice，不 checkout、不跑评测，`build` 正常执行。
+- 开启后固定 agent-eval 版本（`AGENT_EVAL_REF` 可覆盖），引擎主干变更不会直接卡发版。
+- **agent-eval 不存在时**：运行时零影响（无依赖、无 import）；即使已开启，checkout 也是 best-effort，失败会输出 warning 并跳过 eval-gate，`build` 继续执行。评测能力属于可选质量门禁，不是 WFXM 运行前提。
 
 ## 4. 为什么不用 hook / 扩展
 

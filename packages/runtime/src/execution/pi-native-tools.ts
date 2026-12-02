@@ -7,9 +7,29 @@
  * feed them back to the model without aborting the run.
  */
 import { spawn } from "node:child_process"
-import { mkdir, lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, relative, resolve } from "node:path"
+import {
+  mkdir,
+  lstat,
+  readdir,
+  readFile,
+  realpath,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
+import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import type { AgentTool, AgentToolResult } from "@butler/pi-agent"
+
+/**
+ * 可选的 bash 沙箱包装：由装配层注入，runtime 不依赖具体沙箱实现。
+ * 返回 `{ error }` 表示必须 fail-closed，不能回落到宿主 bash。
+ */
+export type PiBashSandbox = (input: {
+  readonly command: string
+  readonly cwd: string
+  readonly env: NodeJS.ProcessEnv
+  readonly timeoutMs: number
+}) => { readonly command: string; readonly args: readonly string[] } | { readonly error: string }
 
 export interface PiNativeToolOptions {
   readonly cwd: string
@@ -18,6 +38,12 @@ export interface PiNativeToolOptions {
   readonly maxOutputBytes?: number
   readonly timeoutMs?: number
   readonly env?: NodeJS.ProcessEnv
+  /** Directory for full tool output when it exceeds the preview limit. */
+  readonly spillDir?: string
+  /** Spill files older than this are pruned before a command. */
+  readonly spillRetentionMs?: number
+  /** 可选 bash 沙箱；缺省时在宿主直接执行。 */
+  readonly bashSandbox?: PiBashSandbox
 }
 
 const DEFAULT_MAX_READ_BYTES = 64 * 1024
@@ -27,7 +53,9 @@ const DEFAULT_TIMEOUT_MS = 60_000
 const MAX_READ_LINES = 2_000
 const MAX_SEARCH_RESULTS = 200
 const MAX_SCAN_ENTRIES = 20_000
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".turbo", "coverage"])
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".turbo", "coverage", ".butler"])
+const DEFAULT_SPILL_RETENTION_MS = 24 * 60 * 60_000
+const MAX_SPILL_CAPTURE_BYTES = 4 * 1024 * 1024
 
 const SAFE_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "NODE_ENV", "TERM", "TMPDIR"] as const
 
@@ -361,11 +389,62 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
   }
 }
 
+async function pruneSpillDir(dir: string, retentionMs: number): Promise<void> {
+  if (retentionMs <= 0) return
+  const cutoff = Date.now() - retentionMs
+  let entries: string[]
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return
+  }
+  await Promise.all(
+    entries.map(async (name) => {
+      if (!name.endsWith(".log")) return
+      const path = join(dir, name)
+      try {
+        const info = await stat(path)
+        if (info.mtimeMs < cutoff) await unlink(path)
+      } catch {
+        // Another turn may have removed it; a missing spill file is harmless.
+      }
+    }),
+  )
+}
+
+function spillPreview(text: string): string {
+  if (text.length <= 8_000) return text
+  return `${text.slice(0, 4_000)}\n…(middle omitted)…\n${text.slice(-4_000)}`
+}
+
+async function spillBashOutput(
+  dir: string,
+  toolCallId: string,
+  full: string,
+  maxOutputBytes: number,
+  captureCapped: boolean,
+): Promise<string> {
+  const safeId = toolCallId.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "bash"
+  const path = join(dir, `${safeId}.log`)
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(path, full, { encoding: "utf8", mode: 0o600 })
+    const size = Buffer.byteLength(full, "utf8")
+    const capped = captureCapped ? "; capture capped at 4MB" : ""
+    return `${spillPreview(full)}\n…(truncated at ${maxOutputBytes} bytes; output ${size} bytes; full output: ${path}${capped})`
+  } catch (error) {
+    return `${full.slice(0, maxOutputBytes)}\n…(truncated at ${maxOutputBytes} bytes; spill failed: ${errorText(error)})`
+  }
+}
+
 function makeBashTool(
   cwd: string,
   maxOutputBytes: number,
   timeoutMs: number,
-  env?: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv | undefined,
+  spillDir: string,
+  spillRetentionMs: number,
+  sandbox?: PiBashSandbox,
 ): AgentTool {
   return {
     name: "bash",
@@ -379,7 +458,7 @@ function makeBashTool(
       },
       required: ["command"],
     },
-    execute: async (_id, raw, signal) => {
+    execute: async (id, raw, signal) => {
       const params = raw as { command?: unknown; timeoutMs?: unknown }
       if (typeof params.command !== "string" || params.command.trim().length === 0) {
         return textResult("[error] command is required", { tool: "bash" }, true)
@@ -388,30 +467,55 @@ function makeBashTool(
         typeof params.timeoutMs === "number" && params.timeoutMs > 0
           ? Math.min(Math.floor(params.timeoutMs), 300_000)
           : timeoutMs
+      const sandboxed = sandbox?.({
+        command: params.command as string,
+        cwd,
+        env: safeEnv(env),
+        timeoutMs: limit,
+      })
+      if (sandboxed !== undefined && "error" in sandboxed) {
+        return textResult(
+          `[error] ${sandboxed.error}`,
+          { tool: "bash", sandbox: "failed", isError: true },
+          true,
+        )
+      }
+      const spawnCommand = sandboxed === undefined ? "bash" : sandboxed.command
+      const spawnArgs =
+        sandboxed === undefined ? ["-lc", params.command as string] : [...sandboxed.args]
+      await pruneSpillDir(spillDir, spillRetentionMs)
       return new Promise<AgentToolResult<Record<string, unknown>>>((resolvePromise) => {
         const started = Date.now()
         let settled = false
         let output = ""
         let truncated = false
-        const child = spawn("bash", ["-lc", params.command as string], {
+        let captureCapped = false
+        const child = spawn(spawnCommand, spawnArgs, {
           cwd,
           env: safeEnv(env),
           stdio: ["ignore", "pipe", "pipe"],
         })
-        const finish = (exitCode: number | null, reason?: string): void => {
+        const finish = async (exitCode: number | null, reason?: string): Promise<void> => {
           if (settled) return
           settled = true
           clearTimeout(timer)
           signal?.removeEventListener("abort", onAbort)
-          const suffix = truncated ? `\n…(truncated at ${maxOutputBytes} bytes)` : ""
-          const body = output + suffix
-          const details = { tool: "bash", cwd, exitCode, durationMs: Date.now() - started }
+          const body = truncated
+            ? await spillBashOutput(spillDir, id, output, maxOutputBytes, captureCapped)
+            : output
+          const details = {
+            tool: "bash",
+            cwd,
+            exitCode,
+            durationMs: Date.now() - started,
+            sandboxed: sandboxed !== undefined,
+          }
           if (exitCode === 0) {
             resolvePromise(textResult(body || "(no output)", details))
           } else {
             resolvePromise(
               textResult(
-                `[exit ${exitCode ?? "null"}] ${(reason ?? body) || "(no output)"}`,
+                `[exit ${exitCode ?? "null"}] ${reason ? `${reason}\n` : ""}${body || "(no output)"}`,
                 details,
                 true,
               ),
@@ -419,32 +523,35 @@ function makeBashTool(
           }
         }
         const append = (chunk: Buffer): void => {
-          if (output.length >= maxOutputBytes) {
+          if (output.length >= MAX_SPILL_CAPTURE_BYTES) {
             truncated = true
+            captureCapped = true
             return
           }
           output += chunk.toString()
-          if (output.length > maxOutputBytes) {
-            output = output.slice(0, maxOutputBytes)
+          if (output.length > MAX_SPILL_CAPTURE_BYTES) {
+            output = output.slice(0, MAX_SPILL_CAPTURE_BYTES)
             truncated = true
+            captureCapped = true
           }
+          if (output.length > maxOutputBytes) truncated = true
         }
         const onAbort = (): void => {
           child.kill("SIGKILL")
           // Resolve immediately; waiting for "close" can hang when the shell
           // spawned grandchildren that keep the pipes open.
-          finish(null, "aborted")
+          void finish(null, "aborted")
         }
         // Declared before the process listeners so every async finish path has
         // an initialized handle; callbacks never run during this synchronous block.
         const timer = setTimeout(() => {
           child.kill("SIGKILL")
-          finish(null, `timeout after ${limit}ms`)
+          void finish(null, `timeout after ${limit}ms`)
         }, limit)
         child.stdout.on("data", append)
         child.stderr.on("data", append)
-        child.on("error", (error) => finish(null, error.message))
-        child.on("close", (code) => finish(code))
+        child.on("error", (error) => void finish(null, error.message))
+        child.on("close", (code) => void finish(code))
         if (signal?.aborted) {
           onAbort()
           return
@@ -607,11 +714,21 @@ export function createPiNativeTools(options: PiNativeToolOptions): AgentTool[] {
   const maxWriteBytes = options.maxWriteBytes ?? DEFAULT_MAX_WRITE_BYTES
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const spillDir = options.spillDir ?? resolve(cwd, ".butler", "spill")
+  const spillRetentionMs = options.spillRetentionMs ?? DEFAULT_SPILL_RETENTION_MS
   return [
     makeReadTool(cwd, maxReadBytes),
     makeWriteTool(cwd, maxWriteBytes),
     makeEditTool(cwd, maxWriteBytes),
-    makeBashTool(cwd, maxOutputBytes, timeoutMs, options.env),
+    makeBashTool(
+      cwd,
+      maxOutputBytes,
+      timeoutMs,
+      options.env,
+      spillDir,
+      spillRetentionMs,
+      options.bashSandbox,
+    ),
     makeGrepTool(cwd),
     makeFindTool(cwd),
     makeLsTool(cwd),

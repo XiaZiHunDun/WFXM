@@ -21,6 +21,9 @@ import {
   resolveMaxConcurrentTasks,
   resolvePiApprovalTtlMs,
   resolvePiTaskTimeoutMs,
+  resolveSpillRetentionMs,
+  resolveTaskBashSandbox,
+  resolveTaskContextMaxChars,
 } from "./butler-assembly.js"
 
 describe("resolvePiTaskTimeoutMs", () => {
@@ -62,6 +65,46 @@ describe("resolveMaxConcurrentTasks", () => {
     expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "3" })).toBe(3)
     expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "0" })).toBe(2)
     expect(resolveMaxConcurrentTasks({ BUTLER_V5_MAX_CONCURRENT_TASKS: "-1" })).toBe(2)
+  })
+})
+
+describe("resolveTaskContextMaxChars", () => {
+  it("defaults to 48k characters and warns on invalid input", () => {
+    expect(resolveTaskContextMaxChars({})).toBe(48_000)
+    const warnings: string[] = []
+    expect(
+      resolveTaskContextMaxChars(
+        { BUTLER_V5_TASK_CONTEXT_MAX_CHARS: "lots" },
+        { warn: (message) => warnings.push(message) },
+      ),
+    ).toBe(48_000)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it("reads positive values and treats non-positive values as disabled", () => {
+    expect(resolveTaskContextMaxChars({ BUTLER_V5_TASK_CONTEXT_MAX_CHARS: "32000" })).toBe(32_000)
+    expect(resolveTaskContextMaxChars({ BUTLER_V5_TASK_CONTEXT_MAX_CHARS: "0" })).toBe(0)
+    expect(resolveTaskContextMaxChars({ BUTLER_V5_TASK_CONTEXT_MAX_CHARS: "-1" })).toBe(0)
+  })
+})
+
+describe("resolveSpillRetentionMs", () => {
+  it("defaults to 24 hours and warns on invalid input", () => {
+    expect(resolveSpillRetentionMs({})).toBe(24 * 60 * 60_000)
+    const warnings: string[] = []
+    expect(
+      resolveSpillRetentionMs(
+        { BUTLER_V5_SPILL_RETENTION_HOURS: "later" },
+        { warn: (message) => warnings.push(message) },
+      ),
+    ).toBe(24 * 60 * 60_000)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it("converts hours to milliseconds and disables non-positive values", () => {
+    expect(resolveSpillRetentionMs({ BUTLER_V5_SPILL_RETENTION_HOURS: "2" })).toBe(2 * 60 * 60_000)
+    expect(resolveSpillRetentionMs({ BUTLER_V5_SPILL_RETENTION_HOURS: "0" })).toBe(0)
+    expect(resolveSpillRetentionMs({ BUTLER_V5_SPILL_RETENTION_HOURS: "-3" })).toBe(0)
   })
 })
 
@@ -356,5 +399,25 @@ describe("createButlerAssembly", () => {
         env: {},
       }),
     ).rejects.toThrow(/requires either db or sessionStore/)
+  })
+})
+
+describe("resolveTaskBashSandbox", () => {
+  it("is disabled unless BUTLER_V5_SANDBOX=bubblewrap", () => {
+    expect(resolveTaskBashSandbox({})).toBeUndefined()
+    expect(resolveTaskBashSandbox({ BUTLER_V5_SANDBOX: "none" })).toBeUndefined()
+  })
+
+  it("wraps bash in bubblewrap with workspace bind, chdir and network deny", () => {
+    const sandbox = resolveTaskBashSandbox({ BUTLER_V5_SANDBOX: "bubblewrap" })
+    expect(sandbox).toBeTypeOf("function")
+    const built = sandbox?.({ command: "echo hi", cwd: root, env: {}, timeoutMs: 1_000 })
+    if (built === undefined || "error" in built) throw new Error("expected sandbox argv")
+    expect(built.command).toBe("bwrap")
+    const args = [...built.args]
+    expect(args).toContain("--unshare-net")
+    expect(args).toContain("--bind")
+    expect(args).toContain("--chdir")
+    expect(args.slice(-3)).toEqual(["bash", "-lc", "echo hi"])
   })
 })

@@ -90,6 +90,21 @@ export {
   formatChunkSnippet,
 } from "./knowledge/document-ingest.js"
 export {
+  type AttachmentKind,
+  type AttachmentParseStatus,
+  type AttachmentProvenance,
+  type AttachmentRecord,
+  type AttachmentLimits,
+  DEFAULT_ATTACHMENT_MAX_BYTES,
+  DEFAULT_ATTACHMENT_MAX_CHARS,
+  DEFAULT_ATTACHMENT_INLINE_CHARS,
+  resolveAttachmentKind,
+  isBlockedAttachmentMime,
+  isAllowedAttachmentMime,
+  resolveAttachmentLimits,
+  sanitizeAttachmentFilename,
+} from "./knowledge/attachment.js"
+export {
   type ProjectKnowledgeId,
   type ProjectKnowledgeKind,
   type ProjectKnowledgeProvenance,

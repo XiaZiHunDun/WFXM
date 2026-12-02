@@ -29,8 +29,12 @@ export interface AlertConfig {
   readonly intervalMs: number
   readonly silenceMs: number
   readonly failureThreshold: number
+  /** running 任务无进展多久后告警；默认 30 分钟。 */
+  readonly runStuckMs: number
   readonly to: string | null
 }
+
+export const DEFAULT_RUN_STUCK_MS = 30 * 60_000
 
 export type HeartbeatLogger = {
   readonly info: (msg: string, ...args: unknown[]) => void
@@ -62,6 +66,7 @@ export function parseAlertConfig(env: NodeJS.ProcessEnv = process.env): AlertCon
     intervalMs: parsePositiveInt(env["BUTLER_V5_ALERT_INTERVAL_MS"], 5 * 60_000),
     silenceMs: parsePositiveInt(env["BUTLER_V5_ALERT_SILENCE_MS"], 6 * 60 * 60_000),
     failureThreshold: parsePositiveInt(env["BUTLER_V5_ALERT_FAILURE_THRESHOLD"], 20),
+    runStuckMs: parsePositiveInt(env["BUTLER_V5_ALERT_RUN_STUCK_MS"], DEFAULT_RUN_STUCK_MS),
     to: (env["BUTLER_V5_ALERT_TO"] ?? "").trim() || firstCsvId(env["BUTLER_OWNER_WECHAT_ID"]),
   }
 }
@@ -69,6 +74,7 @@ export function parseAlertConfig(env: NodeJS.ProcessEnv = process.env): AlertCon
 export function evaluateAlertSignals(
   report: Awaited<ReturnType<typeof collectDiagnostics>>,
   failureThreshold: number,
+  runStuckMs: number = DEFAULT_RUN_STUCK_MS,
 ): readonly AlertSignal[] {
   const signals: AlertSignal[] = []
   if (report.checks.db.status !== "up") {
@@ -101,6 +107,15 @@ export function evaluateAlertSignals(
     signals.push({
       key: "eval_baseline_stale",
       text: `回归基线已 ${baseline.age_days} 天未更新（阈值 ${baseline.max_age_days} 天）`,
+    })
+  }
+  const runningAge = report.checks.runs.oldest_running_age_ms
+  const runningRunId = report.checks.runs.oldest_running_run_id
+  if (runningAge !== null && runningRunId !== null && runningAge >= runStuckMs) {
+    // key 带 runId：同一 run 只告警一次；不同 run 互不抑制。
+    signals.push({
+      key: `run_stuck:${runningRunId}`,
+      text: `任务 ${runningRunId.slice(0, 8)} 已 ${Math.round(runningAge / 60_000)} 分钟无进展（阈值 ${Math.round(runStuckMs / 60_000)} 分钟）`,
     })
   }
   return signals
@@ -164,7 +179,7 @@ export async function runHeartbeatTick(args: {
   const lastSent = args.lastSent ?? new Map<string, number>()
 
   const report = await collectDiagnostics(args.wiring, env, nowMs)
-  const signals = evaluateAlertSignals(report, config.failureThreshold)
+  const signals = evaluateAlertSignals(report, config.failureThreshold, config.runStuckMs)
   if (signals.length === 0) {
     logger.info("[observability-heartbeat] healthy")
     return { signals, fresh: [], sent: false, reason: "healthy" }

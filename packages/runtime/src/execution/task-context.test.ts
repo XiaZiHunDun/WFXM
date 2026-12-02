@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest"
+import type { AgentMessage } from "@butler/pi-agent"
+import { compactTaskMessages, DEFAULT_TASK_CONTEXT_MAX_CHARS } from "./task-context.js"
+
+function system(text: string): AgentMessage {
+  return { role: "system", content: text, timestamp: 1 } as AgentMessage
+}
+
+function user(text: string): AgentMessage {
+  return { role: "user", content: text, timestamp: 1 } as AgentMessage
+}
+
+function assistant(text: string, toolCallId?: string): AgentMessage {
+  return {
+    role: "assistant",
+    content: [
+      { type: "text", text },
+      ...(toolCallId === undefined
+        ? []
+        : [{ type: "toolCall", id: toolCallId, name: "bash", arguments: {} }]),
+    ],
+    timestamp: 1,
+  } as unknown as AgentMessage
+}
+
+function toolResult(id: string, text: string, isError = false): AgentMessage {
+  return {
+    role: "toolResult",
+    toolCallId: id,
+    toolName: "bash",
+    content: [{ type: "text", text }],
+    isError,
+    timestamp: 1,
+  } as AgentMessage
+}
+
+function textOf(message: AgentMessage): string {
+  if (typeof message.content === "string") return message.content
+  return message.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+}
+
+describe("compactTaskMessages", () => {
+  it("keeps messages untouched when the budget is sufficient", () => {
+    const messages = [system("system"), user("hello"), assistant("world")]
+    const result = compactTaskMessages(messages, { maxChars: 10_000 })
+    expect(result.compacted).toBe(false)
+    expect(result.dropped).toBe(0)
+    expect(result.messages).toEqual(messages)
+  })
+
+  it("folds old messages into a summary and keeps the recent tail", () => {
+    const messages: AgentMessage[] = [system("task system")]
+    for (let index = 0; index < 30; index += 1) {
+      messages.push(user(`question ${index} ${"x".repeat(200)}`))
+      messages.push(assistant(`answer ${index} ${"y".repeat(200)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 5_000 })
+    expect(result.compacted).toBe(true)
+    expect(result.dropped).toBeGreaterThan(0)
+    expect(result.messages[0]?.role).toBe("system")
+    const first = result.messages[0]
+    if (!first) throw new Error("missing system prefix")
+    expect(textOf(first)).toBe("task system")
+    expect(result.messages.some((message) => textOf(message).includes("[历史摘要]"))).toBe(true)
+    expect(result.messages.at(-1)).toEqual(messages.at(-1))
+    expect(result.messages.length).toBeLessThan(messages.length)
+  })
+
+  it("does not split a tool result from its assistant call", () => {
+    const messages: AgentMessage[] = [system("task system")]
+    for (let index = 0; index < 8; index += 1) {
+      messages.push(user(`step ${index} ${"z".repeat(300)}`))
+      messages.push(assistant(`ok ${index}`))
+    }
+    messages.push(assistant("running", "call-1"))
+    messages.push(toolResult("call-1", "command output"))
+    messages.push(user("continue"))
+
+    const result = compactTaskMessages(messages, { maxChars: 2_000 })
+    expect(result.compacted).toBe(true)
+    const toolIndex = result.messages.findIndex((message) => message.role === "toolResult")
+    expect(toolIndex).toBeGreaterThan(0)
+    expect(result.messages[toolIndex - 1]?.role).toBe("assistant")
+  })
+
+  it("uses the default budget when maxChars is omitted", () => {
+    const messages = [system("system"), user("short")]
+    const result = compactTaskMessages(messages)
+    expect(result.compacted).toBe(false)
+    expect(DEFAULT_TASK_CONTEXT_MAX_CHARS).toBe(48_000)
+  })
+
+  it("can disable compaction with a non-positive budget", () => {
+    const messages: AgentMessage[] = [system("system")]
+    for (let index = 0; index < 40; index += 1) {
+      messages.push(user(`question ${index} ${"q".repeat(500)}`))
+      messages.push(assistant(`answer ${index} ${"a".repeat(500)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 0 })
+    expect(result.compacted).toBe(false)
+    expect(result.messages).toEqual(messages)
+  })
+})

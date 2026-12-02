@@ -34,6 +34,18 @@ export type IlinkMediaRef = {
   readonly fileName?: string
 }
 
+export type IlinkMediaSavedEvent = {
+  readonly path: string
+  readonly kind: IlinkMediaKind
+  readonly bytes: Uint8Array
+  readonly fileName?: string
+}
+
+/** 媒体落盘后的回调；返回 `text` 时会把解析摘要追加到入站消息。 */
+export type IlinkMediaSavedHandler = (
+  event: IlinkMediaSavedEvent,
+) => { readonly text?: string } | void | Promise<{ readonly text?: string } | void>
+
 export type IlinkMediaDownloadConfig = {
   readonly cacheDir: string
   readonly cdnBaseUrl: string
@@ -41,6 +53,8 @@ export type IlinkMediaDownloadConfig = {
   readonly maxBytes: number
   readonly timeoutMs?: number
   readonly transcribeVoice?: (path: string) => Promise<ILinkResult<string>>
+  /** Phase 14：媒体落盘后交给上层入库/解析。 */
+  readonly onMediaSaved?: IlinkMediaSavedHandler
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -175,7 +189,9 @@ async function fetchBytes(
 export async function downloadAndCacheIlinkMedia(
   ref: IlinkMediaRef,
   config: IlinkMediaDownloadConfig,
-): Promise<ILinkResult<{ readonly path: string; readonly kind: IlinkMediaKind }>> {
+): Promise<
+  ILinkResult<{ readonly path: string; readonly kind: IlinkMediaKind; readonly parsedText?: string }>
+> {
   let url: string
   if (ref.encryptQueryParam) {
     url = cdnDownloadUrl(config.cdnBaseUrl, ref.encryptQueryParam)
@@ -200,9 +216,21 @@ export async function downloadAndCacheIlinkMedia(
   }
   try {
     mkdirSync(config.cacheDir, { recursive: true })
-    const path = join(config.cacheDir, safeFileName(ref.kind, ref.fileName))
+    const fileName = safeFileName(ref.kind, ref.fileName)
+    const path = join(config.cacheDir, fileName)
     writeFileSync(path, bytes)
-    return { ok: true, value: { path, kind: ref.kind } }
+    let parsedText: string | undefined
+    if (config.onMediaSaved) {
+      try {
+        const saved = await config.onMediaSaved({ path, kind: ref.kind, bytes, fileName })
+        if (saved && typeof saved === "object" && typeof saved.text === "string") {
+          parsedText = saved.text
+        }
+      } catch {
+        // 入库失败不能影响媒体缓存与消息投递。
+      }
+    }
+    return { ok: true, value: { path, kind: ref.kind, ...(parsedText ? { parsedText } : {}) } }
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : String(err) }
   }
@@ -227,7 +255,8 @@ export async function enrichIlinkInboundContent(
     }
   }
   const note = describeSavedMedia(saved.value.kind, saved.value.path)
+  const body = saved.value.parsedText ? `${note}\n${saved.value.parsedText}` : note
   const placeholder = existingContent.includes("当前版本暂不解析媒体")
-  if (!existingContent.trim() || placeholder) return note
-  return `${existingContent}\n${note}`
+  if (!existingContent.trim() || placeholder) return body
+  return `${existingContent}\n${body}`
 }

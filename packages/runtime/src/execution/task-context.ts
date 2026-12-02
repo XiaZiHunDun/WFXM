@@ -1,0 +1,157 @@
+/**
+ * P14-A1：任务层上下文压缩。
+ *
+ * 只压缩“发给模型的上下文”，不改写 `agent.state.messages`，因此原始转录
+ * 仍然完整落盘。策略是确定性的：保留 system 前缀和最近消息，把更早的消息
+ * 折叠成一段摘要，并保证 toolCall / toolResult 不被拆散。
+ */
+import type { AgentMessage } from "@butler/pi-agent"
+
+export const DEFAULT_TASK_CONTEXT_MAX_CHARS = 48_000
+export const DEFAULT_KEEP_RECENT_MESSAGES = 12
+
+const SUMMARY_PREFIX = "[历史摘要]"
+const MAX_SUMMARY_CHARS = 2_400
+const MIN_KEEP_MESSAGES = 4
+
+export interface TaskContextOptions {
+  /** 发给模型的消息总字符预算；`<= 0` 关闭压缩。 */
+  readonly maxChars?: number
+  /** 至少保留的最近消息条数。 */
+  readonly keepRecentMessages?: number
+}
+
+export interface TaskContextResult {
+  readonly messages: AgentMessage[]
+  readonly compacted: boolean
+  readonly dropped: number
+  readonly summaryChars: number
+}
+
+function contentText(content: string | readonly unknown[]): string {
+  if (typeof content === "string") return content
+  return content
+    .map((part) => {
+      if (typeof part !== "object" || part === null) return ""
+      const value = part as { type?: unknown; text?: unknown }
+      if (value.type === "text" && typeof value.text === "string") return value.text
+      if (value.type === "toolCall" && typeof (part as { name?: unknown }).name === "string") {
+        return `[tool:${String((part as { name: string }).name)}]`
+      }
+      return ""
+    })
+    .join("")
+}
+
+function messageText(message: AgentMessage): string {
+  if (message.role === "system" || message.role === "user") {
+    return contentText(message.content)
+  }
+  if (message.role === "assistant") {
+    return contentText(message.content)
+  }
+  return contentText(message.content)
+}
+
+function estimateChars(message: AgentMessage): number {
+  return messageText(message).length + 64
+}
+
+function charsOf(messages: readonly AgentMessage[]): number {
+  return messages.reduce((total, message) => total + estimateChars(message), 0)
+}
+
+function clip(text: string, limit: number): string {
+  if (text.length <= limit) return text
+  return `${text.slice(0, Math.max(0, limit - 1))}…`
+}
+
+function isSummaryMessage(message: AgentMessage): boolean {
+  return message.role === "system" && messageText(message).startsWith(SUMMARY_PREFIX)
+}
+
+function summarizeDropped(dropped: readonly AgentMessage[]): string {
+  const lines = [`已省略 ${dropped.length} 条较早消息。`]
+  const sample = dropped.slice(-24)
+  for (const message of sample) {
+    if (message.role === "system") continue
+    const text = clip(messageText(message).replace(/\s+/g, " ").trim(), 180)
+    if (!text) continue
+    if (message.role === "user") {
+      lines.push(`- 用户：${text}`)
+    } else if (message.role === "assistant") {
+      lines.push(`- 助手：${text}`)
+    } else {
+      lines.push(`- 工具 ${message.toolName}${message.isError ? "（失败）" : ""}：${text}`)
+    }
+  }
+  return clip(lines.join("\n"), MAX_SUMMARY_CHARS)
+}
+
+/**
+ * 压缩任务消息。返回的新数组只用于下一次模型请求；调用方不应把它写回
+ * 任务的持久化转录。
+ */
+export function compactTaskMessages(
+  messages: readonly AgentMessage[],
+  options: TaskContextOptions = {},
+): TaskContextResult {
+  const maxChars = options.maxChars ?? DEFAULT_TASK_CONTEXT_MAX_CHARS
+  if (maxChars <= 0 || messages.length === 0) {
+    return { messages: [...messages], compacted: false, dropped: 0, summaryChars: 0 }
+  }
+  if (charsOf(messages) <= maxChars) {
+    return { messages: [...messages], compacted: false, dropped: 0, summaryChars: 0 }
+  }
+
+  // 保留原始 system 前缀；之前生成的摘要不进入前缀，避免逐轮累积。
+  let prefixEnd = 0
+  while (prefixEnd < messages.length) {
+    const message = messages[prefixEnd]
+    if (!message || message.role !== "system" || isSummaryMessage(message)) break
+    prefixEnd += 1
+  }
+  const prefix = messages.slice(0, prefixEnd)
+  const body = messages.slice(prefixEnd)
+  if (body.length <= MIN_KEEP_MESSAGES) {
+    return { messages: [...messages], compacted: false, dropped: 0, summaryChars: 0 }
+  }
+
+  const keepRecent = Math.max(
+    MIN_KEEP_MESSAGES,
+    options.keepRecentMessages ?? DEFAULT_KEEP_RECENT_MESSAGES,
+  )
+  let keepStart = Math.max(0, body.length - keepRecent)
+
+  // 预算充足时向后多保留一些，避免刚过线就把上下文压得太狠。
+  let keepChars = charsOf(body.slice(keepStart))
+  while (keepStart > 0 && keepChars < maxChars * 0.5) {
+    keepStart -= 1
+    const message = body[keepStart]
+    if (message) keepChars += estimateChars(message)
+  }
+
+  // 不把 toolResult 和它的 assistant 调用拆开。
+  while (keepStart > 0 && body[keepStart]?.role === "toolResult") {
+    keepStart -= 1
+  }
+
+  if (keepStart <= 0) {
+    return { messages: [...messages], compacted: false, dropped: 0, summaryChars: 0 }
+  }
+
+  const dropped = body.slice(0, keepStart)
+  const summary = summarizeDropped(dropped)
+  const summaryMessage: AgentMessage = {
+    role: "system",
+    content: `${SUMMARY_PREFIX}\n${summary}`,
+    timestamp: Date.now(),
+  }
+  const compactedMessages = [...prefix, summaryMessage, ...body.slice(keepStart)]
+  return {
+    messages: compactedMessages,
+    compacted: true,
+    dropped: dropped.length,
+    summaryChars: summary.length,
+  }
+}

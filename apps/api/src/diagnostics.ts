@@ -35,7 +35,12 @@ export interface DiagnosticsChecks {
     readonly oldest_pending_age_ms: number | null
   }
   readonly approvals: { readonly waiting: number }
-  readonly runs: { readonly last_succeeded_at: string | null }
+  readonly runs: {
+    readonly last_succeeded_at: string | null
+    /** 最久未更新的 running 任务年龄；无 running 时为 null。 */
+    readonly oldest_running_age_ms: number | null
+    readonly oldest_running_run_id: string | null
+  }
   readonly traces: {
     readonly memory: number
     readonly pending_write: number
@@ -73,7 +78,11 @@ function emptyChecks(): DiagnosticsChecks {
     db: { status: "up", latency_ms: 0 },
     outbox: { pending: 0, failed: 0, oldest_pending_age_ms: null },
     approvals: { waiting: 0 },
-    runs: { last_succeeded_at: null },
+    runs: {
+      last_succeeded_at: null,
+      oldest_running_age_ms: null,
+      oldest_running_run_id: null,
+    },
     traces: { memory: 0, pending_write: 0, dropped: 0, persisted: null },
     failures: { window_ms: DIAGNOSTICS_FAILURE_WINDOW_MS, total: 0, clusters: [] },
   }
@@ -183,6 +192,8 @@ export async function collectDiagnostics(
   let oldestPendingAgeMs: number | null = null
   let approvalsWaiting = 0
   let lastSucceededAt: string | null = null
+  let oldestRunningAgeMs: number | null = null
+  let oldestRunningRunId: string | null = null
 
   if (dbUp) {
     try {
@@ -218,6 +229,18 @@ export async function collectDiagnostics(
         .orderBy(desc(runs.updatedAt))
         .limit(1)
       lastSucceededAt = lastSucceeded[0]?.updatedAt.toISOString() ?? null
+
+      // 用 updatedAt 判断卡住：仍在推进的长任务不会被误报。
+      const oldestRunning = await db
+        .select({ runId: runs.runId, updatedAt: runs.updatedAt })
+        .from(runs)
+        .where(eq(runs.status, "running"))
+        .orderBy(asc(runs.updatedAt))
+        .limit(1)
+      if (oldestRunning[0]) {
+        oldestRunningRunId = oldestRunning[0].runId
+        oldestRunningAgeMs = Math.max(0, nowMs - oldestRunning[0].updatedAt.getTime())
+      }
     } catch (err) {
       // Aggregation failure should degrade health, not crash the probe.
       dbUp = false
@@ -237,7 +260,11 @@ export async function collectDiagnostics(
       oldest_pending_age_ms: oldestPendingAgeMs,
     },
     approvals: { waiting: approvalsWaiting },
-    runs: { last_succeeded_at: lastSucceededAt },
+    runs: {
+      last_succeeded_at: lastSucceededAt,
+      oldest_running_age_ms: oldestRunningAgeMs,
+      oldest_running_run_id: oldestRunningRunId,
+    },
     traces: traceCounters(persisted),
     failures,
   }

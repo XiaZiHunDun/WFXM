@@ -41,4 +41,21 @@ describe("migrations registry", () => {
     expect(sql).toContain("trace_events_turn_idx")
     expect(sql).toContain("trace_events_kind_idx")
   })
+
+  it("includes P14-B session search migration with a GIN index", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0019_session_search.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("search_vector tsvector")
+    expect(sql).toContain("butler_sessions_search_idx")
+    expect(sql).toContain("butler_sessions_user_updated_idx")
+  })
+
+  it("includes the Phase 14 attachments migration", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0020_attachments.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS attachments")
+    expect(sql).toContain("attachments_subject_created_idx")
+  })
 })

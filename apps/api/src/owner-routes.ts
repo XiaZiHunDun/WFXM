@@ -4,6 +4,7 @@ import { registerConversationsScheduleRoutes } from "./owner-routes/conversation
 import { registerApprovalsRunsRoutes } from "./owner-routes/approvals-runs.js"
 import { registerMemoriesRoutes } from "./owner-routes/memories.js"
 import { registerDocumentsRoutes } from "./owner-routes/documents.js"
+import { registerAttachmentRoutes } from "./owner-routes/attachments.js"
 import { registerProjectKnowledgeRoutes } from "./owner-routes/project-knowledge.js"
 import { registerTracesProceduresTasksRoutes } from "./owner-routes/traces-procedures-tasks.js"
 import { registerUsageRoutes } from "./owner-routes/usage.js"
@@ -54,6 +55,7 @@ export function createOwnerRoutes(app: Hono, wiring: Wiring): void {
   registerApprovalsRunsRoutes(app, wiring)
   registerMemoriesRoutes(app, wiring)
   registerDocumentsRoutes(app, wiring)
+  registerAttachmentRoutes(app, wiring)
   registerProjectKnowledgeRoutes(app, wiring)
   registerTracesProceduresTasksRoutes(app, wiring)
   registerUsageRoutes(app, wiring)

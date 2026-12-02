@@ -23,16 +23,28 @@ import type {
   PiTaskSessionStore,
 } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryEvent, TaskMemoryPort } from "@butler/ports/core/task-memory.js"
-import { createPiNativeTools } from "./pi-native-tools.js"
+import { createPiNativeTools, type PiBashSandbox } from "./pi-native-tools.js"
+import { compactTaskMessages } from "./task-context.js"
 import { createPiStreamFn } from "./pi-model.js"
 import { DEFAULT_PI_TASK_SYSTEM_PROMPT } from "./pi-task-prompt.js"
 import { normalizePiToolName } from "./pi-tool-name-map.js"
+import { createSkillTool } from "../skills/skill-tool.js"
+import type { SkillRegistry } from "../skills/skill-registry.js"
+import { runVerify, type VerifyConfig } from "./write-verify.js"
 
 export { DEFAULT_PI_TASK_SYSTEM_PROMPT }
 
 const DEFAULT_MAX_TOOL_CALLS = 24
 const DEFAULT_APPROVAL_TTL_MS = 30 * 60_000
 const ALWAYS_APPROVAL_TOOLS = new Set(["write", "edit"])
+/** 会提交表单或改变页面状态的浏览器动作。 */
+const RISKY_BROWSER_TOOLS = new Set([
+  "browser_click",
+  "browser_type",
+  "browser_press_key",
+  "browser_select_option",
+  "browser_handle_dialog",
+])
 const DESTRUCTIVE_BASH =
   /(^|[\s;&|])(rm|rmdir|unlink|shred|truncate|mv|dd)(\s|$)|-delete\b|\btee\b|\bsed\s+-i\b|\bperl\s+-i\b|(^|[^0-9&])>{1,2}(?!\s*\/dev\/null)/
 
@@ -153,19 +165,19 @@ export function defaultCapabilitiesForDelegateRole(role: string): readonly strin
 export function normalizeDelegateCapabilities(
   requested: readonly string[],
   role: string,
-): { readonly ok: true; readonly capabilities: readonly string[] } | {
-  readonly ok: false
-  readonly invalid: string
-} {
+):
+  | { readonly ok: true; readonly capabilities: readonly string[] }
+  | {
+      readonly ok: false
+      readonly invalid: string
+    } {
   const effective = requested.length > 0 ? requested : defaultCapabilitiesForDelegateRole(role)
   const allowed = new Set<string>(ALLOWED_CAPABILITIES)
   const invalid = effective.find((capability) => !allowed.has(capability))
   return invalid === undefined ? { ok: true, capabilities: effective } : { ok: false, invalid }
 }
 
-export function piToolNamesForCapabilities(
-  capabilities: readonly string[],
-): ReadonlySet<string> {
+export function piToolNamesForCapabilities(capabilities: readonly string[]): ReadonlySet<string> {
   const names = new Set<string>()
   for (const capability of capabilities) {
     for (const name of CAPABILITY_TOOLS[capability] ?? []) names.add(name)
@@ -188,8 +200,7 @@ function makeDelegateTool(
   return {
     name: "delegate_to_subagent",
     label: "委派子任务",
-    description:
-      "把一个可独立完成的子任务交给任务层子代理，异步执行；完成后会通过通知告诉你结果。",
+    description: "把一个可独立完成的子任务交给任务层子代理，异步执行；完成后会通过通知告诉你结果。",
     parameters: {
       type: "object",
       properties: {
@@ -246,12 +257,31 @@ export interface PiTaskRunnerOptions {
   readonly tools?: readonly AgentTool[]
   readonly approvalPolicy?: PiApprovalPolicy
   readonly maxToolCalls?: number
+  /** Per-request context budget for the task transcript; `<= 0` disables compaction. */
+  readonly contextMaxChars?: number
+  /** Spill files older than this are pruned before a bash call. */
+  readonly spillRetentionMs?: number
+  /** 可选的 bash 沙箱；由装配层注入，缺省时宿主直接执行。 */
+  readonly bashSandbox?: PiBashSandbox
   /** Pending approvals older than this are rejected on resume. `<= 0` disables expiry. */
   readonly approvalTtlMs?: number
   readonly store?: PiTaskSessionStore
   /** Optional memory projection; the task layer never owns a memory store. */
   readonly memory?: TaskMemoryPort
   readonly systemPrompt?: string
+  /** P14-C: 按任务 cwd 提供 Skill 注册表；缺省时不暴露 `skill` 工具。 */
+  readonly skills?: (cwd: string) => SkillRegistry
+  /** P14-C: 项目级提示词覆盖；返回 undefined 时回退 systemPrompt / 默认值。 */
+  readonly resolveSystemPrompt?: (input: PiTaskOpenInput) => string | undefined
+  /** P14-D: 按任务追加额外工具（web / browser）；缺省不追加。 */
+  readonly extraTools?: (input: {
+    readonly cwd: string
+    readonly taskId: string
+  }) => readonly AgentTool[]
+  /** P14-D: 任务关闭时回收外部会话（如浏览器）；失败只 warn。 */
+  readonly onTaskClosed?: (taskId: string) => void | Promise<void>
+  /** P14-E: write/edit 批次后的验证配置；返回 null 表示不验证。 */
+  readonly verify?: (cwd: string) => VerifyConfig | null
   readonly logger?: { warn(message: string, extra?: unknown): void }
   readonly lock?: GlobalAgentLock
   /** Cross-project turn budget; ignored when `lock` is injected. */
@@ -354,11 +384,16 @@ export function createDefaultApprovalPolicy(
   env: NodeJS.ProcessEnv = process.env,
 ): PiApprovalPolicy {
   const mode = (env["BUTLER_V5_PI_APPROVAL"] ?? "").trim().toLowerCase()
+  // off | risky（默认）| always
+  const browserMode = (env["BUTLER_V5_BROWSER_APPROVAL"] ?? "risky").trim().toLowerCase()
   return {
     check: ({ toolName, args }) => {
       if (mode === "never") return { required: false }
       if (mode === "always") {
         return { required: true, reason: "该操作需要你确认。" }
+      }
+      if (browserMode === "always" && toolName.startsWith("browser_")) {
+        return { required: true, reason: "浏览器动作需要你确认。" }
       }
       if (ALWAYS_APPROVAL_TOOLS.has(toolName)) {
         return { required: true, reason: "修改文件前需要你确认。" }
@@ -371,6 +406,9 @@ export function createDefaultApprovalPolicy(
         if (bashNeedsApproval(command)) {
           return { required: true, reason: "命令可能修改或删除文件，需要你确认。" }
         }
+      }
+      if (browserMode === "risky" && RISKY_BROWSER_TOOLS.has(toolName)) {
+        return { required: true, reason: "浏览器动作可能提交表单或改变页面状态，需要你确认。" }
       }
       return { required: false }
     },
@@ -488,6 +526,19 @@ function resultText(result: AgentToolResult<unknown>): string {
     .filter((block): block is { type: "text"; text: string } => block.type === "text")
     .map((block) => block.text)
     .join("")
+}
+
+/** 判断某个 toolCall 是否是 assistant 消息里最后一个工具调用。 */
+function isLastToolCall(
+  message: { readonly content: readonly unknown[] },
+  toolCallId: string,
+): boolean {
+  const ids: string[] = []
+  for (const block of message.content) {
+    const candidate = block as { type?: unknown; id?: unknown }
+    if (candidate.type === "toolCall" && typeof candidate.id === "string") ids.push(candidate.id)
+  }
+  return ids.length > 0 && ids[ids.length - 1] === toolCallId
 }
 
 function usageOf(messages: readonly AgentMessage[]): {
@@ -704,7 +755,10 @@ export class PiTaskRunner {
       snapshot: {
         version: 1,
         systemPrompt:
-          input.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_PI_TASK_SYSTEM_PROMPT,
+          input.systemPrompt ??
+          this.options.resolveSystemPrompt?.(input) ??
+          this.options.systemPrompt ??
+          DEFAULT_PI_TASK_SYSTEM_PROMPT,
         ...(input.summary === undefined ? {} : { summary: input.summary }),
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         ...(input.parentTaskId === undefined ? {} : { parentTaskId: input.parentTaskId }),
@@ -843,6 +897,11 @@ export class PiTaskRunner {
       session.activeAgent?.abort()
     }
     this.sessions.delete(taskId)
+    try {
+      await this.options.onTaskClosed?.(taskId)
+    } catch (error) {
+      this.logger.warn(`[pi-task-runner] onTaskClosed ${taskId} failed`, error)
+    }
     await this.store.delete(taskId)
   }
 
@@ -1014,19 +1073,38 @@ export class PiTaskRunner {
   }
 
   private toolsFor(cwd: string, record: PiTaskSessionRecord): readonly AgentTool[] {
-    const base = this.options.tools ?? createPiNativeTools({ cwd })
+    const base =
+      this.options.tools ??
+      createPiNativeTools({
+        cwd,
+        ...(this.options.spillRetentionMs === undefined
+          ? {}
+          : { spillRetentionMs: this.options.spillRetentionMs }),
+        ...(this.options.bashSandbox === undefined
+          ? {}
+          : { bashSandbox: this.options.bashSandbox }),
+      })
     const capabilities = record.snapshot.capabilities
     const filtered =
       capabilities === undefined
         ? base
         : base.filter((tool) => piToolNamesForCapabilities(capabilities).has(tool.name))
+    // `skill` 是只读的说明加载工具，不受能力白名单过滤；子代理也能用。
+    const withSkills =
+      this.options.skills === undefined
+        ? filtered
+        : [...filtered, createSkillTool(this.options.skills(cwd))]
+    const withExtras =
+      this.options.extraTools === undefined
+        ? withSkills
+        : [...withSkills, ...this.options.extraTools({ cwd, taskId: record.taskId })]
     if (this.delegationHandler === null || record.snapshot.parentTaskId !== undefined) {
-      return filtered
+      return withExtras
     }
-    return [...filtered, makeDelegateTool(record, this.delegationHandler)]
+    return [...withExtras, makeDelegateTool(record, this.delegationHandler)]
   }
 
-  private buildAgent(session: SessionState, messages: AgentMessage[]): Agent {
+  private buildAgent(session: SessionState, messages: AgentMessage[], traces: string[]): Agent {
     const record = session.record
     const tools = [...this.toolsFor(record.cwd, record)]
     return new Agent({
@@ -1038,6 +1116,21 @@ export class PiTaskRunner {
       },
       streamFn: this.streamFn,
       toolExecution: "sequential",
+      transformContext: async (current) => {
+        try {
+          const result = compactTaskMessages(current, {
+            maxChars: this.options.contextMaxChars,
+          })
+          if (result.compacted) {
+            const trace = `context:compacted:${result.dropped}`
+            if (!traces.includes(trace)) traces.push(trace)
+          }
+          return result.messages
+        } catch (error) {
+          this.logger.warn(`[pi-task-runner] ${record.taskId} context compaction failed`, error)
+          return current
+        }
+      },
     })
   }
 
@@ -1161,7 +1254,7 @@ export class PiTaskRunner {
     const beforeCount = messages.length
     let pendingStep: PiTaskPendingStep | undefined
     let approvalRequested = false
-    const agent = this.buildAgent(session, messages)
+    const agent = this.buildAgent(session, messages, traces)
     // End the turn right after a batch that hit an approval gate, so the run
     // pauses deterministically instead of asking the model again.
     agent.finishTurn = async () => (pendingStep === undefined ? undefined : { action: "end" })
@@ -1219,6 +1312,34 @@ export class PiTaskRunner {
         ...(text ? { output: text.slice(0, 2_000) } : {}),
       })
       traces.push(`tool:${context.toolCall.name}:${context.isError ? "error" : "ok"}`)
+
+      // P14-E：只在 write/edit 批次的最后一个调用后验证一次，避免每条编辑都跑命令。
+      const normalized = normalizePiToolName(context.toolCall.name)
+      if (
+        !context.isError &&
+        (normalized === "write" || normalized === "edit") &&
+        isLastToolCall(context.assistantMessage, context.toolCall.id)
+      ) {
+        const verifyConfig = this.options.verify?.(session.record.cwd)
+        if (verifyConfig !== null && verifyConfig !== undefined) {
+          const result = await runVerify(verifyConfig, session.record.cwd)
+          if (!result.ok) {
+            traces.push("verify:failed")
+            return {
+              content: [
+                ...context.result.content,
+                { type: "text" as const, text: `\n[verify 失败]\n${result.output}` },
+              ],
+              details: {
+                ...((context.result.details ?? {}) as Record<string, unknown>),
+                verify: "failed",
+              },
+              isError: false,
+            }
+          }
+          traces.push("verify:ok")
+        }
+      }
       return undefined
     }
 

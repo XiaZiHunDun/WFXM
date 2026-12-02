@@ -20,6 +20,8 @@ const MIGRATION_FILES = [
   "0016_butler_sessions.sql",
   "0017_reminders.sql",
   "0018_trace_events.sql",
+  "0019_session_search.sql",
+  "0020_attachments.sql",
 ] as const
 
 export type MigrationFileName = (typeof MIGRATION_FILES)[number]

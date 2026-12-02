@@ -439,6 +439,74 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("tool:send_wechat_file:ok")
   })
 
+  it("searches past sessions for the same owner only", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "old-1",
+      userId: "u1",
+      messages: [
+        { role: "user", content: "登录一直超时怎么排查" },
+        { role: "assistant", content: "先看网关超时配置。" },
+      ],
+      createdAt: "2026-11-17T00:00:00.000Z",
+      updatedAt: "2026-11-17T00:05:00.000Z",
+    })
+    await store.save({
+      conversationId: "old-other",
+      userId: "u2",
+      messages: [{ role: "user", content: "登录超时" }],
+      createdAt: "2026-11-17T00:00:00.000Z",
+      updatedAt: "2026-11-17T00:05:00.000Z",
+    })
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [{ id: "call-1", name: "session_search", args: { query: "登录" } }],
+      },
+      { content: "上次看的是网关超时配置。" },
+    ])
+    const runtime = new ButlerRuntime({ model, store, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      content: "上次登录问题怎么处理的？",
+    })
+
+    expect(model.requests[0]?.tools?.map((tool) => tool.name)).toContain("session_search")
+    const toolMessage = model.requests[1]?.messages.find((message) => message.role === "tool")
+    expect(toolMessage?.content).toContain("old-1")
+    expect(toolMessage?.content).toContain("登录一直超时怎么排查")
+    expect(toolMessage?.content).not.toContain("old-other")
+    expect(result.reply).toBe("上次看的是网关超时配置。")
+  })
+
+  it("caps injected history snippets to a total budget", async () => {
+    const store = new MemoryButlerSessionStore()
+    for (let index = 0; index < 10; index += 1) {
+      await store.save({
+        conversationId: `old-${index}`,
+        userId: "u1",
+        messages: [{ role: "user", content: `登录问题 ${"细节".repeat(200)}` }],
+        createdAt: "2026-11-17T00:00:00.000Z",
+        updatedAt: `2026-11-17T00:00:${String(index).padStart(2, "0")}.000Z`,
+      })
+    }
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [
+          { id: "call-1", name: "session_search", args: { query: "登录", limit: 10 } },
+        ],
+      },
+      { content: "好的" },
+    ])
+    const runtime = new ButlerRuntime({ model, store, clock })
+    await runtime.handle({ conversationId: "c1", userId: "u1", content: "查一下历史" })
+
+    const toolMessage = model.requests[1]?.messages.find((message) => message.role === "tool")
+    expect((toolMessage?.content ?? "").length).toBeLessThan(2_000)
+  })
+
   it("dry-run delegates no writes, tasks or persistence", async () => {
     const model = fakeModel([
       {

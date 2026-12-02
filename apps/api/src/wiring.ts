@@ -3,6 +3,7 @@ import type { RunEngine } from "@butler/runtime/run-engine.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 import type {
+  AttachmentStore,
   ButlerDb,
   DurableMemoryStore,
   DocumentStore,
@@ -13,6 +14,7 @@ import type {
   TraceStore,
 } from "@butler/persistence"
 import type { McpToolBundle } from "./mcp-bootstrap.js"
+import type { AttachmentService } from "./attachment-service.js"
 
 export interface WiringConfig {
   readonly bridge: EventBridge
@@ -24,6 +26,8 @@ export interface WiringConfig {
   readonly mcp?: McpToolBundle
   readonly durableMemoryStore?: DurableMemoryStore
   readonly documentStore?: DocumentStore
+  readonly attachmentStore?: AttachmentStore
+  readonly attachmentService?: AttachmentService
   readonly projectKnowledgeStore?: ProjectKnowledgeStore
   readonly procedureStore?: ProcedureStore
   readonly taskStore?: TaskStore
@@ -45,6 +49,8 @@ export interface Wiring {
   readonly mcp: McpToolBundle
   readonly durableMemoryStore: DurableMemoryStore | null
   readonly documentStore: DocumentStore | null
+  readonly attachmentStore: AttachmentStore | null
+  readonly attachmentService: AttachmentService | null
   readonly projectKnowledgeStore: ProjectKnowledgeStore | null
   readonly procedureStore: ProcedureStore | null
   readonly taskStore: TaskStore | null
@@ -78,6 +84,8 @@ export function makeWiring(config: WiringConfig): Wiring {
     },
     durableMemoryStore: config.durableMemoryStore ?? null,
     documentStore: config.documentStore ?? null,
+    attachmentStore: config.attachmentStore ?? null,
+    attachmentService: config.attachmentService ?? null,
     projectKnowledgeStore: config.projectKnowledgeStore ?? null,
     procedureStore: config.procedureStore ?? null,
     taskStore: config.taskStore ?? null,

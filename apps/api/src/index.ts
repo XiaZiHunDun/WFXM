@@ -96,7 +96,11 @@ if (boot.value.mcp.mode !== "off") {
     `[butler-v5] MCP enabled mode=${boot.value.mcp.mode} tools=${boot.value.mcp.runtimeTools.length} servers=${boot.value.mcp.servers.length}`,
   )
 }
-const butlerMemory = await createButlerMemoryFromEnv(process.env)
+const butlerMemory = await createButlerMemoryFromEnv(process.env, {
+  ...(wiring.durableMemoryStore === null
+    ? {}
+    : { durableMemoryStore: wiring.durableMemoryStore }),
+})
 if (butlerMemory) {
   // eslint-disable-next-line no-console -- operator log when no logger injected
   console.error(
