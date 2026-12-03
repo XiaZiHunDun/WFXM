@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { isTaskRunAsyncEnabled } from "./task-run-background.js"
-import { formatTaskRunCompletionNotify } from "./wechat/run-notify.js"
+import { isTaskRunAsyncEnabled } from "./run-background.js"
+import { formatTaskRunCompletionNotify } from "../wechat/run-notify.js"
 
 describe("task-run-background", () => {
   it("isTaskRunAsyncEnabled when run notify or async flag is on", () => {

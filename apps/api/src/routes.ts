@@ -26,7 +26,7 @@ import { registerHealthRoutes } from "./routes/health.js"
 import { registerButlerRoutes } from "./routes/butler.js"
 import { createButlerRuntimeProvider } from "./butler-runtime-provider.js"
 import type { ButlerRuntimeProvider } from "./butler-runtime-provider.js"
-import { registerTaskLayerPort } from "./task-layer.js"
+import { registerTaskLayerPort } from "./task/layer.js"
 import { collectDiagnostics } from "./diagnostics.js"
 
 /**

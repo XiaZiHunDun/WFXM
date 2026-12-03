@@ -51,7 +51,7 @@
     "firecrawl-mcp"
   ],
   "ignoreIssues": {
-    "apps/api/src/approval-resume.ts": ["exports", "types"],
+    "apps/api/src/task/approval-resume.ts": ["exports", "types"],
     "apps/api/src/acceptance-app.ts": ["exports", "types"],
     "apps/api/src/mcp-config.ts": ["exports"],
     "apps/api/src/wechat/channel-outbound-media.ts": ["exports"],

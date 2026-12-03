@@ -10,7 +10,7 @@ import {
   resolveSandboxExtraBinPaths,
   resolveSandboxProfile,
 } from "@butler/adapters/sandbox/bubblewrap-runner.js"
-import { recordExecAudit, type ExecAuditContext } from "./exec-audit.js"
+import { recordExecAudit, type ExecAuditContext } from "./task/exec-audit.js"
 
 /**
  * Production stdio spawn for MCP subprocess servers.

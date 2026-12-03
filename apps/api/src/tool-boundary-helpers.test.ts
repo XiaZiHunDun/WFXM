@@ -13,7 +13,7 @@ describe("tool-boundary-helpers (D58 T2 cycle break)", () => {
     // D58 T2: resolveOwnerSubject moved to tool-boundary-helpers as part
     // of the cycle break. Confirm tool-boundary no longer re-exports it.
     expect((toolBoundary as Record<string, unknown>).resolveOwnerSubject).toBeUndefined()
-    const approvalResume = await import("./approval-resume.js")
+    const approvalResume = await import("./task/approval-resume.js")
     // markGrantConsumed also moved; approval-resume should still re-export
     // approveWaitingStep/denyWaitingStep but no longer define markGrantConsumed.
     expect((approvalResume as Record<string, unknown>).markGrantConsumed).toBeUndefined()

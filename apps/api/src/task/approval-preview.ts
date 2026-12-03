@@ -6,8 +6,8 @@
 import { readFileSync, statSync } from "node:fs"
 import { renderApprovalPreview } from "@butler/runtime/approval-preview.js"
 import { redactSecretText } from "@butler/runtime/secret-redact.js"
-import { envTruthy } from "./env-util.js"
-import { resolveUnderWorkspace } from "./workspace-tools.js"
+import { envTruthy } from "../env-util.js"
+import { resolveUnderWorkspace } from "../workspace-tools.js"
 
 const MAX_PREVIEW_FILE_BYTES = 256 * 1024
 

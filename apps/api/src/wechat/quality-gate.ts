@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import { getWechatActiveProjectId, resolveWechatProjectLabel } from "./active-project.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import { recordExecAudit, type ExecAuditContext } from "../exec-audit.js"
+import { recordExecAudit, type ExecAuditContext } from "../task/exec-audit.js"
 
 type QualityGateCommand = {
   readonly name: string

@@ -11,7 +11,7 @@ import { loadQualityGateConfig } from "./wechat/quality-gate.js"
 import { resolveWechatProjectLabel } from "./wechat/active-project.js"
 import { updateProjectState } from "./project-state.js"
 import { isRunNotifyEnabled, sendWechatProactiveNotify } from "./wechat/run-notify.js"
-import { recordExecAudit, type ExecAuditContext } from "./exec-audit.js"
+import { recordExecAudit, type ExecAuditContext } from "./task/exec-audit.js"
 
 export type DevVerifyResult = {
   readonly ok: boolean

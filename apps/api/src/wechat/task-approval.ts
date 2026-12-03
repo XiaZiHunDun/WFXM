@@ -6,12 +6,12 @@
  * 找回唯一的暂停任务，转发 approve/deny，并校验任务归属。
  */
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import { resolveTaskLayerPort } from "../task-layer.js"
+import { resolveTaskLayerPort } from "../task/layer.js"
 import type { Wiring } from "../wiring.js"
 import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { formatTaskSettledNotice } from "../butler-inbound.js"
-import { appendTaskSettledEvent } from "../task-run-background.js"
+import { appendTaskSettledEvent } from "../task/run-background.js"
 import {
   isRunNotifyEnabled,
   sendWechatProactiveNotify,

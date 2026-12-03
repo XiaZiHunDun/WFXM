@@ -14,7 +14,7 @@ import type {
 } from "@butler/runtime/butler/butler-runtime.js"
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import { createButlerAssembly, type ButlerAssembly } from "./butler-assembly.js"
-import { appendTaskSettledEvent } from "./task-run-background.js"
+import { appendTaskSettledEvent } from "./task/run-background.js"
 import { formatTaskSettledNotice } from "./butler-inbound.js"
 import { tryCapabilityCommand } from "./capability-commands.js"
 import { createButlerExtraTools } from "./butler-extra-tools.js"

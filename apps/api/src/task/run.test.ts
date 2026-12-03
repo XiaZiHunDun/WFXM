@@ -6,10 +6,10 @@ import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProcedureStore, createRuntimeStore, createTaskStore } from "@butler/persistence"
 import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
-import { makeWiring, type Wiring } from "./wiring.js"
-import { createOwnerRoutes } from "./owner-routes.js"
-import { runTaskGoal } from "./task-run.js"
-import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./task-layer.js"
+import { makeWiring, type Wiring } from "../wiring.js"
+import { createOwnerRoutes } from "../owner-routes.js"
+import { runTaskGoal } from "./run.js"
+import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 
 describe("task / procedure owner + run", () => {
   let db: Awaited<ReturnType<typeof makeTestDb>>

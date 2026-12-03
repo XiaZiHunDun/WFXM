@@ -26,7 +26,7 @@ import {
   createHostCredentialProvider,
   injectRunCommandCredentials,
 } from "@butler/adapters/credentials/host-credentials.js"
-import { recordExecAudit, type ExecAuditContext } from "./exec-audit.js"
+import { recordExecAudit, type ExecAuditContext } from "./task/exec-audit.js"
 import { safeOwnerError } from "./safe-owner-error.js"
 import { pushCommandToChain, recordWriteUndo } from "./workspace-tools-undo.js"
 

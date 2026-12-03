@@ -10,7 +10,7 @@
  * Memory stays an injection point on purpose: WFXM does not import agent-rag.
  */
 import { Effect } from "effect"
-import { resolveApprovalTtlMs } from "./approval-config.js"
+import { resolveApprovalTtlMs } from "./task/approval-config.js"
 import { pickLLMForRole, type LLMAdapter, type LLMMessage, type LLMTool } from "@butler/adapters"
 import {
   buildBubblewrapArgs,

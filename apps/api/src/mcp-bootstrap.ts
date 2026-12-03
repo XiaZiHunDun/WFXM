@@ -36,7 +36,7 @@ import {
   type McpConnectionConfig,
 } from "./mcp-config.js"
 import { makeNodeStdioSpawn } from "./mcp-spawn.js"
-import type { ExecAuditContext } from "./exec-audit.js"
+import type { ExecAuditContext } from "./task/exec-audit.js"
 import { makeGuardedFetch } from "./lib/dns-recheck.js"
 import { isBlockedMcpHost, envAllowsPrivateMcpHosts } from "./mcp-config.js"
 

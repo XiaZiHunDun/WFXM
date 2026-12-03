@@ -6,7 +6,7 @@ import {
 import { parseInlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
 import { tryPiTaskApproval } from "./task-approval.js"
 import { parseCsvIds } from "./ilink-config.js"
-import { resumeApprovedCapability } from "../approval-resume.js"
+import { resumeApprovedCapability } from "../task/approval-resume.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { resolveOwnerSubject } from "../tool-boundary-helpers.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"

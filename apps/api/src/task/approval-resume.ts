@@ -1,5 +1,5 @@
 import type { RunTrigger } from "@butler/domain/runtime.js"
-import { envTruthy } from "./env-util.js"
+import { envTruthy } from "../env-util.js"
 import {
   parsePendingCapabilityInput,
   type ApprovalDecision,
@@ -14,16 +14,16 @@ import {
 import { RunPauseForApproval } from "@butler/runtime/run-engine.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import type { ToolExecutionOutcome } from "@butler/runtime/capability-boundary.js"
-import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "./llm-pricing.js"
+import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "../llm-pricing.js"
 import type { RunResult } from "@butler/runtime/tool-runtime.js"
 import { Effect } from "effect"
 import { pickLLMForRole } from "@butler/adapters"
-import { findTool, llmToolsForButler, makeWeibutlerTools } from "./tools.js"
-import { makeToolExecutor, toolTimeoutMs } from "./tool-boundary.js"
-import { markGrantConsumed, resolveOwnerSubject } from "./tool-boundary-helpers.js"
-import { stubReply } from "./wechat/inbound-llm.js"
-import { isExecCapability } from "./wechat/tool-profile.js"
-import type { Wiring } from "./wiring.js"
+import { findTool, llmToolsForButler, makeWeibutlerTools } from "../tools.js"
+import { makeToolExecutor, toolTimeoutMs } from "../tool-boundary.js"
+import { markGrantConsumed, resolveOwnerSubject } from "../tool-boundary-helpers.js"
+import { stubReply } from "../wechat/inbound-llm.js"
+import { isExecCapability } from "../wechat/tool-profile.js"
+import type { Wiring } from "../wiring.js"
 
 export { approveWaitingStep, denyWaitingStep } from "@butler/runtime/approval-runtime.js"
 

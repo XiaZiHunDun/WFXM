@@ -28,7 +28,7 @@ import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { findTool, llmToolsForButler, makeWeibutlerTools } from "../tools.js"
 import { makeToolExecutor, toolTimeoutMs } from "../tool-boundary.js"
 import { resolveOwnerSubject } from "../tool-boundary-helpers.js"
-import { isPendingApprovalOutcome, toRunResult } from "../approval-resume.js"
+import { isPendingApprovalOutcome, toRunResult } from "../task/approval-resume.js"
 import {
   ActiveMainRunConflict,
   CompletedMainRunReplay,

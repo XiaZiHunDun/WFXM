@@ -21,12 +21,12 @@ import {
   type CapabilityRegistry,
 } from "@butler/runtime/policy-gate.js"
 import { isMcpReadonlyAutoAllowEnabled } from "./mcp-readonly-policy.js"
-import { DEFAULT_APPROVAL_TTL_MS, resolveApprovalTtlMs } from "./approval-config.js"
+import { DEFAULT_APPROVAL_TTL_MS, resolveApprovalTtlMs } from "./task/approval-config.js"
 import type { ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { devSessionRunId } from "./dev-session-grant.js"
 import { markGrantConsumed } from "./tool-boundary-helpers.js"
 import { validateRunCommandArgs, resolveRunCommandDefaultTimeoutMs } from "./workspace-tools.js"
-import { buildToolApprovalPreview } from "./approval-preview.js"
+import { buildToolApprovalPreview } from "./task/approval-preview.js"
 
 const DEFAULT_TOOL_TIMEOUT_MS = 5_000
 const SEND_WECHAT_FILE_TIMEOUT_MS = 120_000

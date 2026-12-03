@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { TaskRecord } from "@butler/domain/knowledge/task-procedure.js"
-import { registerTaskLayerPort, resetTaskLayerPortForTests } from "../task-layer.js"
+import { registerTaskLayerPort, resetTaskLayerPortForTests } from "../task/layer.js"
 import { tryPiTaskApproval } from "./task-approval.js"
 import type { Wiring } from "../wiring.js"
 

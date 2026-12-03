@@ -43,7 +43,7 @@ const CAPABILITY_BOUNDARY = join(__dirname, "../../packages/runtime/src/capabili
 const SCOPED_GRANT_SERVICE = join(__dirname, "../../packages/runtime/src/scoped-grant-service.ts")
 const APPROVAL_RUNTIME = join(__dirname, "../../packages/runtime/src/approval-runtime.ts")
 const DEV_SESSION_GRANT = join(__dirname, "../../apps/api/src/dev-session-grant.ts")
-const DELEGATION_GRANTS = join(__dirname, "../../apps/api/src/delegation-grants.ts")
+const DELEGATION_GRANTS = join(__dirname, "../../apps/api/src/task/delegation-grants.ts")
 
 function extractMethodBody(src: string, signatureRegex: RegExp): string | null {
   const match = src.match(signatureRegex)

@@ -15,19 +15,19 @@ import {
 } from "@butler/persistence"
 import { makeWiring, type Wiring } from "../wiring.js"
 import { setWechatActiveProjectId } from "./active-project.js"
-import type * as TaskRunBackgroundModule from "../task-run-background.js"
+import type * as TaskRunBackgroundModule from "../task/run-background.js"
 import { tryWechatTaskCommand } from "./task-commands.js"
 
 // Stub the background-task-runner so async /运行 is exercised without a real LLM loop.
 // Sync /运行 is also stubbed via the same module boundary.
-vi.mock("../task-run-background.js", async () => {
-  const actual = await vi.importActual<typeof TaskRunBackgroundModule>("../task-run-background.js")
+vi.mock("../task/run-background.js", async () => {
+  const actual = await vi.importActual<typeof TaskRunBackgroundModule>("../task/run-background.js")
   return {
     ...actual,
     scheduleBackgroundTaskRun: vi.fn(() => ({ ok: true })),
   }
 })
-vi.mock("../task-run.js", async () => {
+vi.mock("../task/run.js", async () => {
   return {
     runTaskGoal: vi.fn(async () => ({
       loop: {
@@ -41,8 +41,8 @@ vi.mock("../task-run.js", async () => {
   }
 })
 
-import { scheduleBackgroundTaskRun } from "../task-run-background.js"
-import { runTaskGoal } from "../task-run.js"
+import { scheduleBackgroundTaskRun } from "../task/run-background.js"
+import { runTaskGoal } from "../task/run.js"
 
 const mockedSchedule = vi.mocked(scheduleBackgroundTaskRun)
 const mockedRunTaskGoal = vi.mocked(runTaskGoal)

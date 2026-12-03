@@ -18,7 +18,7 @@ import {
 } from "@butler/runtime/approval-runtime.js"
 import type { Wiring } from "../wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
-import { resumeApprovedCapability } from "../approval-resume.js"
+import { resumeApprovedCapability } from "../task/approval-resume.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import {
   assertOwnerApprovalRunTrigger,

@@ -16,11 +16,11 @@ import {
 } from "@butler/persistence"
 import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
-import { makeWiring, type Wiring } from "./wiring.js"
-import { createRoutes } from "./routes.js"
-import { createOwnerRoutes } from "./owner-routes.js"
-import { runScheduleJob } from "./schedule-run.js"
-import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./task-layer.js"
+import { makeWiring, type Wiring } from "../wiring.js"
+import { createRoutes } from "../routes.js"
+import { createOwnerRoutes } from "../owner-routes.js"
+import { runScheduleJob } from "../schedule-run.js"
+import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 import type { ScheduleJobSpec } from "@butler/domain/runtime.js"
 
 describe("P4 acceptance harness", () => {

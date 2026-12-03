@@ -11,7 +11,7 @@
 import type { Context } from "hono"
 import type { Wiring } from "../wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
-import { runTaskGoal } from "../task-run.js"
+import { runTaskGoal } from "../task/run.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { unauthorizedForOwner } from "../owner-jargon.js"
 
