@@ -10,6 +10,7 @@ import type { Wiring } from "../bootstrap/wiring.js"
 import { ownerAuthorized } from "./owner-auth.js"
 import { unauthorizedForOwner } from "./owner-jargon.js"
 import { safeOwnerError } from "./safe-owner-error.js"
+import { fetchRegistryIndex } from "@butler/runtime/capabilities/index.js"
 import { capabilityConsoleHtml, capabilityConsoleJs } from "../project/capability-console.js"
 
 const OWNER_ACTOR = { kind: "owner" as const, subject: "owner" }
@@ -94,6 +95,35 @@ export function registerCapabilityRoutes(app: Hono, wiring: Wiring): void {
   app.get("/v1/owner/capabilities/policy", (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     return c.json({ policy: manager.effectivePolicy() })
+  })
+
+  app.put("/v1/owner/capabilities/policy", async (c) => {
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    const body = (await c.req.json().catch(() => null)) as unknown
+    const raw =
+      body !== null && typeof body === "object" && "policy" in body
+        ? (body as { policy: unknown }).policy
+        : body
+    const outcome = await manager.updatePolicy(raw, OWNER_ACTOR)
+    return c.json(outcome, outcome.ok ? 200 : 400)
+  })
+
+  app.post("/v1/owner/capabilities/policy/rollback", async (c) => {
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    const outcome = await manager.rollbackPolicy(OWNER_ACTOR)
+    return c.json(outcome, outcome.ok ? 200 : 400)
+  })
+
+  app.get("/v1/owner/capabilities/registry", async (c) => {
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    const url = c.req.query("url")?.trim() ?? ""
+    if (url === "") return c.json({ ok: false, error: "需要 url" }, 400)
+    const allowHosts = (process.env["BUTLER_V5_CAPABILITY_REGISTRY_HOSTS"] ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "")
+    const result = await fetchRegistryIndex({ url, allowHosts })
+    return c.json(result, result.ok ? 200 : 400)
   })
 
   app.get("/v1/owner/capabilities/requests", async (c) => {

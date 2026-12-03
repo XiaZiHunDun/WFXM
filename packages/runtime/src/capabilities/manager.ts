@@ -5,8 +5,9 @@
  * 执行层（PolicyGate / ScopedGrant / pi-task-runner）保持不变；这里只管理
  * "有哪些能力、是否启用、给谁看"。
  */
-import { readFile, stat } from "node:fs/promises"
-import { isAbsolute, resolve } from "node:path"
+import { existsSync } from "node:fs"
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import {
   CAPABILITY_NAME_RE,
   capabilityId,
@@ -23,7 +24,12 @@ import {
   type CapabilityStatus,
 } from "@butler/domain/capability.js"
 import { capabilityDigest } from "./digest.js"
-import { DEFAULT_CAPABILITY_POLICY, loadCapabilityPolicy, type CapabilityPolicy } from "./policy.js"
+import {
+  DEFAULT_CAPABILITY_POLICY,
+  loadCapabilityPolicy,
+  normalizeCapabilityPolicy,
+  type CapabilityPolicy,
+} from "./policy.js"
 import type { CapabilityStore } from "@butler/ports/core/capability-store.js"
 import { resolveInsideWorkspace } from "../execution/pi-native-tools.js"
 import { parseSkillFile } from "../skills/skill-parse.js"
@@ -42,6 +48,14 @@ export interface CapabilityAuditEvent {
   readonly action: string
   readonly detail: Readonly<Record<string, unknown>>
 }
+
+export type CapabilityPolicyUpdateOutcome =
+  | {
+      readonly ok: true
+      readonly policy: CapabilityPolicy
+      readonly warnings: readonly string[]
+    }
+  | { readonly ok: false; readonly reason: string; readonly warnings?: readonly string[] }
 
 /** MCP 运行时由 apps/api 注入；runtime 不直接依赖 MCP 传输实现。 */
 export interface CapabilityMcpRuntimePort {
@@ -96,6 +110,10 @@ export interface CapabilityManager {
   uninstall(id: string, actor: CapabilityActor): Promise<CapabilityRequestOutcome>
   reload(): Promise<void>
   effectivePolicy(): CapabilityPolicy
+  /** 严格校验后写入策略文件；任一字段非法都拒绝落库。 */
+  updatePolicy(raw: unknown, actor: CapabilityActor): Promise<CapabilityPolicyUpdateOutcome>
+  /** 恢复上一次策略文件快照（只回滚一步）。 */
+  rollbackPolicy(actor: CapabilityActor): Promise<CapabilityPolicyUpdateOutcome>
   skillRegistryFor(cwd: string): SkillRegistry
   exposure(input: {
     readonly layer: "butler" | "task"
@@ -349,6 +367,9 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
     const exposure: CapabilityExposure = input.exposure ?? manifest.exposure
     const normalizedManifest: CapabilityManifest = { ...manifest, exposure }
     const digest = capabilityDigest(normalizedManifest, content ?? null)
+    if (input.expectedDigest !== undefined && input.expectedDigest !== digest) {
+      return { reason: "能力摘要不匹配，拒绝安装" }
+    }
     return {
       input,
       manifest: normalizedManifest,
@@ -603,6 +624,49 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
       status: "pending",
       expiresAt: request.expiresAt,
     }
+  }
+
+  function policyFilePath(): string {
+    const projectPath = join(workspaceRoot, ".butler", "capabilities.json")
+    const envRaw = (options.env["BUTLER_V5_CAPABILITY_POLICY_PATH"] ?? "").trim()
+    const envPath = envRaw.length > 0 ? resolve(envRaw) : null
+    if (existsSync(projectPath)) return projectPath
+    if (envPath !== null && existsSync(envPath)) return envPath
+    return envPath ?? projectPath
+  }
+
+  async function writePolicyFile(path: string, next: CapabilityPolicy): Promise<void> {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+    try {
+      const previous = await readFile(path, "utf8")
+      await writeFile(`${path}.bak`, previous, { encoding: "utf8", mode: 0o600 })
+    } catch {
+      // 首次写入没有上一版，跳过备份。
+    }
+    const temp = `${path}.${process.pid}.tmp`
+    await writeFile(temp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 })
+    await rename(temp, path)
+  }
+
+  async function reloadPolicyOnly(): Promise<void> {
+    const loaded = loadCapabilityPolicy({ cwd: workspaceRoot, env: options.env })
+    policy = loaded.policy
+    for (const warning of loaded.warnings) logger?.warn(`[capabilities] ${warning}`)
+    version += 1
+    skillRegistries.clear()
+    registryVersion = -1
+  }
+
+  function validatePolicyInput(raw: unknown): CapabilityPolicyUpdateOutcome {
+    const normalized = normalizeCapabilityPolicy(raw)
+    if (normalized.warnings.length > 0) {
+      return {
+        ok: false,
+        reason: `策略校验失败：${normalized.warnings.join("；")}`,
+        warnings: normalized.warnings,
+      }
+    }
+    return { ok: true, policy: normalized.policy, warnings: [] }
   }
 
   return {
@@ -914,6 +978,42 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
 
     effectivePolicy() {
       return policy
+    },
+
+    async updatePolicy(raw, actor) {
+      if (actor.kind !== "owner") return { ok: false, reason: "只有 Owner 可以修改能力策略" }
+      const validated = validatePolicyInput(raw)
+      if (!validated.ok) return validated
+      const path = policyFilePath()
+      try {
+        await writePolicyFile(path, validated.policy)
+        await reloadPolicyOnly()
+        await emit("capability.policy.updated", { actor: actor.subject, path })
+        return { ok: true, policy, warnings: [] }
+      } catch (error) {
+        return { ok: false, reason: `写入能力策略失败：${errorMessage(error)}` }
+      }
+    },
+
+    async rollbackPolicy(actor) {
+      if (actor.kind !== "owner") return { ok: false, reason: "只有 Owner 可以回滚能力策略" }
+      const path = policyFilePath()
+      let raw: unknown
+      try {
+        raw = JSON.parse(await readFile(`${path}.bak`, "utf8")) as unknown
+      } catch {
+        return { ok: false, reason: "没有可回滚的策略快照" }
+      }
+      const validated = validatePolicyInput(raw)
+      if (!validated.ok) return validated
+      try {
+        await writePolicyFile(path, validated.policy)
+        await reloadPolicyOnly()
+        await emit("capability.policy.rolled_back", { actor: actor.subject, path })
+        return { ok: true, policy, warnings: [] }
+      } catch (error) {
+        return { ok: false, reason: `回滚能力策略失败：${errorMessage(error)}` }
+      }
     },
 
     skillRegistryFor(cwd) {

@@ -69,6 +69,11 @@ export interface CapabilityInstallInput {
   readonly exposure?: CapabilityExposure
   /** mcp/tool/plugin 可直接给结构；skill 由文件内容解析。 */
   readonly manifest?: CapabilityManifest
+  /**
+   * 远程 registry 的 pinned digest。提供时必须与本地重算的摘要一致，
+   * 否则拒绝安装/升级（供应链校验）。
+   */
+  readonly expectedDigest?: string
 }
 
 export type CapabilityRequestAction =

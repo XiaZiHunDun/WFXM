@@ -25,6 +25,8 @@ export function createNoopCapabilityManager(): CapabilityManager {
     uninstall: async () => notSupported,
     reload: async () => undefined,
     effectivePolicy: () => DEFAULT_CAPABILITY_POLICY,
+    updatePolicy: async () => notSupported,
+    rollbackPolicy: async () => notSupported,
     skillRegistryFor: (cwd) => createSkillRegistry({ cwd }),
     exposure: () => ({ toolNames: [], diagnostics: [] }),
     dispose: async () => undefined,

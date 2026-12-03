@@ -9,6 +9,7 @@ import type {
 } from "@butler/domain/capability.js"
 import type { CapabilityStore } from "@butler/ports/core/capability-store.js"
 import { createCapabilityManager } from "./manager.js"
+import { capabilityDigest } from "./digest.js"
 
 function memoryStore(): CapabilityStore {
   const records = new Map<string, CapabilityRecord>()
@@ -72,6 +73,95 @@ async function setup(options: { env?: NodeJS.ProcessEnv } = {}) {
 }
 
 const owner = { kind: "owner" as const, subject: "owner-1" }
+
+describe("capability policy editing", () => {
+  it("保存合法策略并重新加载", async () => {
+    const { root, manager } = await setup()
+    const outcome = await manager.updatePolicy(
+      {
+        version: 1,
+        enabledKinds: ["skill"],
+        install: { allowSources: ["inline"], requireApproval: false, maxInstalled: 5 },
+      },
+      owner,
+    )
+    expect(outcome.ok).toBe(true)
+    expect(manager.effectivePolicy().enabledKinds).toEqual(["skill"])
+    expect(existsSync(join(root, ".butler", "capabilities.json"))).toBe(true)
+  })
+
+  it("非法字段拒绝落库", async () => {
+    const { root, manager } = await setup()
+    const outcome = await manager.updatePolicy({ enabledKinds: ["bogus"] }, owner)
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.reason).toContain("策略校验失败")
+    expect(existsSync(join(root, ".butler", "capabilities.json"))).toBe(false)
+  })
+
+  it("回滚恢复上一版策略", async () => {
+    const { manager } = await setup()
+    await manager.updatePolicy({ enabledKinds: ["skill"] }, owner)
+    await manager.updatePolicy({ enabledKinds: ["mcp"] }, owner)
+    expect(manager.effectivePolicy().enabledKinds).toEqual(["mcp"])
+
+    const rollback = await manager.rollbackPolicy(owner)
+    expect(rollback.ok).toBe(true)
+    expect(manager.effectivePolicy().enabledKinds).toEqual(["skill"])
+  })
+
+  it("非 Owner 不能修改策略", async () => {
+    const { manager } = await setup()
+    const outcome = await manager.updatePolicy(
+      { enabledKinds: ["skill"] },
+      { kind: "butler", subject: "wx-1" },
+    )
+    expect(outcome.ok).toBe(false)
+  })
+})
+
+describe("registry digest pinning", () => {
+  const manifest = {
+    schemaVersion: 1 as const,
+    kind: "tool" as const,
+    name: "demo-pack",
+    version: "1.0.0",
+    description: "demo",
+    exposure: "task" as const,
+    tool: { include: ["get_current_time"] },
+  }
+
+  it("摘要不匹配时拒绝安装", async () => {
+    const { manager } = await setup()
+    const outcome = await manager.requestInstall(
+      {
+        kind: "tool",
+        target: { type: "inline", content: "{}" },
+        manifest,
+        expectedDigest: "deadbeef",
+        scope: { kind: "project", projectId: "DemoPilot" },
+      },
+      owner,
+    )
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.reason).toContain("摘要不匹配")
+  })
+
+  it("摘要匹配时进入待审批", async () => {
+    const { manager } = await setup()
+    const digest = capabilityDigest(manifest, null)
+    const outcome = await manager.requestInstall(
+      {
+        kind: "tool",
+        target: { type: "inline", content: "{}" },
+        manifest,
+        expectedDigest: digest,
+        scope: { kind: "project", projectId: "DemoPilot" },
+      },
+      owner,
+    )
+    expect(outcome.ok).toBe(true)
+  })
+})
 
 function skillContent(name: string, body = "按步骤执行。") {
   return `---\nname: ${name}\ndescription: demo skill\n---\n\n# ${name}\n\n${body}`

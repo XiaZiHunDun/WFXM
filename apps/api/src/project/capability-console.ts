@@ -43,7 +43,12 @@ export function capabilityConsoleHtml(): string {
   <div id="mcp-actions" class="row"></div>
 
   <h2>生效策略</h2>
-  <pre id="policy" class="muted"></pre>
+  <textarea id="policy" rows="18" spellcheck="false" style="width:100%;font-family:ui-monospace,monospace;font-size:12px"></textarea>
+  <div class="row">
+    <button id="policy-save">保存策略</button>
+    <button id="policy-rollback">回滚上一版</button>
+  </div>
+  <pre id="policy-msg" class="muted"></pre>
 
   <script src="/v1/owner/capabilities/console.js"></script>
 </body>
@@ -73,7 +78,7 @@ const actionButton = (label, onClick) => {
 async function load() {
   const list = await api("/v1/owner/capabilities");
   const requests = await api("/v1/owner/capabilities/requests");
-  $("policy").textContent = JSON.stringify(list.policy ?? {}, null, 2);
+  $("policy").value = JSON.stringify(list.policy ?? {}, null, 2);
   $("mcp").textContent = JSON.stringify(list.mcp ?? {}, null, 2);
 
   const mcpActions = $("mcp-actions");
@@ -155,5 +160,30 @@ function after(result) {
   load();
 }
 
+let policyBound = false;
+function bindPolicy() {
+  if (policyBound) return;
+  policyBound = true;
+  const message = (text) => { $("policy-msg").textContent = text; };
+  $("policy-save").addEventListener("click", async () => {
+    let parsed;
+    try { parsed = JSON.parse($("policy").value); }
+    catch (error) { message("JSON 解析失败：" + error.message); return; }
+    const result = await api("/v1/owner/capabilities/policy", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(parsed),
+    });
+    message(result.ok === true ? "策略已保存" : (result.reason || result.error || "保存失败"));
+    if (result.ok === true) load();
+  });
+  $("policy-rollback").addEventListener("click", async () => {
+    const result = await api("/v1/owner/capabilities/policy/rollback", { method: "POST" });
+    message(result.ok === true ? "已回滚上一版" : (result.reason || result.error || "回滚失败"));
+    if (result.ok === true) load();
+  });
+}
+
+bindPolicy();
 load();`
 }
