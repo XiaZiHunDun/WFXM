@@ -1,6 +1,6 @@
 # P18-8 基础设施补齐：任务清单
 
-状态：已完成（图片 OCR；扫描 PDF 仍标记 unsupported）  
+状态：已完成（图片 OCR；扫描 PDF OCR 不实施）  
 日期：2026-12-03
 
 ## OTLP
@@ -17,7 +17,9 @@
 - [x] T7 OCR 失败不阻塞入库，`parseStatus=failed`；未启用时保持 `metadata_only`。
 - [x] T8 env：`BUTLER_V5_OCR_ENABLED`（复用 MiniMax/DeepSeek 视觉通道）。
 - [x] T9 单测：OCR 成功、OCR 失败仍入库。
-- [ ] 扫描 PDF：需要页面渲染（pdftoppm/poppler），当前环境无该依赖，继续返回 `unsupported` 并明确原因。
+- [x] 扫描 PDF OCR：2026-12-03 决定不实施。需要 poppler/pdftoppm 页面渲染依赖，
+  当前无明确高频场景；继续返回 `unsupported` 并保留明确原因。
+  后续如出现需求，再按“≤10 页、单页超时、临时目录渲染、失败回退 unsupported”评估。
 
 ## 浏览器共享 session
 

@@ -1,6 +1,6 @@
 # P18-7 能力中心 P1：任务清单
 
-状态：部分完成（代码插件执行待安全评审）  
+状态：已完成（代码插件执行不实施）  
 日期：2026-12-03
 
 ## 已完成
@@ -15,11 +15,11 @@
 - [x] T8 单测：策略保存/非法拒绝/回滚/非 Owner、registry 校验与拉取、digest 不匹配拒绝安装。
 - [x] T9 `pnpm typecheck`、`pnpm lint`、定向测试、`tests/architecture`、全量 `pnpm test`。
 
-## 未完成（需单独批准）
+## 决策：不实施
 
-- [ ] 代码插件执行：sandbox、显式 capability 授权、审计与 threat model 评审。
-  当前 `plugins.allowCodeExecution` 默认关闭，声明式插件仍只做依赖组合校验，
-  本项按 spec 要求保持关闭，待安全评审后单独立项。
+- [x] 代码插件执行：2026-12-03 决定不实施，`plugins.allowCodeExecution` 保持关闭。
+  声明式插件仅做依赖组合校验；外部能力统一走 MCP + bwrap 子进程沙箱。
+  后续如确需进程内扩展，需单独立项做 threat model 与安全评审。
 
 ## 说明
 
