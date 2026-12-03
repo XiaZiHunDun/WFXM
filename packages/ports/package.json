@@ -23,6 +23,7 @@
     "./core/capability-store.js": "./src/core/capability-store.ts",
     "./core/media.js": "./src/core/media.ts",
     "./core/speech.js": "./src/core/speech.ts",
+    "./core/video.js": "./src/core/video.ts",
     "./mcp-manifest-path.js": "./src/mcp-manifest-path.ts",
     "./network-allowlist-hash.js": "./src/network-allowlist-hash.ts"
   },
