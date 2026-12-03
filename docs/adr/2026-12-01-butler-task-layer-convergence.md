@@ -28,7 +28,7 @@
 
 证据：[API_ENDPOINTS.md](../API_ENDPOINTS.md#L51)（C 为「并行入口，未 cutover」）、
 [phase3c-channel-product](../plans/active/phase3c-channel-product-2026-11-23.md#L20)（生产网关仍指向旧入口）、
-[task-run.ts](../../apps/api/src/task-run.ts#L48-L58)（任务复用管家循环）。
+[task-run.ts](../../apps/api/src/task/run.ts#L48-L58)（任务复用管家循环）。
 
 Phase 9 的呈现/审计/通知链目前接在路径 A 的出口与 subagent 通知上，若继续双轨，cutover 时需再实现一遍。
 

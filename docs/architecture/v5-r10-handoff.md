@@ -180,9 +180,9 @@ node scripts/cutover/ws-routes-e2e.mjs
 
 | Concern                                           | File                                                                                              |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Hono routes                                       | `apps/api/src/routes.ts`                                                                |
-| Production butler loop                            | `apps/api/src/wechat-inbound-butler.ts`                                                 |
-| Native iLink poller                               | `apps/api/src/ilink-poller.ts`                                                          |
+| Hono routes                                       | `apps/api/src/http/routes.ts`                                                                |
+| Production butler loop                            | `apps/api/src/wechat/inbound-butler.ts`                                                 |
+| Native iLink poller                               | `apps/api/src/wechat/ilink-poller.ts`                                                          |
 | AgentKernel state machine                         | `packages/runtime/src/agent-kernel.ts`                                                  |
 | Decision dispatch (Respond/CallTool/Delegate/...) | `packages/runtime/src/decision.ts`                                                      |
 | Delegate runtime + outbox enqueue                 | `packages/runtime/src/delegate-runtime.ts`                                              |
@@ -191,7 +191,7 @@ node scripts/cutover/ws-routes-e2e.mjs
 | Tool execution + runTool                          | `packages/runtime/src/tool-runtime.ts`                                                  |
 | Tool registry (current 8 tools)                   | `apps/api/src/tools.ts`                                                                 |
 | Subagent worker (polls outbox → LLM → reply)      | `apps/api/src/subagent-worker.ts`                                                       |
-| WebSocket server + pushEventToSubscribers         | `apps/api/src/ws-routes.ts`                                                             |
+| WebSocket server + pushEventToSubscribers         | `apps/api/src/http/ws-routes.ts`                                                             |
 | Audit log (R8.x.9 capability + delegation)        | `apps/api/src/audit-log.ts`                                                             |
 | Capability allowlist                              | `packages/runtime/src/delegate-runtime.ts` (`ALLOWED_CAPABILITIES`)                     |
 | Subagent push e2e test                            | `scripts/cutover/ws-subagent-push-e2e.mjs`                                              |
@@ -269,7 +269,7 @@ Do not re-open closed R-stages as “optional debt”. New work follows the post
 4. **~~Multi-turn conversation memory~~** — **done in R8.x.13 + R8.x.14** (stable stream; extractive compact; over-budget turns summarized by LLM with extractive fallback)
 5. **~~Tool registry expansion~~** — **done in R8.x.12** (`read_file` / `run_command` sandboxed in `workspace-tools.ts`; workspace root = `workspaceRoot` / `BUTLER_V5_WORKSPACE_ROOT` / cwd)
 6. **~~Capability-based delegation audit~~ (per-tool-call)** — **done in R8.x.10** (`kind: "tool_call"` + denial `rejection` with `toolName`)
-7. **~~v5 native iLink~~** — **done in R8.x.15** (`packages/adapters/src/wechat/ilink.ts` + `apps/api/src/ilink-poller.ts`; `butler start` after listen; `BUTLER_V5_ILINK_ENABLED=1` + `WECHAT_TOKEN`)
+7. **~~v5 native iLink~~** — **done in R8.x.15** (`packages/adapters/src/wechat/ilink.ts` + `apps/api/src/wechat/ilink-poller.ts`; `butler start` after listen; `BUTLER_V5_ILINK_ENABLED=1` + `WECHAT_TOKEN`)
 8. **~~iLink hardening~~** — **done in R8.x.16** (DM policy/allowlist, drop groups by default, media placeholder, persist sync_buf, `butler wechat-login` QR). Live WeChat reply verified 2026-08-20.
 9. **~~Durable Postgres event store~~** — **done in R8.x.18** (`openButlerDatabase` in `@butler/persistence`; production uses compose Postgres; tests stay on PGlite). Restart no longer wipes conversation events.
 10. **~~Inbound CDN media~~** — **done in R8.x.19** (`ilink-media.ts`: allowlisted download, AES-128-ECB, cache under `.butler/ilink-media/`; poller enriches inbound text).
@@ -351,8 +351,8 @@ If starting fresh with this document:
 1. **Read shift cards** (sequential narrative of work done):
    - `ls -la /home/ailearn/projects/WFXM/.blackboard/shifts/ | sort` → reads `.md` files in order
 2. **Read source code** starting from:
-   - `apps/api/src/routes.ts` — HTTP routes + butler loop entry
-   - `apps/api/src/wechat-inbound-butler.ts` — production Loop
+   - `apps/api/src/http/routes.ts` — HTTP routes + butler loop entry
+   - `apps/api/src/wechat/inbound-butler.ts` — production Loop
    - `packages/runtime/src/agent-kernel.ts` — state machine
    - `apps/api/src/tools.ts` — tool registry (extend here for new tools)
 3. **Run 5-gate** to confirm baseline:

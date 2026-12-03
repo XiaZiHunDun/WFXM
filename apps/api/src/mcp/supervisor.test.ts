@@ -12,7 +12,10 @@ const base: McpToolBundle = {
   serverIdByCapability: {},
 }
 
-function manifest(serverId: string, url = `https://${serverId}.example.com/mcp`): CapabilityManifest {
+function manifest(
+  serverId: string,
+  url = `https://${serverId}.example.com/mcp`,
+): CapabilityManifest {
   return {
     schemaVersion: 1,
     kind: "mcp",
@@ -84,11 +87,16 @@ describe("McpSupervisor", () => {
     const firstClose = vi.fn()
     const secondClose = vi.fn()
     const closures = [firstClose, secondClose]
-    const bootstrap = vi.fn(async (serverId: string) => bundle(serverId, closures.shift() ?? vi.fn()))
+    const bootstrap = vi.fn(async (serverId: string) =>
+      bundle(serverId, closures.shift() ?? vi.fn()),
+    )
     const supervisor = createMcpSupervisor({ env: {}, base, bootstrap: bootstrap as never })
 
     await supervisor.install(manifest("alpha"), { kind: "project", projectId: "A" })
-    await supervisor.install(manifest("alpha", "https://other.example.com/mcp"), { kind: "project", projectId: "A" })
+    await supervisor.install(manifest("alpha", "https://other.example.com/mcp"), {
+      kind: "project",
+      projectId: "A",
+    })
     expect(firstClose).toHaveBeenCalled()
     expect(secondClose).not.toHaveBeenCalled()
     await supervisor.close()

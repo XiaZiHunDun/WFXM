@@ -43,12 +43,12 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_INBOUND_SHARED_SECRET` | string | `test-inbound-secret-9c2f` (demo) | `/v1/wechat/inbound` + `/v1/channel/inbound` + `/v1/ws/subscribe` 的 `x-inbound-secret` 校验；**生产必填且覆盖 demo 默认** | [`apps/api/src/routes/inbound.ts`](../apps/api/src/routes/inbound.ts), [`routes/ws-subscribe.ts`](../apps/api/src/routes/ws-subscribe.ts) | ✅ (生产) |
-| `BUTLER_V5_CHANNEL_INBOUND_SECRET` | string | 同上 alias | 通道内独立 secret（备用 alias） | [`apps/api/src/routes/inbound.ts:202`](../apps/api/src/routes/inbound.ts) | 🟡 |
-| `BUTLER_V5_CHANNEL_API_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/inbound` | [`apps/api/src/routes/inbound.ts`](../apps/api/src/routes/inbound.ts) | 🟡 |
+| `BUTLER_V5_INBOUND_SHARED_SECRET` | string | `test-inbound-secret-9c2f` (demo) | `/v1/wechat/inbound` + `/v1/channel/inbound` + `/v1/ws/subscribe` 的 `x-inbound-secret` 校验；**生产必填且覆盖 demo 默认** | [`apps/api/src/http/routes/inbound.ts`](../apps/api/src/http/routes/inbound.ts), [`routes/ws-subscribe.ts`](../apps/api/src/http/routes/ws-subscribe.ts) | ✅ (生产) |
+| `BUTLER_V5_CHANNEL_INBOUND_SECRET` | string | 同上 alias | 通道内独立 secret（备用 alias） | [`apps/api/src/http/routes/inbound.ts:202`](../apps/api/src/http/routes/inbound.ts) | 🟡 |
+| `BUTLER_V5_CHANNEL_API_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/inbound` | [`apps/api/src/http/routes/inbound.ts`](../apps/api/src/http/routes/inbound.ts) | 🟡 |
 | `BUTLER_V5_CHANNEL_ALLOWLIST` | csv | `[]` | 允许的 `channelId` 列表（空=不限制） | `routes/inbound.ts` | 🟡 |
-| `BUTLER_V5_CHANNEL_OUTBOUND_MEDIA` | bool | `0` | `1` 时解析回复 `[[media:path]]` 经 Slack `files.upload` / Telegram `sendPhoto` 出站 | [`apps/api/src/channel-outbound-media.ts`](../apps/api/src/channel-outbound-media.ts) | 🟡 |
-| `BUTLER_V5_INBOUND_ALLOW_PRIVATE_HOSTS` | bool | `0` | `1` 时允许 iLink 解析内网 host | `apps/api/src/ilink-config.ts` | 🟡 |
+| `BUTLER_V5_CHANNEL_OUTBOUND_MEDIA` | bool | `0` | `1` 时解析回复 `[[media:path]]` 经 Slack `files.upload` / Telegram `sendPhoto` 出站 | [`apps/api/src/wechat/channel-outbound-media.ts`](../apps/api/src/wechat/channel-outbound-media.ts) | 🟡 |
+| `BUTLER_V5_INBOUND_ALLOW_PRIVATE_HOSTS` | bool | `0` | `1` 时允许 iLink 解析内网 host | `apps/api/src/wechat/ilink-config.ts` | 🟡 |
 
 ## §3 WeChat (iLink + state)
 
@@ -56,7 +56,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_ILINK_ENABLED` | bool | `0` | `1` 启用原生 iLink long-poll（需 `WECHAT_TOKEN`） | [`apps/api/src/ilink-config.ts`](../apps/api/src/ilink-config.ts) | ✅ |
+| `BUTLER_V5_ILINK_ENABLED` | bool | `0` | `1` 启用原生 iLink long-poll（需 `WECHAT_TOKEN`） | [`apps/api/src/wechat/ilink-config.ts`](../apps/api/src/wechat/ilink-config.ts) | ✅ |
 | `BUTLER_V5_ILINK_INBOUND_TIMEOUT_MS` | int | — | iLink 入站处理超时 | `ilink-config.ts` | 🟡 |
 | `BUTLER_V5_ILINK_LONG_POLL_MS` | int | — | iLink 长轮询间隔 | `ilink-config.ts` | 🟡 |
 | `BUTLER_V5_ILINK_PING_TO` | int | — | iLink ping 超时 | `ilink-config.ts` | 🟡 |
@@ -64,10 +64,10 @@
 | `BUTLER_V5_ILINK_SESSION_SLEEP_MS` | int | — | iLink session sleep | `ilink-config.ts` | 🟡 |
 | `BUTLER_V5_ILINK_SYNC_BUF_PATH` | path | — | iLink 同步 buffer 路径 | `ilink-sync.ts` | 🟡 |
 | `WECHAT_TOKEN` | string | — | iLink 长轮询 token（与 v4 共用 env） | `ilink-config.ts`, DESIGN §7.1 | ✅ (生产) |
-| `BUTLER_V5_WECHAT_SESSION_STATE` | path | — | wechat session state 持久化 | [`apps/api/src/wechat-session-state.ts`](../apps/api/src/wechat-session-state.ts) | 🟡 |
-| `BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE` | path | — | active project store 路径 | [`apps/api/src/wechat-active-project.ts`](../apps/api/src/wechat-active-project.ts) | 🟡 |
-| `BUTLER_V5_WECHAT_PROJECT_PATHS` | csv | — | wechat project paths 列表 | [`apps/api/src/wechat-project-switch.ts`](../apps/api/src/wechat-project-switch.ts) | 🟡 |
-| `BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH` | path | — | wechat tool allowlist 文件路径 | [`apps/api/src/wechat-tool-allowlist.ts`](../apps/api/src/wechat-tool-allowlist.ts) | 🟡 |
+| `BUTLER_V5_WECHAT_SESSION_STATE` | path | — | wechat session state 持久化 | [`apps/api/src/wechat/session-state.ts`](../apps/api/src/wechat/session-state.ts) | 🟡 |
+| `BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE` | path | — | active project store 路径 | [`apps/api/src/wechat/active-project.ts`](../apps/api/src/wechat/active-project.ts) | 🟡 |
+| `BUTLER_V5_WECHAT_PROJECT_PATHS` | csv | — | wechat project paths 列表 | [`apps/api/src/wechat/project-switch.ts`](../apps/api/src/wechat/project-switch.ts) | 🟡 |
+| `BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH` | path | — | wechat tool allowlist 文件路径 | [`apps/api/src/wechat/tool-allowlist.ts`](../apps/api/src/wechat/tool-allowlist.ts) | 🟡 |
 | `WECHAT_APP_ID` | string | — | 微信 AppID（v4 compat） | `.env.example` | 🟡 |
 | `WECHAT_APP_SECRET` | string | — | 微信 AppSecret（v4 compat） | `.env.example` | 🟡 |
 
@@ -77,9 +77,9 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_SLACK_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/slack/events` | [`apps/api/src/routes/slack-events.ts`](../apps/api/src/routes/slack-events.ts) | ✅ |
+| `BUTLER_V5_SLACK_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/slack/events` | [`apps/api/src/http/routes/slack-events.ts`](../apps/api/src/http/routes/slack-events.ts) | ✅ |
 | `BUTLER_V5_SLACK_SIGNING_SECRET` | string | — | Slack HMAC 签名密钥；生产必填（fail-closed） | `routes/slack-events.ts`, DESIGN §16 | ✅ (生产) |
-| `BUTLER_V5_SLACK_BOT_TOKEN` | secret | — | Slack Bot token；设置后 webhook 自动 `chat.postMessage` 出站 | [`apps/api/src/channel-config.ts`](../apps/api/src/channel-config.ts) | ✅ (生产) |
+| `BUTLER_V5_SLACK_BOT_TOKEN` | secret | — | Slack Bot token；设置后 webhook 自动 `chat.postMessage` 出站 | [`apps/api/src/wechat/channel-config.ts`](../apps/api/src/wechat/channel-config.ts) | ✅ (生产) |
 | `BUTLER_V5_SLACK_USER_ID_ALLOWLIST` | csv | — | Slack user 允许列表（D71 T4 SEC-004 实证） | `routes/slack-events.ts` | ✅ |
 
 ## §5 Telegram
@@ -88,7 +88,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_TELEGRAM_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/telegram/webhook` | [`apps/api/src/routes/telegram-webhook.ts`](../apps/api/src/routes/telegram-webhook.ts) | 📅 |
+| `BUTLER_V5_TELEGRAM_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/telegram/webhook` | [`apps/api/src/http/routes/telegram-webhook.ts`](../apps/api/src/http/routes/telegram-webhook.ts) | 📅 |
 | `BUTLER_V5_TELEGRAM_WEBHOOK_SECRET` | string | — | Telegram `X-Telegram-Bot-Api-Secret-Token` 校验 | `routes/telegram-webhook.ts` | 📅 |
 | `BUTLER_V5_TELEGRAM_BOT_TOKEN` | secret | — | Telegram Bot token；设置后 webhook 自动 `sendMessage` 出站 | `channel-config.ts` | 📅 |
 | `BUTLER_V5_TELEGRAM_USER_ID_ALLOWLIST` | csv | — | Telegram user allowlist（D71 T4 SEC-005） | `routes/telegram-webhook.ts` | 📅 |
@@ -121,7 +121,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_MCP_ENABLED` | bool | `0` | `1` 注册 MCP 工具（走 PolicyGate + 审批；默认 off） | [`apps/api/src/mcp-bootstrap.ts`](../apps/api/src/mcp-bootstrap.ts), DESIGN §18 条件准入 | ✅ |
+| `BUTLER_V5_MCP_ENABLED` | bool | `0` | `1` 注册 MCP 工具（走 PolicyGate + 审批；默认 off） | [`apps/api/src/mcp/bootstrap.ts`](../apps/api/src/mcp/bootstrap.ts), DESIGN §18 条件准入 | ✅ |
 | `BUTLER_V5_MCP_TRANSPORT` | enum | `http` | `http` \| `sse` \| `stdio` | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_TOOL_NAMES` | csv | — | MCP stub 工具名（未接 URL/stdio 时） | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_URL` | string | — | MCP HTTP/SSE JSON-RPC 端点 | `mcp-config.ts` | 🟡 |
@@ -134,9 +134,9 @@
 | `BUTLER_V5_MCP_REQUIRE_CONSENT` | bool | `0` | `1` 时仅 bootstrap `BUTLER_V5_MCP_CONSENT` 列出的 server | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_CONSENT` | csv | — | 已 consent 的 MCP server id | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_SERVER_ID` | string | — | 显式 server id（覆盖 URL hostname 推导） | `mcp-config.ts` | 🟡 |
-| `BUTLER_V5_MCP_MANIFEST_PATH` | path | — | MCP manifest JSON；设置后校验 server id 必须声明 | [`apps/api/src/mcp-manifest.ts`](../apps/api/src/mcp-manifest.ts) | 🟡 |
+| `BUTLER_V5_MCP_MANIFEST_PATH` | path | — | MCP manifest JSON；设置后校验 server id 必须声明 | [`apps/api/src/mcp/manifest.ts`](../apps/api/src/mcp/manifest.ts) | 🟡 |
 | `BUTLER_V5_MCP_ALLOW_PRIVATE_HOSTS` | bool | `0` | MCP HTTP/SSE 是否允许内网 host | `mcp-config.ts` | 🟡 |
-| `BUTLER_V5_MCP_READONLY_AUTO_ALLOW` | bool | `0` | MCP readonly 工具自动允许 | [`apps/api/src/mcp-readonly-policy.ts`](../apps/api/src/mcp-readonly-policy.ts) | 🟡 |
+| `BUTLER_V5_MCP_READONLY_AUTO_ALLOW` | bool | `0` | MCP readonly 工具自动允许 | [`apps/api/src/mcp/readonly-policy.ts`](../apps/api/src/mcp/readonly-policy.ts) | 🟡 |
 
 ## §7.1 能力中心（Phase 15）
 
@@ -157,7 +157,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task-run-background.ts`](../apps/api/src/task-run-background.ts) | 🟡 |
+| `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task/run-background.ts`](../apps/api/src/task/run-background.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_GRANT_MINUTES` | int | — | dev session grant TTL | [`apps/api/src/dev-session-grant.ts`](../apps/api/src/dev-session-grant.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_MAX_USES` | int | — | dev session grant 最大使用次数 | `dev-session-grant.ts` | 🟡 |
 | `BUTLER_V5_DEV_DIRECT_EXEC` | bool | `0` | dev role 直接 exec（绕过 chain） | `dev-session-grant.ts` | 🟡 |
@@ -214,10 +214,10 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_ATTACHMENTS_DIR` | path | `<cwd>/.butler/attachments` | 附件文件根目录（owner 上传 + 频道入站） | [`apps/api/src/attachment-service.ts`](../apps/api/src/attachment-service.ts) | 🟡 |
+| `BUTLER_V5_ATTACHMENTS_DIR` | path | `<cwd>/.butler/attachments` | 附件文件根目录（owner 上传 + 频道入站） | [`apps/api/src/wechat/attachment-service.ts`](../apps/api/src/wechat/attachment-service.ts) | 🟡 |
 | `BUTLER_V5_ATTACHMENT_MAX_BYTES` | int | `26214400`（25 MiB） | 单附件大小上限 | `attachment-service.ts` | 🟡 |
 | `BUTLER_V5_ATTACHMENT_MAX_CHARS` | int | `200000` | 解析文本存储上限 | `attachment-service.ts` | 🟡 |
-| `BUTLER_V5_ATTACHMENT_INLINE_CHARS` | int | `2000` | 频道入站时注入消息的解析摘要上限 | [`apps/api/src/ilink-poller.ts`](../apps/api/src/ilink-poller.ts) | 🟡 |
+| `BUTLER_V5_ATTACHMENT_INLINE_CHARS` | int | `2000` | 频道入站时注入消息的解析摘要上限 | [`apps/api/src/wechat/ilink-poller.ts`](../apps/api/src/wechat/ilink-poller.ts) | 🟡 |
 
 > 一期只解析文本类（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅存储元数据，不做 OCR。
 
@@ -237,7 +237,7 @@
 | `BUTLER_V5_KILL_SWITCH` | bool | `0` | `1` 启用全局 kill switch（拒绝新 Run） | [`apps/api/src/kill-switch.ts`](../apps/api/src/kill-switch.ts) | 🟡 |
 | `BUTLER_V5_STUCK_LOOP_THRESHOLD` | int | — | Run stuck 检测阈值 | [`packages/runtime/src/run-engine.ts`](../packages/runtime/src/run-engine.ts) | 🟡 |
 | `BUTLER_V5_POST_APPROVAL_LOOP` | bool | `0` | `1` 审批后 Run 自动继续 | `run-engine.ts` | 🟡 |
-| `BUTLER_V5_APPROVAL_TTL_MS` | int | `1800000` | legacy 审批与 pi 任务审批共用的等待上限（毫秒）；`<=0` 关闭过期判定 | [`apps/api/src/approval-config.ts`](../apps/api/src/approval-config.ts), [`packages/runtime/src/approval-runtime.ts`](../packages/runtime/src/approval-runtime.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
+| `BUTLER_V5_APPROVAL_TTL_MS` | int | `1800000` | legacy 审批与 pi 任务审批共用的等待上限（毫秒）；`<=0` 关闭过期判定 | [`apps/api/src/task/approval-config.ts`](../apps/api/src/task/approval-config.ts), [`packages/runtime/src/approval-runtime.ts`](../packages/runtime/src/approval-runtime.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
 | `BUTLER_V5_TASK_TIMEOUT_MS` | int | `1800000` | 单个任务轮次上限（毫秒），与审批窗对齐；超时中止并回报失败；`<=0` 关闭 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
 | `BUTLER_V5_DETACHED_TASKS` | bool | `1` | 任务默认后台执行：`start` 立即回执，完成/失败/待审批主动推送；`0/false/no/off` 关闭 | [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts) | ✅ |
 | `BUTLER_V5_MAX_CONCURRENT_TASKS` | int | `2` | 全局并发任务上限；按项目串行，同项目第二个任务与超上限均明确拒绝而非排队 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
@@ -260,8 +260,8 @@
 | `BUTLER_V5_BROWSER_APPROVAL` | enum | `risky` | `off/risky/always`：`risky` 对 click/type/press_key/select_option/handle_dialog 逐动作审批；`always` 覆盖所有 `browser_*` | [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | 🟡 |
 | `BUTLER_V5_TASK_VERIFY` | bool | `1` | `0/false/no/off` 关闭 write/edit 后的自动验证 | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
 | `BUTLER_V5_TASK_VERIFY_COMMANDS` | string | — | 验证命令，分号/换行分隔；缺省时读 `<cwd>/.butler/verify.json` 的 `commands` | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
-| `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/inbound-ordering.ts`](../apps/api/src/inbound-ordering.ts) | ✅ |
-| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/approval-preview.ts`](../apps/api/src/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
+| `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/wechat/inbound-ordering.ts`](../apps/api/src/wechat/inbound-ordering.ts) | ✅ |
+| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/task/approval-preview.ts`](../apps/api/src/task/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/reminder-config.ts`](../apps/api/src/reminder-config.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_TICK_MS` | int | `30000` | 提醒轮询间隔（限定 5s–5min） | `reminder-config.ts` | 🟡 |
 | `BUTLER_V5_REMINDERS_MAX_PER_OWNER` | int | `20` | 每个 owner 的 active 提醒上限（1–100） | `reminder-config.ts` | 🟡 |
@@ -279,7 +279,7 @@
 |------|------|------|------|------------|------|
 | `BUTLER_V5_OWNER_RATE_LIMIT_MAX` | int | `120` | owner rate-limit 在 window 内最大请求数 | [`apps/api/src/lib/owner-rate-limit.ts`](../apps/api/src/lib/owner-rate-limit.ts) | 🟡 |
 | `BUTLER_V5_OWNER_RATE_LIMIT_WINDOW_MS` | int | `60000` | owner rate-limit 时间窗（毫秒） | `owner-rate-limit.ts` | 🟡 |
-| `BUTLER_V5_WS_ALLOWED_ORIGINS` | csv | — | WebSocket subscribe Origin 白名单 | [`apps/api/src/routes/ws-subscribe.ts`](../apps/api/src/routes/ws-subscribe.ts) | 🟡 |
+| `BUTLER_V5_WS_ALLOWED_ORIGINS` | csv | — | WebSocket subscribe Origin 白名单 | [`apps/api/src/http/routes/ws-subscribe.ts`](../apps/api/src/http/routes/ws-subscribe.ts) | 🟡 |
 
 ## §13 Sweeper / Task Run / Session Digest
 
@@ -287,11 +287,11 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_SWEEPER_NOTIFY_ENABLED` | bool | `0` | `1` 启用 wechat sweeper push（C `68dc2bbe`） | [`apps/api/src/wechat-sweeper-notify.ts`](../apps/api/src/wechat-sweeper-notify.ts) | 🟡 |
+| `BUTLER_V5_SWEEPER_NOTIFY_ENABLED` | bool | `0` | `1` 启用 wechat sweeper push（C `68dc2bbe`） | [`apps/api/src/wechat/sweeper-notify.ts`](../apps/api/src/wechat/sweeper-notify.ts) | 🟡 |
 | `BUTLER_V5_SWEEPER_NOTIFY_OWNER` | string | — | sweeper 推送给 owner user id | `wechat-sweeper-notify.ts` | 🟡 |
 | `BUTLER_V5_SWEEPER_NOTIFY_THROTTLE_MS` | int | `3600000` (1h) | sweeper throttle 间隔（毫秒） | `wechat-sweeper-notify.ts` | 🟡 |
-| `BUTLER_V5_SESSION_DIGEST_IDLE_MS` | int | — | session-open digest idle 阈值 | [`apps/api/src/wechat-session-digest.ts`](../apps/api/src/wechat-session-digest.ts) | 🟡 |
-| `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task-run-background.ts`](../apps/api/src/task-run-background.ts) | 🟡 |
+| `BUTLER_V5_SESSION_DIGEST_IDLE_MS` | int | — | session-open digest idle 阈值 | [`apps/api/src/wechat/session-digest.ts`](../apps/api/src/wechat/session-digest.ts) | 🟡 |
+| `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task/run-background.ts`](../apps/api/src/task/run-background.ts) | 🟡 |
 
 ## §14 Dev / CI / Test / Inline Approval
 
@@ -306,8 +306,8 @@
 | `BUTLER_V5_DEV_VERIFY_TIMEOUT_MS` | int | — | dev verify 单步超时 | `dev-verify.ts` | 🟡 |
 | `BUTLER_V5_TEST_DATABASE_URL` | string | — | 测试专用 DB | `vitest.config.ts` | 🟡 |
 | `BUTLER_V5_TEST_FULL_SANDBOX` | bool | `0` | 测试用 full sandbox（bwrap） | `vitest.config.ts` | 🟡 |
-| `BUTLER_V5_INTAKE_ENABLED` | bool | `1` | legacy A intake 短路（仅 `/v1/wechat/legacy/inbound` 测试夹具使用） | [`apps/api/src/wechat-intake.ts`](../apps/api/src/wechat-intake.ts) | 🧪 |
-| `BUTLER_V5_LEGACY_INBOUND` | bool | `0` | `1` 时注册 `/v1/wechat/legacy/inbound`（acceptance 回归用的 A 管道；生产不要开） | [`apps/api/src/routes/inbound.ts`](../apps/api/src/routes/inbound.ts) | 🧪 |
+| `BUTLER_V5_INTAKE_ENABLED` | bool | `1` | legacy A intake 短路（仅 `/v1/wechat/legacy/inbound` 测试夹具使用） | [`apps/api/src/wechat/intake.ts`](../apps/api/src/wechat/intake.ts) | 🧪 |
+| `BUTLER_V5_LEGACY_INBOUND` | bool | `0` | `1` 时注册 `/v1/wechat/legacy/inbound`（acceptance 回归用的 A 管道；生产不要开） | [`apps/api/src/http/routes/inbound.ts`](../apps/api/src/http/routes/inbound.ts) | 🧪 |
 | `BUTLER_V5_INTAKE_LLM` | bool | `0` | intake 用 LLM | `wechat-intake-llm.ts` | 🟡 |
 | `BUTLER_V5_DEMO_PORT` | int | `4520` | 本地 demo 控制台监听端口（仅 `127.0.0.1`） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |
 | `BUTLER_V5_DEMO_REAL_LLM` | bool | `0` | `1` 时 demo 控制台使用真实 LLM（不加载 fixture） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |

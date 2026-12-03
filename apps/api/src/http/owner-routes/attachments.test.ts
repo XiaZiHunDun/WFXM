@@ -33,7 +33,11 @@ describe("owner attachment routes", () => {
       db: db.db,
       backfillConversation: async () => undefined,
       attachmentStore,
-      attachmentService: createAttachmentService({ store: attachmentStore, rootDir: root, env: {} }),
+      attachmentService: createAttachmentService({
+        store: attachmentStore,
+        rootDir: root,
+        env: {},
+      }),
     })
     app = new Hono()
     createOwnerRoutes(app, wiring)

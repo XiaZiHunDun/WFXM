@@ -105,7 +105,7 @@ npx tsx scripts/l4-smoke.ts --suite reliability
 
 | 文件 | 风险 |
 |------|------|
-| `apps/api/src/wechat-inbound-butler.ts` | 微信入站 Loop |
+| `apps/api/src/wechat/inbound-butler.ts` | 微信入站 Loop |
 | `apps/api/src/workspace-tools.ts` | 工作区工具 |
 | `apps/api/src/tool-boundary.ts` | 工具边界 |
 | `apps/api/src/capability-guard.ts` | 能力守卫 |

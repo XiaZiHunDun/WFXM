@@ -12,11 +12,7 @@ import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-inten
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { formatTaskSettledNotice } from "../butler-inbound.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
-import {
-  isRunNotifyEnabled,
-  sendWechatProactiveNotify,
-  taskRunDeliveryKey,
-} from "./run-notify.js"
+import { isRunNotifyEnabled, sendWechatProactiveNotify, taskRunDeliveryKey } from "./run-notify.js"
 
 function reply(text: string, trace: string): ButlerLoopResult {
   return {

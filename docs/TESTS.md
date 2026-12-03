@@ -203,9 +203,9 @@ pnpm vitest run tests/_meta
 | 子目录 | 覆盖点 |
 |--------|--------|
 | `apps/api/src/*.test.ts` | API surface + owner-routes + channel-inbound/outbound + workspace-tools + memory + audit + governance |
-| `apps/api/src/owner-routes/*.test.ts` | route handler unit |
+| `apps/api/src/http/owner-routes/*.test.ts` | route handler unit |
 | `apps/api/src/lib/*.test.ts` | lib helpers |
-| `apps/api/src/routes/*.test.ts` | route-level tests |
+| `apps/api/src/http/routes/*.test.ts` | route-level tests |
 | `packages/runtime/src/*.test.ts` | RunEngine + approval-runtime + working-set + delegate-runtime |
 | `packages/domain/src/**/*.test.ts` | Domain 6 域 ADT + pure rules |
 | `packages/adapters/src/**/*.test.ts` | model-router + slack + wechat + credentials + sandbox |

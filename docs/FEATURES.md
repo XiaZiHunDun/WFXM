@@ -27,19 +27,19 @@
 
 | 功能名 | Owner 能干什么 | 依赖 | Source 指针 | 状态 |
 |--------|--------------|------|------------|------|
-| **WeChat iLink 入站** | 通过微信发消息（文本/附件/命令）触发 Run | `wechat-gateway`, `BUTLER_V5_INBOUND_SHARED_SECRET`, iLink | [`apps/api/src/wechat-intake.ts`](../apps/api/src/wechat-intake.ts), [`ilink-poller.ts`](../apps/api/src/ilink-poller.ts), DESIGN §8 | ✅ |
-| **WeChat 会话状态 / digest** | 跨重启恢复 waiting Run；session-open 时把上次离开时摘要前置 | durable memory, session-state | [`apps/api/src/wechat-session-state.ts`](../apps/api/src/wechat-session-state.ts), [`wechat-session-digest.ts`](../apps/api/src/wechat-session-digest.ts) | ✅ (B-session-digest `076a0b45`) |
-| **WeChat 内联命令** | `/最近` `/记忆` `/待办` `/撤销` `/重试` `/诊断` `/确认记忆` `/记住` `/记忆候选` `/audit` | wechat-intake-llm, command registry | [`apps/api/src/wechat-inbound-commands.ts`](../apps/api/src/wechat-inbound-commands.ts), [`wechat-memory-commands.ts`](../apps/api/src/wechat-memory-commands.ts) | ✅ |
-| **WeChat inline approval** | 回复 `y` / `👌` / `✅` / `👍` / `❌` / `👎` 真实恢复 Run | approval-runtime | [`apps/api/src/wechat-inline-approval.ts`](../apps/api/src/wechat-inline-approval.ts), [`wechat-approval-trigger.ts`](../apps/api/src/owner-approval-trigger.ts) | ✅ (D44 P0 `69dc924c`) |
+| **WeChat iLink 入站** | 通过微信发消息（文本/附件/命令）触发 Run | `wechat-gateway`, `BUTLER_V5_INBOUND_SHARED_SECRET`, iLink | [`apps/api/src/wechat/intake.ts`](../apps/api/src/wechat/intake.ts), [`ilink-poller.ts`](../apps/api/src/wechat/ilink-poller.ts), DESIGN §8 | ✅ |
+| **WeChat 会话状态 / digest** | 跨重启恢复 waiting Run；session-open 时把上次离开时摘要前置 | durable memory, session-state | [`apps/api/src/wechat/session-state.ts`](../apps/api/src/wechat/session-state.ts), [`wechat-session-digest.ts`](../apps/api/src/wechat/session-digest.ts) | ✅ (B-session-digest `076a0b45`) |
+| **WeChat 内联命令** | `/最近` `/记忆` `/待办` `/撤销` `/重试` `/诊断` `/确认记忆` `/记住` `/记忆候选` `/audit` | wechat-intake-llm, command registry | [`apps/api/src/wechat/inbound-commands.ts`](../apps/api/src/wechat/inbound-commands.ts), [`wechat-memory-commands.ts`](../apps/api/src/wechat/memory-commands.ts) | ✅ |
+| **WeChat inline approval** | 回复 `y` / `👌` / `✅` / `👍` / `❌` / `👎` 真实恢复 Run | approval-runtime | [`apps/api/src/wechat/inline-approval.ts`](../apps/api/src/wechat/inline-approval.ts), [`wechat-approval-trigger.ts`](../apps/api/src/owner-approval-trigger.ts) | ✅ (D44 P0 `69dc924c`) |
 | **WeChat 多 tool chain 撤销** | 单条 `/撤销` 撤回整链 tool 调用 | workspace-tools-undo | [`apps/api/src/workspace-tools-undo.ts`](../apps/api/src/workspace-tools-undo.ts) | ✅ (D49 `45bb28f7`) |
-| **WeChat task digest (1h throttle)** | sweeper 自动 push 待处理 task 摘要 | sweeper-notify | [`apps/api/src/wechat-sweeper-notify.ts`](../apps/api/src/wechat-sweeper-notify.ts) | ✅ (P3 `71e0b44c`) |
-| **Slack 事件入站** | 通过 Slack 触发 Run（events API） | slack SDK + webhook | [`apps/api/src/routes/slack-events.ts`](../apps/api/src/routes/slack-events.ts), [`packages/adapters/src/slack/`](../packages/adapters/src/slack/) (5 文件) | ✅ (D63 T4 signature FAIL-CLOSED + D71 T3 per-user allowlist + D74 T4 replay dedup + Secret unwrap) |
-| **Telegram Webhook 入站** | 通过 Telegram 触发 Run | telegram webhook | [`apps/api/src/routes/telegram-webhook.ts`](../apps/api/src/routes/telegram-webhook.ts), parser+deliverer 在 `apps/api/src/{channel-inbound,channel-outbound,channel-media}.ts` | ✅ (D62 T4 secret_token FAIL-CLOSED + D71 T3 per-user allowlist + D74 T4 replay dedup + Secret unwrap) |
+| **WeChat task digest (1h throttle)** | sweeper 自动 push 待处理 task 摘要 | sweeper-notify | [`apps/api/src/wechat/sweeper-notify.ts`](../apps/api/src/wechat/sweeper-notify.ts) | ✅ (P3 `71e0b44c`) |
+| **Slack 事件入站** | 通过 Slack 触发 Run（events API） | slack SDK + webhook | [`apps/api/src/http/routes/slack-events.ts`](../apps/api/src/http/routes/slack-events.ts), [`packages/adapters/src/slack/`](../packages/adapters/src/slack/) (5 文件) | ✅ (D63 T4 signature FAIL-CLOSED + D71 T3 per-user allowlist + D74 T4 replay dedup + Secret unwrap) |
+| **Telegram Webhook 入站** | 通过 Telegram 触发 Run | telegram webhook | [`apps/api/src/http/routes/telegram-webhook.ts`](../apps/api/src/http/routes/telegram-webhook.ts), parser+deliverer 在 `apps/api/src/{channel-inbound,channel-outbound,channel-media}.ts` | ✅ (D62 T4 secret_token FAIL-CLOSED + D71 T3 per-user allowlist + D74 T4 replay dedup + Secret unwrap) |
 | **owner-direct CLI** | 本地命令行触发 Run / 调试 | cli + node:test | [`cli/src/index.ts`](../cli/src/index.ts), [`wechat-login.ts`](../cli/src/wechat-login.ts) | ✅ |
-| **HTTP `POST /v1/wechat/inbound`** | 内部 POST 触发（demo / 集成 / 测试） | `x-inbound-secret` | [`apps/api/src/routes/inbound.ts`](../apps/api/src/routes/inbound.ts) | ✅ |
-| **Butler Runtime 入口（并行）** | `/v1/wechat/butler/inbound`：`/help` `/status` `/tasks` `/new` `/continue` `/retry` `/diagnose` `/undo` `/验` `/project` `/remember`、确认/拒绝；管家层只路由（`start_task`/`continue_task`/`task_status`/`reply`/`clarify`），执行与子代理由任务层负责 | butler assembly + `BUTLER_V5_*` + `BUTLER_V5_*_ENGINE` | [`apps/api/src/routes/butler.ts`](../apps/api/src/routes/butler.ts), [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts), [`packages/runtime/src/butler/`](../packages/runtime/src/butler/) | 🟡 可选入口 + per-channel 灰度（默认 legacy） |
-| **Owner HTTP API `/v1/owner/*`** | CRUD memories / tasks / procedures / projects / approvals / audit / usage | owner-routes | [`apps/api/src/owner-routes.ts`](../apps/api/src/owner-routes.ts) | ✅ |
-| **WebSocket 订阅** | 长连接订阅 Run/Step 状态变更 | ws-subscribe | [`apps/api/src/routes/ws-subscribe.ts`](../apps/api/src/routes/ws-subscribe.ts) | ✅ |
+| **HTTP `POST /v1/wechat/inbound`** | 内部 POST 触发（demo / 集成 / 测试） | `x-inbound-secret` | [`apps/api/src/http/routes/inbound.ts`](../apps/api/src/http/routes/inbound.ts) | ✅ |
+| **Butler Runtime 入口（并行）** | `/v1/wechat/butler/inbound`：`/help` `/status` `/tasks` `/new` `/continue` `/retry` `/diagnose` `/undo` `/验` `/project` `/remember`、确认/拒绝；管家层只路由（`start_task`/`continue_task`/`task_status`/`reply`/`clarify`），执行与子代理由任务层负责 | butler assembly + `BUTLER_V5_*` + `BUTLER_V5_*_ENGINE` | [`apps/api/src/http/routes/butler.ts`](../apps/api/src/http/routes/butler.ts), [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts), [`packages/runtime/src/butler/`](../packages/runtime/src/butler/) | 🟡 可选入口 + per-channel 灰度（默认 legacy） |
+| **Owner HTTP API `/v1/owner/*`** | CRUD memories / tasks / procedures / projects / approvals / audit / usage | owner-routes | [`apps/api/src/http/owner-routes.ts`](../apps/api/src/http/owner-routes.ts) | ✅ |
+| **WebSocket 订阅** | 长连接订阅 Run/Step 状态变更 | ws-subscribe | [`apps/api/src/http/routes/ws-subscribe.ts`](../apps/api/src/http/routes/ws-subscribe.ts) | ✅ |
 | **Schedule / Cron 定时触发** | 周期或单次定时启动 Run | schedule-run + schedule-worker | [`apps/api/src/schedule-run.ts`](../apps/api/src/schedule-run.ts), [`schedule-worker.ts`](../apps/api/src/schedule-worker.ts) | ✅ |
 | **自然语言提醒** | 微信里一句话创建一次性 / 每天 / 每周提醒，到点主动推送纯文本；可查看、取消；重启不丢 | reminder-store + reminder-worker | [`apps/api/src/reminder-tools.ts`](../apps/api/src/reminder-tools.ts), [`reminder-worker.ts`](../apps/api/src/reminder-worker.ts) | 🟡 默认关闭 |
 | **每周周报** | 每周固定时间主动推送完成 / 待办 / 失败 / 审批四项数字；也可 `/周报` 手动查看；空周不打扰 | weekly-digest + tracer + audit | [`apps/api/src/weekly-digest.ts`](../apps/api/src/weekly-digest.ts), [`weekly-digest-worker.ts`](../apps/api/src/weekly-digest-worker.ts) | 🟡 默认关闭 |
@@ -59,12 +59,12 @@
 | **5-tag ModelDecision ADT** | `Respond / CallCapability / StartChildRun / WaitForApproval / Finish` | decoder | [`packages/domain/src/runtime/decision.ts`](../packages/domain/src/runtime/decision.ts), DESIGN §6.2 | ✅ |
 | **Decoder 失败 retry** | decode 失败注入 system msg + max retries；超限后 Respond 含 raw | conversation-loop | DESIGN §6.2 line 269 | ✅ |
 | **waiting_approval Step** | 高风险动作等待 owner 确认；持久化动作摘要+过期+响应主体 | policy-gate | [`packages/runtime/src/approval-runtime.ts`](../packages/runtime/src/approval-runtime.ts), DESIGN §10.2 | ✅ |
-| **approval-resume** | 重启 / 审批后安全恢复（lock + concurrency） | approval-runtime | [`apps/api/src/approval-resume.ts`](../apps/api/src/approval-resume.ts) | ✅ |
-| **审批前预览** | 审批消息直接展示 `write_file` 相对路径 + 增删行摘要、`run_command` 命令全文；owner 接口返回 `preview` | approval-preview | [`packages/runtime/src/approval-preview.ts`](../packages/runtime/src/approval-preview.ts), [`apps/api/src/approval-preview.ts`](../apps/api/src/approval-preview.ts) | 🟡 默认关闭 |
+| **approval-resume** | 重启 / 审批后安全恢复（lock + concurrency） | approval-runtime | [`apps/api/src/task/approval-resume.ts`](../apps/api/src/task/approval-resume.ts) | ✅ |
+| **审批前预览** | 审批消息直接展示 `write_file` 相对路径 + 增删行摘要、`run_command` 命令全文；owner 接口返回 `preview` | approval-preview | [`packages/runtime/src/approval-preview.ts`](../packages/runtime/src/approval-preview.ts), [`apps/api/src/task/approval-preview.ts`](../apps/api/src/task/approval-preview.ts) | 🟡 默认关闭 |
 | **审批 TTL 与到期语义** | 审批等待可配置超时（`BUTLER_V5_APPROVAL_TTL_MS`，默认 30 分钟）；到期清空 pending 并明确回「审批已过期，本步未执行。」，不误报已执行 | pi-task-runner / butler-runtime | [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts), [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
-| **入站乱序防护** | 同一会话旧序号或超窗消息不追加事件、不执行、不发送；Slack `ts`、Telegram `message_id`、iLink 时间戳；窗口 `BUTLER_V5_INBOUND_ORDER_WINDOW_MS`（默认 120s，0 关闭） | inbound-ordering | [`apps/api/src/inbound-ordering.ts`](../apps/api/src/inbound-ordering.ts), [`apps/api/src/channel-inbound.ts`](../apps/api/src/channel-inbound.ts) | ✅ |
+| **入站乱序防护** | 同一会话旧序号或超窗消息不追加事件、不执行、不发送；Slack `ts`、Telegram `message_id`、iLink 时间戳；窗口 `BUTLER_V5_INBOUND_ORDER_WINDOW_MS`（默认 120s，0 关闭） | inbound-ordering | [`apps/api/src/wechat/inbound-ordering.ts`](../apps/api/src/wechat/inbound-ordering.ts), [`apps/api/src/wechat/channel-inbound.ts`](../apps/api/src/wechat/channel-inbound.ts) | ✅ |
 | **Subagent 委派** | 把子任务委派给配置化角色（child run + 收窄 grants） | delegate-runtime | [`packages/runtime/src/delegate-runtime.ts`](../packages/runtime/src/delegate-runtime.ts) | ✅ |
-| **delegation-grants** | 子 Run 权限不宽于父（per-capability narrowing） | governance | [`apps/api/src/delegation-grants.ts`](../apps/api/src/delegation-grants.ts), DESIGN §4.2 | ✅ |
+| **delegation-grants** | 子 Run 权限不宽于父（per-capability narrowing） | governance | [`apps/api/src/task/delegation-grants.ts`](../apps/api/src/task/delegation-grants.ts), DESIGN §4.2 | ✅ |
 | **delegate-capabilities** | 子 Run 可用 capability 子集解析 | runtime | [`apps/api/src/delegate-capabilities.ts`](../apps/api/src/delegate-capabilities.ts) | ✅ |
 | **subagent-worker** | 长跑 subagent 的 process / payload / rejection handling | runtime | [`apps/api/src/subagent-worker*.ts`](../apps/api/src/subagent-worker.ts) | ✅ |
 
@@ -76,11 +76,11 @@
 |--------|--------------|------|------------|------|
 | **Conversation Message (Transcript)** | 不可变原始消息；保留策略约束 | RuntimeStore | [`packages/domain/src/conversation/`](../packages/domain/src/conversation/) | ✅ |
 | **Durable Memory 候选 / 确认 / 拒绝 / 回滚** | 模型产出 owner 偏好候选；可 confirm/reject/rollback | `durable_memories` 表 | [`packages/domain/src/knowledge/durable-memory.ts`](../packages/domain/src/knowledge/durable-memory.ts) | ✅ |
-| **G3 批量 UI** | 微信 `/记忆候选` + `POST /v1/owner/memories/confirm-batch\|reject-batch` | owner-routes | [`apps/api/src/owner-routes/memories.ts`](../apps/api/src/owner-routes/memories.ts) | ✅ (D39 `47b97352`) |
+| **G3 批量 UI** | 微信 `/记忆候选` + `POST /v1/owner/memories/confirm-batch\|reject-batch` | owner-routes | [`apps/api/src/http/owner-routes/memories.ts`](../apps/api/src/http/owner-routes/memories.ts) | ✅ (D39 `47b97352`) |
 | **G1 7d 过期清理** | stale candidate 自动 expire（opt-in sweeper） | sweeper | [`apps/api/src/candidate-expires-sweeper.ts`](../apps/api/src/candidate-expires-sweeper.ts) | ✅ (D40 `a217b8fe`) |
-| **G2 重复检测 (trigram Jaccard)** | ≥0.85 返回 409 + existingMemoryId；`force=true` bypass | recall | [`apps/api/src/owner-routes/memory-dedup.ts`](../apps/api/src/owner-routes/memory-dedup.ts) | ✅ (D41 `7a3c6c7b`) |
+| **G2 重复检测 (trigram Jaccard)** | ≥0.85 返回 409 + existingMemoryId；`force=true` bypass | recall | [`apps/api/src/http/owner-routes/memory-dedup.ts`](../apps/api/src/http/owner-routes/memory-dedup.ts) | ✅ (D41 `7a3c6c7b`) |
 | **G4 3d 自动 promote + 7d 撤销** | candidate 3d 自动 confirmed；owner 7d rollback window + audit | sweeper | [`apps/api/src/auto-promote-sweeper.ts`](../apps/api/src/auto-promote-sweeper.ts), [`auto-promote-config.ts`](../apps/api/src/auto-promote-config.ts) | ✅ (D42 `55e4f46a`) |
-| **G5 跨 project recall** | `recall_project_knowledge` 可指定 `projectId` 或 `*`；结果带 `[projectId]` 标签 | recall | [`apps/api/src/owner-routes/project-knowledge.ts`](../apps/api/src/owner-routes/project-knowledge.ts) | ✅ (D43 `53f0835a`) |
+| **G5 跨 project recall** | `recall_project_knowledge` 可指定 `projectId` 或 `*`；结果带 `[projectId]` 标签 | recall | [`apps/api/src/http/owner-routes/project-knowledge.ts`](../apps/api/src/http/owner-routes/project-knowledge.ts) | ✅ (D43 `53f0835a`) |
 | **Project Knowledge** | 项目文档源（glob / watch / sync） | `project_knowledge_items` | [`packages/domain/src/knowledge/project-knowledge.ts`](../packages/domain/src/knowledge/project-knowledge.ts) | ✅ |
 | **Document ingest** | 文档解析入项目知识库 | knowledge-sources-config | [`apps/api/src/project-knowledge-sources-config.ts`](../apps/api/src/project-knowledge-sources-config.ts) | ✅ |
 | **Working Set (有预算上下文)** | 模型输入 = recent + rolling summary + uncompressed steps + selected memory | runtime | [`packages/runtime/src/working-set.ts`](../packages/runtime/src/working-set.ts), DESIGN §6.1 | ✅ |
@@ -100,18 +100,18 @@
 | **multi-tool chain undo** | `/撤销` 撤回整链 | undo-stack | [`apps/api/src/workspace-tools-undo.ts`](../apps/api/src/workspace-tools-undo.ts) | ✅ (D49) |
 | **Bubblewrap sandbox** | 高风险 sandbox profile 走 bubblewrap 隔离 | sandbox profiles | [`packages/adapters/src/sandbox/`](../packages/adapters/src/sandbox/), R16 | ✅ (3 profiles + slirp network-allowlist + R16 readOnly + file quota + preflight + write stdin dispatch) |
 | **Host credentials** | `run_command` 注入凭证；fail-closed | credential-provider | [`packages/adapters/src/credentials/host-credentials.ts`](../packages/adapters/src/credentials/host-credentials.ts) | ✅ (R10 P2) |
-| **MCP provider bootstrap** | 远程副作用能力接入 | mcp-bootstrap | [`apps/api/src/mcp-bootstrap.ts`](../apps/api/src/mcp-bootstrap.ts) | ✅ |
-| **MCP readonly 政策** | MCP 工具分级 read-only | mcp-readonly-policy | [`apps/api/src/mcp-readonly-policy.ts`](../apps/api/src/mcp-readonly-policy.ts) | ✅ |
-| **MCP manifest** | 工具 manifest 描述 + 信任 | mcp-manifest | [`apps/api/src/mcp-manifest.ts`](../apps/api/src/mcp-manifest.ts) | ✅ |
-| **MCP tools dispatch** | 已注册 MCP 工具路由 | mcp-tools | [`apps/api/src/mcp-tools.ts`](../apps/api/src/mcp-tools.ts) | ✅ |
+| **MCP provider bootstrap** | 远程副作用能力接入 | mcp-bootstrap | [`apps/api/src/mcp/bootstrap.ts`](../apps/api/src/mcp/bootstrap.ts) | ✅ |
+| **MCP readonly 政策** | MCP 工具分级 read-only | mcp-readonly-policy | [`apps/api/src/mcp/readonly-policy.ts`](../apps/api/src/mcp/readonly-policy.ts) | ✅ |
+| **MCP manifest** | 工具 manifest 描述 + 信任 | mcp-manifest | [`apps/api/src/mcp/manifest.ts`](../apps/api/src/mcp/manifest.ts) | ✅ |
+| **MCP tools dispatch** | 已注册 MCP 工具路由 | mcp-tools | [`apps/api/src/mcp/tools.ts`](../apps/api/src/mcp/tools.ts) | ✅ |
 | **Browser capability** | Playwright MCP 浏览器工具（navigate/snapshot/click/type 等，a11y+ref，按 task 复用会话，默认关闭） | `BUTLER_V5_BROWSER`, `BUTLER_V5_BROWSER_APPROVAL`, `@playwright/mcp`, Chromium | [`browser-tools.ts`](../packages/runtime/src/web/browser-tools.ts), [`browser-mcp.ts`](../packages/runtime/src/web/browser-mcp.ts), [`pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts), P14-D | 🟡 工具可用 + 逐动作审批（默认 `risky`；bubblewrap 共享 session 未做；默认关闭 + 可选域名白名单） |
 | **Task bash sandbox** | 任务层 `bash` 支持注入 bubblewrap（workspace 可写、网络拒绝、缺 bwrap 时 fail-closed） | `BUTLER_V5_SANDBOX=bubblewrap` | [`pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts), [`butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
-| **Attachments** | owner 上传 + 微信入站文件/图片统一存储与文本解析（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅元数据，不 OCR | `BUTLER_V5_ATTACHMENTS_DIR` | [`attachment-service.ts`](../apps/api/src/attachment-service.ts), [`attachment-parser.ts`](../packages/adapters/src/attachments/attachment-parser.ts), P14 | ✅ 一期 |
+| **Attachments** | owner 上传 + 微信入站文件/图片统一存储与文本解析（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅元数据，不 OCR | `BUTLER_V5_ATTACHMENTS_DIR` | [`attachment-service.ts`](../apps/api/src/wechat/attachment-service.ts), [`attachment-parser.ts`](../packages/adapters/src/attachments/attachment-parser.ts), P14 | ✅ 一期 |
 | **Network allowlist (P2b)** | `ScopedGrant.networkAllowlist` 限制 workspace write 类跨网络出口 | governance | DESIGN §10.3 line 459 | ✅ (validateNetworkAllowlist + IDN/private-IP reject + ScopedGrant.networkAllowlist + 3 sandbox profiles wiring + approval-runtime elevateNetwork 互斥) |
-| **能力中心（安装 / 启停 / 卸载）** | 对话 `/能力 安装|启用|停用|卸载` 与 Owner 控制台；所有写操作走请求 + 确认 | capability-manager | [`manager.ts`](../packages/runtime/src/capabilities/manager.ts), [`capability-routes.ts`](../apps/api/src/capability-routes.ts), P15 | ✅ |
+| **能力中心（安装 / 启停 / 卸载）** | 对话 `/能力 安装|启用|停用|卸载` 与 Owner 控制台；所有写操作走请求 + 确认 | capability-manager | [`manager.ts`](../packages/runtime/src/capabilities/manager.ts), [`capability-routes.ts`](../apps/api/src/http/capability-routes.ts), P15 | ✅ |
 | **能力升级 / 回滚** | 同 id 重装保留上一版快照；`/能力 升级`、`/能力 回滚` 或控制台 API，仍需确认 | capability-manager + 迁移 0022 | [`manager.ts`](../packages/runtime/src/capabilities/manager.ts), [`0022_capability_versions.sql`](../packages/persistence/src/migrations/0022_capability_versions.sql) | ✅ (P0) |
-| **能力详情与分页** | `GET /v1/owner/capabilities/:id` 返回记录、曝光影响、待确认请求、MCP 状态与 grants；列表支持 `limit/offset/total`（≤100） | owner api | [`capability-routes.ts`](../apps/api/src/capability-routes.ts) | ✅ (P0) |
-| **MCP 运行期健康与重连** | 控制台展示动态 server 连接状态 / 工具数 / 最近错误；`POST /v1/owner/capabilities/mcp/:id/reconnect` 手动重连 | mcp-supervisor | [`mcp-supervisor.ts`](../apps/api/src/mcp-supervisor.ts), [`capability-console.ts`](../apps/api/src/capability-console.ts) | ✅ (P0) |
+| **能力详情与分页** | `GET /v1/owner/capabilities/:id` 返回记录、曝光影响、待确认请求、MCP 状态与 grants；列表支持 `limit/offset/total`（≤100） | owner api | [`capability-routes.ts`](../apps/api/src/http/capability-routes.ts) | ✅ (P0) |
+| **MCP 运行期健康与重连** | 控制台展示动态 server 连接状态 / 工具数 / 最近错误；`POST /v1/owner/capabilities/mcp/:id/reconnect` 手动重连 | mcp-supervisor | [`mcp-supervisor.ts`](../apps/api/src/mcp/supervisor.ts), [`capability-console.ts`](../apps/api/src/capability-console.ts) | ✅ (P0) |
 | **能力策略（文件 + ENV）** | `.butler/capabilities.json` / `BUTLER_V5_CAPABILITY_*` 控制类型、来源、上限、stdio、插件执行 | capability policy | [`policy.ts`](../packages/runtime/src/capabilities/policy.ts), [`ENV.md`](ENV.md) §7.1 | ✅ |
 
 ## §5 权限与治理（Policy / Governance）
@@ -144,9 +144,9 @@
 | 功能名 | Owner 能干什么 | 依赖 | Source 指针 | 状态 |
 |--------|--------------|------|------------|------|
 | **audit_events 表 (append-only)** | 安全拒绝 + 越界 + always-confirm 不可变记录 | persistence | [`packages/persistence/src/event-bridge.ts`](../packages/persistence/src/event-bridge.ts), DESIGN §11.2 | ✅ |
-| **exec-audit** | capability 执行审计（含 policy decision + grant id） | runtime | [`apps/api/src/exec-audit.ts`](../apps/api/src/exec-audit.ts) | ✅ |
+| **exec-audit** | capability 执行审计（含 policy decision + grant id） | runtime | [`apps/api/src/task/exec-audit.ts`](../apps/api/src/task/exec-audit.ts) | ✅ |
 | **audit-log (owner query)** | owner 查审计流（带过滤 + 分页） | owner-routes | [`apps/api/src/audit-log.ts`](../apps/api/src/audit-log.ts) | ✅ |
-| **audit-fatigue signal** | owner 视角疲劳信号（4th cycle carry D74 T3） | runtime | [`apps/api/src/owner-routes/audit-fatigue.ts`](../apps/api/src/owner-routes/audit-fatigue.ts) | ✅ (D74 T3) |
+| **audit-fatigue signal** | owner 视角疲劳信号（4th cycle carry D74 T3） | runtime | [`apps/api/src/http/owner-routes/audit-fatigue.ts`](../apps/api/src/http/owner-routes/audit-fatigue.ts) | ✅ (D74 T3) |
 | **audit emit actor** | `currentOwnerActor()` 单一来源（`owner-direct` / `subagent-worker`） | runtime | D73 T4 `cccb6e87` [MANUAL-OVERRIDE] | ✅ |
 | **TraceEvent 14 字段** | `conversationId/runId/stepId/parentRunId/subject/triggerSource/capability/policyDecision/grantId/waitingStepId/durationMs/token/costUsd` + retry/终止原因 in `detail` | trace | [`tests/architecture/section14-*.test.ts`](../tests/architecture/), DESIGN §14 | ✅ |
 | **LLM pricing (env-driven)** | `BUTLER_V5_PRICING_<MODEL>_*_PER_MTOK` 实时填 costUsd；缺 = null | llm-pricing | [`apps/api/src/llm-pricing.ts`](../apps/api/src/llm-pricing.ts), DESIGN §14 | ✅ |
@@ -155,9 +155,9 @@
 | **Outbox (事务后异步)** | 出站 Channel + Child Run 派发 + 事务后通知 | outbox | [`packages/persistence/src/outbox.ts`](../packages/persistence/src/outbox.ts), DESIGN §11.3 | ✅ |
 | **runtime-store (postgres)** | Drizzle/postgres 生产 store | persistence | [`packages/persistence/src/runtime-store.ts`](../packages/persistence/src/runtime-store.ts) | ✅ |
 | **memory runtime-store (in-memory)** | 第二持久化实现（demo / 测试） | persistence | [`packages/persistence/src/memory/runtime-store.ts`](../packages/persistence/src/memory/runtime-store.ts) | ✅ (D46 触发) |
-| **`/诊断` 入口** | owner 视角健康快照 + 阈值 | diagnostic-thresholds | [`apps/api/src/owner-routes/`](../apps/api/src/owner-routes/) | ✅ |
+| **`/诊断` 入口** | owner 视角健康快照 + 阈值 | diagnostic-thresholds | [`apps/api/src/http/owner-routes/`](../apps/api/src/http/owner-routes/) | ✅ |
 | **卡住任务告警** | running 任务超过 `BUTLER_V5_ALERT_RUN_STUCK_MS` 无更新时按 runId 告警 | diagnostics + heartbeat | [`diagnostics.ts`](../apps/api/src/diagnostics.ts), [`observability-heartbeat.ts`](../apps/api/src/observability-heartbeat.ts) | ✅ |
-| **`/health` (liveness + readiness)** | K8s/Docker 健康探针；§20 KNOWN_ENTRY_POINTS non-LLM 2-tier | health route | [`apps/api/src/routes/health.ts`](../apps/api/src/routes/health.ts) | ✅ (D77 T5 `4d423c11`) |
+| **`/health` (liveness + readiness)** | K8s/Docker 健康探针；§20 KNOWN_ENTRY_POINTS non-LLM 2-tier | health route | [`apps/api/src/http/routes/health.ts`](../apps/api/src/http/routes/health.ts) | ✅ (D77 T5 `4d423c11`) |
 
 ## §7 运维与部署（Operations / Deployment）
 

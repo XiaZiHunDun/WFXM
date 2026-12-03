@@ -77,7 +77,7 @@ docker compose -f docker-compose.yml down -v
 
 **步骤：**
 
-1. `pnpm test apps/api/src/routes/health.test.ts`
+1. `pnpm test apps/api/src/http/routes/health.test.ts`
 
 **验收：**
 
@@ -86,7 +86,7 @@ docker compose -f docker-compose.yml down -v
 **自动化（pseudo）：**
 
 ```bash
-pnpm test apps/api/src/routes/health.test.ts 2>&1 | tail -10
+pnpm test apps/api/src/http/routes/health.test.ts 2>&1 | tail -10
 # Expected: 3/3 passed
 ```
 
@@ -135,7 +135,7 @@ gh run watch <run-id> --exit-status
    - `.github/workflows/release.yml`
    - `.github/dependabot.yml`
    - `docker-compose.yml` (含 butler service)
-   - `apps/api/src/routes/health.ts`
+   - `apps/api/src/http/routes/health.ts`
    - `docs/deployment/production-hardening.md`
    - `docs/deployment/README.md`
    - `tests/acceptance/scenarios_docker_deploy.md`
@@ -158,7 +158,7 @@ for f in Dockerfile .dockerignore \
          .github/workflows/release.yml \
          .github/dependabot.yml \
          docker-compose.yml \
-         apps/api/src/routes/health.ts \
+         apps/api/src/http/routes/health.ts \
          docs/deployment/production-hardening.md \
          docs/deployment/README.md \
          tests/acceptance/scenarios_docker_deploy.md; do

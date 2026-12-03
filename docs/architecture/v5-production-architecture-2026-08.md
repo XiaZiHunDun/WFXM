@@ -32,7 +32,7 @@ CLI / iLink Poller / HTTP / WebSocket
 
 P0–P2 迁移已落地；P1.0–P1.4 治理链路已接入生产：`RunEngine` 收口微信入站 Run；`RuntimeStore` 双写关系表；`PolicyGate` + `CapabilityRegistry` 统一工具执行；`waiting_approval` Step + Owner API/CLI + 微信内联「确认/拒绝」；`ScopedGrant` 一次性扣减；`audit_events` 双写子代理审计；`BUTLER_V5_READ_MODEL` 控制读模型（默认 `relational`，0002 messages）；`BUTLER_V5_SANDBOX=bubblewrap` 时 `run_command` fail-closed 走 bubblewrap。
 
-当前生产 Loop 是 `apps/api/src/wechat-inbound-butler.ts` 的 async/await 编排。已归档的 `_archive/packages/{application,infrastructure,contracts}` 是重构期脚手架，只有自身测试，不在生产调用链上。
+当前生产 Loop 是 `apps/api/src/wechat/inbound-butler.ts` 的 async/await 编排。已归档的 `_archive/packages/{application,infrastructure,contracts}` 是重构期脚手架，只有自身测试，不在生产调用链上。
 
 因此：
 
@@ -273,7 +273,7 @@ delegate_to_subagent
 | `pnpm test:p4-acceptance` | 模拟 `POST /v1/wechat/inbound` → Schedule fire → Task/Procedure step → Owner traces |
 | `butler verify [--api url]` | 校验迁移清单含 0004–0006、0010；可选 ping `/healthz` |
 
-Harness：`apps/api/src/p4-acceptance.harness.test.ts`（不启 iLink / Web UI）。
+Harness：`apps/api/src/task/p4-acceptance.harness.test.ts`（不启 iLink / Web UI）。
 
 **Capability Provider**：`createProductionCapabilityRegistry()` 为生产注册中心；核心 WeChat 工具走 `tools`，MCP 工具经 `mcpCapabilityProvidersFromTools()` 注册为 `extraProviders`（`tool-boundary.makeToolExecutor` 自动拆分 `mcp_*` 前缀能力）。
 

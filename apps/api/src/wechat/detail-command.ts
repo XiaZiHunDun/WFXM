@@ -79,9 +79,7 @@ async function resolveTaskDetail(args: {
   const store = args.wiring.taskStore
   if (!store) return null
   const items = await store.listBySubject({ subject: args.subject, limit: 100 })
-  const task = items.find(
-    (item) => item.id === args.token || shortId(item.id) === args.token,
-  )
+  const task = items.find((item) => item.id === args.token || shortId(item.id) === args.token)
   if (!task) return null
   const conversationId = task.conversationId ?? defaultTaskConversationId(task.id)
   const full = await loadLatestAssistantReply(args.wiring, conversationId)
@@ -98,7 +96,8 @@ async function resolveRunDetail(args: {
   const run = await args.wiring.runtimeStore.getRun(args.token)
   // 只允许看自己的 run；不暴露他人会话内容。
   if (!run || run.subject.trim() !== args.subject) return null
-  const parent = run.parentRunId === null ? null : await args.wiring.runtimeStore.getRun(run.parentRunId)
+  const parent =
+    run.parentRunId === null ? null : await args.wiring.runtimeStore.getRun(run.parentRunId)
   const conversationId = parent?.conversationId ?? run.conversationId
   const full = await loadLatestAssistantReply(args.wiring, conversationId)
   const header = `【详情 ${shortId(run.id)}】${run.goal.slice(0, 60)}`
@@ -124,8 +123,5 @@ export async function tryWechatDetailCommand(args: {
   } catch {
     return done("查询详情时出错了，请稍后再试。", ["wechat-detail: error"])
   }
-  return done(
-    `没有找到 ${token} 对应的任务或运行记录。\n${USAGE}`,
-    ["wechat-detail: not-found"],
-  )
+  return done(`没有找到 ${token} 对应的任务或运行记录。\n${USAGE}`, ["wechat-detail: not-found"])
 }

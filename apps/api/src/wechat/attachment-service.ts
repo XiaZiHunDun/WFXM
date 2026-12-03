@@ -30,7 +30,10 @@ export interface AttachmentIngestInput {
 export interface AttachmentService {
   readonly ingest: (
     input: AttachmentIngestInput,
-  ) => Promise<{ readonly ok: true; readonly record: AttachmentRecord } | { readonly ok: false; readonly reason: string }>
+  ) => Promise<
+    | { readonly ok: true; readonly record: AttachmentRecord }
+    | { readonly ok: false; readonly reason: string }
+  >
   readonly list: (input: {
     readonly subject: string
     readonly limit?: number

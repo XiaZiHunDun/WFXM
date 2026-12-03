@@ -81,9 +81,7 @@ describe("task / procedure owner + run", () => {
           projectId: input.projectId,
           status: "closed",
           lastReply: "pi 执行完成",
-          ...(input.conversationId === undefined
-            ? {}
-            : { conversationId: input.conversationId }),
+          ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         }
       },
       async status() {
@@ -204,9 +202,7 @@ describe("task / procedure owner + run", () => {
           projectId: input.projectId,
           status: "closed",
           lastReply: "pi 执行完成",
-          ...(input.conversationId === undefined
-            ? {}
-            : { conversationId: input.conversationId }),
+          ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         }
       },
       async status() {

@@ -249,7 +249,9 @@ export async function bootstrapSingleMcpServer(
     }
   }
 
-  const consent = options.skipConsent ? { ok: true as const } : assertMcpServerConsented(serverId, env)
+  const consent = options.skipConsent
+    ? { ok: true as const }
+    : assertMcpServerConsented(serverId, env)
   if (!consent.ok) {
     if (mcpFailClosedOnBootstrap(env)) {
       throw new Error(`MCP bootstrap failed: ${consent.reason}`)

@@ -197,11 +197,9 @@ describe("present P2：通知类预算与确定性压缩", () => {
     const out = present({
       kind: "result",
       title: "【待办完成】task-abc 修复登录",
-      body: [
-        "已完成登录跳转修复",
-        ...noisyLines(60),
-        "结论：登录恢复，测试 18 通过 / 0 失败",
-      ].join("\n"),
+      body: ["已完成登录跳转修复", ...noisyLines(60), "结论：登录恢复，测试 18 通过 / 0 失败"].join(
+        "\n",
+      ),
       correlationId: "task-abcdefghij",
       detailRef: "task-abc",
     })
@@ -216,11 +214,9 @@ describe("present P2：通知类预算与确定性压缩", () => {
     const out = present({
       kind: "failure",
       title: "【待办失败】task-abc 部署",
-      body: [
-        "任务：部署到预发",
-        ...noisyLines(60),
-        "错误：数据库连接超时（已重试 3 次）",
-      ].join("\n"),
+      body: ["任务：部署到预发", ...noisyLines(60), "错误：数据库连接超时（已重试 3 次）"].join(
+        "\n",
+      ),
       correlationId: "task-abcdefghij",
       detailRef: "task-abc",
     })
@@ -389,8 +385,12 @@ describe("present P3：专用模板", () => {
 
   it("reminder 保持历史文案「【提醒】事项」", () => {
     expect(
-      present({ kind: "reminder", title: "【提醒】", body: "交周报", correlationId: "rem-1" })
-        .parts.join(""),
+      present({
+        kind: "reminder",
+        title: "【提醒】",
+        body: "交周报",
+        correlationId: "rem-1",
+      }).parts.join(""),
     ).toBe("【提醒】交周报")
     // 无标题时（reminder-worker 传入完整文案）逐字保留。
     expect(
@@ -545,11 +545,21 @@ describe("presentAsync P3：LLM 摘要端口", () => {
       return "摘要"
     })
     await presentAsync(
-      { kind: "failure", title: "【失败】", body: ["开头", ...noisyLines(60)].join("\n"), correlationId: "f-1" },
+      {
+        kind: "failure",
+        title: "【失败】",
+        body: ["开头", ...noisyLines(60)].join("\n"),
+        correlationId: "f-1",
+      },
       { summarizer },
     )
     await presentAsync(
-      { kind: "reminder", title: "【提醒】", body: ["事项", ...noisyLines(60)].join("\n"), correlationId: "r-1" },
+      {
+        kind: "reminder",
+        title: "【提醒】",
+        body: ["事项", ...noisyLines(60)].join("\n"),
+        correlationId: "r-1",
+      },
       { summarizer },
     )
     await presentAsync(

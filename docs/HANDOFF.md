@@ -57,7 +57,7 @@ LingWen 仓库（`WFXM`）：`b99b0440`（STATUS 文档补充）、`485fe703`（
 | 沙箱 Git 身份 | `packages/adapters/src/sandbox/bubblewrap-runner.ts`（`resolveSandboxGitIdentityEnv`） |
 | 命令工具接线 | `apps/api/src/workspace-tools.ts` |
 | 提醒 worker | `apps/api/src/reminder-worker.ts`、`reminder-config.ts`、`reminder-time.ts` |
-| 审批预览 | `apps/api/src/approval-preview.ts` |
+| 审批预览 | `apps/api/src/task/approval-preview.ts` |
 | 周报 | `apps/api/src/weekly-digest.ts`、`weekly-digest-worker.ts`、`wechat-weekly-digest-command.ts` |
 | Demo 真实模式 | `scripts/demo-server.ts` |
 | Phase 4 spec | `docs/plans/active/phase4-real-project-2026-11-23/spec.md` |

@@ -97,9 +97,7 @@ if (boot.value.mcp.mode !== "off") {
   )
 }
 const butlerMemory = await createButlerMemoryFromEnv(process.env, {
-  ...(wiring.durableMemoryStore === null
-    ? {}
-    : { durableMemoryStore: wiring.durableMemoryStore }),
+  ...(wiring.durableMemoryStore === null ? {} : { durableMemoryStore: wiring.durableMemoryStore }),
 })
 if (butlerMemory) {
   // eslint-disable-next-line no-console -- operator log when no logger injected

@@ -101,7 +101,12 @@ describe("capability center", () => {
     const install = await app.request("/v1/owner/capabilities/requests", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "install", kind: "skill", content: SKILL, projectId: "DemoPilot" }),
+      body: JSON.stringify({
+        action: "install",
+        kind: "skill",
+        content: SKILL,
+        projectId: "DemoPilot",
+      }),
     })
     const installBody = (await install.json()) as { requestId: string }
     await app.request(`/v1/owner/capabilities/requests/${installBody.requestId}/approve`, {
@@ -166,7 +171,12 @@ describe("capability center", () => {
     const install = await app.request("/v1/owner/capabilities/requests", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "install", kind: "skill", content: SKILL, projectId: "DemoPilot" }),
+      body: JSON.stringify({
+        action: "install",
+        kind: "skill",
+        content: SKILL,
+        projectId: "DemoPilot",
+      }),
     })
     const installBody = (await install.json()) as { requestId: string }
     await app.request(`/v1/owner/capabilities/requests/${installBody.requestId}/approve`, {

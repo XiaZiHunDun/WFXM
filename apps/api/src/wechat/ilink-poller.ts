@@ -31,10 +31,7 @@ import { basename, extname } from "node:path"
 import { resolveAttachmentLimits } from "@butler/domain"
 import { checkInboundOrder } from "./inbound-ordering.js"
 import { makeGuardedFetch } from "../lib/dns-recheck.js"
-import {
-  formatAttachmentInline,
-  type AttachmentService,
-} from "./attachment-service.js"
+import { formatAttachmentInline, type AttachmentService } from "./attachment-service.js"
 
 export type IlinkPollerLogger = {
   readonly warn: (msg: string, ...args: unknown[]) => void

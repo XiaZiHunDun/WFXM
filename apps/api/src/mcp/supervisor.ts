@@ -13,10 +13,7 @@ import type {
 import type { McpManifestServer, McpManifestTool } from "@butler/domain/mcp/manifest.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import { revokeScopedGrantsForMcpServer } from "@butler/runtime/mcp-grant-lifecycle.js"
-import {
-  bootstrapSingleMcpServer,
-  type McpToolBundle,
-} from "./bootstrap.js"
+import { bootstrapSingleMcpServer, type McpToolBundle } from "./bootstrap.js"
 import type { McpConnectionConfig } from "./config.js"
 
 const DEFAULT_TIMEOUT_MS = 60_000
@@ -179,7 +176,10 @@ export function createMcpSupervisor(options: McpSupervisorOptions): McpSuperviso
 
   return {
     current() {
-      return mergeBundles(options.base, [...installed.values()].map(({ bundle }) => bundle))
+      return mergeBundles(
+        options.base,
+        [...installed.values()].map(({ bundle }) => bundle),
+      )
     },
 
     bundleFor(projectId) {

@@ -5,10 +5,7 @@
  * the MCP surface and `send_wechat_file` that path A used to provide. Both are
  * injected per turn so the executor sees the owner id without global state.
  */
-import type {
-  ButlerExtraTool,
-  ButlerTurnInput,
-} from "@butler/runtime/butler/butler-runtime.js"
+import type { ButlerExtraTool, ButlerTurnInput } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
 import { createCapabilityManageTool } from "./capability-tool.js"
@@ -128,7 +125,10 @@ export function createButlerExtraTools(args: {
           }
           const skill = registry.get(name)
           if (!skill) {
-            const names = registry.list().map((entry) => entry.name).join("、")
+            const names = registry
+              .list()
+              .map((entry) => entry.name)
+              .join("、")
             return `[error] 未知 Skill "${name}"。可用：${names || "（无）"}`
           }
           return `${skill.name}（来源：${skill.source}）\n\n${skill.content}`

@@ -79,7 +79,7 @@
 | 项 | 结果 |
 |----|------|
 | 审批超时过期 | `PiTaskRunner.approvalTtlMs` 经 `BUTLER_V5_APPROVAL_TTL_MS` 可配置（默认 30 分钟，`<=0` 关闭）；过期后清空 pending、写入 `lastReply`，管家卡片与规则路径均回「审批已过期，本步未执行。」，不再误报「已确认」；legacy `approveWaitingStep` 过期时同样给出明确文案 |
-| 乱序到达 | 新增 `apps/api/src/inbound-ordering.ts`：会话级序号（Slack `ts`、Telegram `message_id`）+ 时间窗（`BUTLER_V5_INBOUND_ORDER_WINDOW_MS`，默认 120s，`0` 关闭）；旧消息不追加事件、不执行、不发送，响应带 `skipped/skipReason`，trace 为 `inbound-order:<reason>`；iLink 提供 `create_time/msg_time` 时同样生效 |
+| 乱序到达 | 新增 `apps/api/src/wechat/inbound-ordering.ts`：会话级序号（Slack `ts`、Telegram `message_id`）+ 时间窗（`BUTLER_V5_INBOUND_ORDER_WINDOW_MS`，默认 120s，`0` 关闭）；旧消息不追加事件、不执行、不发送，响应带 `skipped/skipReason`，trace 为 `inbound-order:<reason>`；iLink 提供 `create_time/msg_time` 时同样生效 |
 | 边界 | 排序状态为进程内、有上限；多进程或跨重启不共享，无排序元数据的渠道退化为按到达顺序 + 既有幂等去重 |
 
 验收证据（2026-11-23 复跑）：

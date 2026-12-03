@@ -245,13 +245,12 @@ function paginateReadOutput(text: string, args: Record<string, unknown>): string
   if (Buffer.byteLength(body, "utf8") <= MAX_INLINE_READ_BYTES) {
     return `${header}\n${body}`
   }
-  const clipped = Buffer.from(body, "utf8")
-    .subarray(0, MAX_INLINE_READ_BYTES)
-    .toString("utf8")
+  const clipped = Buffer.from(body, "utf8").subarray(0, MAX_INLINE_READ_BYTES).toString("utf8")
   return `${header}\n${clipped}\n[read_file] 输出已截断（上限 ${MAX_INLINE_READ_BYTES} 字节）；请用 offset/limit 继续读取。`
 }
 
-export function makeReadFileTool(ctx: WorkspaceToolContext = {}): ToolDefinition {  return {
+export function makeReadFileTool(ctx: WorkspaceToolContext = {}): ToolDefinition {
+  return {
     name: makeToolName("read_file"),
     risk: "low",
     async run(

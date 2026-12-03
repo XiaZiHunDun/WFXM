@@ -29,7 +29,10 @@ import {
   combinePresentationObservers,
   createAuditPresentationObserver,
 } from "../../presentation-audit.js"
-import { PRESENTATION_PROFILE_HEADER, resolvePresentationProfile } from "../../presentation-profile.js"
+import {
+  PRESENTATION_PROFILE_HEADER,
+  resolvePresentationProfile,
+} from "../../presentation-profile.js"
 import { handleButlerInboundHttp } from "./butler.js"
 
 const presentationObserver = createPresentationObserver()

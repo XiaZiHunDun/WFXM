@@ -536,9 +536,7 @@ async function runButlerLoopBody(args: {
   const llmTools = llmToolsForButler({
     env,
     mcpBundle: args.wiring.mcpFor?.(args.projectId) ?? args.wiring.mcp,
-  }).filter((t) =>
-    visible(t.name),
-  )
+  }).filter((t) => visible(t.name))
 
   const toolExecutor = makeToolExecutor({
     tools,
@@ -615,14 +613,15 @@ async function runButlerLoopBody(args: {
       logger.warn("[butler-loop] agent-rag recall failed", error)
     }
   }
-  const memoryPrefix = sharedMemoryHits > 0
-    ? null
-    : await loadDurableMemorySystemPrefix({
-        store: args.wiring.durableMemoryStore,
-        subject: memorySubject,
-        query: args.content,
-        env,
-      })
+  const memoryPrefix =
+    sharedMemoryHits > 0
+      ? null
+      : await loadDurableMemorySystemPrefix({
+          store: args.wiring.durableMemoryStore,
+          subject: memorySubject,
+          query: args.content,
+          env,
+        })
   if (memoryPrefix) {
     messages.push({ role: "system", content: memoryPrefix })
   }

@@ -9,7 +9,7 @@
 
 ```text
 WFXM/
-├── apps/api/                 # HTTP/WS 网关、iLink 轮询、管家装配、任务 worker
+├── apps/api/                 # 网关与装配：src/http/、src/wechat/、src/task/、src/mcp/
 ├── cli/                      # 运维 CLI：start、wechat-login、sandbox 预检与探测
 ├── packages/
 │   ├── domain/               # 纯领域类型与治理策略（零 I/O）
@@ -65,21 +65,21 @@ packages/domain  ←  packages/ports  ←  packages/adapters
 
 > 这些测试包含按**文件路径**断言的用例。任何物理移动都要先改守卫测试，再移动文件。
 
-### 2.2 `apps/api/src` 逻辑分区
+### 2.2 `apps/api/src` 分区与物理目录
 
-现状：`src/` 根下约 240 个文件，只有 `routes/`、`owner-routes/`、`lib/` 三个物理子目录。以下是**逻辑分区**，用于新增文件归位；存量大文件暂不迁移。
+`src/` 已完成四批物理迁移：`wechat/`、`task/`、`mcp/`、`http/`。其余域暂留 `src/` 根，新增文件按下表归位；同一域文件继续增多时再建子目录。
 
-| 逻辑分区   | 现有前缀 / 目录                                                                        | 职责                                |
-| ---------- | -------------------------------------------------------------------------------------- | ----------------------------------- |
-| bootstrap  | `bootstrap-wiring`、`wiring`、`env-util`、`cli-run`、`index`                           | 装配、启动、环境解析                |
-| http       | `routes/`、`owner-routes/`、`*-routes.ts`、`ws-*`                                      | HTTP/WS 与 owner 控制面             |
-| wechat     | `wechat-*`、`ilink-*`、`channel-*`、`attachment-*`、`inbound-*`                        | 微信/iLink 接入、媒体、去重、上下文 |
-| butler     | `butler-*`、`presentation-*`、`reminder-*`、`schedule-*`、`weekly-*`、`conversation-*` | 管家循环、呈现、提醒与日程          |
-| task       | `task-*`、`approval-*`、`exec-*`、`delegation-*`、`p4-*`                               | 任务、审批、执行、子代理            |
-| mcp        | `mcp-*`                                                                                | MCP 装配与门禁                      |
-| project    | `project-*`、`workspace-*`、`audit-*`、`capability-*`、`tool-*`                        | 项目、工作区、能力、审计            |
-| acceptance | `acceptance-app`、`*-harness`                                                          | 验收与演示 harness                  |
-| lib        | `lib/`                                                                                 | 跨域小工具                          |
+| 物理目录 / 逻辑分区 | 现有前缀 / 目录                                                                        | 职责                                |
+| ------------------- | -------------------------------------------------------------------------------------- | ----------------------------------- |
+| `http/`             | `routes/`、`owner-routes/`、`routes.ts`、`*-routes.ts`、`ws-*`                         | HTTP/WS 与 owner 控制面             |
+| `wechat/`           | 原 `wechat-*`、`ilink-*`、`channel-*`、`attachment-*`、`inbound-*`                     | 微信/iLink 接入、媒体、去重、上下文 |
+| `task/`             | 原 `task-*`、`approval-*`、`exec-*`、`delegation-*`、`p4-*`                            | 任务、审批、执行、子代理            |
+| `mcp/`              | 原 `mcp-*`                                                                             | MCP 装配、门禁与 supervisor         |
+| bootstrap           | `bootstrap-wiring`、`wiring`、`env-util`、`cli-run`、`index`                           | 装配、启动、环境解析                |
+| butler              | `butler-*`、`presentation-*`、`reminder-*`、`schedule-*`、`weekly-*`、`conversation-*` | 管家循环、呈现、提醒与日程          |
+| project             | `project-*`、`workspace-*`、`audit-*`、`capability-*`、`tool-*`                        | 项目、工作区、能力、审计            |
+| acceptance          | `acceptance-app`、`*-harness`                                                          | 验收与演示 harness                  |
+| lib                 | `lib/`                                                                                 | 跨域小工具                          |
 
 ## 3. 目录与命名约定
 

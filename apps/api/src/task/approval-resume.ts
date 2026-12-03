@@ -181,11 +181,7 @@ async function continueLoopAfterCapability(args: {
     }
   }
 
-  if (
-    args.capability === "run_command" &&
-    !args.execFailed &&
-    !postApprovalLoopEnabled(args.env)
-  ) {
+  if (args.capability === "run_command" && !args.execFailed && !postApprovalLoopEnabled(args.env)) {
     const reply = formatPostExecReply(args.capability, args.toolOutput)
     const now = new Date()
     const stepId = crypto.randomUUID()
@@ -267,13 +263,9 @@ async function continueLoopAfterCapability(args: {
     mcpBundle: args.wiring.mcp,
   })
   const allowWrites = allowExecToolsAfterApproval(args.capability, args.execFailed === true)
-  const tools = allowWrites
-    ? allTools
-    : allTools.filter((t) => !isExecCapability(t.name as string))
+  const tools = allowWrites ? allTools : allTools.filter((t) => !isExecCapability(t.name as string))
   const allLlmTools = llmToolsForButler({ env: args.env, mcpBundle: args.wiring.mcp })
-  const llmTools = allowWrites
-    ? allLlmTools
-    : allLlmTools.filter((t) => !isExecCapability(t.name))
+  const llmTools = allowWrites ? allLlmTools : allLlmTools.filter((t) => !isExecCapability(t.name))
   const toolExecutor = makeToolExecutor({
     tools,
     store: args.wiring.runtimeStore,

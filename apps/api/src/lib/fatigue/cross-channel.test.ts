@@ -1,6 +1,6 @@
 import { describe, test, expect, vi } from "vitest"
 import { evaluateChannelApproval } from "./inline-approval-wiring"
-import { projectIdToChannel } from "../../wechat-inbound-butler"
+import { projectIdToChannel } from "../../wechat/inbound-butler"
 import type { AuditLogReader, AuditEventSummary } from "./signal"
 
 function makeReader(count: number): AuditLogReader {

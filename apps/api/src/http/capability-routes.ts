@@ -58,7 +58,8 @@ export function registerCapabilityRoutes(app: Hono, wiring: Wiring): void {
     // 分页：limit 上限 100，默认 50；total 为过滤后的总数。
     const limitRaw = Number(c.req.query("limit") ?? "")
     const offsetRaw = Number(c.req.query("offset") ?? "")
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 100) : 50
+    const limit =
+      Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 100) : 50
     const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0
     // 指定 project 时展示该项目可见的 MCP（global + 该项目 scope）。
     const mcp = projectId && wiring.mcpFor ? wiring.mcpFor(projectId) : wiring.mcp
@@ -111,7 +112,8 @@ export function registerCapabilityRoutes(app: Hono, wiring: Wiring): void {
           return c.json({ ok: false, error: "kind 必须是 tool|skill|mcp|plugin" }, 400)
         }
         const target = targetFromBody(body)
-        if (!target) return c.json({ ok: false, error: "需要 path 或 attachmentId 或 content" }, 400)
+        if (!target)
+          return c.json({ ok: false, error: "需要 path 或 attachmentId 或 content" }, 400)
         const scope = scopeFromBody(body)
         const outcome = await manager.requestInstall(
           {
@@ -132,7 +134,8 @@ export function registerCapabilityRoutes(app: Hono, wiring: Wiring): void {
         const record = manager.get(id)
         if (!record) return c.json({ ok: false, error: `能力 ${id} 不存在` }, 404)
         const target = targetFromBody(body)
-        if (!target) return c.json({ ok: false, error: "需要 path 或 attachmentId 或 content" }, 400)
+        if (!target)
+          return c.json({ ok: false, error: "需要 path 或 attachmentId 或 content" }, 400)
         const outcome = await manager.upgrade(id, { kind: record.kind, target }, OWNER_ACTOR)
         return c.json(outcome, outcome.ok ? 200 : 400)
       }
