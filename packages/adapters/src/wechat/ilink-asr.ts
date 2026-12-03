@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { createSpeechAdapters } from "../media/minimax-speech.js"
 import type { ILinkResult } from "./ilink-protocol.js"
 
 export const DASHSCOPE_ASR_URL =
@@ -82,5 +83,65 @@ export function makeTranscribeVoice(env: NodeJS.ProcessEnv, fetchImpl: typeof fe
       return { ok: false, reason: err instanceof Error ? err.message : String(err) }
     }
     return transcribeDashscopeFile({ bytes, format, apiKey, fetch: fetchImpl })
+  }
+}
+
+const MINIMAX_EXT_MIME: Readonly<Record<string, string>> = {
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/opus",
+  ".aiff": "audio/aiff",
+  ".aif": "audio/aiff",
+}
+
+/** MiniMax ASR 只支持带容器的音频；微信 .silk 直接视为不支持。 */
+async function transcribeMinimaxFile(
+  env: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch,
+  path: string,
+): Promise<ILinkResult<string>> {
+  const adapters = createSpeechAdapters({ env, fetch: fetchImpl })
+  const recognition = adapters.recognition
+  if (recognition === undefined) return { ok: false, reason: "minimax speech not configured" }
+  const dot = path.lastIndexOf(".")
+  const mimeType = dot < 0 ? undefined : MINIMAX_EXT_MIME[path.slice(dot).toLowerCase()]
+  if (mimeType === undefined) return { ok: false, reason: "minimax asr does not support this format" }
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(readFileSync(path))
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+  }
+  try {
+    const result = await recognition.transcribe({ audio: { bytes, mimeType } })
+    return { ok: true, value: result.text }
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * 入站语音转写：优先 MiniMax ASR，失败（未配置/格式不支持/请求失败）回落到
+ * 现有 DashScope 链路。`BUTLER_V5_SPEECH_ASR_PREFER=dashscope` 可强制走旧链路。
+ */
+export function makeTranscribeVoiceWithFallback(
+  env: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch,
+): (path: string) => Promise<ILinkResult<string>> {
+  const fallback = makeTranscribeVoice(env, fetchImpl)
+  return async (path: string): Promise<ILinkResult<string>> => {
+    const prefer = (env["BUTLER_V5_SPEECH_ASR_PREFER"] ?? "minimax").trim().toLowerCase()
+    const disabled = ["0", "false", "off", "no", "dashscope"].includes(
+      (env["BUTLER_V5_SPEECH_ENABLED"] ?? "").trim().toLowerCase(),
+    )
+    if (!disabled && prefer !== "dashscope") {
+      const result = await transcribeMinimaxFile(env, fetchImpl, path)
+      if (result.ok) return result
+    }
+    return fallback(path)
   }
 }

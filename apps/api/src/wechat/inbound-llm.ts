@@ -1,4 +1,4 @@
-import { createMediaAdapters, type LLMMessage } from "@butler/adapters"
+import { createMediaAdapters, createSpeechAdapters, type LLMMessage } from "@butler/adapters"
 import { shouldAdvertiseDelegate } from "./tool-profile.js"
 
 // D82 T3: `generateLLMReply` (and with it the LLM_TIMEOUT / LLMReplyLogger /
@@ -28,6 +28,7 @@ export function buildWechatInboundMessages(
   const includeExecTools = opts.includeExecTools ?? false
   const fromUserId = opts.fromUserId
   const media = createMediaAdapters({ env })
+  const speech = createSpeechAdapters({ env })
   const advertiseDelegate = shouldAdvertiseDelegate({ includeExecTools, env })
   // D82 T3: single source of truth for the tag names used in this prompt.
   // They must match the tags `decodeDecision` accepts (packages/runtime/
@@ -75,6 +76,16 @@ export function buildWechatInboundMessages(
       ? []
       : [
           "- image_generate(prompt, aspectRatio?, count?, referenceAttachmentId?, referencePath?): 生成图片并写入工作区 outputs/images/，需要海报、示意图、配图时使用",
+        ]),
+    ...(speech.synthesis === undefined
+      ? []
+      : [
+          "- speech_synthesize(text, voice?, format?, speed?): 把文字合成为语音并写入工作区 outputs/audio/，需要语音播报、配音时使用",
+        ]),
+    ...(speech.recognition === undefined
+      ? []
+      : [
+          "- speech_transcribe(attachmentId?|path?, language?): 把附件或工作区音频转写为文字，用户发来语音或问音频内容时使用",
         ]),
     ...(advertiseDelegate
       ? [

@@ -58,6 +58,8 @@ export function createButlerExtraTools(args: {
   readonly projects: Readonly<Record<string, string>>
   /** 媒体能力工具（图片理解/生成），由组合根按配置注入。 */
   readonly imageTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
+  /** 语音能力工具（合成/识别），由组合根按配置注入。 */
+  readonly speechTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
   // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
   const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
@@ -151,6 +153,7 @@ export function createButlerExtraTools(args: {
         },
       })
       tools.push(...(args.imageTools?.(input) ?? []))
+      tools.push(...(args.speechTools?.(input) ?? []))
     }
 
     return tools

@@ -14,7 +14,7 @@ import {
   isIlinkGroupMessage,
   isIlinkOk,
   isSessionExpired,
-  makeTranscribeVoice,
+  makeTranscribeVoiceWithFallback,
   type ILinkClientConfig,
   type ILinkResult,
 } from "@butler/adapters"
@@ -350,7 +350,7 @@ function startIlinkPoller(
               cdnBaseUrl: config.cdnBaseUrl,
               fetch: fetchImpl,
               maxBytes: config.mediaMaxBytes,
-              transcribeVoice: makeTranscribeVoice(process.env, fetchImpl),
+              transcribeVoice: makeTranscribeVoiceWithFallback(process.env, fetchImpl),
               onMediaSaved: async ({ path, kind, bytes, fileName }) => {
                 const service = opts.attachmentService
                 if (!service) return undefined

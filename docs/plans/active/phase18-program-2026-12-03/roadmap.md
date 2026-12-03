@@ -15,8 +15,8 @@
 
 | 编号 | 项目 | 优先级 | 依赖 | 状态 |
 |---|---|---|---|---|
-| P18-1 | 产物治理 P1：Owner API、配额、重复查询 | P0 | Phase 17 ArtifactService | 进行中 |
-| P18-2 | 语音能力：TTS + ASR | P1 | MiniMax 语音 API 文档 | 待开始 |
+| P18-1 | 产物治理 P1：Owner API、配额、重复查询 | P0 | Phase 17 ArtifactService | 已完成 |
+| P18-2 | 语音能力：TTS + ASR | P1 | MiniMax 语音 API 文档 | 已完成 |
 | P18-3 | 视频生成能力 | P1 | MiniMax 视频 API 文档 | 待开始 |
 | P18-4 | 媒体计费与预算 | P1 | P18-2/P18-3 | 待开始 |
 | P18-5 | 任务可靠性与微信产物体验 | P1 | 无 | 待开始 |

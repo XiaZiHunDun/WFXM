@@ -4,7 +4,7 @@
  * Owns the one assembly per process (lazy, failure not cached) and the
  * conversationId -> owner mapping used by detached task notifications.
  */
-import { createMediaAdapters } from "@butler/adapters"
+import { createMediaAdapters, createSpeechAdapters } from "@butler/adapters"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ChannelKind } from "@butler/ports/core/channel.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
@@ -20,6 +20,7 @@ import { formatTaskSettledNotice } from "./inbound.js"
 import { tryCapabilityCommand } from "../project/capability-commands.js"
 import { createButlerExtraTools } from "./extra-tools.js"
 import { createImageTools } from "../media/image-tools.js"
+import { createSpeechTools } from "../media/speech-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./inbound.js"
 import { parseProjectRoots } from "./projects.js"
@@ -169,9 +170,23 @@ export function createButlerRuntimeProvider(
     attachmentService: wiring.attachmentService,
     artifactService: wiring.artifactService,
   })
+  const speech = createSpeechAdapters({ env })
+  const speechTools = createSpeechTools({
+    env,
+    speech,
+    projects,
+    attachmentService: wiring.attachmentService,
+    artifactService: wiring.artifactService,
+  })
   const extraTools =
     options.extraTools ??
-    createButlerExtraTools({ wiring, env, projects, imageTools: imageTools.butlerTools })
+    createButlerExtraTools({
+      wiring,
+      env,
+      projects,
+      imageTools: imageTools.butlerTools,
+      speechTools: speechTools.butlerTools,
+    })
   // Channel commands and shortcuts run inside the butler turn, so the HTTP
   // entry stays protocol-only.
   const preTurn =
@@ -251,7 +266,10 @@ export function createButlerRuntimeProvider(
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
                 extraTools,
-                extraTaskTools: imageTools.taskTools,
+                extraTaskTools: (input) => [
+                  ...imageTools.taskTools(input),
+                  ...speechTools.taskTools(input),
+                ],
                 preTurn,
                 ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),
               }),
