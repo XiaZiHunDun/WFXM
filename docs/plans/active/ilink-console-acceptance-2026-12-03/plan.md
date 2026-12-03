@@ -1,7 +1,7 @@
 # iLink 模拟微信控制台验收计划
 
 日期：2026-12-03  
-状态：执行中  
+状态：已执行（2026-12-03），缺陷待决定是否修复  
 执行人：TraeCode（自动化）
 
 ## 1. 目标与边界
@@ -173,13 +173,84 @@ cp -R projects/ledger-lite "$TMP/ledger-lite"
 - 开发场景额外要求：无越界写入、改动有自测、回滚可用。
 - 发现真实缺陷时，先记录，不擅自大改；是否需要修复由用户决定。
 
-## 7. 进度
+## 7. 进度与结果（2026-12-03 已执行）
 
-- [x] 计划落文档
-- [ ] mock 控制台扩展
-- [ ] 环境启动
-- [ ] A 组
-- [ ] B 组
-- [ ] D 组
-- [ ] E 组
-- [ ] 汇总报告
+- [x] 计划落文档（commit 9fa35d2f）
+- [x] mock 控制台扩展（出站媒体、失败注入、控制台媒体卡片）
+- [x] 环境启动（mock 9999 / API 3300 / 临时 ledger 副本）
+- [x] A 组
+- [x] B 组
+- [x] D 组
+- [x] E 组
+- [x] 汇总报告
+
+### 7.1 环境与证据
+
+| 项 | 值 |
+|---|---|
+| mock 控制台 | `http://127.0.0.1:9999/` |
+| API | `http://127.0.0.1:3300`（PGlite 内存态，重启丢任务/运行记录） |
+| 临时工作区 | `/tmp/butler-accept-20261203`，ledger 副本带 git 基线 |
+| outbox | `/tmp/butler-accept-20261203/openclaw-outbox.jsonl` |
+| mock 日志 | `/home/ailearn/.trae-cn-server/ai-agent/command-execution/*/output.log` |
+| 生成产物 | `ledger-lite/outputs/images/*.jpg`、`outputs/audio/*.mp3` |
+| owner 接口 | `/v1/owner/artifacts`、`/v1/owner/artifacts/stats`、`/v1/owner/usage` |
+
+mock 扩展（仅测试工具）：`scripts/cutover/openclaw-mock.mjs` 新增 `/mock-cdn-upload`、
+出站媒体解密预览、`/admin/fail-next-send`、`/admin/fail-sends`，控制台渲染图片/文件卡片。
+新增 `scripts/cutover/mock-cdn-fetch-rewrite.mjs`：仅在 `BUTLER_V5_MOCK_CDN=1` 时把
+微信 CDN 白名单 host 的 `/mock-cdn-upload` 改写回本地，未改生产安全策略。
+
+### 7.2 结论汇总
+
+| 组 | PASS | FAIL | BLOCKED / 未跑 |
+|---|---|---|---|
+| A（基础） | A1-A6、A8、A10、A12-A14、A17-A19 | A9（拒绝不终止）、A16（确认门失效） | A7（重启丢 id）、A11（未构造并发）、A15（被残留审批卡住） |
+| B（媒体） | B1-B5 | B7（持续 5xx 静默失败） | B6（仅部分通过） |
+| D（真实开发） | D1、D3、D4、D7、D10、D11、D13-D15 | D2、D5、D6、D8、D9、D12 | — |
+| E（补充） | E1 dry-run | — | E1 幂等实跑、E2-E4 |
+
+### 7.3 关键场景证据
+
+- **A12/B4 图片生成+外发**：生成 164617B 图片，mock 控制台收到图片卡片，
+  产物落 `outputs/images/`，`/v1/owner/usage` 记 image calls=2、cost≈$0.008。
+- **A13/B3/B5 TTS+外发+ASR**：TTS 生成 42036B mp3（`outputs/audio/`），转写回
+  「明天记得看下导出。」，ASR 往返正确。
+- **B1/B2 OCR/图片理解**：上传 700×200 文字图，附件 `parseStatus=parsed`、
+  `extractedText="EXPORT CSV 12345"`；对话复述一致。
+- **A8/A9 审批**：确认后创建 `notes/accept-a8.txt`（9 字节）；拒绝后文件未创建。
+- **A14 预算**：单任务预算 $0.000001 时图片生成被拒，`/v1/owner/usage` 媒体计数未增加。
+- **A17 超限**：9MB 文件返回「超过微信 8.0 MB 上限」，未发送。
+- **A19 产物**：删除 1 个上传产物后 stats 从 5 降到 4，字节数一致。
+- **D4 开发**：分类筛选实现完成，`node --test` 43/43 通过（含新增 3 条前端用例），
+  改动集中在 `public/*` + `test/frontend.test.js` + README。
+
+### 7.4 缺陷记录（先记录，未修复）
+
+1. **子代理工具额度耗尽（高）**：D2/D5/D6/D9 均在 24 次工具调用内未完成；D5 跑
+   本来已全绿的测试也耗尽额度。简单任务无法稳定收尾。
+2. **子代理结果占位/截断（高）**：D6 结果仅为英文首句
+   `I'll start by exploring the project structure...`；完成通知里任务描述在 60 字处截断。
+3. **审批拒绝不终止（高）**：A9 连续两次「拒绝」后仍重复同一「执行命令」审批；
+   残留待审批导致 A15 无法确认（提示“有多个待确认的任务”）。
+4. **确认记忆提示与解析不一致（中）**：`/记住` 提示“回复「确认记忆」”，但自然语言
+   “确认记忆”不触发命令，LLM 会回复“已生效”造成假成功；必须用 `/确认记忆`。
+5. **发送确认门失效（高）**：`BUTLER_V5_SEND_FILE_CONFIRM=1` 下，未向用户确认即发送
+   `accept-a8.txt`；疑似模型自行填写 `confirm=true`，门禁形同虚设。
+6. **用量 LLM 统计为 0（中）**：`/v1/owner/usage` 媒体统计正常，但 `llmCalls/costUsd`
+   始终为 0（本轮回合有大量真实 LLM 调用）。
+7. **iLink 发送失败静默（高）**：B7 持续 5xx 时用户侧完全无回复，仅服务端日志
+   `send failed: HTTP 503`；无重试、无可读错误。
+8. **指代与状态不一致（中）**：D8 “刚才那个改动”被理解为死代码清理，且与前一轮
+   “都停下了”自相矛盾；D9 又执行了已拒绝的清理任务且未回滚分类筛选改动。
+9. **提醒能力被否认（中）**：D12 回复“没有定时提醒功能”，但仓库存在 reminder worker；
+   至少应创建待办或说明启用条件。
+10. **手机端审批摩擦（中）**：一次小改动需逐文件、逐命令多次「确认」，且读-only 的
+    `npm test` 也要审批。
+
+### 7.5 复现入口
+
+- 启动：见第 2 节；mock 控制台直接输入第 4 节 D 组原话即可复现对应结论。
+- 媒体外发需带 `BUTLER_V5_MOCK_CDN=1 MOCK_CDN_PORT=9999` 启动 API。
+- 失败注入：`POST /admin/fail-next-send {"count":1}`、`POST /admin/fail-sends {"enabled":true}`。
+- 审批/任务状态：`GET /v1/owner/approvals`；用量：`GET /v1/owner/usage`。

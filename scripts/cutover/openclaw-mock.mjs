@@ -34,6 +34,7 @@
 
 import http from "node:http"
 import fs from "node:fs"
+import { createDecipheriv } from "node:crypto"
 
 const PORT = Number(process.env.PORT || 9999)
 const OUTBOX_PATH = process.env.OUTBOX_PATH || "/tmp/openclaw-mock-outbox.jsonl"
@@ -51,6 +52,13 @@ const timeline = []
 let messageSeq = 0
 let lastGetUpdatesAt = null
 let lastSendMessageAt = null
+
+/** 出站媒体上传缓存：x-encrypted-param -> { ciphertext, aesKey, at }。 */
+const mediaStore = new Map()
+let uploadSeq = 0
+/** 失败注入：让接下来 N 次 sendmessage 返回 5xx。 */
+let failNextSendCount = 0
+let failAllSends = false
 
 function pushTimeline(role, text, extra = {}) {
   const entry = {
@@ -80,6 +88,100 @@ function readJsonBody(req) {
     })
     req.on("error", reject)
   })
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on("data", (c) => chunks.push(c))
+    req.on("end", () => resolve(Buffer.concat(chunks)))
+    req.on("error", reject)
+  })
+}
+
+/** iLink aes_key 是 base64(ascii 十六进制 key)；解码成 16 字节 key。 */
+function decodeIlinkAesKey(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return null
+  const decoded = Buffer.from(raw.trim(), "base64")
+  try {
+    if (decoded.length === 16) return decoded
+    const text = decoded.toString("ascii")
+    if (/^[0-9a-fA-F]{32}$/.test(text)) return Buffer.from(text, "hex")
+  } catch {
+    return null
+  }
+  return null
+}
+
+function decryptMedia(ciphertext, aesKeyB64) {
+  const key = decodeIlinkAesKey(aesKeyB64)
+  if (!key) return null
+  try {
+    const decipher = createDecipheriv("aes-128-ecb", key, null)
+    decipher.setAutoPadding(false)
+    const padded = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+    const padLen = padded[padded.length - 1]
+    if (padLen >= 1 && padLen <= 16) {
+      const suffix = padded.subarray(padded.length - padLen)
+      if (suffix.every((b) => b === padLen)) return padded.subarray(0, padded.length - padLen)
+    }
+    return padded
+  } catch {
+    return null
+  }
+}
+
+function mediaContentType(kind, fileName) {
+  const ext = String(fileName || "").toLowerCase().split(".").pop()
+  if (kind === "image") {
+    if (ext === "jpg" || ext === "jpeg") return "image/jpeg"
+    if (ext === "gif") return "image/gif"
+    if (ext === "webp") return "image/webp"
+    return "image/png"
+  }
+  if (ext === "pdf") return "application/pdf"
+  if (ext === "json") return "application/json"
+  if (ext === "txt" || ext === "md") return "text/plain; charset=utf-8"
+  return "application/octet-stream"
+}
+
+/**
+ * 解析 sendmessage.item_list：文本项照旧返回文本；媒体项关联 getuploadurl
+ * 阶段缓存的密文，生成渲染用的 media 描述。
+ */
+function describeSendItems(msg) {
+  const items = Array.isArray(msg.item_list) ? msg.item_list : []
+  const out = []
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue
+    const type = raw.type
+    if (type === "text" || type === 1 || type === "1") {
+      const text = raw.text_item?.text || raw.text_item?.content || ""
+      if (text) out.push({ kind: "text", text })
+      continue
+    }
+    const isImage = type === "image" || type === 2 || type === "2"
+    const isFile = type === "file" || type === 4 || type === "4"
+    if (!isImage && !isFile) continue
+    const nested = isImage ? raw.image_item : raw.file_item
+    const media = nested?.media && typeof nested.media === "object" ? nested.media : {}
+    const eqp = typeof media.encrypt_query_param === "string" ? media.encrypt_query_param : ""
+    const aesKey = typeof media.aes_key === "string" ? media.aes_key : ""
+    const fileName = isFile ? String(nested?.file_name || "file") : "image"
+    const stored = mediaStore.get(eqp)
+    const plainSize = stored
+      ? (decryptMedia(stored.ciphertext, aesKey)?.length ?? stored.ciphertext.length)
+      : Number(nested?.len || nested?.mid_size || 0)
+    out.push({
+      kind: isImage ? "image" : "file",
+      eqp,
+      fileName,
+      aesKey,
+      size: Number.isFinite(plainSize) ? plainSize : 0,
+      knownUpload: Boolean(stored),
+    })
+  }
+  return out
 }
 
 function sendJson(res, status, body) {
@@ -128,6 +230,10 @@ function consoleHtml() {
   .bubble.user { background:var(--user); align-self:flex-end; }
   .who { display:block; font-size:11px; color:var(--muted); margin-bottom:4px; }
   .bubble p { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.55; word-break:break-word; }
+  .media-card { margin-top:6px; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fafafa; }
+  .media-card img { display:block; max-width:100%; max-height:260px; border-radius:6px; }
+  .media-card .meta { margin-top:6px; font-size:12px; color:var(--muted); display:flex; gap:8px; align-items:center; }
+  .media-card a { color:#2563eb; text-decoration:none; font-size:12px; }
   .composer { display:flex; gap:8px; padding:12px 18px 18px; }
   .composer input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:8px; font-size:14px; outline:none; }
   .composer input:focus { border-color:var(--accent); }
@@ -164,6 +270,51 @@ function consoleHtml() {
   var lastSig = ''
   var busy = false
 
+  function formatSize(bytes) {
+    var n = Number(bytes) || 0
+    if (n < 1024) return n + ' B'
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
+    return (n / (1024 * 1024)).toFixed(1) + ' MB'
+  }
+  function mediaUrl(media) {
+    if (!media || !media.url) return ''
+    var q = []
+    if (media.aesKey) q.push('aes_key=' + encodeURIComponent(media.aesKey))
+    if (media.fileName) q.push('name=' + encodeURIComponent(media.fileName))
+    return media.url + (q.length ? '?' + q.join('&') : '')
+  }
+  function appendMedia(media) {
+    var div = document.createElement('div')
+    div.className = 'bubble assistant'
+    var who = document.createElement('span')
+    who.className = 'who'
+    who.textContent = 'Butler · ' + (media.kind === 'image' ? '图片' : '文件')
+    var card = document.createElement('div')
+    card.className = 'media-card'
+    var src = mediaUrl(media)
+    if (media.kind === 'image' && src) {
+      var img = document.createElement('img')
+      img.src = src
+      img.alt = media.fileName || 'image'
+      card.appendChild(img)
+    }
+    var meta = document.createElement('div')
+    meta.className = 'meta'
+    var name = document.createElement('span')
+    name.textContent = (media.fileName || '(未命名)') + ' · ' + formatSize(media.size)
+    meta.appendChild(name)
+    if (src) {
+      var link = document.createElement('a')
+      link.href = src
+      link.target = '_blank'
+      link.textContent = '下载/预览'
+      meta.appendChild(link)
+    }
+    card.appendChild(meta)
+    div.appendChild(who)
+    div.appendChild(card)
+    transcript.appendChild(div)
+  }
   function append(role, text) {
     var div = document.createElement('div')
     div.className = 'bubble ' + role
@@ -186,7 +337,10 @@ function consoleHtml() {
       append('assistant', '欢迎使用 iLink 模拟微信控制台。发送一条消息开始。')
       return
     }
-    messages.forEach(function (m) { append(m.role === 'user' ? 'user' : 'assistant', m.text) })
+    messages.forEach(function (m) {
+      if (m.media) appendMedia(m.media)
+      else append(m.role === 'user' ? 'user' : 'assistant', m.text)
+    })
     transcript.scrollTop = transcript.scrollHeight
   }
   function setStatus(text, cls) {
@@ -288,19 +442,52 @@ const server = http.createServer(async (req, res) => {
     if (path === "/ilink/bot/sendmessage" && method === "POST") {
       const body = await readJsonBody(req)
       const msg = body.msg || {}
-      const text = extractSendText(msg)
       lastSendMessageAt = Date.now()
+
+      // 失败注入：验证上层重试与可读错误。
+      if (failAllSends || failNextSendCount > 0) {
+        if (failNextSendCount > 0) failNextSendCount -= 1
+        console.log(`[mock] sendmessage injected failure (all=${failAllSends})`)
+        return sendJson(res, 503, { ret: -1, errcode: 503, errmsg: "injected send failure" })
+      }
+
+      const described = describeSendItems(msg)
+      const text = described.filter((it) => it.kind === "text").map((it) => it.text).join("\n")
+      const mediaItems = described.filter((it) => it.kind !== "text")
+
       // Log to outbox for owner to inspect
       const entry = {
         ts: new Date().toISOString(),
         to_user_id: msg.to_user_id,
         text,
+        media: mediaItems.map((it) => ({
+          kind: it.kind,
+          fileName: it.fileName,
+          size: it.size,
+          known_upload: it.knownUpload,
+        })),
         context_token: msg.context_token,
         client_id: msg.client_id,
       }
       fs.appendFileSync(OUTBOX_PATH, JSON.stringify(entry) + "\n")
-      pushTimeline("assistant", text, { to: msg.to_user_id })
-      console.log(`[mock] sendmessage to=${entry.to_user_id} text=${entry.text.slice(0, 80)}`)
+      if (text) pushTimeline("assistant", text, { to: msg.to_user_id })
+      for (const it of mediaItems) {
+        const url = it.eqp ? `/admin/media/${encodeURIComponent(it.eqp)}` : ""
+        pushTimeline("assistant", "", {
+          to: msg.to_user_id,
+          media: {
+            kind: it.kind,
+            fileName: it.fileName,
+            size: it.size,
+            url,
+            aesKey: it.aesKey,
+          },
+        })
+      }
+      if (mediaItems.length === 0 && !text) pushTimeline("assistant", "", { to: msg.to_user_id })
+      console.log(
+        `[mock] sendmessage to=${entry.to_user_id} text=${text.slice(0, 60)} media=${mediaItems.length}`,
+      )
       return sendJson(res, 200, { ret: 0, errcode: 0, errmsg: "ok" })
     }
 
@@ -333,8 +520,65 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ret: 0,
         errcode: 0,
-        upload_url: `http://127.0.0.1:${PORT}/mock-cdn-upload`,
+        upload_full_url: `http://novac2c.cdn.weixin.qq.com:${PORT}/mock-cdn-upload`,
       })
+    }
+
+    // --- mock CDN upload: 接收 application/octet-stream 密文 ---
+    if (path === "/mock-cdn-upload" && method === "POST") {
+      const ciphertext = await readRawBody(req)
+      uploadSeq += 1
+      const encryptedParam = `mock-eqp-${Date.now()}-${uploadSeq}`
+      mediaStore.set(encryptedParam, { ciphertext, at: Date.now() })
+      console.log(`[mock] cdn upload bytes=${ciphertext.length} param=${encryptedParam}`)
+      res.writeHead(200, {
+        "x-encrypted-param": encryptedParam,
+        "content-length": "0",
+      })
+      return res.end()
+    }
+
+    // --- 下载/预览已上传的出站媒体（解密后返回，便于控制台查看）---
+    if (path.startsWith("/admin/media/") && method === "GET") {
+      const eqp = decodeURIComponent(path.slice("/admin/media/".length))
+      const stored = mediaStore.get(eqp)
+      if (!stored) return sendJson(res, 404, { error: "media not found", param: eqp })
+      const u = new URL(req.url, `http://${req.headers.host || "localhost"}`)
+      const aesKey = u.searchParams.get("aes_key") || ""
+      const fileName = u.searchParams.get("name") || ""
+      const plain = aesKey ? decryptMedia(stored.ciphertext, aesKey) : null
+      const body = plain ?? stored.ciphertext
+      const kind = /\.(png|jpg|jpeg|gif|webp)$/i.test(fileName) ? "image" : "file"
+      res.writeHead(200, {
+        "content-type": mediaContentType(kind, fileName),
+        "content-length": String(body.length),
+        "cache-control": "no-store",
+      })
+      return res.end(body)
+    }
+
+    if (path === "/admin/media" && method === "GET") {
+      return sendJson(res, 200, {
+        count: mediaStore.size,
+        items: [...mediaStore.entries()].map(([param, v]) => ({
+          param,
+          bytes: v.ciphertext.length,
+          at: new Date(v.at).toISOString(),
+        })),
+      })
+    }
+
+    if (path === "/admin/fail-next-send" && method === "POST") {
+      const body = await readJsonBody(req)
+      const count = Number.isFinite(Number(body.count)) ? Math.max(1, Number(body.count)) : 1
+      failNextSendCount += count
+      return sendJson(res, 200, { ok: true, fail_next_send: failNextSendCount })
+    }
+
+    if (path === "/admin/fail-sends" && method === "POST") {
+      const body = await readJsonBody(req)
+      failAllSends = body.enabled !== false
+      return sendJson(res, 200, { ok: true, fail_all_sends: failAllSends })
     }
 
     if (path === "/ilink/bot/get_bot_qrcode" && method === "POST") {
