@@ -68,9 +68,9 @@
 
 **范围**：
 
-- Demo deployment（公开可访问的 demo 实例）— 待办
+- Demo deployment（公开可访问的 demo 实例）— ❌ 不做：Demo 仅内部自测，最终用户通过微信使用（2026-12-03 Owner 决策）
 - E2E 测试覆盖（Playwright）— ✅ 本地 Demo 控制台，2026-11-23
-- Self-hosting runbook（社区自托管指南）— 待办
+- Self-hosting runbook（社区自托管指南）— ✅ D79 T3，2026-09-22（[`deployment/SELF-HOSTING.md`](deployment/SELF-HOSTING.md)）
 - 真实 LLM v8+ 迭代（[`v5-real-llm-v8-iteration-2026-09.md`](plans/active/v5-real-llm-v8-iteration-2026-09.md)）
 
 **已完成增量**：`pnpm demo:web` 提供仅 loopback 的浏览器控制台（脚本化 LLM + 内存

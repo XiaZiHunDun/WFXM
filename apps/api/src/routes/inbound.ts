@@ -283,6 +283,9 @@ function registerLegacyWechatInboundRoute(
       wiring,
       fromUserId: parsed.fromUserId,
       content: parsed.content,
+      ...(typeof (parsed as { conversationId?: unknown }).conversationId === "string"
+        ? { conversationId: (parsed as { conversationId: string }).conversationId }
+        : {}),
       env,
       mcpBundle: wiring.mcp,
     })

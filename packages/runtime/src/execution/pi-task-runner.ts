@@ -278,6 +278,17 @@ export interface PiTaskRunnerOptions {
     readonly cwd: string
     readonly taskId: string
   }) => readonly AgentTool[]
+  /**
+   * Phase 15: 已启用工具包的工具名白名单；undefined 表示不限制。
+   * 只过滤原生工具，不影响 `skill` / web / browser / delegate。
+   */
+  readonly capabilityToolNames?: (input: {
+    readonly cwd: string
+    readonly taskId: string
+    readonly projectId?: string
+    /** true 表示该会话带 capabilities 快照（通常是子代理）。 */
+    readonly restricted: boolean
+  }) => readonly string[] | undefined
   /** P14-D: 任务关闭时回收外部会话（如浏览器）；失败只 warn。 */
   readonly onTaskClosed?: (taskId: string) => void | Promise<void>
   /** P14-E: write/edit 批次后的验证配置；返回 null 表示不验证。 */
@@ -463,7 +474,6 @@ function parseSnapshot(record: PiTaskSessionRecord): AgentMessage[] {
     throw new Error(`task ${record.taskId}: session snapshot messages must be an array`)
   }
   const messages = JSON.parse(JSON.stringify(snapshot.messages)) as unknown[]
-  let systemCount = 0
   for (const [index, message] of messages.entries()) {
     if (!message || typeof message !== "object") {
       throw new Error(`task ${record.taskId}: invalid message at index ${index}`)
@@ -474,7 +484,6 @@ function parseSnapshot(record: PiTaskSessionRecord): AgentMessage[] {
         `task ${record.taskId}: invalid message role at index ${index}: ${String(role)}`,
       )
     }
-    if (role === "system") systemCount += 1
     if (index === 0 && role !== "system") {
       throw new Error(`task ${record.taskId}: first message must be a system message`)
     }
@@ -485,9 +494,8 @@ function parseSnapshot(record: PiTaskSessionRecord): AgentMessage[] {
       throw new Error(`task ${record.taskId}: tool result at index ${index} has no toolCallId`)
     }
   }
-  if (systemCount > 1) {
-    throw new Error(`task ${record.taskId}: snapshot contains ${systemCount} system messages`)
-  }
+  // pi-agent 在工具集变化时会插入额外的 system 消息声明 delta；
+  // 快照允许多个 system 消息，只要求首条是 system。
   return messages as AgentMessage[]
 }
 
@@ -1089,11 +1097,22 @@ export class PiTaskRunner {
       capabilities === undefined
         ? base
         : base.filter((tool) => piToolNamesForCapabilities(capabilities).has(tool.name))
+    // Phase 15：工具包只收窄原生工具集合；`skill` 等仍按自己的规则追加。
+    const enabledToolNames = this.options.capabilityToolNames?.({
+      cwd,
+      taskId: record.taskId,
+      ...(record.projectId === undefined ? {} : { projectId: record.projectId }),
+      restricted: capabilities !== undefined,
+    })
+    const scoped =
+      enabledToolNames === undefined
+        ? filtered
+        : filtered.filter((tool) => enabledToolNames.includes(tool.name))
     // `skill` 是只读的说明加载工具，不受能力白名单过滤；子代理也能用。
     const withSkills =
       this.options.skills === undefined
-        ? filtered
-        : [...filtered, createSkillTool(this.options.skills(cwd))]
+        ? scoped
+        : [...scoped, createSkillTool(this.options.skills(cwd))]
     const withExtras =
       this.options.extraTools === undefined
         ? withSkills

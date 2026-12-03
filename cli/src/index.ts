@@ -15,6 +15,7 @@ program
   .description("Start the v5 wiring (server)")
   .action(async () => {
     const { default: app, startIlinkPollerIfEnabled, __wiring__ } = await import("@butler/api")
+    const { startWsServer } = await import("@butler/api/ws-routes.js")
     const port = Number(process.env["PORT"] ?? 3000)
     // D63 T4 (audit #9 F-06): default-bind to loopback (127.0.0.1)
     // unless HOST env var is explicitly set. Previously the Hono
@@ -25,6 +26,7 @@ program
     // pattern (HOST env override + loopback default).
     const host = process.env["HOST"] ?? "127.0.0.1"
     let stopIlink: (() => void) | undefined
+    let stopWs: (() => Promise<void>) | undefined
     const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
       console.log(`v5 wiring listening on ${host}:${port}`)
       const handle = startIlinkPollerIfEnabled(process.env, {
@@ -33,9 +35,24 @@ program
           : { attachmentService: __wiring__.attachmentService }),
       })
       stopIlink = handle?.stop
+      // R8.x.8：WS 推送服务与 HTTP 共用进程、独立端口（WS_PORT，默认 3001）。
+      const wsPortRaw = process.env["WS_PORT"]
+      void startWsServer({
+        ...(wsPortRaw === undefined ? {} : { port: Number(wsPortRaw) }),
+        ...(process.env["WS_HOST"] === undefined ? {} : { host: process.env["WS_HOST"] }),
+      })
+        .then((wsHandle) => {
+          stopWs = wsHandle.close
+        })
+        .catch((error) => {
+          console.error(
+            `[ws-routes] failed to start: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
     })
     const shutdown = (): void => {
       stopIlink?.()
+      void stopWs?.()
       server.close(() => process.exit(0))
     }
     process.on("SIGINT", shutdown)

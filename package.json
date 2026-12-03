@@ -38,8 +38,6 @@
     "smoke:allowlist-production": "node scripts/cutover/smoke-allowlist-production.mjs",
     "smoke:allowlist-pnpm": "node scripts/cutover/smoke-allowlist-production.mjs --pnpm",
     "smoke:allowlist-slirp": "node scripts/cutover/smoke-allowlist-production.mjs --slirp",
-    "smoke:allowlist-owner": "node scripts/cutover/smoke-wechat-allowlist-owner.mjs",
-    "smoke:scheme-b-allowlist": "node scripts/cutover/smoke-scheme-b-delegate-allowlist.mjs",
     "smoke:mcp": "node scripts/cutover/smoke-mcp-hardened.mjs",
     "smoke:project-surface": "node scripts/cutover/smoke-wechat-project-surface.mjs",
     "smoke:wechat-commands": "node scripts/cutover/smoke-wechat-inbound-commands.mjs",

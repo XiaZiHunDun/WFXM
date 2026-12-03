@@ -319,7 +319,7 @@ export async function runButlerLoop(args: {
     resolveWechatAllowedToolNames({
       projectId: args.projectId,
       env,
-      mcpBundle: args.wiring.mcp,
+      mcpBundle: args.wiring.mcpFor?.(args.projectId) ?? args.wiring.mcp,
     })
   try {
     const result = await args.wiring.runEngine.executeInbound(
@@ -508,7 +508,7 @@ async function runButlerLoopBody(args: {
     runId: args.runId,
     turnId: args.turnId,
     env,
-    mcpBundle: args.wiring.mcp,
+    mcpBundle: args.wiring.mcpFor?.(args.projectId) ?? args.wiring.mcp,
     durableMemoryStore: args.wiring.durableMemoryStore,
     documentStore: args.wiring.documentStore,
     projectKnowledgeStore: args.wiring.projectKnowledgeStore,
@@ -533,7 +533,10 @@ async function runButlerLoopBody(args: {
     )
   const visible = (name: string): boolean =>
     (allow ? allow.has(name) : true) && !(localPathIntent && name.startsWith("mcp_"))
-  const llmTools = llmToolsForButler({ env, mcpBundle: args.wiring.mcp }).filter((t) =>
+  const llmTools = llmToolsForButler({
+    env,
+    mcpBundle: args.wiring.mcpFor?.(args.projectId) ?? args.wiring.mcp,
+  }).filter((t) =>
     visible(t.name),
   )
 
@@ -547,7 +550,8 @@ async function runButlerLoopBody(args: {
     timeoutMsFor: toolTimeoutMs,
     wechatUserId: args.fromUserId,
     workspaceRoot: (env["BUTLER_V5_WORKSPACE_ROOT"] ?? "").trim() || process.cwd(),
-    mcpServerIdByCapability: args.wiring.mcp.serverIdByCapability,
+    mcpServerIdByCapability: (args.wiring.mcpFor?.(args.projectId) ?? args.wiring.mcp)
+      .serverIdByCapability,
   })
 
   const adapter = args.adapter ?? pickLLMForRole(env, "plan")

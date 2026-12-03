@@ -16,6 +16,13 @@ function stripProjectPrefix(title: string, projectId: string): string {
   return title.startsWith(prefix) ? title.slice(prefix.length) : title
 }
 
+/** 待办标题在创建时写入 `[projectId] ` 前缀；运行时应回到创建项目。 */
+function projectIdFromTitle(title: string): string | null {
+  const match = /^\[([^\]]+)\]/.exec(title)
+  const projectId = match?.[1]?.trim()
+  return projectId === undefined || projectId === "" ? null : projectId
+}
+
 function matchesActiveProject(title: string, activeProjectId: string): boolean {
   return title.startsWith(taskProjectPrefix(activeProjectId))
 }
@@ -93,6 +100,8 @@ export async function tryWechatTaskCommand(args: {
   readonly wiring: Wiring
   readonly fromUserId: string
   readonly content: string
+  /** 待办绑定到当前会话；/运行 后台任务审批与推送才能回到同一会话。 */
+  readonly conversationId?: string
   readonly env?: NodeJS.ProcessEnv
 }): Promise<ButlerLoopResult | null> {
   const env = args.env ?? process.env
@@ -136,6 +145,9 @@ export async function tryWechatTaskCommand(args: {
       title: `${taskProjectPrefix(active)}${titleRaw}`,
       goal: goalRaw || titleRaw,
       status: "open",
+      ...(args.conversationId === undefined || args.conversationId.trim() === ""
+        ? {}
+        : { conversationId: args.conversationId }),
     })
     if (!created.ok) {
       // D70 T3 (audit #11 SO-016): map domain-layer English reason to
@@ -179,12 +191,14 @@ export async function tryWechatTaskCommand(args: {
     if (!match) {
       return done(`未找到待办「${token}」。`, ["wechat-task: run not found"])
     }
+    const taskProjectId = projectIdFromTitle(match.title) ?? active
     if (isTaskRunAsyncEnabled(env)) {
       const scheduled = scheduleBackgroundTaskRun({
         wiring: args.wiring,
         taskId: match.id,
         subject,
-        title: stripProjectPrefix(match.title, active),
+        title: stripProjectPrefix(match.title, taskProjectId),
+        projectId: taskProjectId,
         env,
       })
       if (!scheduled.ok) {
@@ -207,6 +221,7 @@ export async function tryWechatTaskCommand(args: {
       const result = await runTaskGoal({
         wiring: args.wiring,
         taskId: match.id,
+        projectId: taskProjectId,
         env,
       })
       return {

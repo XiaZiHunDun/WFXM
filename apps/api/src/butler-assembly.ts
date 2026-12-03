@@ -32,6 +32,7 @@ import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
 import type { PiBashSandbox } from "@butler/runtime/execution/pi-native-tools.js"
 import { readPromptOverride } from "@butler/runtime/prompts/index.js"
 import { createSkillRegistry } from "@butler/runtime/skills/index.js"
+import type { CapabilityManager } from "@butler/runtime/capabilities/index.js"
 import {
   createBrowserTools,
   createWebTools,
@@ -247,6 +248,8 @@ export interface ButlerAssemblyOptions {
   readonly maxConcurrentTasks?: number
   /** Detached-only: receives each settled task so the caller can push a notice. */
   readonly onTaskSettled?: (ref: ButlerTaskRef) => void | Promise<void>
+  /** 审批恢复后任务结束；用于补发完成推送与 WS 事件。 */
+  readonly onApprovalSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   readonly newTaskId?: (projectId: string) => string
   readonly taskTimeoutMs?: number
   /** Overrides BUTLER_V5_APPROVAL_TTL_MS; undefined keeps the runner default. */
@@ -256,6 +259,8 @@ export interface ButlerAssemblyOptions {
   readonly resolveProjectName?: (raw: string) => string | null
   /** Per-turn extra tools (read-only MCP allowlist, file sending). */
   readonly extraTools?: ButlerRuntimeOptions["extraTools"]
+  /** Phase 15: capability center for managed Skills and tool packs. */
+  readonly capabilities?: CapabilityManager
   /** Channel commands / shortcuts, injected by the composition root. */
   readonly preTurn?: ButlerRuntimeOptions["preTurn"]
   readonly logger?: { warn(message: string, extra?: unknown): void }
@@ -311,11 +316,33 @@ export async function createButlerAssembly(
       contextMaxChars: resolveTaskContextMaxChars(env, options.logger),
       spillRetentionMs: resolveSpillRetentionMs(env, options.logger),
       // P14-C：任务层按项目目录发现 Skill；项目可用 .butler/prompts/ 覆盖提示词。
+      // Phase 15：配置了能力中心时，由它统一管理托管 Skill 与工具包。
       skills: (cwd) =>
-        createSkillRegistry({
-          cwd,
-          ...(options.logger === undefined ? {} : { logger: options.logger }),
-        }),
+        options.capabilities === undefined
+          ? createSkillRegistry({
+              cwd,
+              ...(options.logger === undefined ? {} : { logger: options.logger }),
+            })
+          : options.capabilities.skillRegistryFor(cwd),
+      ...(options.capabilities === undefined
+        ? {}
+        : {
+            capabilityToolNames: ({
+              projectId,
+              restricted,
+            }: {
+              projectId?: string
+              restricted: boolean
+            }) => {
+              if (projectId === undefined) return undefined
+              const names = options.capabilities?.exposure({
+                layer: "task",
+                projectId,
+                ...(restricted ? { subagent: true } : {}),
+              }).toolNames
+              return names !== undefined && names.length > 0 ? names : undefined
+            },
+          }),
       resolveSystemPrompt: (input) =>
         readPromptOverride(input.cwd, input.parentTaskId === undefined ? "task" : "subagent") ??
         undefined,
@@ -373,7 +400,9 @@ export async function createButlerAssembly(
           // P14-C：未显式指定提示词时，允许项目用 .butler/prompts/butler.md 覆盖。
           resolveSystemPrompt: (projectId: string | undefined) => {
             const root = projectId === undefined ? undefined : options.projects[projectId]
-            return root === undefined ? undefined : (readPromptOverride(root, "butler") ?? undefined)
+            return root === undefined
+              ? undefined
+              : (readPromptOverride(root, "butler") ?? undefined)
           },
         }
       : { systemPrompt: options.systemPrompt }),
@@ -381,6 +410,10 @@ export async function createButlerAssembly(
       ? {}
       : { resolveProjectName: options.resolveProjectName }),
     ...(options.extraTools === undefined ? {} : { extraTools: options.extraTools }),
+    ...(options.onTaskSettled === undefined ? {} : { onTaskSettled: options.onTaskSettled }),
+    ...(options.onApprovalSettled === undefined
+      ? {}
+      : { onApprovalSettled: options.onApprovalSettled }),
     ...(options.preTurn === undefined ? {} : { preTurn: options.preTurn }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })

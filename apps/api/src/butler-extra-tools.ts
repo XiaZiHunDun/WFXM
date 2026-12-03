@@ -10,11 +10,8 @@ import type {
   ButlerTurnInput,
 } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
-import {
-  createSkillRegistry,
-  formatSkillCatalog,
-  type SkillRegistry,
-} from "@butler/runtime/skills/index.js"
+import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
+import { createCapabilityManageTool } from "./capability-tool.js"
 import { makeSendWechatFileTool } from "./send-wechat-file.js"
 import { resolveWechatAllowedToolNames } from "./wechat-tool-allowlist.js"
 import type { Wiring } from "./wiring.js"
@@ -63,21 +60,13 @@ export function createButlerExtraTools(args: {
   readonly env: NodeJS.ProcessEnv
   readonly projects: Readonly<Record<string, string>>
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
-  // P14-C：每个项目根目录一个 Skill 注册表，首次使用时扫描，之后可手动重载。
-  const skillRegistries = new Map<string, SkillRegistry>()
-  const skillsFor = (root: string): SkillRegistry => {
-    let registry = skillRegistries.get(root)
-    if (registry === undefined) {
-      registry = createSkillRegistry({ cwd: root })
-      skillRegistries.set(root, registry)
-    }
-    return registry
-  }
+  // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
+  const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
 
   return (input) => {
     const projectId = input.projectId
     if (projectId === undefined) return []
-    const bundle = args.wiring.mcp
+    const bundle = args.wiring.mcpFor?.(projectId) ?? args.wiring.mcp
     const tools: ButlerExtraTool[] = []
     const readOnly = readOnlyMcpTools(args.env)
 
@@ -145,6 +134,7 @@ export function createButlerExtraTools(args: {
           return `${skill.name}（来源：${skill.source}）\n\n${skill.content}`
         },
       })
+      tools.push(createCapabilityManageTool(args.wiring.capabilities))
       const sendFile = makeSendWechatFileTool({
         workspaceRoot,
         wechatUserId: input.userId,

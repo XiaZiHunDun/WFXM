@@ -24,12 +24,13 @@
 
 | 维度 | 数量 | Source |
 |------|------|--------|
-| §1 In-code TODO markers | **0** active | D53b `tools/todo-inventory.md` (2026-09-11) |
+| §1 In-code TODO markers | **0** active | D53b `tools/todo-inventory.md` (2026-09-11) + 2026-12-02 复核 |
 | §2 DESIGN §18 deferred items | **13** | DESIGN §18 + D53c reeval |
 | §3 Declined items (D51) | **2** | D51 §5.4 + DESIGN §18 line 825-826 |
 | §4 V8 PRD candidates | **4** | `docs/plans/active/v5-real-llm-v8-iteration-2026-09.md` |
 | §5 D-series cycle carry | **~6** lessons | per cycle memos |
-| **Total tracked** | **~25** | — |
+| §5.1 Phase 15 能力中心 deferral | **3** | phase15 tasks P15-D |
+| **Total tracked** | **~28** | — |
 
 ## §1 In-code TODO markers（D53b 实证 0 active）
 
@@ -107,6 +108,17 @@
 | **F1/F2/F3 acceptance gap documentation** | D64 T5 (2026-09-14) | F1 flow smoke + F2 sensitive checklist + F3 chat-side 探针；3 gaps documented in §5.4 spec | 已 ship |
 | **C-O-* note 4th cycle update** | D73 T4 (2026-09-20) | audit emit actor 改 reply 字符串必须同 batch 改测试（G-7 角色分离） | 永久方法学 |
 
+## §5.1 Phase 15 能力中心 deferral（3 项）
+
+> 声明式插件已 ship；以下三项涉及执行第三方代码或策略改写，**需 Owner 单独批准**后另开批次。
+> 2026-12-02 复核：未发现远程分发或第三方插件执行的真实需求证据；三项保持延后，不随 P0 顺带实施。
+
+| 项 | 当前状态 | 原因 | Source 指针 |
+|----|----------|------|-------------|
+| **代码插件执行** | 📅 deferred | 需沙箱 + 权限模型评审；本轮只支持声明式 `composes` | `docs/plans/active/phase15-capability-management-2026-12-02/tasks.md` P15-D |
+| **策略编辑 UI** | 📅 deferred | 控制台保持只读，避免 UI 绕过确认流程 | 同上 |
+| **远程 registry** | 📅 deferred | 需要签名/信任链设计，本轮仅本地/附件/内联来源 | 同上 |
+
 ## §6 跨文件指针
 
 | 需求 | 读这里 |
@@ -122,4 +134,4 @@
 
 ---
 
-**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch | **~25 deferred items / 5 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6）
+**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch + 2026-12-02 复核 | **~28 deferred items / 6 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6 / Phase 15 能力中心 3）

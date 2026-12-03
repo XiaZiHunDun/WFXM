@@ -18,6 +18,8 @@ export interface SkillSummary {
   readonly description: string
   readonly whenToUse?: string
   readonly source: SkillSource
+  /** Phase 15：来自托管目录（`.butler/capabilities/skills`）。 */
+  readonly managed?: boolean
 }
 
 export interface SkillDefinition extends SkillSummary {
@@ -30,22 +32,35 @@ export interface SkillRegistryOptions {
   readonly cwd: string
   /** 默认 `~`；测试可注入临时目录。 */
   readonly homeDir?: string
+  /** Phase 15：额外根目录，优先级最高（供能力管理器使用）。 */
+  readonly extraRoots?: readonly {
+    readonly path: string
+    readonly source: SkillSource
+    readonly managed?: boolean
+  }[]
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
 interface SkillRoot {
   readonly path: string
   readonly source: SkillSource
+  readonly managed?: boolean
 }
 
 const DEFAULT_MAX_SKILL_BYTES = 64 * 1024
 
-function toDefinition(skill: ParsedSkill, source: SkillSource, path?: string): SkillDefinition {
+function toDefinition(
+  skill: ParsedSkill,
+  source: SkillSource,
+  path?: string,
+  managed?: boolean,
+): SkillDefinition {
   return {
     name: skill.name,
     description: skill.description,
     ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
     source,
+    ...(managed === true ? { managed: true } : {}),
     content: skill.body,
     ...(path === undefined ? {} : { path }),
   }
@@ -90,7 +105,7 @@ function readRoot(
       logger?.warn(`[skills] ${filePath} ignored: ${parsed.reason}`)
       continue
     }
-    skills.push(toDefinition(parsed.skill, root.source, filePath))
+    skills.push(toDefinition(parsed.skill, root.source, filePath, root.managed))
   }
   return skills
 }
@@ -110,6 +125,7 @@ export class SkillRegistry {
         description: skill.description,
         ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
         source: skill.source,
+        ...(skill.managed === true ? { managed: true } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -127,6 +143,13 @@ export class SkillRegistry {
   private scan(): void {
     const home = this.options.homeDir ?? homedir()
     const roots: readonly SkillRoot[] = [
+      // Phase 15：托管目录优先于用户手写目录，卸载只删这里。
+      {
+        path: join(this.options.cwd, ".butler", "capabilities", "skills"),
+        source: "project",
+        managed: true,
+      },
+      ...(this.options.extraRoots ?? []),
       { path: join(this.options.cwd, ".butler", "skills"), source: "project" },
       { path: join(home, ".butler", "skills"), source: "user" },
     ]

@@ -11,6 +11,7 @@ import { registerUsageRoutes } from "./owner-routes/usage.js"
 import { registerMcpRoutes } from "./owner-routes/mcp.js"
 import { registerAuditFatigueRoutes } from "./owner-routes/audit-fatigue.js"
 import { registerReminderRoutes } from "./owner-routes/reminders.js"
+import { registerCapabilityRoutes } from "./capability-routes.js"
 import { ownerRateLimitRetryAfterSeconds, tryAcquireOwnerSlot } from "./lib/owner-rate-limit.js"
 import { ownerAuthorized } from "./owner-auth.js"
 import { unauthorizedForOwner } from "./owner-jargon.js"
@@ -62,4 +63,5 @@ export function createOwnerRoutes(app: Hono, wiring: Wiring): void {
   registerMcpRoutes(app, wiring)
   registerAuditFatigueRoutes(app, wiring)
   registerReminderRoutes(app, wiring)
+  registerCapabilityRoutes(app, wiring)
 }

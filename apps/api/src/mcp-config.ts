@@ -139,7 +139,7 @@ function preferManifestConnection(env: NodeJS.ProcessEnv, serverId?: string): bo
 export function parseMcpConnectionConfig(
   env: NodeJS.ProcessEnv,
   manifestServer?: McpManifestServer | null,
-  options: { readonly serverId?: string } = {},
+  options: { readonly serverId?: string; readonly token?: string } = {},
 ): ILinkResult<McpConnectionConfig> {
   if (!isMcpEnabled(env)) {
     return { ok: false, reason: "BUTLER_V5_MCP_ENABLED is off" }
@@ -147,7 +147,8 @@ export function parseMcpConnectionConfig(
   const scopedEnv = scopedEnvForServer(env, options.serverId)
   const kind = parseMcpTransportKind(scopedEnv, manifestServer)
   const timeoutMs = parseTimeoutMs(env)
-  const token = (env["BUTLER_V5_MCP_TOKEN"] ?? "").trim()
+  // Phase 15：运行期安装的 server 用 manifest.tokenEnv 指定 token 来源。
+  const token = (options.token ?? env["BUTLER_V5_MCP_TOKEN"] ?? "").trim()
 
   if (kind === "stdio") {
     const command = resolveMcpCommand(scopedEnv, manifestServer, options.serverId)

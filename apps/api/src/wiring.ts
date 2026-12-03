@@ -14,7 +14,12 @@ import type {
   TraceStore,
 } from "@butler/persistence"
 import type { McpToolBundle } from "./mcp-bootstrap.js"
+import type { McpSupervisor } from "./mcp-supervisor.js"
 import type { AttachmentService } from "./attachment-service.js"
+import {
+  createNoopCapabilityManager,
+  type CapabilityManager,
+} from "@butler/runtime/capabilities/index.js"
 
 export interface WiringConfig {
   readonly bridge: EventBridge
@@ -24,6 +29,14 @@ export interface WiringConfig {
   readonly db: ButlerDb
   readonly backfillConversation: (conversationId: string) => Promise<void>
   readonly mcp?: McpToolBundle
+  /** Phase 15：动态 MCP 视图；提供时 `wiring.mcp` 每次读取都会调用它。 */
+  readonly mcpBundle?: () => McpToolBundle
+  /** Phase 15：按项目过滤的动态 MCP 视图（global + 项目 scope）。 */
+  readonly mcpFor?: (projectId?: string) => McpToolBundle
+  /** Phase 15: capability center; defaults to a no-op manager. */
+  readonly capabilities?: CapabilityManager
+  /** Phase 15：MCP 连接状态与重连（控制台 / Owner API）。 */
+  readonly mcpSupervisor?: McpSupervisor
   readonly durableMemoryStore?: DurableMemoryStore
   readonly documentStore?: DocumentStore
   readonly attachmentStore?: AttachmentStore
@@ -47,6 +60,12 @@ export interface Wiring {
   readonly db: ButlerDb
   readonly backfillConversation: (conversationId: string) => Promise<void>
   readonly mcp: McpToolBundle
+  /** Phase 15：按项目过滤的 MCP 视图；未注入时回落到 `mcp`。 */
+  readonly mcpFor?: (projectId?: string) => McpToolBundle
+  /** Phase 15: tool/skill/mcp/plugin management. */
+  readonly capabilities: CapabilityManager
+  /** Phase 15：MCP 连接状态与重连；未注入时不可用。 */
+  readonly mcpSupervisor?: McpSupervisor
   readonly durableMemoryStore: DurableMemoryStore | null
   readonly documentStore: DocumentStore | null
   readonly attachmentStore: AttachmentStore | null
@@ -74,14 +93,25 @@ export function makeWiring(config: WiringConfig): Wiring {
     runEngine: config.runEngine,
     db: config.db,
     backfillConversation: config.backfillConversation,
-    mcp: config.mcp ?? {
-      runtimeTools: [],
-      llmTools: [],
-      mode: "off",
-      discovered: [],
-      servers: [],
-      serverIdByCapability: {},
+    // Phase 15：getter 让运行期安装/卸载的 MCP server 立即对所有
+    // `wiring.mcp` 读取点生效，避免逐个调用方改造。
+    get mcp(): McpToolBundle {
+      return (
+        config.mcpFor?.(undefined) ??
+        config.mcpBundle?.() ??
+        config.mcp ?? {
+          runtimeTools: [],
+          llmTools: [],
+          mode: "off",
+          discovered: [],
+          servers: [],
+          serverIdByCapability: {},
+        }
+      )
     },
+    ...(config.mcpFor === undefined ? {} : { mcpFor: config.mcpFor }),
+    ...(config.mcpSupervisor === undefined ? {} : { mcpSupervisor: config.mcpSupervisor }),
+    capabilities: config.capabilities ?? createNoopCapabilityManager(),
     durableMemoryStore: config.durableMemoryStore ?? null,
     documentStore: config.documentStore ?? null,
     attachmentStore: config.attachmentStore ?? null,

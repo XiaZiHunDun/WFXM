@@ -238,6 +238,42 @@ pnpm vitest run tests/_meta
 | **Loopback smoke** | `bash scripts/cutover/ci-smoke-regression.sh` | 无 iLink 回归 |
 | **Knip deadcode** | `pnpm deadcode:knip` | 每 cycle baseline |
 
+## §7.1 `scripts/cutover` 冒烟巡检（2026-12-02）
+
+> 静态巡检结论：所有脚本调用的 `/v1/*` 路由仍存在；无新增过期脚本。按运行条件分四类，`package.json` 中已注册的保持不变。
+
+| 脚本 | npm 命令 | 条件 | 状态 |
+|------|----------|------|------|
+| `ci-smoke-regression.sh` | `smoke:ci-regression` | 自动起 gateway（pglite），无真机 | ✅ CI |
+| `smoke-regression.mjs` | `smoke:regression` / `:quick` | loopback 聚合；`--quick` 跳过 PK / MCP grant | ✅ loopback |
+| `smoke-allowlist-production.mjs` | `smoke:allowlist-production` / `:pnpm` / `:slirp` | 需要 sandbox 二进制；`--pnpm` 需网络 | ✅ loopback |
+| `smoke-multi-project.mjs` | `smoke:multi-project` | loopback | ✅ loopback |
+| `smoke-wechat-context.mjs` | `smoke:wechat-context` | loopback | ✅ loopback |
+| `smoke-schedule.mjs` | `smoke:schedule` | `BUTLER_V5_SCHEDULE_ENABLED=1` | ✅ loopback |
+| `smoke-durable-memory.mjs` | `smoke:durable-memory` | 注入断言需 `BUTLER_V5_DURABLE_MEMORY=1` | ✅ loopback |
+| `smoke-document-ingest.mjs` | `smoke:document-ingest` | loopback | ✅ loopback |
+| `smoke-mcp-hardened.mjs` | `smoke:mcp` | `BUTLER_V5_MCP_ENABLED=1`；grant 步需真实 LLM | ✅ / `--skip-grant` |
+| `smoke-wechat-inbound-commands.mjs` | `smoke:wechat-commands` | loopback | ✅ loopback |
+| `smoke-wechat-project-surface.mjs` | `smoke:project-surface` | loopback | ✅ loopback |
+| `smoke-wechat-dev-tools.mjs` | `smoke:dev-tools` | loopback | ✅ loopback |
+| `smoke-wechat-product-contract.mjs` | `smoke:product-contract` | 需 `BUTLER_V5_LLM_FIXTURE_DIR` | ✅ fixture |
+| `smoke-wechat-notify-acceptance.mjs` | `smoke:notify-acceptance` | 需 notify / async / subagent env | ✅ loopback |
+| `smoke-wechat-prod-tune.mjs` | `smoke:prod-tune` | 需 fixture 或真实 LLM | ✅ fixture |
+| `smoke-ilink-connectivity.mjs` | `smoke:ilink` | 需 `WECHAT_TOKEN`；`--send-ping` 发真机 | 🟡 真实服务 |
+| `smoke-project-knowledge.mjs` | _(直接 node)_ | `BUTLER_V5_PROJECT_KNOWLEDGE=1` + 已 seed PK | 🟡 环境专属 |
+| `smoke-slack-events.mjs` | _(直接 node，已由 regression 调用)_ | Slack signing secret/bot token | 🟡 环境专属 |
+| `smoke-telegram-webhook.mjs` | _(直接 node，已由 regression 调用)_ | Telegram secret/bot token | 🟡 环境专属 |
+| `ws-routes-e2e.mjs` | _(直接 node；CI 已接入)_ | 需 gateway 启动 WS（`WS_PORT`） | ✅ CI |
+| `ws-subagent-push-e2e.mjs` | _(直接 node)_ | WS + subagent + 真实 LLM | ✅ 2026-12-03 已验（仍需真实 LLM） |
+| `hand-test-scheme-b-wechat.mjs` | _(直接 node)_ | `BUTLER_OWNER_WECHAT_ID` + 真机 Owner | 🟡 手工 |
+| `openclaw-mock.mjs` | — | iLink mock（辅助服务，非冒烟） | ⚙️ helper |
+| `prepare-cutover.mjs` / `run-cutover.mjs` / `run-final-cutover.mjs` | — | 迁移/切换编排（配套 `.test.mjs`） | ⚙️ ops |
+| `enable-*.sh` / `configure-*.sh` / `v5-switch.sh` / `v5-rollback.sh` / `butler-v5-gateway.service` | — | 部署运维 | ⚙️ ops |
+
+已删除（P15-C，2026-12-02）：`smoke-scheme-b-delegate-allowlist.mjs`、`smoke-wechat-allowlist-owner.mjs`（旧 Scheme A/JSON Delegate 协议，与当前委派工具不兼容）。
+
+2026-12-03 推送补验：`/运行` 待办完成通知（`BUTLER_V5_RUN_NOTIFY_ENABLED=1` + `BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX`）与 WS `AssistantMessageProduced` 推送均通过；事件落库后由 `EventBridge.onAppend` 统一推送给订阅者。
+
 ## §8 跨文件指针
 
 | 需求 | 读这里 |

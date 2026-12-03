@@ -123,6 +123,8 @@ export interface ButlerExtraTool {
 export interface ButlerRuntimeOptions {
   readonly model: ButlerModelPort
   readonly tasks?: ButlerTaskPort
+  /** 审批恢复后任务结束的通知（推送/WS）；失败不得影响审批回复。 */
+  readonly onApprovalSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   /** Per-turn extra tools (MCP read-only allowlist, file sending). */
   readonly extraTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
   /**
@@ -207,7 +209,7 @@ export class ButlerRuntime {
       content: input.content,
       ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
     })
-    const resolvedRule = rule ?? (await this.resolveApprovalRule(input, effectiveProjectId))
+    const resolvedRule = rule ?? (await this.resolveApprovalRule(input))
 
     if (resolvedRule) {
       let outcome: RuleOutcome
@@ -406,6 +408,14 @@ export class ButlerRuntime {
     if (task.approvalOutcome === "duplicate") {
       return { kind: "duplicate", task, reply: "该审批已处理，未重复执行。" }
     }
+    // pi 任务成功结束后状态是 idle（procedure 任务用 closed）。
+    if (task.status !== "paused" && task.status !== "running") {
+      try {
+        await this.options.onApprovalSettled?.(task)
+      } catch {
+        // 通知失败不影响审批结果
+      }
+    }
     const detail =
       task.status === "paused"
         ? ""
@@ -515,10 +525,7 @@ export class ButlerRuntime {
   }
 
   /** Resolves a bare "确认/拒绝" to the conversation's single paused task. */
-  private async resolveApprovalRule(
-    input: ButlerTurnInput,
-    projectId?: string,
-  ): Promise<ButlerRuleAction | null> {
+  private async resolveApprovalRule(input: ButlerTurnInput): Promise<ButlerRuleAction | null> {
     const intent = matchApprovalWord(input.content)
     if (!intent) return null
     const tasks = this.options.tasks
@@ -527,9 +534,9 @@ export class ButlerRuntime {
     }
     let pending: readonly ButlerTaskRef[]
     try {
-      pending = (await tasks.list(projectId ?? input.projectId)).filter(
-        (task) => task.status === "paused",
-      )
+      // 任务层内部按 "task" 项目归档，而微信会话的 projectId 是业务项目；
+      // 先取全量，再按会话归属筛选，避免 /运行 待办无法用「确认」审批。
+      pending = (await tasks.list()).filter((task) => task.status === "paused")
     } catch (error) {
       this.logger.warn(`[butler] ${input.conversationId} pending task lookup failed`, error)
       return {

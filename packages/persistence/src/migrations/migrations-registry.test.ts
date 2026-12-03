@@ -58,4 +58,13 @@ describe("migrations registry", () => {
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS attachments")
     expect(sql).toContain("attachments_subject_created_idx")
   })
+
+  it("includes the Phase 15 capability tables", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0021_capabilities.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS capability_installs")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS capability_requests")
+    expect(sql).toContain("capability_installs_scope_uniq")
+  })
 })

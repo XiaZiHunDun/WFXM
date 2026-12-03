@@ -198,15 +198,15 @@ WFXM 的底座不差，但要把「Agent 能力」补成体系，需要分两层
 
 ## 5. 七项必备能力与代码复用评估
 
-必备清单：
+必备清单（P14-A~E 已全部交付，2026-12-02 回填）：
 
-- [ ] 1. 系统提示词资产
-- [ ] 2. 内置 Skill 资产
-- [ ] 3. 内置工具 tools
-- [ ] 4. 上下文窗口管理/上下文工程
-- [ ] 5. Skill 框架
-- [ ] 6. Web 搜索
-- [ ] 7. 浏览器操作
+- [x] 1. 系统提示词资产 → P14-C `packages/runtime/src/prompts/`
+- [x] 2. 内置 Skill 资产 → P14-C 3 个内置 Skill
+- [x] 3. 内置工具 tools → P14-C `session_search`、`skill`；沿用原生工具
+- [x] 4. 上下文窗口管理/上下文工程 → P14-A 压缩 + P14-E token 钳制
+- [x] 5. Skill 框架 → P14-C `packages/runtime/src/skills/`
+- [x] 6. Web 搜索 → P14-D `web_search` / `web_fetch`
+- [x] 7. 浏览器操作 → P14-D `@playwright/mcp` 适配器（默认关闭）
 
 ### 5.1 系统提示词资产
 
@@ -362,24 +362,40 @@ WFXM 的底座不差，但要把「Agent 能力」补成体系，需要分两层
 
 ---
 
-## 9. 待 Owner 补充 / 开放问题
+## 9. 待 Owner 补充 / 开放问题（2026-12-02 回填结论）
 
-- [ ] Q1 任务层上下文预算默认值：字符数还是 token 数？是否按模型区分？
-- [ ] Q2 压缩摘要是否允许调用 LLM？还是先只做确定性摘要？
-- [ ] Q3 spill 保留时长与磁盘上限？是否需要按项目配额？
-- [ ] Q4 会话搜索范围：仅 owner 自己，还是允许项目内共享？是否需要按任务过滤？
-- [ ] Q5 提示资产格式：markdown + 加载器，还是继续 TS 常量？项目覆盖目录用 `.butler/prompts/` 是否合适？
-- [ ] Q6 写后验证的命令来源：项目配置文件、ENV，还是沿用 `package.json` 脚本？
-- [ ] Q7 prompt caching 优先支持哪个 provider？Anthropic 之外是否要 OpenAI 兼容缓存？
-- [ ] Q8 PR 审查是否只支持 GitHub？是否需要 GitLab？
-- [ ] Q9 代码索引的触发条件：repo-map 不够用的具体场景是什么？
-- [ ] Q10 验收是否必须接真实 LLM？还是 fixture + 录制回放即可？
-- [ ] Q11 Skill 根目录与优先级：`.butler/skills/`、`~/.butler/skills/`、项目级覆盖怎么排？是否需要启用白名单？
-- [ ] Q12 Skill 调用策略：只允许模型按目录加载，还是也允许用户 `/skill` 显式触发？是否允许自动注入？
-- [ ] Q13 Web 搜索 provider：DeepSeek/Tavily/Brave/Exa 选哪个？是否复用现有 DeepSeek 账号与额度？
-- [ ] Q14 `web_fetch` 安全边界：域名白名单、协议限制、内网/回环地址拒绝、内容最大字节数怎么定？
-- [ ] Q15 浏览器方案：本地 Playwright、Stagehand、Browserbase，还是直接接浏览器 MCP？是否需要登录态与独立 profile？
-- [ ] Q16 内置工具范围：除 skill/web/browser/session_search 外，是否还要 LSP、todo、task 等工具？是否需要工具搜索/延迟加载？
+- [x] Q1 任务层上下文预算默认值：字符数还是 token 数？是否按模型区分？
+  → 字符数（`BUTLER_V5_TASK_CONTEXT_MAX_CHARS`，默认 48_000，`<=0` 关闭）；暂不按模型区分。
+- [x] Q2 压缩摘要是否允许调用 LLM？还是先只做确定性摘要？
+  → 确定性摘要，不调用 LLM；原始转录保留。
+- [x] Q3 spill 保留时长与磁盘上限？是否需要按项目配额？
+  → 默认 24h（`BUTLER_V5_SPILL_RETENTION_HOURS`）；无磁盘配额，按工作区 `.butler/spill/` 清理。
+- [x] Q4 会话搜索范围：仅 owner 自己，还是允许项目内共享？是否需要按任务过滤？
+  → 仅 owner 自己（`userId` 必填）；支持 `projectId/conversationId/limit`，不做项目内共享与任务过滤。
+- [x] Q5 提示资产格式：markdown + 加载器，还是继续 TS 常量？项目覆盖目录用 `.butler/prompts/` 是否合适？
+  → TS 常量兜底 + `.butler/prompts/<name>.md` 项目覆盖；超 32KB/空文件回退。
+- [x] Q6 写后验证的命令来源：项目配置文件、ENV，还是沿用 `package.json` 脚本？
+  → `.butler/verify.json` 的 `commands` 或 `BUTLER_V5_TASK_VERIFY_COMMANDS`；不自动沿用 `package.json`。
+- [x] Q7 prompt caching 优先支持哪个 provider？Anthropic 之外是否要 OpenAI 兼容缓存？
+  → 先只做 Anthropic `cache_control`；OpenAI 兼容缓存未实现。
+- [x] Q8 PR 审查是否只支持 GitHub？是否需要 GitLab？
+  → 本轮不做 PR 审查集成；维持通用工具能力，未接 GitHub/GitLab API。
+- [x] Q9 代码索引的触发条件：repo-map 不够用的具体场景是什么？
+  → 未立项；当前依赖 `grep/find/read` 与 repo-map，出现明确检索瓶颈再评估。
+- [x] Q10 验收是否必须接真实 LLM？还是 fixture + 录制回放即可？
+  → fixture + 录制回放为默认门禁；真实 LLM 显式开关，不作为 CI 必跑。
+- [x] Q11 Skill 根目录与优先级：`.butler/skills/`、`~/.butler/skills/`、项目级覆盖怎么排？是否需要启用白名单？
+  → `.butler/skills/` > `~/.butler/skills/` > 内置；无独立白名单，任务层只读注入。
+- [x] Q12 Skill 调用策略：只允许模型按目录加载，还是也允许用户 `/skill` 显式触发？是否允许自动注入？
+  → 模型通过 `skill` 工具按名称加载；无 `/skill` 命令，不自动注入正文。
+- [x] Q13 Web 搜索 provider：DeepSeek/Tavily/Brave/Exa 选哪个？是否复用现有 DeepSeek 账号与额度？
+  → Tavily（`BUTLER_V5_TAVILY_API_KEY`）；未配置时明确报错，不复用 DeepSeek 账号。
+- [x] Q14 `web_fetch` 安全边界：域名白名单、协议限制、内网/回环地址拒绝、内容最大字节数怎么定？
+  → 仅 http/https、拒绝凭据、拒绝回环/内网/链路本地/CGNAT、逐跳校验重定向、可选 `BUTLER_V5_WEB_FETCH_ALLOWLIST`、30s 超时。
+- [x] Q15 浏览器方案：本地 Playwright、Stagehand、Browserbase，还是直接接浏览器 MCP？是否需要登录态与独立 profile？
+  → 本地 `@playwright/mcp`（stdio JSON-RPC），默认关闭（`BUTLER_V5_BROWSER=1`）；按 `taskId` 复用会话，未做独立登录 profile。
+- [x] Q16 内置工具范围：除 skill/web/browser/session_search 外，是否还要 LSP、todo、task 等工具？是否需要工具搜索/延迟加载？
+  → 本轮只加 `skill`、`session_search`、`web_*`、`browser_*`；LSP/todo/task 工具与延迟加载未实现。
 
 ---
 

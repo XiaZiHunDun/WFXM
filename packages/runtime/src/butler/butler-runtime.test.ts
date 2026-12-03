@@ -323,6 +323,49 @@ describe("ButlerRuntime", () => {
     expect(tasks.approvals).toEqual([{ taskId: "t1", approved: true }])
   })
 
+  it("approves a paused task bound to the conversation even when project ids differ", async () => {
+    const tasks = fakeTasks([
+      { taskId: "t1", projectId: "task", conversationId: "c1", status: "paused" },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "确认",
+    })
+    expect(result.rule).toBe("approve")
+    expect(tasks.approvals).toEqual([{ taskId: "t1", approved: true }])
+  })
+
+  it("notifies onApprovalSettled when approval closes the task", async () => {
+    const tasks = fakeTasks([{ taskId: "t1", projectId: "p1", status: "paused" }])
+    const rawApprove = tasks.approve.bind(tasks)
+    tasks.approve = async (taskId, approved) => {
+      const result = await rawApprove(taskId, approved)
+      return result === null
+        ? null
+        : { ...result, status: "idle" as const, lastReply: "已修复登录跳转" }
+    }
+    const settled: string[] = []
+    const runtime = new ButlerRuntime({
+      model: fakeModel(),
+      tasks,
+      clock,
+      onApprovalSettled: (ref) => {
+        settled.push(ref.status)
+      },
+    })
+    await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "确认",
+      activeTaskId: "t1",
+    })
+    expect(settled).toEqual(["idle"])
+  })
+
   it("runs the agent channel and keeps the transcript", async () => {
     const model = fakeModel([
       { content: "登录超时通常是网关超时设置过短。" },
@@ -494,9 +537,7 @@ describe("ButlerRuntime", () => {
     const model = fakeModel([
       {
         content: "",
-        toolCalls: [
-          { id: "call-1", name: "session_search", args: { query: "登录", limit: 10 } },
-        ],
+        toolCalls: [{ id: "call-1", name: "session_search", args: { query: "登录", limit: 10 } }],
       },
       { content: "好的" },
     ])

@@ -242,6 +242,8 @@ owner-route 默认 `:3000`。如果启用 WebSocket（如 subagent push）走同
 
 ## 4. 部署后验证清单
 
+> 2026-12-02 本地静态校验（未部署）：`docker compose config` 通过（需提供 `POSTGRES_PASSWORD` / `DB_PASSWORD` / `ANTHROPIC_API_KEY` / `TAG`）；`Dockerfile` 已确认 `USER butler`，compose 已确认 `read_only`、`no-new-privileges`、Postgres/butler 仅绑定 `127.0.0.1`、healthcheck。`trivy` / `cosign` 未安装，容器健康、CVE、签名、audit 持续写入需在部署机逐项执行。
+
 执行以下命令逐项验证：
 
 ```markdown

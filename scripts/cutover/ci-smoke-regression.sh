@@ -15,6 +15,9 @@ export BUTLER_V5_RUN_NOTIFY_ENABLED=1
 export BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX=/tmp/butler-v5-ci-notify.jsonl
 export BUTLER_V5_LLM_FIXTURE_DIR="${ROOT}/config/llm-fixtures/wechat"
 export BUTLER_V5_INTAKE_LLM=0
+# pi task layer 初始化会校验 MiniMax 配置；占位值只过校验，不联网。
+export MINIMAX_BASE_URL="${MINIMAX_BASE_URL:-http://127.0.0.1:9/v1}"
+export MINIMAX_API_KEY="${MINIMAX_API_KEY:-ci-smoke-placeholder}"
 export BUTLER_V5_DEV_VERIFY_ENABLED=1
 export BUTLER_V5_DEV_VERIFY_CMD='["echo","ok"]'
 # F4 fix (D81): enable Slack + Telegram channels for smoke regression
@@ -88,6 +91,9 @@ if ! curl -sf "${API}/healthz" >/dev/null 2>&1; then
   echo "ci-smoke FAIL: healthz timeout"
   exit 1
 fi
+
+echo "ci-smoke: running WS handshake (ws://127.0.0.1:${WS_PORT}/v1/ws)"
+WS_PORT="${WS_PORT}" node scripts/cutover/ws-routes-e2e.mjs
 
 echo "ci-smoke: running smoke:regression --quick --skip=notify"
 node scripts/cutover/smoke-regression.mjs --quick --skip=notify --api="${API}"

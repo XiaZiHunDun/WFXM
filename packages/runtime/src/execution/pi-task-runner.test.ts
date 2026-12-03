@@ -530,7 +530,7 @@ describe("PiTaskRunner", () => {
       await expect(second.start("t1", "hi")).rejects.toThrow(/first message must be a system/)
     })
 
-    it("rejects a snapshot with duplicate system messages", async () => {
+    it("accepts tool-change system messages from pi-agent", async () => {
       const store = new MemoryPiTaskSessionStore()
       const first = runner(scriptedStream([{ text: "ok" }]), { store })
       await openTask(first)
@@ -545,7 +545,7 @@ describe("PiTaskRunner", () => {
       })
 
       const second = runner(scriptedStream([{ text: "ok" }]), { store })
-      await expect(second.start("t1", "hi")).rejects.toThrow(/system messages/)
+      await expect(second.start("t1", "hi")).resolves.toBeDefined()
     })
 
     it("keeps exactly one leading system message across runners", async () => {
@@ -817,12 +817,12 @@ describe("PiTaskRunner", () => {
           required: true,
         })
       }
-      expect(
-        await policy.check({ toolName: "browser_snapshot", args: {}, cwd: root }),
-      ).toEqual({ required: false })
-      expect(
-        await policy.check({ toolName: "browser_navigate", args: {}, cwd: root }),
-      ).toEqual({ required: false })
+      expect(await policy.check({ toolName: "browser_snapshot", args: {}, cwd: root })).toEqual({
+        required: false,
+      })
+      expect(await policy.check({ toolName: "browser_navigate", args: {}, cwd: root })).toEqual({
+        required: false,
+      })
     })
 
     it("honors BUTLER_V5_BROWSER_APPROVAL and the PI_APPROVAL override", async () => {

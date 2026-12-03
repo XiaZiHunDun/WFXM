@@ -265,6 +265,33 @@ export {
 } from "./runtime/store-contract.js"
 export { inferProjectIdFromConversationId } from "./runtime/project-id.js"
 
+// ─── Capability management（Phase 15）────────────────────
+export {
+  type CapabilityKind,
+  type CapabilityExposure,
+  type CapabilityStatus,
+  type CapabilitySource,
+  type CapabilityScope,
+  type CapabilityRecord,
+  type CapabilityActor,
+  type CapabilityTarget,
+  type CapabilityInstallInput,
+  type CapabilityRequestAction,
+  type CapabilityRequestStatus,
+  type CapabilityInstallRequestRecord,
+  type CapabilityRequestOutcome,
+  type CapabilityListFilter,
+  capabilityId,
+  CAPABILITY_NAME_RE,
+  isCapabilityKind,
+  isCapabilityExposure,
+} from "./capability/types.js"
+export {
+  type CapabilityManifest,
+  type ManifestParseResult,
+  parseCapabilityManifest,
+} from "./capability/manifest.js"
+
 // ─── Governance domain ───────────────────────────────────
 export {
   type RiskLevel,

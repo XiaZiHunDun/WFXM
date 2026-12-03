@@ -91,6 +91,9 @@ chroma_data/
 # Logs
 *.log
 logs/maintenance/
+# 运行时日志（保留占位文件）
+logs/*.log
+!logs/.gitkeep
 
 # Pytest
 .pytest_cache/

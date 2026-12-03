@@ -26,6 +26,12 @@ export interface EventBridgeConfig {
   readonly db: ButlerDb
   readonly workerId: string
   readonly leaseMs?: number
+  /** 事件落库后的旁路通知（如 WS 推送）；失败不得影响写入。 */
+  readonly onAppend?: (input: {
+    readonly streamId: string
+    readonly event: unknown
+    readonly eventType: string
+  }) => void
 }
 
 export class EventBridge implements EventStorePort {
@@ -39,13 +45,15 @@ export class EventBridge implements EventStorePort {
     correlationId: string
     actor: ActorRef
   }) {
-    return appendEventsWithRetry(this.config.db, input.streamId, input.event, {
+    const result = await appendEventsWithRetry(this.config.db, input.streamId, input.event, {
       eventId: input.eventId,
       eventType: input.eventType,
       correlationId: input.correlationId,
       occurredAt: new Date(),
       actor: input.actor,
     })
+    this.notifyAppend(input.streamId, input.event, input.eventType)
+    return result
   }
 
   async appendConversationEventWithOutbox(input: {
@@ -60,7 +68,7 @@ export class EventBridge implements EventStorePort {
       payload: Record<string, unknown>
     }
   }): Promise<string> {
-    return appendEventAndEnqueueOutbox(
+    const result = await appendEventAndEnqueueOutbox(
       this.config.db,
       input.streamId,
       input.event,
@@ -77,6 +85,17 @@ export class EventBridge implements EventStorePort {
         payload: input.outbox.payload,
       },
     )
+    this.notifyAppend(input.streamId, input.event, input.eventType)
+    return result
+  }
+
+  private notifyAppend(streamId: string, event: unknown, eventType: string): void {
+    if (!this.config.onAppend) return
+    try {
+      this.config.onAppend({ streamId, event, eventType })
+    } catch {
+      // 旁路推送失败不影响事件落库
+    }
   }
 
   loadStream(streamId: string) {

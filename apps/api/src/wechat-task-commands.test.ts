@@ -319,6 +319,9 @@ describe("tryWechatTaskCommand", () => {
       env,
     })
     expect(mockedRunTaskGoal).toHaveBeenCalledTimes(1)
+    expect(mockedRunTaskGoal).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: task.id, projectId: "WFXM" }),
+    )
     expect(result?.reply).toContain(`待办 ${task.id.slice(0, 8)} 已运行。`)
     expect(result?.reply).toContain("ran OK")
     expect(result?.finalDecision).toBe("Finish")
@@ -395,6 +398,9 @@ describe("tryWechatTaskCommand", () => {
       env: asyncEnv,
     })
     expect(mockedSchedule).toHaveBeenCalledTimes(1)
+    expect(mockedSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: task.id, projectId: "WFXM", title: "async work" }),
+    )
     expect(mockedRunTaskGoal).not.toHaveBeenCalled()
     expect(result?.reply).toContain("已在后台运行")
     // D60 T2.3 (audit #3 F-07): env-var knobs removed from owner reply.

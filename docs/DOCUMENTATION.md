@@ -76,9 +76,10 @@ L4  运维与配置          docs/deployment/、docs/ENV.md
 
 ## 3. 维护规则（改代码 / 改文档时）
 
-### 3.1 改 `` 代码
+### 3.1 改代码
 
-1. 架构或调用链变化 → 更新 [`architecture/v5-production-architecture-2026-08.md`](architecture/v5-production-architecture-2026-08.md)；目标架构变化才改 [`../DESIGN.md`](../DESIGN.md)
+1. 目录或模块职责变化 → 更新 [`../STRUCTURE.md`](../STRUCTURE.md)
+2. 架构或调用链变化 → 更新 [`architecture/v5-production-architecture-2026-08.md`](architecture/v5-production-architecture-2026-08.md)；目标架构变化才改 [`../DESIGN.md`](../DESIGN.md)
 2. 新增环境变量 → [`../.env.example`](../.env.example) + [`ENV.md`](ENV.md)
 3. 测试增减 → [`TESTS.md`](TESTS.md)
 4. 新能力 / 新接入 → 先过 [`plans/decisions/v5-product-boundaries-2026-08.md`](plans/decisions/v5-product-boundaries-2026-08.md)

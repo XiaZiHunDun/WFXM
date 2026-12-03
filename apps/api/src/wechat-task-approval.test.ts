@@ -77,6 +77,52 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
     expect(out?.reply).toBe("已修复登录跳转")
   })
 
+  it("closed 后向会话事件流写入完成通知（供 WS 推送）", async () => {
+    const appended: unknown[] = []
+    const ref = pausedRef()
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        return {
+          ...ref,
+          status: "closed",
+          lastReply: "已完成",
+          approvalOutcome: "approved",
+        }
+      },
+    }))
+    const wiring = {
+      ...wiringFor(),
+      eventBridge: {
+        async appendConversationEvent(input: unknown) {
+          appended.push(input)
+        },
+      },
+    } as unknown as Wiring
+
+    await tryPiTaskApproval({
+      wiring,
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(appended).toHaveLength(1)
+    expect(appended[0]).toMatchObject({
+      streamId: "c1",
+      eventType: "AssistantMessageProduced",
+      event: { _tag: "AssistantMessageProduced" },
+    })
+  })
+
   it("拒绝时转发 approved=false", async () => {
     const calls: { taskId: string; approved: boolean }[] = []
     const ref = pausedRef()

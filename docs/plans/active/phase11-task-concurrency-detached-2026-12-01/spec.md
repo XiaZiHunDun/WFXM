@@ -186,14 +186,14 @@ export class ButlerTaskAdmissionError extends Error {
 
 ---
 
-## 5. 验收
+## 5. 验收（2026-12-02 回填：tasks.md 已全部 Done，对应测试覆盖见 §4）
 
-- [ ] 不同项目任务可并行（默认上限 2），同项目第二个任务被明确拒绝。
-- [ ] detached 默认开启；`BUTLER_V5_DETACHED_TASKS=0` 可恢复同步等待。
-- [ ] 近同时 `start_task` 不会双双通过准入，也不会重复创建任务。
-- [ ] 完成/失败通知含项目、任务标识、改动文件清单。
-- [ ] 任务层委派子代理不被并发限制破坏（同项目 FIFO 仍生效）。
-- [ ] `pnpm typecheck`、改动文件 eslint（`--max-warnings 0`）、`pnpm test` 全绿。
+- [x] 不同项目任务可并行（默认上限 2），同项目第二个任务被明确拒绝。
+- [x] detached 默认开启；`BUTLER_V5_DETACHED_TASKS=0` 可恢复同步等待。
+- [x] 近同时 `start_task` 不会双双通过准入，也不会重复创建任务。
+- [x] 完成/失败通知含项目、任务标识、改动文件清单。
+- [x] 任务层委派子代理不被并发限制破坏（同项目 FIFO 仍生效）。
+- [x] `pnpm typecheck`、改动文件 eslint（`--max-warnings 0`）、`pnpm test` 全绿。
 
 ---
 

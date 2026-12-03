@@ -200,7 +200,13 @@ function mergeBundles(partials: readonly McpToolBundle[]): McpToolBundle {
   }
 }
 
-async function bootstrapSingleMcpServer(
+/**
+ * Phase 15：单服务器启动（导出给运行期 supervisor 复用）。
+ *
+ * `connection` / `skipConsent` / `token` 供"已由 Owner 批准安装"的动态
+ * server 使用；环境变量启动路径保持原有行为。
+ */
+export async function bootstrapSingleMcpServer(
   serverId: string,
   env: NodeJS.ProcessEnv,
   options: {
@@ -211,6 +217,14 @@ async function bootstrapSingleMcpServer(
     readonly runtimeStore?: RuntimeStore
     readonly manifestLoaded: ReturnType<typeof loadMcpManifestFromEnv>
     readonly namespaced: boolean
+    /** 已解析的连接参数；缺省从 env/manifest 解析。 */
+    readonly connection?: McpConnectionConfig
+    /** Owner 审批过的安装跳过 env 级 consent 列表。 */
+    readonly skipConsent?: boolean
+    /** 覆盖 env 中的全局 MCP token（用于 manifest.tokenEnv）。 */
+    readonly token?: string
+    /** 运行期安装必须真实连接，禁止落到 env stub 分支。 */
+    readonly skipStub?: boolean
   },
 ): Promise<McpToolBundle> {
   const maybeRevoke = async () => {
@@ -235,7 +249,7 @@ async function bootstrapSingleMcpServer(
     }
   }
 
-  const consent = assertMcpServerConsented(serverId, env)
+  const consent = options.skipConsent ? { ok: true as const } : assertMcpServerConsented(serverId, env)
   if (!consent.ok) {
     if (mcpFailClosedOnBootstrap(env)) {
       throw new Error(`MCP bootstrap failed: ${consent.reason}`)
@@ -244,7 +258,11 @@ async function bootstrapSingleMcpServer(
     return EMPTY_BUNDLE
   }
 
-  if (mcpUsesStubTools(env, manifestServer) && !mcpHasServerEndpoint(env, manifestServer)) {
+  if (
+    options.skipStub !== true &&
+    mcpUsesStubTools(env, manifestServer) &&
+    !mcpHasServerEndpoint(env, manifestServer)
+  ) {
     const discovered = mcpStubDiscovered(env)
     const invoke = options.invoke
     const toolOptions = {
@@ -269,7 +287,13 @@ async function bootstrapSingleMcpServer(
     }
   }
 
-  const connection = parseMcpConnectionConfig(env, manifestServer, { serverId })
+  const connection =
+    options.connection === undefined
+      ? parseMcpConnectionConfig(env, manifestServer, {
+          serverId,
+          ...(options.token === undefined ? {} : { token: options.token }),
+        })
+      : { ok: true as const, value: options.connection }
   if (!connection.ok) {
     if (mcpFailClosedOnBootstrap(env)) {
       throw new Error(`MCP bootstrap failed: ${connection.reason}`)

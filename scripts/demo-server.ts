@@ -195,10 +195,17 @@ async function buildApp(): Promise<AcceptanceApp> {
     return next
   }
   mkdirSync(WORKSPACE, { recursive: true })
-  const next = await makeAcceptanceApp({ noFixture: true, intake: REAL_INTAKE, ...memoryArg })
-  // Harness pins a temp workspace; real mode must write to the project dir.
+  // 必须在 makeAcceptanceApp 之前写入：wiring 在构造时读取这些 env。
   process.env["BUTLER_V5_WORKSPACE_ROOT"] = WORKSPACE
   process.env["BUTLER_V5_SANDBOX_WORKSPACE_ROOT"] = WORKSPACE
+  // 任务层按 projectId 解析项目根；demo 的 inbound 固定 projectId=wechat。
+  if (!process.env["BUTLER_V5_PROJECT_ROOTS"]) {
+    process.env["BUTLER_V5_PROJECT_ROOTS"] = JSON.stringify({
+      wechat: WORKSPACE,
+      wfxm: WORKSPACE,
+    })
+  }
+  const next = await makeAcceptanceApp({ noFixture: true, intake: REAL_INTAKE, ...memoryArg })
   return next
 }
 
@@ -315,7 +322,31 @@ async function listMessages(): Promise<readonly TranscriptMessage[]> {
       at: row.occurredAt instanceof Date ? row.occurredAt.toISOString() : String(row.occurredAt),
     })
   }
-  return out.slice(-MAX_TRANSCRIPT_MESSAGES)
+  if (out.length > 0) return out.slice(-MAX_TRANSCRIPT_MESSAGES)
+
+  // 真实模式走生产 C 入口，不写 event_store；回退到 runtime messages 表，
+  // 否则浏览器端轮询会把本地气泡清空，看不到任何对话。
+  try {
+    const stored = await app.wiring.runtimeStore.listMessages(conversationId)
+    return stored
+      .filter((row) => row.role === "user" || row.role === "assistant")
+      .map((row) => {
+        const raw = row.content as { text?: unknown } | null
+        const text = raw !== null && typeof raw.text === "string" ? raw.text.trim() : ""
+        return {
+          role: row.role as "user" | "assistant",
+          content:
+            text.length > MAX_TRANSCRIPT_CHARS
+              ? `${text.slice(0, MAX_TRANSCRIPT_CHARS)}…（已截断）`
+              : text,
+          at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
+        }
+      })
+      .filter((row) => row.content.length > 0)
+      .slice(-MAX_TRANSCRIPT_MESSAGES)
+  } catch {
+    return []
+  }
 }
 
 async function decide(stepId: string, action: "approve" | "deny"): Promise<unknown> {
@@ -660,11 +691,14 @@ const DASHBOARD_HTML = `<!doctype html>
   // F24: transcript is server-driven so messages posted by any client show up.
   var lastKey = ''
   function renderTranscript(messages) {
-    transcript.textContent = ''
     if (!messages.length) {
-      bubble('bot', '欢迎使用 Butler v5 Demo 控制台。输入消息开始体验。')
+      // 真实模式可能暂时取不到服务端转录；保留页面里已发/已回的气泡，避免清空。
+      if (transcript.childElementCount === 0) {
+        bubble('bot', '欢迎使用 Butler v5 Demo 控制台。输入消息开始体验。')
+      }
       return
     }
+    transcript.textContent = ''
     messages.forEach(function (m) {
       bubble(m.role === 'user' ? 'user' : 'bot', m.content)
     })
@@ -750,6 +784,7 @@ const DASHBOARD_HTML = `<!doctype html>
     setBusy(true)
     setStatus('处理中…')
     request('/demo/api/chat', { content: content }).then(function (data) {
+      if (typeof data.reply === 'string' && data.reply.length > 0) bubble('bot', data.reply)
       renderPending(Array.isArray(data.pending) ? data.pending : [])
       setStatus(data.finalDecision === 'WaitForApproval' ? '等待审批' : '就绪')
       return refresh()

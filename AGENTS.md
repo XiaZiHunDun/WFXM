@@ -3,7 +3,7 @@
 > **Butler v5 是唯一活动产品主线；v4 实现与历史文档层已从仓库移除。** 新会话不要用训练记忆或任何已删除的历史文档推断 v5 实现。
 > **新会话开篇前 30 秒**：读本文件 → [`docs/architecture/wfxm-agent-runtime.html`](docs/architecture/wfxm-agent-runtime.html) → 撞点按 §3 流程。
 
-## §1 必读表（9 条）
+## §1 必读表（10 条）
 
 | #   | 文档                                                                                                                 | 何时读                                               |
 | --- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -16,6 +16,7 @@
 | 7   | [`docs/FAQ.md`](docs/FAQ.md)                                                                                         | owner 视角 FAQ（D-series / audit-driven / 节奏判据） |
 | 8   | [`AGENTS.md`](AGENTS.md)                                                                                             | v5 代码约束 + 包边界 + 测试                          |
 | 9   | [`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md)                                                                     | 文档分层与维护规则                                   |
+| 10  | [`STRUCTURE.md`](STRUCTURE.md)                                                                                       | 目录、模块边界、命名与测试放置约定                   |
 
 ## §2 v5 事实规则（6 条硬约束）
 

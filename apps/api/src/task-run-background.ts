@@ -24,6 +24,7 @@ export function scheduleBackgroundTaskRun(args: {
   readonly taskId: string
   readonly subject: string
   readonly title: string
+  readonly projectId?: string
   readonly env?: NodeJS.ProcessEnv
 }): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   if (inFlight.has(args.taskId)) {
@@ -32,6 +33,8 @@ export function scheduleBackgroundTaskRun(args: {
   inFlight.add(args.taskId)
   const env = args.env ?? process.env
   void (async () => {
+    const task = await args.wiring.taskStore?.get(args.taskId).catch(() => null)
+    const conversationId = task?.conversationId ?? null
     const summarizer = createLlmOutboundSummarizer({ env })
     const observation = createNotifyObservation(args.wiring.runtimeStore)
     const ledger = createDeliveryLedger(args.wiring.runtimeStore)
@@ -43,21 +46,23 @@ export function scheduleBackgroundTaskRun(args: {
       const result = await runTaskGoal({
         wiring: args.wiring,
         taskId: args.taskId,
+        ...(args.projectId === undefined ? {} : { projectId: args.projectId }),
         env,
       })
+      const okText = await formatTaskRunCompletionNotifyAsync(
+        {
+          taskId: args.taskId,
+          title: args.title,
+          decision: result.loop.finalDecision,
+          reply: result.loop.reply,
+          ok: true,
+        },
+        notifyOptions,
+      )
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,
-          text: await formatTaskRunCompletionNotifyAsync(
-            {
-              taskId: args.taskId,
-              title: args.title,
-              decision: result.loop.finalDecision,
-              reply: result.loop.reply,
-              ok: true,
-            },
-            notifyOptions,
-          ),
+          text: okText,
           env,
           deliveryKey: taskRunDeliveryKey({
             taskId: args.taskId,
@@ -67,36 +72,60 @@ export function scheduleBackgroundTaskRun(args: {
           ...(ledger === null ? {} : { ledger }),
         })
       }
+      await appendTaskSettledEvent(args.wiring, conversationId, okText)
     } catch (err) {
+      const failedText = await formatTaskRunCompletionNotifyAsync(
+        {
+          taskId: args.taskId,
+          title: args.title,
+          decision: "Error",
+          // D62 T1 (audit #3 F-11): replace raw err.message with safe
+          // fallback in the notify path. Full error logged to stderr
+          // via safeOwnerError. Owner sees Chinese reason + taskId,
+          // not DB/network internals.
+          reply: safeOwnerError(err, "运行失败，请稍后重试", {
+            operation: "background-task-run",
+            taskId: args.taskId,
+          }),
+          ok: false,
+        },
+        notifyOptions,
+      )
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,
-          text: await formatTaskRunCompletionNotifyAsync(
-            {
-              taskId: args.taskId,
-              title: args.title,
-              decision: "Error",
-              // D62 T1 (audit #3 F-11): replace raw err.message with safe
-              // fallback in the notify path. Full error logged to stderr
-              // via safeOwnerError. Owner sees Chinese reason + taskId,
-              // not DB/network internals.
-              reply: safeOwnerError(err, "运行失败，请稍后重试", {
-                operation: "background-task-run",
-                taskId: args.taskId,
-              }),
-              ok: false,
-            },
-            notifyOptions,
-          ),
+          text: failedText,
           env,
           deliveryKey: taskRunDeliveryKey({ taskId: args.taskId, ok: false }),
           ...(ledger === null ? {} : { ledger }),
         })
       }
+      await appendTaskSettledEvent(args.wiring, conversationId, failedText)
     } finally {
       await observation.flush()
       inFlight.delete(args.taskId)
     }
   })()
   return { ok: true }
+}
+
+/** 任务完成后把结果写回会话事件流，WS 订阅者据此收到子代理推送。 */
+export async function appendTaskSettledEvent(
+  wiring: Wiring,
+  conversationId: string | null,
+  text: string,
+): Promise<void> {
+  if (conversationId === null || conversationId.trim() === "" || text.trim() === "") return
+  try {
+    await wiring.eventBridge.appendConversationEvent({
+      streamId: conversationId,
+      eventId: crypto.randomUUID(),
+      eventType: "AssistantMessageProduced",
+      correlationId: crypto.randomUUID(),
+      actor: { kind: "system", id: "task-run" },
+      event: { _tag: "AssistantMessageProduced", content: text },
+    })
+  } catch {
+    // 推送事件是旁路能力，失败不影响任务结果与通知。
+  }
 }

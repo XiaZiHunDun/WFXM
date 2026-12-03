@@ -108,6 +108,11 @@
 | **Task bash sandbox** | 任务层 `bash` 支持注入 bubblewrap（workspace 可写、网络拒绝、缺 bwrap 时 fail-closed） | `BUTLER_V5_SANDBOX=bubblewrap` | [`pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts), [`butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
 | **Attachments** | owner 上传 + 微信入站文件/图片统一存储与文本解析（txt/md/csv/json/html/pdf/docx/xlsx/pptx）；图片仅元数据，不 OCR | `BUTLER_V5_ATTACHMENTS_DIR` | [`attachment-service.ts`](../apps/api/src/attachment-service.ts), [`attachment-parser.ts`](../packages/adapters/src/attachments/attachment-parser.ts), P14 | ✅ 一期 |
 | **Network allowlist (P2b)** | `ScopedGrant.networkAllowlist` 限制 workspace write 类跨网络出口 | governance | DESIGN §10.3 line 459 | ✅ (validateNetworkAllowlist + IDN/private-IP reject + ScopedGrant.networkAllowlist + 3 sandbox profiles wiring + approval-runtime elevateNetwork 互斥) |
+| **能力中心（安装 / 启停 / 卸载）** | 对话 `/能力 安装|启用|停用|卸载` 与 Owner 控制台；所有写操作走请求 + 确认 | capability-manager | [`manager.ts`](../packages/runtime/src/capabilities/manager.ts), [`capability-routes.ts`](../apps/api/src/capability-routes.ts), P15 | ✅ |
+| **能力升级 / 回滚** | 同 id 重装保留上一版快照；`/能力 升级`、`/能力 回滚` 或控制台 API，仍需确认 | capability-manager + 迁移 0022 | [`manager.ts`](../packages/runtime/src/capabilities/manager.ts), [`0022_capability_versions.sql`](../packages/persistence/src/migrations/0022_capability_versions.sql) | ✅ (P0) |
+| **能力详情与分页** | `GET /v1/owner/capabilities/:id` 返回记录、曝光影响、待确认请求、MCP 状态与 grants；列表支持 `limit/offset/total`（≤100） | owner api | [`capability-routes.ts`](../apps/api/src/capability-routes.ts) | ✅ (P0) |
+| **MCP 运行期健康与重连** | 控制台展示动态 server 连接状态 / 工具数 / 最近错误；`POST /v1/owner/capabilities/mcp/:id/reconnect` 手动重连 | mcp-supervisor | [`mcp-supervisor.ts`](../apps/api/src/mcp-supervisor.ts), [`capability-console.ts`](../apps/api/src/capability-console.ts) | ✅ (P0) |
+| **能力策略（文件 + ENV）** | `.butler/capabilities.json` / `BUTLER_V5_CAPABILITY_*` 控制类型、来源、上限、stdio、插件执行 | capability policy | [`policy.ts`](../packages/runtime/src/capabilities/policy.ts), [`ENV.md`](ENV.md) §7.1 | ✅ |
 
 ## §5 权限与治理（Policy / Governance）
 

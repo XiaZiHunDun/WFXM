@@ -37,6 +37,8 @@
     "./execution/pi-task-runner.js": "./src/execution/pi-task-runner.ts",
     "./execution/pi-tool-name-map.js": "./src/execution/pi-tool-name-map.ts",
     "./execution/write-verify.js": "./src/execution/write-verify.ts",
+    "./capabilities.js": "./src/capabilities/index.ts",
+    "./capabilities/index.js": "./src/capabilities/index.ts",
     "./skills.js": "./src/skills/index.ts",
     "./skills/index.js": "./src/skills/index.ts",
     "./prompts.js": "./src/prompts/index.ts",

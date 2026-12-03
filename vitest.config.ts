@@ -66,6 +66,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "packages/domain/src/mcp/manifest.ts"),
       },
       {
+        find: "@butler/domain/capability.js",
+        replacement: resolve(__dirname, "packages/domain/src/capability/index.ts"),
+      },
+      {
         find: "@butler/domain/knowledge/auto-promote.js",
         replacement: resolve(__dirname, "packages/domain/src/knowledge/auto-promote.ts"),
       },

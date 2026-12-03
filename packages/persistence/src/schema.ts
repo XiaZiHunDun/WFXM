@@ -321,6 +321,68 @@ export const attachments = pgTable(
   }),
 )
 
+/**
+ * Phase 15: installed capability records. `project_id` is `''` for global
+ * scope so the unique index can cover both scopes without NULL semantics.
+ */
+export const capabilityInstalls = pgTable(
+  "capability_installs",
+  {
+    id: text("id").primaryKey().notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    scopeKind: text("scope_kind").notNull(),
+    projectId: text("project_id").notNull().default(""),
+    source: jsonb("source").notNull(),
+    manifest: jsonb("manifest").notNull(),
+    digest: text("digest").notNull(),
+    status: text("status").notNull(),
+    exposure: text("exposure").notNull(),
+    installedBy: text("installed_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    lastError: text("last_error"),
+    previousManifest: jsonb("previous_manifest"),
+    previousDigest: text("previous_digest"),
+    previousContent: text("previous_content"),
+  },
+  (t) => ({
+    scopeUniq: uniqueIndex("capability_installs_scope_uniq").on(
+      t.kind,
+      t.name,
+      t.scopeKind,
+      t.projectId,
+    ),
+    statusIdx: index("capability_installs_status_idx").on(t.status, t.updatedAt),
+  }),
+)
+
+/** Phase 15: pending/decided capability install requests. */
+export const capabilityRequests = pgTable(
+  "capability_requests",
+  {
+    requestId: text("request_id").primaryKey().notNull(),
+    action: text("action").notNull(),
+    capabilityId: text("capability_id").notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    scopeKind: text("scope_kind").notNull(),
+    projectId: text("project_id").notNull().default(""),
+    payload: jsonb("payload").notNull(),
+    status: text("status").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: text("decided_by"),
+    reason: text("reason"),
+  },
+  (t) => ({
+    pendingIdx: index("capability_requests_pending_idx").on(t.status, t.createdAt),
+  }),
+)
+
 export const projectKnowledgeItems = pgTable(  "project_knowledge_items",
   {
     itemId: uuid("item_id").primaryKey().notNull(),

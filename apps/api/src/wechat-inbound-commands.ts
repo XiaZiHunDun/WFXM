@@ -18,6 +18,7 @@ export async function tryWechatInboundCommand(args: {
   readonly wiring: Wiring
   readonly fromUserId: string
   readonly content: string
+  readonly conversationId?: string
   readonly env?: NodeJS.ProcessEnv
   readonly mcpBundle?: McpToolBundle
 }): Promise<ButlerLoopResult | null> {
@@ -48,6 +49,7 @@ export async function tryWechatInboundCommand(args: {
         wiring: args.wiring,
         fromUserId: args.fromUserId,
         content: args.content,
+        ...(args.conversationId === undefined ? {} : { conversationId: args.conversationId }),
         ...(args.env === undefined ? {} : { env: args.env }),
       }),
     () =>

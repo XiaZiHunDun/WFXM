@@ -14,6 +14,9 @@ import type {
 } from "@butler/runtime/butler/butler-runtime.js"
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import { createButlerAssembly, type ButlerAssembly } from "./butler-assembly.js"
+import { appendTaskSettledEvent } from "./task-run-background.js"
+import { formatTaskSettledNotice } from "./butler-inbound.js"
+import { tryCapabilityCommand } from "./capability-commands.js"
 import { createButlerExtraTools } from "./butler-extra-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./butler-inbound.js"
@@ -162,6 +165,15 @@ export function createButlerRuntimeProvider(
   const preTurn =
     options.preTurn ??
     (async (input: ButlerTurnInput): Promise<ButlerTurnResult | null> => {
+      // Phase 15：能力管理命令优先，安装类操作只创建请求。
+      const capability = await tryCapabilityCommand({
+        wiring,
+        content: input.content,
+        userId: input.userId,
+        conversationId: input.conversationId,
+        ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      })
+      if (capability) return loopToTurn(capability, "command")
       // Butler rules win: commands that are now routed (e.g. /验) must not be
       // intercepted by the legacy channel command handler. 记忆命令例外：
       // 它们必须落到 wechat-memory-commands，才能走 candidate → /确认记忆。
@@ -175,6 +187,7 @@ export function createButlerRuntimeProvider(
         wiring,
         fromUserId: input.userId,
         content: input.content,
+        conversationId: input.conversationId,
         env,
         mcpBundle: wiring.mcp,
       })
@@ -189,10 +202,15 @@ export function createButlerRuntimeProvider(
       return shortcut ? loopToTurn(shortcut, "shortcut") : null
     })
   let cached: Promise<ButlerAssembly> | null = null
+  let cachedVersion = -1
 
   async function assembly(): Promise<ButlerAssembly> {
-    if (cached === null) {
-      cached = Promise.resolve()
+    // Phase 15：能力变更（安装/启停/卸载）后必须重建装配。
+    // 兼容测试中的部分 Wiring：能力中心缺失时退化为不重建。
+    const currentVersion = wiring.capabilities?.version ?? 0
+    if (cached === null || cachedVersion !== currentVersion) {
+      cachedVersion = currentVersion
+      const promise = Promise.resolve()
         .then(() =>
           options.createAssembly
             ? options.createAssembly(wiring, env)
@@ -207,19 +225,33 @@ export function createButlerRuntimeProvider(
                 // M3：子任务完成/暂停都要通知；非 detached 的 track(..., false)
                 // 不会触发 onSettled，所以这里始终注入。
                 onTaskSettled: notifier,
+                // 审批恢复后任务结束：补一次主动推送 + WS 事件。
+                onApprovalSettled: async (ref) => {
+                  await notifier(ref)
+                  await appendTaskSettledEvent(
+                    wiring,
+                    ref.conversationId ?? null,
+                    formatTaskSettledNotice(ref),
+                  )
+                },
                 ...(options.memory?.butler === undefined
                   ? {}
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
                 extraTools,
                 preTurn,
+                ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),
               }),
         )
         .catch((error: unknown) => {
           // Do not cache failures: a config fix + retry should work.
-          cached = null
+          if (cached === promise) {
+            cached = null
+            cachedVersion = -1
+          }
           throw error
         })
+      cached = promise
     }
     return cached
   }

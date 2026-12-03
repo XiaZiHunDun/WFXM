@@ -19,6 +19,10 @@
  * Pre-loaded messages can be pushed via POST /admin/push with a JSON body.
  * v4 outbound replies are logged to /tmp/openclaw-mock-outbox.jsonl.
  *
+ * GET / now serves a small "模拟微信" console: type a message to act as the
+ * WeChat user, and the page renders the bot's replies collected from
+ * sendmessage. This lets iLink polling/reply run end-to-end without a phone.
+ *
  * Usage:
  *   node openclaw-mock.mjs                  # default port 9999
  *   PORT=8888 node openclaw-mock.mjs       # custom port
@@ -34,11 +38,32 @@ import fs from "node:fs"
 const PORT = Number(process.env.PORT || 9999)
 const OUTBOX_PATH = process.env.OUTBOX_PATH || "/tmp/openclaw-mock-outbox.jsonl"
 const SYNC_BUF = process.env.SYNC_BUF || "mock-sync-buf-0"
+/** 模拟微信用户 id；可在控制台每次发送时覆盖。 */
+const DEFAULT_FROM_USER = process.env.MOCK_FROM_USER || "wechat-mock-user"
+const MAX_TIMELINE = 200
 
 // Pre-loaded message queue (FIFO). v4 wechat-gateway long-polls and
 // drains this queue one message per getupdates call.
 const messageQueue = []
 let nextSyncBuf = SYNC_BUF
+/** 控制台对话时间线：用户消息在 push 时写入，bot 回复在 sendmessage 时写入。 */
+const timeline = []
+let messageSeq = 0
+let lastGetUpdatesAt = null
+let lastSendMessageAt = null
+
+function pushTimeline(role, text, extra = {}) {
+  const entry = {
+    id: `t-${Date.now()}-${(messageSeq += 1)}`,
+    role,
+    text,
+    at: new Date().toISOString(),
+    ...extra,
+  }
+  timeline.push(entry)
+  if (timeline.length > MAX_TIMELINE) timeline.splice(0, timeline.length - MAX_TIMELINE)
+  return entry
+}
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -66,6 +91,163 @@ function sendJson(res, status, body) {
   res.end(text)
 }
 
+function sendHtml(res, html) {
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": Buffer.byteLength(html),
+    "cache-control": "no-store",
+  })
+  res.end(html)
+}
+
+/** 模拟微信控制台：浏览器里打字即等于“用户发微信”，回复来自 sendmessage。 */
+function consoleHtml() {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iLink 模拟微信控制台</title>
+<style>
+  :root { --bg:#f2f3f5; --panel:#fff; --ink:#1b1f24; --muted:#6b7280; --line:#e5e7eb; --accent:#07c160; --bot:#fff; --user:#95ec69; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 22px; background:#ededed; border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0; }
+  .sub { margin:0; color:var(--muted); font-size:12px; }
+  .actions { margin-left:auto; display:flex; align-items:center; gap:10px; }
+  #status { font-size:12px; padding:4px 10px; border-radius:999px; background:#e5e7eb; color:var(--muted); }
+  #status.ok { background:#dcfce7; color:#15803d; }
+  #status.warn { background:#fef3c7; color:#a16207; }
+  button { border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  main { max-width:760px; margin:0 auto; height:calc(100vh - 60px); display:flex; flex-direction:column; background:var(--bg); }
+  .transcript { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:12px; }
+  .bubble { max-width:76%; padding:10px 12px; border-radius:8px; background:var(--bot); align-self:flex-start; box-shadow:0 1px 1px rgba(0,0,0,.05); }
+  .bubble.user { background:var(--user); align-self:flex-end; }
+  .who { display:block; font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .bubble p { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.55; word-break:break-word; }
+  .composer { display:flex; gap:8px; padding:12px 18px 18px; }
+  .composer input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:8px; font-size:14px; outline:none; }
+  .composer input:focus { border-color:var(--accent); }
+  .hint { padding:0 18px 10px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>iLink 模拟微信控制台</h1>
+    <p class="sub">你在这里发消息 = 微信用户发给 bot；下方是 Gateway 的 sendmessage 回复</p>
+  </div>
+  <div class="actions">
+    <span id="status">连接中…</span>
+    <button id="reset">清空会话</button>
+  </div>
+</header>
+<main>
+  <div id="transcript" class="transcript"></div>
+  <form id="composer" class="composer">
+    <input id="input" type="text" autocomplete="off" maxlength="4000" placeholder="输入一条微信消息，例如：你好">
+    <button id="send" class="primary" type="submit">发送</button>
+  </form>
+  <div class="hint">Gateway 需设置 WECHAT_BASE_URL=http://127.0.0.1:${PORT} 与 BUTLER_V5_ILINK_ENABLED=1</div>
+</main>
+<script>
+(function () {
+  var transcript = document.getElementById('transcript')
+  var form = document.getElementById('composer')
+  var input = document.getElementById('input')
+  var send = document.getElementById('send')
+  var reset = document.getElementById('reset')
+  var statusEl = document.getElementById('status')
+  var lastSig = ''
+  var busy = false
+
+  function append(role, text) {
+    var div = document.createElement('div')
+    div.className = 'bubble ' + role
+    var who = document.createElement('span')
+    who.className = 'who'
+    who.textContent = role === 'user' ? '你（模拟微信）' : 'Butler'
+    var p = document.createElement('p')
+    p.textContent = text
+    div.appendChild(who)
+    div.appendChild(p)
+    transcript.appendChild(div)
+  }
+  function render(messages) {
+    var last = messages[messages.length - 1]
+    var sig = String(messages.length) + '|' + (last ? last.id : '')
+    if (sig === lastSig) return
+    lastSig = sig
+    transcript.textContent = ''
+    if (messages.length === 0) {
+      append('assistant', '欢迎使用 iLink 模拟微信控制台。发送一条消息开始。')
+      return
+    }
+    messages.forEach(function (m) { append(m.role === 'user' ? 'user' : 'assistant', m.text) })
+    transcript.scrollTop = transcript.scrollHeight
+  }
+  function setStatus(text, cls) {
+    statusEl.textContent = text
+    statusEl.className = cls || ''
+  }
+  function poll() {
+    return fetch('/admin/timeline').then(function (res) { return res.json() }).then(function (data) {
+      render(Array.isArray(data.messages) ? data.messages : [])
+      var at = data.last_getupdates_at
+      if (typeof at === 'number' && Date.now() - at < 5000) {
+        setStatus('网关在线 · ' + Math.max(0, Math.round((Date.now() - at) / 1000)) + 's 前轮询', 'ok')
+      } else {
+        setStatus('等待网关轮询', 'warn')
+      }
+    }).catch(function () {
+      setStatus('mock 服务不可达', 'warn')
+    })
+  }
+  form.addEventListener('submit', function (event) {
+    event.preventDefault()
+    var content = input.value.trim()
+    if (!content || busy) return
+    busy = true
+    send.disabled = true
+    fetch('/admin/push', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: content })
+    }).then(function (res) { return res.json() }).then(function (data) {
+      if (data.error) throw new Error(data.error)
+      input.value = ''
+      statusEl.textContent = '已投递，等待 bot 回复…'
+      statusEl.className = ''
+      return poll()
+    }).catch(function (err) {
+      setStatus(err.message || '发送失败', 'warn')
+    }).then(function () {
+      busy = false
+      send.disabled = false
+      input.focus()
+    })
+  })
+  reset.addEventListener('click', function () {
+    if (busy) return
+    busy = true
+    fetch('/admin/reset', { method: 'POST' }).then(function () { return poll() }).catch(function () {}).then(function () {
+      busy = false
+      lastSig = ''
+      poll()
+    })
+  })
+  poll()
+  setInterval(poll, 1200)
+  input.focus()
+})()
+</script>
+</body>
+</html>`
+}
+
 function extractSendText(msg) {
   const items = msg.item_list || []
   for (const it of items) {
@@ -91,6 +273,7 @@ const server = http.createServer(async (req, res) => {
     if (path === "/ilink/bot/getupdates" && method === "POST") {
       const body = await readJsonBody(req)
       const buf = body.get_updates_buf ?? nextSyncBuf
+      lastGetUpdatesAt = Date.now()
       const msg = messageQueue.shift() ?? null
       // Per v4 transport._get_updates: return {ret, msgs, get_updates_buf}
       return sendJson(res, 200, {
@@ -105,15 +288,18 @@ const server = http.createServer(async (req, res) => {
     if (path === "/ilink/bot/sendmessage" && method === "POST") {
       const body = await readJsonBody(req)
       const msg = body.msg || {}
+      const text = extractSendText(msg)
+      lastSendMessageAt = Date.now()
       // Log to outbox for owner to inspect
       const entry = {
         ts: new Date().toISOString(),
         to_user_id: msg.to_user_id,
-        text: extractSendText(msg),
+        text,
         context_token: msg.context_token,
         client_id: msg.client_id,
       }
       fs.appendFileSync(OUTBOX_PATH, JSON.stringify(entry) + "\n")
+      pushTimeline("assistant", text, { to: msg.to_user_id })
       console.log(`[mock] sendmessage to=${entry.to_user_id} text=${entry.text.slice(0, 80)}`)
       return sendJson(res, 200, { ret: 0, errcode: 0, errmsg: "ok" })
     }
@@ -121,6 +307,14 @@ const server = http.createServer(async (req, res) => {
     if (path === "/ilink/bot/sendtyping" && method === "POST") {
       // typing indicator — no-op
       return sendEmptyOk(res)
+    }
+
+    if (
+      (path === "/ilink/bot/msg/notifystart" || path === "/ilink/bot/msg/notifystop") &&
+      method === "POST"
+    ) {
+      // 渠道上下线通知 — 记录并返回成功，避免 poller 启动告警
+      return sendJson(res, 200, { ret: 0, errcode: 0, errmsg: "ok" })
     }
 
     if (path === "/ilink/bot/getconfig" && method === "POST") {
@@ -161,11 +355,14 @@ const server = http.createServer(async (req, res) => {
     // --- admin surface (for owner testing) ---
     if (path === "/admin/push" && method === "POST") {
       const body = await readJsonBody(req)
+      const content = typeof body.content === "string" ? body.content : ""
+      if (!content.trim()) return sendJson(res, 400, { error: "content is required" })
       // Push a fake incoming wechat message into the queue
+      const fromUserId = body.from_user_id || DEFAULT_FROM_USER
       const msg = {
-        msg_id: `mock-msg-${Date.now()}`,
-        from_user_id: body.from_user_id || "wechat-mock-user",
-        to_user_id: body.to_user_id || "mock-v4-bot-account",
+        msg_id: `mock-msg-${Date.now()}-${(messageSeq += 1)}`,
+        from_user_id: fromUserId,
+        to_user_id: body.to_user_id || "mock-bot-account",
         create_time: Math.floor(Date.now() / 1000),
         message_type: 1, // text
         message_state: 2,
@@ -173,20 +370,29 @@ const server = http.createServer(async (req, res) => {
           {
             type: "text",
             text_item: {
-              content: body.content || "(empty)",
+              content,
             },
           },
         ],
       }
       if (body.context_token) msg.context_token = body.context_token
       messageQueue.push(msg)
-      console.log(
-        `[mock] queued message from=${msg.from_user_id} content=${msg.content_item?.content || body.content}`,
-      )
+      pushTimeline("user", content, { from: fromUserId })
+      console.log(`[mock] queued message from=${msg.from_user_id} content=${content.slice(0, 80)}`)
       return sendJson(res, 200, {
         queued: true,
         msg_id: msg.msg_id,
         queue_size: messageQueue.length,
+      })
+    }
+
+    if (path === "/admin/timeline" && method === "GET") {
+      return sendJson(res, 200, {
+        messages: timeline,
+        queue_size: messageQueue.length,
+        last_getupdates_at: lastGetUpdatesAt,
+        last_sendmessage_at: lastSendMessageAt,
+        outbox_path: OUTBOX_PATH,
       })
     }
 
@@ -198,6 +404,20 @@ const server = http.createServer(async (req, res) => {
       const n = messageQueue.length
       messageQueue.length = 0
       return sendJson(res, 200, { cleared: n })
+    }
+
+    if (path === "/admin/reset" && method === "POST") {
+      const cleared = messageQueue.length
+      messageQueue.length = 0
+      timeline.length = 0
+      lastGetUpdatesAt = null
+      lastSendMessageAt = null
+      try {
+        fs.truncateSync(OUTBOX_PATH, 0)
+      } catch {
+        // outbox 尚未创建时无需处理
+      }
+      return sendJson(res, 200, { ok: true, cleared, messages: [] })
     }
 
     if (path === "/admin/outbox" && method === "GET") {
@@ -212,13 +432,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { outbox: lines })
     }
 
-    if (path === "/" || path === "/health") {
+    if (path === "/" && method === "GET") {
+      return sendHtml(res, consoleHtml())
+    }
+
+    if (path === "/health" && method === "GET") {
       return sendJson(res, 200, {
         status: "ok",
         service: "openclaw-mock",
         port: PORT,
         queue_size: messageQueue.length,
         outbox_path: OUTBOX_PATH,
+        last_getupdates_at: lastGetUpdatesAt,
+        last_sendmessage_at: lastSendMessageAt,
       })
     }
 
@@ -233,10 +459,13 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[mock] OpenClaw iLink mock listening on http://127.0.0.1:${PORT}`)
+  console.log(`[mock] 模拟微信控制台: http://127.0.0.1:${PORT}/`)
   console.log(`[mock] Outbox: ${OUTBOX_PATH}`)
-  console.log(`[mock] Admin: POST /admin/push {from_user_id, to_user_id, content}`)
+  console.log(`[mock] Admin: POST /admin/push {from_user_id, content}`)
+  console.log(`[mock]         GET  /admin/timeline — conversation timeline`)
   console.log(`[mock]         GET  /admin/queue  — view queued messages`)
-  console.log(`[mock]         GET  /admin/outbox — view v4 outbound replies`)
+  console.log(`[mock]         GET  /admin/outbox — view outbound replies`)
   console.log(`[mock]         POST /admin/clear  — clear queue`)
+  console.log(`[mock]         POST /admin/reset  — clear queue + timeline + outbox`)
   console.log(`[mock]         GET  /health       — status`)
 })

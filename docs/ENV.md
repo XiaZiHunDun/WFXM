@@ -138,6 +138,19 @@
 | `BUTLER_V5_MCP_ALLOW_PRIVATE_HOSTS` | bool | `0` | MCP HTTP/SSE 是否允许内网 host | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_READONLY_AUTO_ALLOW` | bool | `0` | MCP readonly 工具自动允许 | [`apps/api/src/mcp-readonly-policy.ts`](../apps/api/src/mcp-readonly-policy.ts) | 🟡 |
 
+## §7.1 能力中心（Phase 15）
+
+> 能力（tool / skill / mcp / plugin）安装与曝光策略；读取顺序：项目 `.butler/capabilities.json` > `BUTLER_V5_CAPABILITY_POLICY_PATH` > 单项 ENV > 默认（fail-closed）。
+
+| 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
+|------|------|------|------|------------|------|
+| `BUTLER_V5_CAPABILITY_POLICY_PATH` | path | — | 显式策略文件路径 | [`packages/runtime/src/capabilities/policy.ts`](../packages/runtime/src/capabilities/policy.ts) | ✅ |
+| `BUTLER_V5_CAPABILITY_KINDS` | csv | `skill,mcp,tool` | 允许安装的能力类型 | `policy.ts` | ✅ |
+| `BUTLER_V5_CAPABILITY_ALLOW_SOURCES` | csv | `local,attachment,inline` | 允许的安装来源 | `policy.ts` | ✅ |
+| `BUTLER_V5_CAPABILITY_MAX_INSTALLED` | int | `50` | 已安装能力上限 | `policy.ts` | ✅ |
+| `BUTLER_V5_MCP_ALLOW_STDIO` | bool | `0` | 是否允许对话安装 stdio MCP | `policy.ts` | ✅ |
+| `BUTLER_V5_PLUGIN_EXECUTION` | bool | `0` | 是否允许声明式插件（代码执行仍需单独批准） | `policy.ts` | ✅ |
+
 ## §8 Task layer / Dev session
 
 > M5：子代理旧链（child run + outbox worker + loopback WS）已删除；任务执行统一走 `PiTaskRunner`。

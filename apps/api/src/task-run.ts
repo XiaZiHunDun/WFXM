@@ -31,6 +31,8 @@ function loopFromTaskRef(ref: ButlerTaskRef): ButlerLoopResult {
 export async function runTaskGoal(args: {
   readonly wiring: Wiring
   readonly taskId: string
+  /** 业务项目 id；待办按创建时的项目运行，缺省才落到任务层 internal "task"。 */
+  readonly projectId?: string
   readonly advance?: boolean
   readonly env?: NodeJS.ProcessEnv
 }): Promise<{
@@ -56,7 +58,7 @@ export async function runTaskGoal(args: {
   const taskPort = await resolveTaskLayerPort()
   if (taskPort === null) throw new Error("任务层未接入")
   const ref = await taskPort.start({
-    projectId: "task",
+    projectId: args.projectId ?? "task",
     goal: resolved.goal,
     conversationId,
     taskId: task.id,

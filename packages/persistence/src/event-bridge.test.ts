@@ -32,6 +32,28 @@ describe("EventBridge", () => {
     expect(rows[0]?.streamVersion).toBe(1)
   })
 
+  it("invokes onAppend after persisting and swallows hook errors", async () => {
+    const seen: { streamId: string; eventType: string }[] = []
+    const bridge = new EventBridge({
+      ...config,
+      onAppend: (input) => {
+        seen.push({ streamId: input.streamId, eventType: input.eventType })
+        throw new Error("push failed")
+      },
+    })
+    await bridge.appendConversationEvent({
+      streamId: "s-bridge-hook",
+      event: { _tag: "TurnOpened" },
+      eventId: "e-hook",
+      eventType: "TurnOpened",
+      correlationId: "c-hook",
+      actor,
+    })
+    expect(seen).toEqual([{ streamId: "s-bridge-hook", eventType: "TurnOpened" }])
+    const rows = await bridge.loadStream("s-bridge-hook")
+    expect(rows).toHaveLength(1)
+  })
+
   it("appendConversationEventWithOutbox enqueues an outbox message (worker delivers)", async () => {
     const bridge = new EventBridge(config)
     const payload = { body: "hello" }
