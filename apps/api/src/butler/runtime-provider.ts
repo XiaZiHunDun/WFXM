@@ -167,6 +167,7 @@ export function createButlerRuntimeProvider(
     media,
     projects,
     attachmentService: wiring.attachmentService,
+    artifactService: wiring.artifactService,
   })
   const extraTools =
     options.extraTools ??

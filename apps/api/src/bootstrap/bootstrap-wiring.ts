@@ -8,6 +8,7 @@ import {
   createDurableMemoryStore,
   createDocumentStore,
   createAttachmentStore,
+  createArtifactStore,
   createProjectKnowledgeStore,
   createProcedureStore,
   createTaskStore,
@@ -28,6 +29,7 @@ import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 import { createWechatChannelPort } from "@butler/adapters"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { createAttachmentService, resolveAttachmentRootDir } from "../wechat/attachment-service.js"
+import { createArtifactService, resolveArtifactRootDir } from "../artifacts/artifact-service.js"
 import { pushEventToSubscribers } from "../http/ws-routes.js"
 import { bootstrapMcpTools, type McpToolBundle } from "../mcp/bootstrap.js"
 import { createMcpSupervisor } from "../mcp/supervisor.js"
@@ -95,11 +97,41 @@ export async function createProductionWiring(
   const durableMemoryStore = createDurableMemoryStore(db)
   const documentStore = createDocumentStore(db)
   const attachmentStore = createAttachmentStore(db)
+  const artifactService = createArtifactService({
+    store: createArtifactStore(db),
+    rootDir: resolveArtifactRootDir(env),
+    env,
+  })
   const attachmentService = createAttachmentService({
     store: attachmentStore,
     rootDir: resolveAttachmentRootDir(env),
     env,
+    artifactService,
   })
+  // 产物 TTL 清理：启动扫一次，之后按需周期执行（<=0 关闭周期）。
+  const pruneArtifacts = (): void => {
+    void artifactService
+      .pruneExpired()
+      .then((result) => {
+        if (result.deleted > 0 || result.failed > 0) {
+          // eslint-disable-next-line no-console -- operator log when no logger injected
+          console.error(
+            `[butler-v5] artifact prune: deleted=${result.deleted} failed=${result.failed}`,
+          )
+        }
+      })
+      .catch((err: unknown) => {
+        // eslint-disable-next-line no-console -- operator log when no logger injected
+        console.error("[butler-v5] artifact prune failed:", err)
+      })
+  }
+  pruneArtifacts()
+  const pruneMinutesRaw = Number((env["BUTLER_V5_ARTIFACT_PRUNE_INTERVAL_MINUTES"] ?? "60").trim())
+  const pruneEveryMs =
+    Number.isFinite(pruneMinutesRaw) && pruneMinutesRaw > 0 ? pruneMinutesRaw * 60_000 : 0
+  const artifactPruneTimer =
+    pruneEveryMs > 0 ? setInterval(pruneArtifacts, pruneEveryMs) : undefined
+  artifactPruneTimer?.unref()
   const projectKnowledgeStore = createProjectKnowledgeStore(db)
   const procedureStore = createProcedureStore(db)
   const taskStore = createTaskStore(db)
@@ -207,6 +239,7 @@ export async function createProductionWiring(
     documentStore,
     attachmentStore,
     attachmentService,
+    artifactService,
     projectKnowledgeStore,
     procedureStore,
     taskStore,
@@ -224,6 +257,7 @@ export async function createProductionWiring(
       dbKind: openedDb.value.kind,
       mcp,
       close: async () => {
+        if (artifactPruneTimer !== undefined) clearInterval(artifactPruneTimer)
         await capabilities.dispose()
         await mcpSupervisor.close()
         await mcp.close?.()

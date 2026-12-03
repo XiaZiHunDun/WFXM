@@ -322,6 +322,35 @@ export const attachments = pgTable(
 )
 
 /**
+ * 统一产物库：upload（附件）/ generated（Agent 生成）/ cache（频道缓存）。
+ * `storage_path` 相对 artifacts root，形如 `<source>/<artifactId>/<filename>`。
+ */
+export const artifacts = pgTable(
+  "artifacts",
+  {
+    artifactId: uuid("artifact_id").primaryKey().notNull(),
+    source: text("source").notNull(),
+    subject: text("subject").notNull().default(""),
+    conversationId: text("conversation_id"),
+    runId: text("run_id"),
+    projectId: text("project_id"),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    sha256: text("sha256").notNull(),
+    storagePath: text("storage_path").notNull(),
+    metadata: jsonb("metadata").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (t) => ({
+    sourceCreatedIdx: index("artifacts_source_created_idx").on(t.source, t.createdAt),
+    subjectCreatedIdx: index("artifacts_subject_created_idx").on(t.subject, t.createdAt),
+    expiresIdx: index("artifacts_expires_idx").on(t.expiresAt),
+  }),
+)
+
+/**
  * Phase 15: installed capability records. `project_id` is `''` for global
  * scope so the unique index can cover both scopes without NULL semantics.
  */

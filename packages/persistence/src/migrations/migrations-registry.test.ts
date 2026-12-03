@@ -67,4 +67,14 @@ describe("migrations registry", () => {
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS capability_requests")
     expect(sql).toContain("capability_installs_scope_uniq")
   })
+
+  it("includes the Phase 17 artifacts migration with indexes", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0023_artifacts.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS artifacts")
+    expect(sql).toContain("artifacts_source_created_idx")
+    expect(sql).toContain("artifacts_subject_created_idx")
+    expect(sql).toContain("artifacts_expires_idx")
+  })
 })

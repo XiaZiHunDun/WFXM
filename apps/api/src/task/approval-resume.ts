@@ -265,6 +265,7 @@ async function continueLoopAfterCapability(args: {
     runId: args.runId,
     env: args.env,
     mcpBundle: args.wiring.mcp,
+    artifactService: args.wiring.artifactService,
   })
   const allowWrites = allowExecToolsAfterApproval(args.capability, args.execFailed === true)
   const tools = allowWrites ? allTools : allTools.filter((t) => !isExecCapability(t.name as string))
@@ -514,6 +515,7 @@ export async function resumeApprovedCapability(
         runId: ctx.runId,
         env,
         mcpBundle: wiring.mcp,
+        artifactService: wiring.artifactService,
       })
       const def = findTool(tools, pending.capability)
       if (!def) {

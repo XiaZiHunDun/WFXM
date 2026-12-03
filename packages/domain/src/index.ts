@@ -104,6 +104,7 @@ export {
   resolveAttachmentLimits,
   sanitizeAttachmentFilename,
 } from "./knowledge/attachment.js"
+export { type ArtifactSource, type ArtifactRecord } from "./knowledge/artifact.js"
 export {
   type ProjectKnowledgeId,
   type ProjectKnowledgeKind,

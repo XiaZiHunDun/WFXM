@@ -16,6 +16,7 @@ import type {
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { McpSupervisor } from "../mcp/supervisor.js"
 import type { AttachmentService } from "../wechat/attachment-service.js"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 import {
   createNoopCapabilityManager,
   type CapabilityManager,
@@ -41,6 +42,7 @@ export interface WiringConfig {
   readonly documentStore?: DocumentStore
   readonly attachmentStore?: AttachmentStore
   readonly attachmentService?: AttachmentService
+  readonly artifactService?: ArtifactService
   readonly projectKnowledgeStore?: ProjectKnowledgeStore
   readonly procedureStore?: ProcedureStore
   readonly taskStore?: TaskStore
@@ -70,6 +72,7 @@ export interface Wiring {
   readonly documentStore: DocumentStore | null
   readonly attachmentStore: AttachmentStore | null
   readonly attachmentService: AttachmentService | null
+  readonly artifactService: ArtifactService | null
   readonly projectKnowledgeStore: ProjectKnowledgeStore | null
   readonly procedureStore: ProcedureStore | null
   readonly taskStore: TaskStore | null
@@ -116,6 +119,7 @@ export function makeWiring(config: WiringConfig): Wiring {
     documentStore: config.documentStore ?? null,
     attachmentStore: config.attachmentStore ?? null,
     attachmentService: config.attachmentService ?? null,
+    artifactService: config.artifactService ?? null,
     projectKnowledgeStore: config.projectKnowledgeStore ?? null,
     procedureStore: config.procedureStore ?? null,
     taskStore: config.taskStore ?? null,

@@ -7,6 +7,7 @@ import type { MediaAdapters } from "@butler/adapters"
 import type { ImageBytes } from "@butler/ports/core/media.js"
 import type { ButlerTurnInput } from "@butler/runtime/butler/butler-runtime.js"
 import type { AttachmentService } from "../wechat/attachment-service.js"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 import { createImageTools, isImageToolsEnabled } from "./image-tools.js"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
@@ -182,6 +183,36 @@ describe("createImageTools", () => {
     expect(relative.startsWith("outputs/images/")).toBe(true)
     const saved = await readFile(join(cwd, relative))
     expect(new Uint8Array(saved)).toEqual(PNG_BYTES)
+  })
+
+  it("提供 artifacts 时额外登记 generated 记录并在输出里带 artifactId", async () => {
+    const cwd = await makeTemp()
+    const captured: { generate?: unknown } = {}
+    const saved: unknown[] = []
+    const artifactService = {
+      async save(input: unknown) {
+        saved.push(input)
+        return { ok: true as const, record: { id: "art-1" } }
+      },
+    } as unknown as ArtifactService
+    const tools = createImageTools({
+      env: {},
+      media: makeMedia(captured),
+      projects: { p: cwd },
+      attachmentService: null,
+      artifactService,
+    })
+    const tool = toolAt(tools.taskTools({ cwd, taskId: "t1" }), 1)
+    const text = textOf(await tool.execute("call", { prompt: "一只猫", count: 1 }))
+
+    expect(text).toContain("已生成 1 张图片")
+    expect(text).toContain("artifactId=art-1")
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({
+      source: "generated",
+      mimeType: "image/png",
+      metadata: { prompt: "一只猫" },
+    })
   })
 
   it("拒绝越出工作区的输出目录", async () => {

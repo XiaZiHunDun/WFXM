@@ -3,8 +3,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { AttachmentStore } from "@butler/persistence"
-import { createAttachmentStore } from "@butler/persistence"
+import { createArtifactStore, createAttachmentStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
+import { createArtifactService } from "../artifacts/artifact-service.js"
 import {
   createAttachmentService,
   formatAttachmentInline,
@@ -106,6 +107,45 @@ describe("createAttachmentService", () => {
     expect(existsSync(dir)).toBe(false)
     expect(await service.get(result.record.id)).toBeNull()
     expect(await service.delete(result.record.id)).toBe(false)
+  })
+
+  it("stores files through ArtifactService when provided", async () => {
+    const artifactsRoot = mkdtempSync(join(tmpdir(), "attachments-artifacts-"))
+    try {
+      const artifactService = createArtifactService({
+        store: createArtifactStore(db.db),
+        rootDir: artifactsRoot,
+        env: {},
+      })
+      const service = createAttachmentService({
+        store,
+        rootDir: root,
+        env: {},
+        artifactService,
+      })
+      const result = await service.ingest({
+        subject: "owner",
+        filename: "photo.png",
+        mimeType: "image/png",
+        bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      })
+      if (!result.ok) throw new Error(result.reason)
+
+      expect(result.record.storagePath.startsWith("upload/")).toBe(true)
+      const artifactId = result.record.provenance.artifactId
+      expect(artifactId).toBeTruthy()
+      const abs = join(artifactsRoot, result.record.storagePath)
+      expect(existsSync(abs)).toBe(true)
+      expect(existsSync(join(root, result.record.id))).toBe(false)
+
+      const read = await service.read(result.record.id)
+      expect(read?.bytes.byteLength).toBe(4)
+
+      expect(await service.delete(result.record.id)).toBe(true)
+      expect(existsSync(join(artifactsRoot, "upload", artifactId ?? ""))).toBe(false)
+    } finally {
+      rmSync(artifactsRoot, { recursive: true, force: true })
+    }
   })
 
   it("cleans up the file when the DB write fails", async () => {

@@ -16,6 +16,7 @@ import {
   type AttachmentRecord,
 } from "@butler/domain"
 import type { AttachmentStore } from "@butler/persistence"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 
 export interface AttachmentIngestInput {
   readonly subject: string
@@ -51,6 +52,8 @@ export interface AttachmentServiceOptions {
   readonly rootDir: string
   readonly env?: NodeJS.ProcessEnv
   readonly logger?: { warn(message: string, extra?: unknown): void }
+  /** 提供时附件文件统一落到 artifacts/upload，附件表只保留业务元数据。 */
+  readonly artifactService?: ArtifactService
 }
 
 export function resolveAttachmentRootDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -90,6 +93,52 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
       }
 
       const id = crypto.randomUUID()
+      const parsed = await parseAttachment({
+        filename,
+        mimeType,
+        bytes: input.bytes,
+        maxChars: limits.maxChars,
+      })
+      const nowMs = Date.now()
+
+      // 统一产物库模式：文件写入 artifacts/upload，附件表只存业务视图。
+      if (options.artifactService) {
+        const saved = await options.artifactService.save({
+          source: "upload",
+          subject,
+          filename,
+          mimeType,
+          bytes: input.bytes,
+          metadata: { kind: "attachment" },
+        })
+        if (!saved.ok) return { ok: false, reason: saved.reason }
+        const record: AttachmentRecord = {
+          id,
+          subject,
+          filename,
+          mimeType,
+          byteSize,
+          kind: resolveAttachmentKind(mimeType, filename),
+          storagePath: saved.record.storagePath,
+          extractedText: parsed.ok ? parsed.text : "",
+          parseStatus: parsed.status,
+          parseError: parsed.ok ? null : parsed.reason,
+          provenance: { ...(input.provenance ?? {}), artifactId: saved.record.id },
+          createdAt: nowMs,
+          updatedAt: nowMs,
+        }
+        try {
+          await store.create(record)
+        } catch (error) {
+          await options.artifactService.delete(saved.record.id).catch(() => undefined)
+          return {
+            ok: false,
+            reason: `附件入库失败：${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+        return { ok: true, record }
+      }
+
       const storagePath = `${id}/${filename}`
       const dir = safeJoin(rootDir, id)
       const abs = safeJoin(rootDir, storagePath)
@@ -106,13 +155,6 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
         }
       }
 
-      const parsed = await parseAttachment({
-        filename,
-        mimeType,
-        bytes: input.bytes,
-        maxChars: limits.maxChars,
-      })
-      const nowMs = Date.now()
       const record: AttachmentRecord = {
         id,
         subject,
@@ -152,6 +194,11 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
     async read(attachmentId) {
       const record = await store.get(attachmentId)
       if (!record) return null
+      const artifactId = record.provenance.artifactId
+      if (artifactId !== undefined && options.artifactService) {
+        const loaded = await options.artifactService.read(artifactId)
+        return loaded === null ? null : { record, bytes: loaded.bytes }
+      }
       const abs = safeJoin(rootDir, record.storagePath)
       if (abs === null) return null
       try {
@@ -167,6 +214,11 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
       if (!record) return false
       const deleted = await store.delete(attachmentId)
       if (!deleted) return false
+      const artifactId = record.provenance.artifactId
+      if (artifactId !== undefined) {
+        if (options.artifactService) await options.artifactService.delete(artifactId)
+        return true
+      }
       const dir = safeJoin(rootDir, record.storagePath.split("/")[0] ?? "")
       if (dir !== null) {
         await rm(dir, { recursive: true, force: true }).catch((error: unknown) => {

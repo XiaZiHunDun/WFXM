@@ -12,6 +12,7 @@ import {
 } from "@butler/adapters"
 import { makeToolName, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { resolveUnderWorkspace, workspaceRootFrom } from "../project/workspace-tools.js"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 
 type SendWechatMediaFn = (input: {
   readonly to: string
@@ -27,6 +28,8 @@ export interface SendWechatFileContext {
   readonly wechatContextToken?: string
   readonly sendWechatMedia?: SendWechatMediaFn
   readonly env?: NodeJS.ProcessEnv
+  /** 提供时支持用 artifactId 发送统一产物库里的文件。 */
+  readonly artifactService?: ArtifactService | null
 }
 
 // D60 T4.3 (audit #1 F-16/F-28/F-29): upper-bound cap on operator-supplied
@@ -74,30 +77,49 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
       const wechatUserId = ctx.wechatUserId?.trim() ?? ""
       if (!wechatUserId) return { ok: false, reason: "no wechat recipient on this turn" }
       const rawPath = args["path"]
-      if (typeof rawPath !== "string") return { ok: false, reason: "path is required" }
+      const rawArtifactId = args["artifactId"]
+      const path = typeof rawPath === "string" ? rawPath.trim() : ""
+      const artifactId = typeof rawArtifactId === "string" ? rawArtifactId.trim() : ""
+      if ((path === "") === (artifactId === "")) {
+        return { ok: false, reason: "path 与 artifactId 必须且只能提供一个" }
+      }
       const captionRaw = args["caption"]
       const caption = typeof captionRaw === "string" ? captionRaw.trim() : ""
       const env = ctx.env ?? process.env
       const maxBytes = mediaMaxBytes(env)
-      const resolved = resolveUnderWorkspace(workspaceRootFrom(ctx), rawPath)
-      if (!resolved.ok) return resolved
+
+      let filePath: string
+      let fileName: string
+      if (artifactId !== "") {
+        if (!ctx.artifactService) return { ok: false, reason: "artifact store is not available" }
+        const found = await ctx.artifactService.resolvePath(artifactId)
+        if (found === null) return { ok: false, reason: `artifact not found: ${artifactId}` }
+        filePath = found.absPath
+        fileName = found.record.filename
+      } else {
+        const resolved = resolveUnderWorkspace(workspaceRootFrom(ctx), path)
+        if (!resolved.ok) return resolved
+        filePath = resolved.path
+        fileName = basename(resolved.path)
+      }
+
       try {
-        const st = statSync(resolved.path)
+        const st = statSync(filePath)
         if (!st.isFile()) return { ok: false, reason: "path is not a file" }
         if (st.size > maxBytes) return { ok: false, reason: `file exceeds ${maxBytes} bytes` }
-        const plaintext = readFileSync(resolved.path)
+        const plaintext = readFileSync(filePath)
         const send = ctx.sendWechatMedia ?? defaultSendWechatMedia(env)
         if (!send) return { ok: false, reason: "WECHAT_TOKEN is not configured" }
         const sent = await send({
           to: wechatUserId,
-          fileName: basename(resolved.path),
+          fileName,
           plaintext,
           ...(caption ? { caption } : {}),
           ...(ctx.wechatContextToken ? { contextToken: ctx.wechatContextToken } : {}),
         })
         if (!sent.ok) return sent
         const label = sent.value.kind === "image" ? "图片" : "文件"
-        return { ok: true, output: `已发送${label} ${basename(resolved.path)}` }
+        return { ok: true, output: `已发送${label} ${fileName}` }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
       }

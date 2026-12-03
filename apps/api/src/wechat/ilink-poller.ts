@@ -28,6 +28,7 @@ import { loadSyncBuf, saveSyncBuf } from "./ilink-sync.js"
 import { resolveWechatInboundProjectId } from "./active-project.js"
 import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "../mcp/config.js"
 import { basename, extname } from "node:path"
+import { unlink } from "node:fs/promises"
 import { resolveAttachmentLimits } from "@butler/domain"
 import { checkInboundOrder } from "./inbound-ordering.js"
 import { makeGuardedFetch } from "../lib/dns-recheck.js"
@@ -366,6 +367,8 @@ function startIlinkPoller(
                   logger.warn(`[ilink-poller] attachment ingest failed: ${saved.reason}`)
                   return undefined
                 }
+                // 媒体已落入 artifacts/upload，删除临时缓存，避免双份长期占用。
+                await unlink(path).catch(() => undefined)
                 const inlineChars = resolveAttachmentLimits(process.env).inlineChars
                 const text = formatAttachmentInline(saved.record, inlineChars)
                 return text ? { text } : undefined

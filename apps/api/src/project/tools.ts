@@ -15,6 +15,7 @@ import {
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { safeOwnerErrorString } from "../http/owner-jargon.js"
 import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 import {
   makeReadFileTool,
   makeListDirTool,
@@ -75,6 +76,8 @@ export interface ButlerToolContext {
   readonly projectKnowledgeStore?: ProjectKnowledgeStore | null
   /** Phase 2 C1: owner reminder store (registered only when reminders are enabled). */
   readonly reminderStore?: ReminderStore | null
+  /** 统一产物库；提供时 send_wechat_file 支持 artifactId。 */
+  readonly artifactService?: ArtifactService | null
 }
 
 function storedMessageText(content: Readonly<Record<string, unknown>>): string {
@@ -493,17 +496,20 @@ export const WEIBUTLER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "send_wechat_file",
     description:
-      "Send an image or file from the butler workspace to the current WeChat user. Pass `path` relative to the workspace root (paths outside the workspace are rejected). Optional `caption` is sent as a text message first. Use when the user asks to receive a local file or generated image on WeChat. Max size matches inbound media (default 8MiB).",
+      "Send an image or file from the butler workspace to the current WeChat user. Pass exactly one of `path` (relative to the workspace root; paths outside the workspace are rejected) or `artifactId` (from the unified artifact store). Optional `caption` is sent as a text message first. Use when the user asks to receive a local file or generated image on WeChat. Max size matches inbound media (default 8MiB).",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "File path relative to the workspace root." },
+        artifactId: {
+          type: "string",
+          description: "Artifact id from the unified artifact store (mutually exclusive with path).",
+        },
         caption: {
           type: "string",
           description: "Optional text sent before the attachment.",
         },
       },
-      required: ["path"],
     },
   },
 ]

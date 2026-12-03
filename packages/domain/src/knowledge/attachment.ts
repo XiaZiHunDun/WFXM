@@ -14,6 +14,8 @@ export interface AttachmentProvenance {
   readonly channel?: string
   readonly sourceUrl?: string
   readonly note?: string
+  /** 统一产物库中的对应记录；新附件写入时带上，读取/删除据此走 artifacts。 */
+  readonly artifactId?: string
 }
 
 export interface AttachmentRecord {

@@ -517,6 +517,7 @@ async function runButlerLoopBody(args: {
     documentStore: args.wiring.documentStore,
     projectKnowledgeStore: args.wiring.projectKnowledgeStore,
     reminderStore: args.wiring.reminderStore,
+    artifactService: args.wiring.artifactService,
     memorySubject,
     projectId: args.projectId,
     // D5-arch-align §20 #5 (opt-in): ButlerToolContext exposes

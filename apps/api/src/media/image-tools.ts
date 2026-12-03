@@ -16,6 +16,7 @@ import type { ImageBytes } from "@butler/ports/core/media.js"
 import type { ButlerExtraTool, ButlerTurnInput } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import type { AttachmentService } from "../wechat/attachment-service.js"
+import type { ArtifactService } from "../artifacts/artifact-service.js"
 
 const DEFAULT_MAX_INPUT_BYTES = 10 * 1024 * 1024
 const DEFAULT_OUTPUT_DIR = "outputs/images"
@@ -44,6 +45,8 @@ export interface ImageToolsOptions {
   readonly media: MediaAdapters
   readonly projects: Readonly<Record<string, string>>
   readonly attachmentService: AttachmentService | null
+  /** 提供时生成图片额外存一份到 artifacts/generated，便于按 artifactId 发送/清理。 */
+  readonly artifactService?: ArtifactService | null
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -51,6 +54,7 @@ interface ToolDeps {
   readonly env: NodeJS.ProcessEnv
   readonly media: MediaAdapters
   readonly attachmentService: AttachmentService | null
+  readonly artifactService?: ArtifactService | null
   readonly maxInputBytes: number
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
@@ -277,7 +281,27 @@ async function runGenerate(deps: ToolDeps, cwd: string, raw: Record<string, unkn
         const abs = resolve(dir.abs, name)
         await writeFile(abs, image.bytes, { mode: 0o600 })
         written.push(abs)
-        lines.push(`- ${toPosixRelative(cwd, abs)}`)
+        const relative = toPosixRelative(cwd, abs)
+        let line = `- ${relative}`
+        if (deps.artifactService) {
+          try {
+            const saved = await deps.artifactService.save({
+              source: "generated",
+              filename: name,
+              mimeType,
+              bytes: image.bytes,
+              metadata: { prompt, workspacePath: relative },
+            })
+            if (saved.ok) {
+              line += `（artifactId=${saved.record.id}）`
+            } else {
+              deps.logger?.warn("[image-tools] artifact save failed", { reason: saved.reason })
+            }
+          } catch (error) {
+            deps.logger?.warn("[image-tools] artifact save threw", { error })
+          }
+        }
+        lines.push(line)
       }
     } catch (error) {
       await Promise.all(written.map((path) => rm(path, { force: true }).catch(() => undefined)))
@@ -361,6 +385,7 @@ export function createImageTools(options: ImageToolsOptions): ImageToolsBundle {
     env: options.env,
     media: options.media,
     attachmentService: options.attachmentService,
+    ...(options.artifactService === undefined ? {} : { artifactService: options.artifactService }),
     maxInputBytes: resolveMaxInputBytes(options.env),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   }

@@ -20,14 +20,14 @@ function stringifyOutput(output: unknown): string {
 const SEND_FILE_SPEC: ButlerToolSpec = {
   name: "send_wechat_file",
   description:
-    "把工作区里的文件或图片发回给当前微信用户。path 必须位于项目工作区内；caption 可选。",
+    "把工作区里的文件、图片，或统一产物库里的文件发回给当前微信用户。path 与 artifactId 二选一；caption 可选。",
   parameters: {
     type: "object",
     properties: {
       path: { type: "string", description: "相对项目工作区的文件路径" },
+      artifactId: { type: "string", description: "统一产物库的 artifactId（与 path 二选一）" },
       caption: { type: "string", description: "可选说明文字" },
     },
-    required: ["path"],
   },
 }
 
@@ -141,6 +141,7 @@ export function createButlerExtraTools(args: {
         workspaceRoot,
         wechatUserId: input.userId,
         env: args.env,
+        artifactService: args.wiring.artifactService,
       })
       tools.push({
         spec: SEND_FILE_SPEC,

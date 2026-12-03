@@ -336,13 +336,16 @@ describe("send_wechat_file contract", () => {
     expect(reasonOf(result)).toBe("no wechat recipient on this turn")
   })
 
-  it("requires a string path", async () => {
+  it("requires exactly one of path / artifactId", async () => {
     const tool = makeSendWechatFileTool(context())
-    for (const args of [{}, { path: 7 }]) {
+    for (const args of [{}, { path: 7 }, { path: "x", artifactId: "a" }]) {
       const result = await call(tool, args)
       expect(result.ok).toBe(false)
-      expect(reasonOf(result)).toBe("path is required")
+      expect(reasonOf(result)).toBe("path 与 artifactId 必须且只能提供一个")
     }
+    const noStore = await call(tool, { artifactId: "a" })
+    expect(noStore.ok).toBe(false)
+    expect(reasonOf(noStore)).toBe("artifact store is not available")
   })
 
   for (const tc of escapeCases()) {
