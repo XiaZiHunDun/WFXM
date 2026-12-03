@@ -18,6 +18,7 @@ import type { ButlerExtraTool, ButlerTurnInput } from "@butler/runtime/butler/bu
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import type { AttachmentService } from "../wechat/attachment-service.js"
 import type { ArtifactService } from "../artifacts/artifact-service.js"
+import type { MediaBudgetService } from "./media-budget.js"
 
 const DEFAULT_MAX_INPUT_BYTES = 50 * 1024 * 1024
 const DEFAULT_OUTPUT_DIR = "outputs/audio"
@@ -49,6 +50,8 @@ export interface SpeechToolsOptions {
   readonly attachmentService: AttachmentService | null
   /** 提供时生成音频额外存一份到 artifacts/generated，便于按 artifactId 发送/清理。 */
   readonly artifactService?: ArtifactService | null
+  /** 提供时做媒体预算闸门与用量记录。 */
+  readonly budget?: MediaBudgetService
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -57,8 +60,15 @@ interface ToolDeps {
   readonly speech: SpeechAdapters
   readonly attachmentService: AttachmentService | null
   readonly artifactService?: ArtifactService | null
+  readonly budget?: MediaBudgetService
   readonly maxInputBytes: number
   readonly logger?: { warn(message: string, extra?: unknown): void }
+}
+
+interface BudgetScope {
+  readonly scopeId: string
+  readonly conversationId?: string | null
+  readonly taskId?: string | null
 }
 
 type SourceResult =
@@ -185,6 +195,7 @@ async function runSynthesize(
   deps: ToolDeps,
   cwd: string,
   raw: Record<string, unknown>,
+  scope: BudgetScope,
 ): Promise<string> {
   const synthesis = deps.speech.synthesis
   if (synthesis === undefined) return "[error] 语音合成未配置"
@@ -197,12 +208,28 @@ async function runSynthesize(
   const dir = resolveOutputDir(deps.env, cwd)
   if (!dir.ok) return `[error] ${dir.reason}`
 
+  const budgetCheck = deps.budget?.check({
+    scopeId: scope.scopeId,
+    kind: "speech",
+    model: synthesis.model,
+    units: text.length,
+  })
+  if (budgetCheck !== undefined && !budgetCheck.ok) return `[error] ${budgetCheck.reason}`
+
   try {
     const result = await synthesis.synthesize({
       text,
       ...(voice === "" ? {} : { voice }),
       ...(format === undefined ? {} : { format }),
       ...(speed === undefined ? {} : { speed }),
+    })
+    deps.budget?.record({
+      scopeId: scope.scopeId,
+      kind: "speech",
+      model: synthesis.model,
+      units: text.length,
+      conversationId: scope.conversationId ?? null,
+      taskId: scope.taskId ?? null,
     })
     await mkdir(dir.abs, { recursive: true, mode: 0o700 })
     const mimeType = normalizeMime(result.audio.mimeType)
@@ -239,6 +266,7 @@ async function runTranscribe(
   deps: ToolDeps,
   cwd: string,
   raw: Record<string, unknown>,
+  scope: BudgetScope,
 ): Promise<string> {
   const recognition = deps.speech.recognition
   if (recognition === undefined) return "[error] 语音识别未配置"
@@ -252,6 +280,14 @@ async function runTranscribe(
     const result = await recognition.transcribe({
       audio: source.audio,
       ...(language === "" ? {} : { language }),
+    })
+    deps.budget?.record({
+      scopeId: scope.scopeId,
+      kind: "speech",
+      model: recognition.model,
+      units: result.durationSeconds ?? 0,
+      conversationId: scope.conversationId ?? null,
+      taskId: scope.taskId ?? null,
     })
     return result.text
   } catch (error) {
@@ -330,6 +366,7 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
     speech: options.speech,
     attachmentService: options.attachmentService,
     ...(options.artifactService === undefined ? {} : { artifactService: options.artifactService }),
+    ...(options.budget === undefined ? {} : { budget: options.budget }),
     maxInputBytes: resolveMaxInputBytes(options.env),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   }
@@ -345,7 +382,10 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
         tools.push({
           spec: SYNTHESIZE_SPEC,
           async execute(raw) {
-            return await runSynthesize(deps, cwd, raw)
+            return await runSynthesize(deps, cwd, raw, {
+              scopeId: input.conversationId,
+              conversationId: input.conversationId,
+            })
           },
         })
       }
@@ -353,7 +393,10 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
         tools.push({
           spec: TRANSCRIBE_SPEC,
           async execute(raw) {
-            return await runTranscribe(deps, cwd, raw)
+            return await runTranscribe(deps, cwd, raw, {
+              scopeId: input.conversationId,
+              conversationId: input.conversationId,
+            })
           },
         })
       }
@@ -363,10 +406,18 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
       if (!enabled) return []
       const tools: AgentTool[] = []
       if (options.speech.synthesis !== undefined) {
-        tools.push(makeAgentTool(SYNTHESIZE_SPEC, (raw) => runSynthesize(deps, input.cwd, raw)))
+        tools.push(
+          makeAgentTool(SYNTHESIZE_SPEC, (raw) =>
+            runSynthesize(deps, input.cwd, raw, { scopeId: input.taskId, taskId: input.taskId }),
+          ),
+        )
       }
       if (options.speech.recognition !== undefined) {
-        tools.push(makeAgentTool(TRANSCRIBE_SPEC, (raw) => runTranscribe(deps, input.cwd, raw)))
+        tools.push(
+          makeAgentTool(TRANSCRIBE_SPEC, (raw) =>
+            runTranscribe(deps, input.cwd, raw, { scopeId: input.taskId, taskId: input.taskId }),
+          ),
+        )
       }
       return tools
     },

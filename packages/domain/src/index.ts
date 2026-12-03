@@ -22,6 +22,17 @@ export { makeContextWindow, isNearLimit, chooseStrategy } from "./conversation/c
 
 // ─── 工具域 ──────────────────────────────────────────────
 export {
+  type MediaKind,
+  type MediaUnit,
+  type MediaPrice,
+  type MediaUsageInput,
+  type MediaUsageEstimate,
+  parseMediaPricing,
+  resolveMediaPrice,
+  estimateMediaUsage,
+} from "./media/media-usage.js"
+
+export {
   type ToolId,
   type JSONSchema,
   type Tool,

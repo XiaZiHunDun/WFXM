@@ -102,4 +102,34 @@ describe("aggregateUsage", () => {
     expect(agg.totals.llmCalls).toBe(0)
     expect(agg.conversations["conv-1"]?.llmCalls).toBe(0)
   })
+
+  it("aggregates media_call events by conversation and kind", () => {
+    const tracer = getSharedLocalTracer()
+    tracer.record({
+      kind: "step",
+      name: "media_call",
+      status: "ok",
+      conversationId: "conv-1",
+      runId: "r1",
+      costUsd: 0.004,
+      detail: { mediaKind: "image", units: 1 },
+      nowMs: 1,
+    })
+    tracer.record({
+      kind: "step",
+      name: "media_call",
+      status: "ok",
+      conversationId: "conv-1",
+      runId: "r1",
+      costUsd: 0.18,
+      detail: { mediaKind: "video", units: 6 },
+      nowMs: 2,
+    })
+    const agg = aggregateUsage(tracer.list())
+    expect(agg.totals.mediaCalls).toBe(2)
+    expect(agg.totals.mediaCostUsd).toBeCloseTo(0.184)
+    expect(agg.totals.media["image"]?.units).toBe(1)
+    expect(agg.totals.media["video"]?.units).toBe(6)
+    expect(agg.conversations["conv-1"]?.mediaCalls).toBe(2)
+  })
 })

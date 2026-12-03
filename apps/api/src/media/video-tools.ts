@@ -13,6 +13,7 @@ import type { ImageBytes } from "@butler/ports/core/media.js"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import type { AttachmentService } from "../wechat/attachment-service.js"
 import type { ArtifactService } from "../artifacts/artifact-service.js"
+import type { MediaBudgetService } from "./media-budget.js"
 
 const DEFAULT_OUTPUT_DIR = "outputs/videos"
 const DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -39,7 +40,15 @@ export interface VideoToolsOptions {
   readonly video: VideoGenerationPort
   readonly attachmentService: AttachmentService | null
   readonly artifactService?: ArtifactService | null
+  /** 提供时做媒体预算闸门与用量记录。 */
+  readonly budget?: MediaBudgetService
   readonly logger?: { warn(message: string, extra?: unknown): void }
+}
+
+interface BudgetScope {
+  readonly scopeId: string
+  readonly conversationId?: string | null
+  readonly taskId?: string | null
 }
 
 type ImageSourceResult =
@@ -155,10 +164,12 @@ async function runGenerate(
     readonly video: VideoGenerationPort
     readonly attachmentService: AttachmentService | null
     readonly artifactService?: ArtifactService | null
+    readonly budget?: MediaBudgetService
     readonly logger?: { warn(message: string, extra?: unknown): void }
   },
   cwd: string,
   raw: Record<string, unknown>,
+  scope: BudgetScope,
   signal?: AbortSignal,
 ): Promise<string> {
   const prompt = typeof raw["prompt"] === "string" ? raw["prompt"].trim() : ""
@@ -209,6 +220,14 @@ async function runGenerate(
   const dir = resolveOutputDir(deps.env, cwd)
   if (!dir.ok) return `[error] ${dir.reason}`
 
+  const budgetCheck = deps.budget?.check({
+    scopeId: scope.scopeId,
+    kind: "video",
+    model: deps.video.model,
+    units: durationSeconds ?? 6,
+  })
+  if (budgetCheck !== undefined && !budgetCheck.ok) return `[error] ${budgetCheck.reason}`
+
   try {
     const job = await deps.video.submit({
       prompt,
@@ -216,6 +235,15 @@ async function runGenerate(
       ...(lastFrame === undefined ? {} : { lastFrame }),
       ...(durationSeconds === undefined ? {} : { durationSeconds }),
       ...(resolution === undefined ? {} : { resolution }),
+    })
+    // 提交成功即产生计费，后续轮询失败也保留这次用量。
+    deps.budget?.record({
+      scopeId: scope.scopeId,
+      kind: "video",
+      model: deps.video.model,
+      units: durationSeconds ?? 6,
+      conversationId: scope.conversationId ?? null,
+      taskId: scope.taskId ?? null,
     })
     const done = await deps.video.wait({ taskId: job.taskId, ...(signal === undefined ? {} : { signal }) })
     const video = await deps.video.download(done.fileId)
@@ -299,7 +327,10 @@ export function createVideoTools(options: VideoToolsOptions): VideoToolsBundle {
         async execute(_toolCallId, params, signal) {
           const raw = (params ?? {}) as Record<string, unknown>
           try {
-            const text = await runGenerate(options, input.cwd, raw, signal)
+            const text = await runGenerate(options, input.cwd, raw, {
+              scopeId: input.taskId,
+              taskId: input.taskId,
+            }, signal)
             return textResult(text, text.startsWith("[error]"))
           } catch (error) {
             return textResult(

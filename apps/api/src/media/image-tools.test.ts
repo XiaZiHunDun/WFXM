@@ -136,6 +136,29 @@ describe("createImageTools", () => {
     expect(input.images[0]?.mimeType).toBe("image/jpeg")
   })
 
+  it("超媒体预算时不发起图片生成请求", async () => {
+    const cwd = await makeTemp()
+    const captured: { generate?: unknown } = {}
+    const tools = createImageTools({
+      env: {},
+      media: makeMedia(captured),
+      projects: { p: cwd },
+      attachmentService: null,
+      budget: {
+        check: () => ({ ok: false, reason: "超出单任务媒体预算" }),
+        record: () => {
+          throw new Error("should not record")
+        },
+        spent: () => 0,
+      },
+    })
+    const tool = toolAt(tools.taskTools({ cwd, taskId: "t1" }), 1)
+    const result = await tool.execute("call", { prompt: "一只猫" })
+
+    expect(textOf(result)).toContain("超出单任务媒体预算")
+    expect(captured.generate).toBeUndefined()
+  })
+
   it("拒绝非图片附件与超限图片", async () => {
     const cwd = await makeTemp()
     const tools = createImageTools({

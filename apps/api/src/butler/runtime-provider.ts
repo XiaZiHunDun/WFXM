@@ -22,6 +22,7 @@ import { createButlerExtraTools } from "./extra-tools.js"
 import { createImageTools } from "../media/image-tools.js"
 import { createSpeechTools } from "../media/speech-tools.js"
 import { createVideoTools } from "../media/video-tools.js"
+import { createMediaBudget } from "../media/media-budget.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./inbound.js"
 import { parseProjectRoots } from "./projects.js"
@@ -164,12 +165,14 @@ export function createButlerRuntimeProvider(
     task: workspaceRoot,
   }
   const media = createMediaAdapters({ env })
+  const mediaBudget = createMediaBudget({ env })
   const imageTools = createImageTools({
     env,
     media,
     projects,
     attachmentService: wiring.attachmentService,
     artifactService: wiring.artifactService,
+    budget: mediaBudget,
   })
   const speech = createSpeechAdapters({ env })
   const speechTools = createSpeechTools({
@@ -178,6 +181,7 @@ export function createButlerRuntimeProvider(
     projects,
     attachmentService: wiring.attachmentService,
     artifactService: wiring.artifactService,
+    budget: mediaBudget,
   })
   const { video } = createVideoAdapters({ env })
   const videoTools =
@@ -188,6 +192,7 @@ export function createButlerRuntimeProvider(
           video,
           attachmentService: wiring.attachmentService,
           artifactService: wiring.artifactService,
+          budget: mediaBudget,
         })
   const extraTools =
     options.extraTools ??

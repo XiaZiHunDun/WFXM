@@ -26,6 +26,16 @@ interface ConversationUsage {
   readonly capabilityCalls: Readonly<Record<string, number>>
   readonly runsSucceeded: number
   readonly runsFailed: number
+  readonly mediaCalls: number
+  readonly mediaCostUsd: number
+  readonly media: Readonly<Record<string, MediaUsageBucket>>
+}
+
+/** 按媒体类型聚合：图片计数、语音字符/秒、视频秒。 */
+interface MediaUsageBucket {
+  readonly calls: number
+  readonly units: number
+  readonly costUsd: number
 }
 
 /**
@@ -42,6 +52,9 @@ interface UsageTotals {
   readonly capabilityCalls: number
   readonly runsSucceeded: number
   readonly runsFailed: number
+  readonly mediaCalls: number
+  readonly mediaCostUsd: number
+  readonly media: Readonly<Record<string, MediaUsageBucket>>
 }
 
 export interface UsageAggregate {
@@ -62,6 +75,9 @@ interface MutableConversation {
   capabilityCalls: Record<string, number>
   runsSucceeded: number
   runsFailed: number
+  mediaCalls: number
+  mediaCostUsd: number
+  media: Record<string, MediaUsageBucket>
 }
 
 interface MutableTotals {
@@ -73,6 +89,9 @@ interface MutableTotals {
   capabilityCalls: number
   runsSucceeded: number
   runsFailed: number
+  mediaCalls: number
+  mediaCostUsd: number
+  media: Record<string, MediaUsageBucket>
 }
 
 function emptyConversation(): MutableConversation {
@@ -85,6 +104,29 @@ function emptyConversation(): MutableConversation {
     capabilityCalls: {},
     runsSucceeded: 0,
     runsFailed: 0,
+    mediaCalls: 0,
+    mediaCostUsd: 0,
+    media: {},
+  }
+}
+
+function accumulateMedia(
+  target: { mediaCalls: number; mediaCostUsd: number; media: Record<string, MediaUsageBucket> },
+  event: TraceEvent,
+): void {
+  const detail = event.detail
+  const kindRaw = detail["mediaKind"]
+  const kind = typeof kindRaw === "string" ? kindRaw : "unknown"
+  const unitsRaw = detail["units"]
+  const units = typeof unitsRaw === "number" && Number.isFinite(unitsRaw) ? unitsRaw : 0
+  const cost = event.costUsd ?? 0
+  target.mediaCalls += 1
+  target.mediaCostUsd += cost
+  const bucket = target.media[kind] ?? { calls: 0, units: 0, costUsd: 0 }
+  target.media[kind] = {
+    calls: bucket.calls + 1,
+    units: bucket.units + units,
+    costUsd: bucket.costUsd + cost,
   }
 }
 
@@ -98,6 +140,9 @@ function emptyTotals(): MutableTotals {
     capabilityCalls: 0,
     runsSucceeded: 0,
     runsFailed: 0,
+    mediaCalls: 0,
+    mediaCostUsd: 0,
+    media: {},
   }
 }
 
@@ -125,7 +170,10 @@ export function aggregateUsage(events: readonly TraceEvent[]): UsageAggregate {
     const convId = e.conversationId ?? UNSCOPED
     const slot = slotFor(convId)
 
-    if (e.kind === "step" && e.name === "llm_call") {
+    if (e.kind === "step" && e.name === "media_call") {
+      accumulateMedia(slot, e)
+      accumulateMedia(totals, e)
+    } else if (e.kind === "step" && e.name === "llm_call") {
       slot.llmCalls += 1
       totals.llmCalls += 1
       if (e.token) {
@@ -170,23 +218,30 @@ export function aggregateUsage(events: readonly TraceEvent[]): UsageAggregate {
 }
 
 /**
- * Owner GET /v1/owner/usage?conversationId=&limit=
+ * Owner GET /v1/owner/usage?conversationId=&runId=&date=&limit=
  *
- * Returns the trace-bucket aggregate. `conversationId` is optional; when
- * present, only events for that conversation are aggregated. `limit`
- * defaults to 5000 (matches the upstream `tracer.list` default cap).
+ * Returns the trace-bucket aggregate. `conversationId` / `runId` are optional;
+ * `date` (YYYY-MM-DD, UTC) filters the window. `limit` defaults to 5000
+ * (matches the upstream `tracer.list` default cap).
  */
 export function registerUsageRoutes(app: Hono, _wiring: Wiring): void {
   app.get("/v1/owner/usage", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const tracer = getSharedLocalTracer()
     const conversationId = c.req.query("conversationId")?.trim() || undefined
+    const runId = c.req.query("runId")?.trim() || undefined
+    const date = c.req.query("date")?.trim() || undefined
     const limitRaw = Number(c.req.query("limit") ?? 5000)
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 5000
-    const events = tracer.list({
+    const all = tracer.list({
       ...(conversationId ? { conversationId } : {}),
+      ...(runId ? { runId } : {}),
       limit,
     })
+    const events =
+      date === undefined
+        ? all
+        : all.filter((event) => new Date(event.createdAt).toISOString().slice(0, 10) === date)
     const agg = aggregateUsage(events)
     return c.json({
       enabled: tracer.config.enabled,
