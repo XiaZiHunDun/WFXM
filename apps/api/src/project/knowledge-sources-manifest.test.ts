@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { parseProjectKnowledgeSourcesJson } from "@butler/domain/knowledge/project-knowledge-sources.js"
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..")
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../..")
 
 describe("project-knowledge-sources.json (production manifest)", () => {
   it("includes WFXM D1 and blackboard sources", () => {
