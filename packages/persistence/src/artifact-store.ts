@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, lte, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, isNotNull, lte, sum, type SQL } from "drizzle-orm"
 import type { ArtifactRecord, ArtifactSource } from "@butler/domain/knowledge/artifact.js"
 import type { ButlerDb } from "./db.js"
 import { artifacts } from "./schema.js"
@@ -6,8 +6,15 @@ import { artifacts } from "./schema.js"
 export interface ArtifactListInput {
   readonly subject?: string
   readonly source?: ArtifactSource
+  readonly sha256?: string
   readonly limit?: number
   readonly offset?: number
+}
+
+export interface ArtifactSourceStat {
+  readonly source: ArtifactSource
+  readonly count: number
+  readonly bytes: number
 }
 
 export interface ArtifactStore {
@@ -17,6 +24,8 @@ export interface ArtifactStore {
   readonly delete: (artifactId: string) => Promise<boolean>
   /** 取已过期记录（`expires_at <= now`），用于清理。 */
   readonly listExpired: (now: number, limit?: number) => Promise<readonly ArtifactRecord[]>
+  /** 按来源聚合数量与字节数，用于 Owner 统计与配额判断。 */
+  readonly stats: () => Promise<readonly ArtifactSourceStat[]>
 }
 
 function toRecord(row: typeof artifacts.$inferSelect): ArtifactRecord {
@@ -74,6 +83,7 @@ export function createArtifactStore(db: ButlerDb): ArtifactStore {
       const filters: SQL[] = []
       if (input.subject !== undefined) filters.push(eq(artifacts.subject, input.subject))
       if (input.source !== undefined) filters.push(eq(artifacts.source, input.source))
+      if (input.sha256 !== undefined) filters.push(eq(artifacts.sha256, input.sha256))
       const limit = input.limit ?? 50
       const offset = Math.max(input.offset ?? 0, 0)
       const rows = await db
@@ -102,6 +112,22 @@ export function createArtifactStore(db: ButlerDb): ArtifactStore {
         .orderBy(asc(artifacts.expiresAt))
         .limit(limit ?? 200)
       return rows.map(toRecord)
+    },
+
+    async stats() {
+      const rows = await db
+        .select({
+          source: artifacts.source,
+          count: count(),
+          bytes: sum(artifacts.byteSize),
+        })
+        .from(artifacts)
+        .groupBy(artifacts.source)
+      return rows.map((row) => ({
+        source: row.source as ArtifactSource,
+        count: Number(row.count),
+        bytes: Number(row.bytes ?? 0),
+      }))
     },
   }
 }

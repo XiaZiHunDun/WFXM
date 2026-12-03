@@ -118,6 +118,65 @@ describe("createArtifactService", () => {
     expect(await service.delete(result.record.id)).toBe(false)
   })
 
+  it("lists artifacts and aggregates stats", async () => {
+    const service = createArtifactService({ store, rootDir: root, env: {} })
+    const first = await service.save({
+      source: "upload",
+      filename: "a.txt",
+      mimeType: "text/plain",
+      bytes: enc("abc"),
+    })
+    if (!first.ok) throw new Error(first.reason)
+
+    expect((await service.list()).map((item) => item.id)).toEqual([first.record.id])
+    expect(await service.list({ source: "generated" })).toHaveLength(0)
+    expect((await service.list({ sha256: first.record.sha256 })).map((item) => item.id)).toEqual([
+      first.record.id,
+    ])
+
+    const stats = await service.stats()
+    expect(stats.totalCount).toBe(1)
+    expect(stats.totalBytes).toBe(3)
+    expect(stats.bySource).toEqual([{ source: "upload", count: 1, bytes: 3 }])
+    expect(stats.quota).toEqual({ maxTotalBytes: 0, maxFiles: 0 })
+  })
+
+  it("enforces file-count and total-byte quotas", async () => {
+    const byCount = createArtifactService({
+      store,
+      rootDir: root,
+      env: { BUTLER_V5_ARTIFACT_MAX_FILES: "1" },
+    })
+    const first = await byCount.save({
+      source: "upload",
+      filename: "a.txt",
+      mimeType: "text/plain",
+      bytes: enc("abc"),
+    })
+    expect(first.ok).toBe(true)
+    const second = await byCount.save({
+      source: "upload",
+      filename: "b.txt",
+      mimeType: "text/plain",
+      bytes: enc("def"),
+    })
+    expect(second).toMatchObject({ ok: false })
+
+    const byBytes = createArtifactService({
+      store,
+      rootDir: root,
+      env: { BUTLER_V5_ARTIFACT_MAX_TOTAL_BYTES: "4" },
+    })
+    expect(
+      await byBytes.save({
+        source: "cache",
+        filename: "c.bin",
+        mimeType: "application/octet-stream",
+        bytes: enc("12345"),
+      }),
+    ).toMatchObject({ ok: false })
+  })
+
   it("rejects invalid source, empty mime and oversize bytes", async () => {
     const service = createArtifactService({
       store,

@@ -65,6 +65,44 @@ describe("artifactStore", () => {
     }
   })
 
+  it("filters by sha256 and aggregates stats by source", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createArtifactStore(db.db)
+      await store.create(record("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 1_000, { sha256: "same" }))
+      await store.create(
+        record("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", 2_000, {
+          source: "generated",
+          sha256: "same",
+          byteSize: 7,
+        }),
+      )
+      await store.create(
+        record("cccccccc-cccc-cccc-cccc-cccccccccccc", 3_000, {
+          source: "cache",
+          sha256: "other",
+        }),
+      )
+
+      expect((await store.list({ sha256: "same" })).map((item) => item.id)).toEqual([
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      ])
+
+      const stats = await store.stats()
+      expect(stats).toHaveLength(3)
+      expect(stats).toEqual(
+        expect.arrayContaining([
+          { source: "upload", count: 1, bytes: 3 },
+          { source: "generated", count: 1, bytes: 7 },
+          { source: "cache", count: 1, bytes: 3 },
+        ]),
+      )
+    } finally {
+      await db.close()
+    }
+  })
+
   it("lists expired records only", async () => {
     const db = await makeTestDb()
     try {

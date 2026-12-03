@@ -13,7 +13,11 @@ import {
   type ArtifactRecord,
   type ArtifactSource,
 } from "@butler/domain"
-import type { ArtifactStore } from "@butler/persistence"
+import type {
+  ArtifactListInput,
+  ArtifactSourceStat,
+  ArtifactStore,
+} from "@butler/persistence"
 
 const SOURCES: ReadonlySet<string> = new Set(["upload", "generated", "cache"])
 
@@ -33,6 +37,16 @@ export interface ArtifactSaveInput {
   readonly metadata?: Readonly<Record<string, unknown>>
 }
 
+export interface ArtifactStatsSummary {
+  readonly totalCount: number
+  readonly totalBytes: number
+  readonly bySource: readonly ArtifactSourceStat[]
+  readonly quota: {
+    readonly maxTotalBytes: number
+    readonly maxFiles: number
+  }
+}
+
 export interface ArtifactService {
   readonly save: (
     input: ArtifactSaveInput,
@@ -41,6 +55,8 @@ export interface ArtifactService {
     | { readonly ok: false; readonly reason: string }
   >
   readonly get: (artifactId: string) => Promise<ArtifactRecord | null>
+  readonly list: (input?: ArtifactListInput) => Promise<readonly ArtifactRecord[]>
+  readonly stats: () => Promise<ArtifactStatsSummary>
   readonly read: (
     artifactId: string,
   ) => Promise<{ readonly record: ArtifactRecord; readonly bytes: Buffer } | null>
@@ -77,6 +93,14 @@ function parseTtlHours(env: NodeJS.ProcessEnv, key: string, fallback: number): n
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
+/** 配额：`<=0` 或非数字表示不限。 */
+function parseQuota(env: NodeJS.ProcessEnv, key: string): number {
+  const raw = (env[key] ?? "").trim()
+  if (raw === "") return 0
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0
+}
+
 function ttlHoursFor(env: NodeJS.ProcessEnv, source: ArtifactSource): number {
   switch (source) {
     case "cache":
@@ -101,6 +125,8 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
   const env = options.env ?? process.env
   const rootDir = resolve(options.rootDir)
   const maxBytes = resolveAttachmentLimits(env).maxBytes
+  const maxTotalBytes = parseQuota(env, "BUTLER_V5_ARTIFACT_MAX_TOTAL_BYTES")
+  const maxFiles = parseQuota(env, "BUTLER_V5_ARTIFACT_MAX_FILES")
 
   const removeDir = async (target: string | null): Promise<void> => {
     if (target === null) return
@@ -119,6 +145,17 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
     return { record, absPath: abs }
   }
 
+  const summarize = async (): Promise<ArtifactStatsSummary> => {
+    const bySource = await store.stats()
+    let totalCount = 0
+    let totalBytes = 0
+    for (const item of bySource) {
+      totalCount += item.count
+      totalBytes += item.bytes
+    }
+    return { totalCount, totalBytes, bySource, quota: { maxTotalBytes, maxFiles } }
+  }
+
   return {
     async save(input) {
       const source = input.source
@@ -128,6 +165,18 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
       if (!mimeType) return { ok: false, reason: "mimeType is required" }
       if (input.bytes.byteLength > maxBytes) {
         return { ok: false, reason: `产物超过大小上限（${maxBytes} 字节）` }
+      }
+      if (maxTotalBytes > 0 || maxFiles > 0) {
+        const summary = await summarize()
+        if (maxFiles > 0 && summary.totalCount + 1 > maxFiles) {
+          return { ok: false, reason: `产物数量超过上限（${maxFiles}）` }
+        }
+        if (
+          maxTotalBytes > 0 &&
+          summary.totalBytes + input.bytes.byteLength > maxTotalBytes
+        ) {
+          return { ok: false, reason: `产物总大小超过上限（${maxTotalBytes} 字节）` }
+        }
       }
 
       const id = randomUUID()
@@ -180,6 +229,14 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
 
     async get(artifactId) {
       return await store.get(artifactId)
+    },
+
+    async list(input = {}) {
+      return await store.list(input)
+    },
+
+    async stats() {
+      return await summarize()
     },
 
     async resolvePath(artifactId) {
