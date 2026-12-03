@@ -58,7 +58,7 @@
 - [x] `pnpm vitest run tests/architecture`
 - [x] `pnpm test`（后台运行，等待完成）
 - [x] 检查 git diff，确认无密钥、无越界路径、无无关重构。
-- [ ] 提交（如 AI Guard 拦截，commit message 附 `[MANUAL-OVERRIDE]`）。
+- [x] 提交（如 AI Guard 拦截，commit message 附 `[MANUAL-OVERRIDE]`）。
 
 ## 回滚
 
