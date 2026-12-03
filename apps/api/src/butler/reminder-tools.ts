@@ -2,7 +2,7 @@
  * Reminder tools: create / list / cancel. Low-risk and side-effect free —
  * they only write the reminder table; the worker sends plain text later.
  *
- * Registered only when BUTLER_V5_REMINDERS_ENABLED=1.
+ * 默认开启；BUTLER_V5_REMINDERS_ENABLED=0 可关闭。
  */
 import type { LLMTool } from "@butler/adapters"
 import type { ReminderRecord, ReminderRepeat, ReminderStore } from "@butler/persistence"
@@ -60,18 +60,24 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
   },
 ]
 
+/** 提醒工具只需要会话/用户/存储，便于在 butler 与 task 两条工具链复用。 */
+export type ReminderToolContext = Pick<
+  ButlerToolContext,
+  "conversationId" | "wechatUserId" | "env" | "reminderStore" | "runtimeStore" | "runId"
+>
+
 function repeatOf(raw: unknown): ReminderRepeat | null {
   if (raw === undefined || raw === null || raw === "") return "once"
   if (raw === "once" || raw === "daily" || raw === "weekly") return raw
   return null
 }
 
-function ownerSubject(ctx: ButlerToolContext): string {
-  return ctx.wechatUserId?.trim() || ctx.actor?.id || "owner"
+function ownerSubject(ctx: ReminderToolContext): string {
+  return ctx.wechatUserId?.trim() || "owner"
 }
 
 function audit(
-  ctx: ButlerToolContext,
+  ctx: ReminderToolContext,
   action: string,
   detail: Readonly<Record<string, unknown>>,
 ): void {
@@ -95,7 +101,7 @@ function audit(
     })
 }
 
-function requireStore(ctx: ButlerToolContext): ReminderStore | null {
+function requireStore(ctx: ReminderToolContext): ReminderStore | null {
   return ctx.reminderStore ?? null
 }
 
@@ -103,7 +109,7 @@ function lineFor(reminder: ReminderRecord): string {
   return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat)} ${reminder.content}`
 }
 
-export function makeCreateReminderTool(ctx: ButlerToolContext): ToolDefinition {
+export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition {
   return {
     name: makeToolName("create_reminder"),
     risk: "low",
@@ -176,7 +182,7 @@ export function makeCreateReminderTool(ctx: ButlerToolContext): ToolDefinition {
   }
 }
 
-export function makeListRemindersTool(ctx: ButlerToolContext): ToolDefinition {
+export function makeListRemindersTool(ctx: ReminderToolContext): ToolDefinition {
   return {
     name: makeToolName("list_reminders"),
     risk: "low",
@@ -199,7 +205,7 @@ export function makeListRemindersTool(ctx: ButlerToolContext): ToolDefinition {
   }
 }
 
-export function makeCancelReminderTool(ctx: ButlerToolContext): ToolDefinition {
+export function makeCancelReminderTool(ctx: ReminderToolContext): ToolDefinition {
   return {
     name: makeToolName("cancel_reminder"),
     risk: "low",
@@ -249,6 +255,6 @@ export function makeCancelReminderTool(ctx: ButlerToolContext): ToolDefinition {
   }
 }
 
-export function makeReminderTools(ctx: ButlerToolContext): readonly ToolDefinition[] {
+export function makeReminderTools(ctx: ReminderToolContext): readonly ToolDefinition[] {
   return [makeCreateReminderTool(ctx), makeListRemindersTool(ctx), makeCancelReminderTool(ctx)]
 }

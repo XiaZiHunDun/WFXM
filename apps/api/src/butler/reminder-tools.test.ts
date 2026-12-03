@@ -145,7 +145,7 @@ describe("reminder tools", () => {
     }
   })
 
-  it("registers reminder tools only when enabled", async () => {
+  it("reminder tools default on, explicit 0 disables", async () => {
     const db = await makeTestDb()
     try {
       const store = createReminderStore(db.db)
@@ -160,7 +160,10 @@ describe("reminder tools", () => {
           serverIdByCapability: {},
         },
       } as ButlerToolContext
-      const off = makeWeibutlerTools({ ...base, env: {} }).map((t) => t.name as string)
+      const off = makeWeibutlerTools({
+        ...base,
+        env: { BUTLER_V5_REMINDERS_ENABLED: "0" },
+      }).map((t) => t.name as string)
       expect(off).not.toContain("create_reminder")
       const on = makeWeibutlerTools({
         ...base,

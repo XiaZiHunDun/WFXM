@@ -38,6 +38,13 @@ export interface ButlerModelPort {
   complete(request: {
     readonly messages: readonly ButlerMessage[]
     readonly tools?: readonly ButlerToolSpec[]
+    /** 可观测性上下文：模型调用会写入 step/llm_call trace。 */
+    readonly context?: {
+      readonly conversationId: string
+      readonly turnId?: string | null
+      readonly runId?: string | null
+      readonly subject?: string
+    }
   }): Promise<ButlerModelReply>
 }
 

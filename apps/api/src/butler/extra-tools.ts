@@ -9,6 +9,8 @@ import type { ButlerExtraTool, ButlerTurnInput } from "@butler/runtime/butler/bu
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
 import { createCapabilityManageTool } from "../project/capability-tool.js"
+import { isRemindersEnabled } from "./reminder-config.js"
+import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
 import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
 import { resolveWechatAllowedToolNames } from "../wechat/tool-allowlist.js"
 import type { Wiring } from "../bootstrap/wiring.js"
@@ -156,6 +158,28 @@ export function createButlerExtraTools(args: {
       })
       tools.push(...(args.imageTools?.(input) ?? []))
       tools.push(...(args.speechTools?.(input) ?? []))
+    }
+
+    // 提醒工具不依赖工作区；默认开启时让「明早提醒我」可直接落到提醒表。
+    if (isRemindersEnabled(args.env) && args.wiring.reminderStore) {
+      const reminderCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        env: args.env,
+        reminderStore: args.wiring.reminderStore,
+      }
+      const descriptors = new Map(REMINDER_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      for (const tool of makeReminderTools(reminderCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
     }
 
     return tools

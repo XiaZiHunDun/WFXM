@@ -25,6 +25,8 @@ import type { PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { ButlerRuntime, type ButlerRuntimeOptions } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerModelPort, ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
+import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
+import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "../observability/llm-pricing.js"
 import {
   createPiTaskPortAdapter,
   type PiTaskPortAdapter,
@@ -221,23 +223,77 @@ export function createButlerModelPort(
 ): ButlerModelPort {
   const timeoutMs = options.timeoutMs ?? resolveModelCallTimeoutMs(options.env)
   return {
-    async complete({ messages, tools }) {
-      const response = await Effect.runPromise(
-        adapter
-          .complete(toLlmMessages(messages), {
-            ...(tools === undefined ? {} : { tools: toLlmTools(tools) }),
+    async complete({ messages, tools, context }) {
+      const startedAt = Date.now()
+      const env = options.env ?? process.env
+      try {
+        const response = await Effect.runPromise(
+          adapter
+            .complete(toLlmMessages(messages), {
+              ...(tools === undefined ? {} : { tools: toLlmTools(tools) }),
+            })
+            .pipe(Effect.timeout(timeoutMs)),
+        )
+        if (context) {
+          const model = resolveCurrentLlmModel(env)
+          const costUsd =
+            response.usage !== undefined && model !== null
+              ? computeCostUsd(response.usage, model, parseLlmPricing(env))
+              : null
+          getSharedLocalTracer().record({
+            kind: "step",
+            name: "llm_call",
+            status: "ok",
+            conversationId: context.conversationId,
+            turnId: context.turnId ?? null,
+            ...(context.runId ? { runId: context.runId } : {}),
+            ...(context.subject ? { subject: context.subject } : {}),
+            durationMs: Date.now() - startedAt,
+            ...(response.usage !== undefined ? { token: response.usage } : {}),
+            costUsd,
+            detail: {
+              model,
+              request: {
+                messages: messages.length,
+                tools: tools?.length ?? 0,
+                promptChars: messages.reduce((sum, message) => sum + message.content.length, 0),
+              },
+            },
           })
-          .pipe(Effect.timeout(timeoutMs)),
-      )
-      const toolCalls = response.toolCalls.map((call) => ({
-        id: call.id,
-        name: call.name,
-        args: { ...call.args },
-      }))
-      return {
-        content: response.content,
-        ...(toolCalls.length === 0 ? {} : { toolCalls }),
-        ...(response.usage === undefined ? {} : { usage: response.usage }),
+        }
+        const toolCalls = response.toolCalls.map((call) => ({
+          id: call.id,
+          name: call.name,
+          args: { ...call.args },
+        }))
+        return {
+          content: response.content,
+          ...(toolCalls.length === 0 ? {} : { toolCalls }),
+          ...(response.usage === undefined ? {} : { usage: response.usage }),
+        }
+      } catch (error) {
+        if (context) {
+          getSharedLocalTracer().record({
+            kind: "step",
+            name: "llm_call",
+            status: "error",
+            conversationId: context.conversationId,
+            turnId: context.turnId ?? null,
+            ...(context.runId ? { runId: context.runId } : {}),
+            ...(context.subject ? { subject: context.subject } : {}),
+            durationMs: Date.now() - startedAt,
+            detail: {
+              reason: error instanceof Error ? error.message : String(error),
+              model: resolveCurrentLlmModel(env),
+              request: {
+                messages: messages.length,
+                tools: tools?.length ?? 0,
+                promptChars: messages.reduce((sum, message) => sum + message.content.length, 0),
+              },
+            },
+          })
+        }
+        throw error
       }
     },
   }

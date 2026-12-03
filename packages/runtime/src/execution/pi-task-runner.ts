@@ -1449,6 +1449,18 @@ export class PiTaskRunner {
     const pausedByRequest = session.pauseRequested && pendingStep === undefined
     const paused = pendingStep !== undefined || session.pauseRequested
     const failed = !paused && (Boolean(agent.state.errorMessage) || timedOut)
+    // 模型偶尔只回一句英文计划（"I'll start by exploring..."）就结束回合，
+    // 没有任何工具调用。不能把它当成完成结果推给用户（验收 D6）。
+    const draftReply = lastAssistantText(agent.state.messages).trim()
+    const planOnly =
+      !paused &&
+      !failed &&
+      !session.closed &&
+      toolCalls.length === 0 &&
+      /^(?:I'll|I will|Let me|I'm going to|I am going to|First,? I(?:'ll| will))\b/i.test(
+        draftReply,
+      )
+    const failedFinal = failed || planOnly
     // close() is final: the record was deleted, so an in-flight turn must not
     // resurrect it with a trailing save.
     const closed = session.closed
@@ -1456,7 +1468,7 @@ export class PiTaskRunner {
       ? "closed"
       : paused
         ? "paused"
-        : failed
+        : failedFinal
           ? "failed"
           : "idle"
     // An aborted batch may leave tool calls without results. Complete them so
@@ -1466,7 +1478,7 @@ export class PiTaskRunner {
         ? "等待审批，本步未执行；批准后请重新发起该调用。"
         : pausedByRequest
           ? "任务已暂停，本步未执行。"
-          : failed
+          : failedFinal
             ? "任务执行失败，本步未执行。"
             : "本步未执行（任务被中断）。"
     const finalMessages = completeDanglingToolResults(agent.state.messages, danglingText)
@@ -1475,7 +1487,13 @@ export class PiTaskRunner {
     const reply = closed
       ? "任务已关闭。"
       : (pendingStep ? pendingStep.reason : "") ||
-        (failed ? (agent.state.errorMessage ?? terminationReason ?? "任务执行失败") : "") ||
+        (failedFinal
+          ? (agent.state.errorMessage ??
+            terminationReason ??
+            (planOnly
+              ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"
+              : "任务执行失败"))
+          : "") ||
         (pausedByRequest ? "任务已暂停。" : "") ||
         (terminationReason ?? "") ||
         lastAssistantText(finalMessages)
@@ -1497,7 +1515,7 @@ export class PiTaskRunner {
       ...(changedFiles.length === 0 ? {} : { changedFiles }),
     }
     if (reply.length > 0) snapshot.lastReply = reply
-    if (failed) snapshot.lastError = agent.state.errorMessage ?? reply
+    if (failedFinal) snapshot.lastError = agent.state.errorMessage ?? reply
     else delete snapshot.lastError
     const record: PiTaskSessionRecord = {
       ...session.record,

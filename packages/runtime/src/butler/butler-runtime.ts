@@ -48,6 +48,24 @@ import { MemoryButlerSessionStore } from "./session-store.js"
 
 const DEFAULT_MAX_ITERATIONS = 3
 const DEFAULT_MAX_TOOL_CALLS = 8
+
+/**
+ * 把当前时间写进系统提示。提醒工具需要绝对时间，模型缺日期时会反问
+ * 「今天几号」（验收 D12），这里直接给 Asia/Shanghai 时间。
+ */
+function shanghaiNowLine(now: Date): string {
+  const formatted = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hour12: false,
+  }).format(now)
+  return `当前时间（Asia/Shanghai）：${formatted}。用户说“今天/明早/明天”时以此为准，不要反问日期。`
+}
 const DEFAULT_RECALL_LIMIT = 4
 const DEFAULT_SESSION_SEARCH_LIMIT = 5
 const MAX_SESSION_SEARCH_LIMIT = 10
@@ -937,12 +955,13 @@ export class ButlerRuntime {
       this.options.resolveSystemPrompt?.(projectId) ??
       this.options.systemPrompt ??
       DEFAULT_BUTLER_SYSTEM_PROMPT
+    const clockLine = shanghaiNowLine(new Date(now))
     const bounded = this.enforcePromptBudget(session, memoryBlock, input.content, now, basePrompt)
     const summaryBlock = bounded.summary ? `\n\n[此前对话摘要]\n${bounded.summary}` : ""
     const messages: ButlerMessage[] = [
       {
         role: "system",
-        content: `${basePrompt}${memoryBlock}${summaryBlock}`,
+        content: `${basePrompt}\n\n${clockLine}${memoryBlock}${summaryBlock}`,
       },
       ...bounded.messages.filter((message) => message.role !== "system"),
       userMessage,
@@ -963,6 +982,7 @@ export class ButlerRuntime {
         completion = await this.options.model.complete({
           messages,
           ...(toolSpecs.length > 0 ? { tools: toolSpecs } : {}),
+          context: { conversationId: input.conversationId },
         })
       } catch (error) {
         traces.push(`agent:error:${error instanceof Error ? error.message : String(error)}`)
@@ -1384,6 +1404,7 @@ export class ButlerRuntime {
           },
           { role: "user", content: `最近对话：\n${history}\n\n当前问题：${query}` },
         ],
+        context: { conversationId: session.conversationId },
       })
       const rewritten = completion.content
         .trim()

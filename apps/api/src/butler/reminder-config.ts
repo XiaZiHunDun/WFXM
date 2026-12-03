@@ -1,7 +1,8 @@
 /**
- * Opt-in reminder config.
+ * Reminder config.
  *
- * BUTLER_V5_REMINDERS_ENABLED=1
+ * 默认开启（个人管家应能直接「明早提醒我」）；显式
+ * BUTLER_V5_REMINDERS_ENABLED=0/false/off/no 可关闭。
  * BUTLER_V5_REMINDERS_TICK_MS=30000
  * BUTLER_V5_REMINDERS_MAX_PER_OWNER=20
  */
@@ -23,7 +24,10 @@ export interface ReminderConfig {
 }
 
 export function isRemindersEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return envTruthy(env["BUTLER_V5_REMINDERS_ENABLED"])
+  const raw = (env["BUTLER_V5_REMINDERS_ENABLED"] ?? "").trim().toLowerCase()
+  if (raw === "0" || raw === "false" || raw === "off" || raw === "no") return false
+  // 兼容显式 "1"/"true" 与未配置：都视为开启。
+  return raw === "" || envTruthy(env["BUTLER_V5_REMINDERS_ENABLED"])
 }
 
 export function parseReminderConfig(env: NodeJS.ProcessEnv = process.env): ReminderConfig {

@@ -1,8 +1,8 @@
 /**
  * Reminder worker — pushes due reminders as plain WeChat text.
  *
- * Opt-in via BUTLER_V5_REMINDERS_ENABLED=1. It never runs tools, never calls
- * the LLM, and reuses the existing outbox / ChannelPort delivery path.
+ * 默认开启；BUTLER_V5_REMINDERS_ENABLED=0 可关闭。它从不运行工具、
+ * 从不调用 LLM，并复用既有 outbox / ChannelPort 发送路径。
  */
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import type { ReminderRecord } from "@butler/persistence"

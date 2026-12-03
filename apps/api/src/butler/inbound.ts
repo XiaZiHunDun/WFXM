@@ -57,7 +57,7 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef): string {
   if (ref.status === "paused" || ref.status === "running") return ""
   const failed = ref.status === "failed"
   const header = failed ? "【任务失败】" : "【任务完成】"
-  const title = ref.summary?.trim().slice(0, 60) ?? ""
+  const title = ref.summary?.trim().slice(0, 120) ?? ""
   const detail = (failed ? ref.error : ref.lastReply)?.trim().slice(0, 400) ?? ""
   const files = ref.changedFiles?.filter((file) => file.trim().length > 0) ?? []
   const shown = files.slice(0, 8)

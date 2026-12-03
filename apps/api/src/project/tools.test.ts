@@ -78,6 +78,7 @@ describe("weibutler tools", () => {
         ...process.env,
         BUTLER_V5_MCP_ENABLED: "0",
         BUTLER_V5_SUBAGENT_ENABLED: "0",
+        BUTLER_V5_REMINDERS_ENABLED: "0",
       },
     })
     expect(tools).toHaveLength(13)
@@ -105,7 +106,11 @@ describe("weibutler tools", () => {
     const tools = makeWeibutlerTools({
       bridge,
       conversationId,
-      env: { BUTLER_V5_MCP_ENABLED: "1", BUTLER_V5_MCP_TOOL_NAMES: "search" },
+      env: {
+        BUTLER_V5_MCP_ENABLED: "1",
+        BUTLER_V5_MCP_TOOL_NAMES: "search",
+        BUTLER_V5_REMINDERS_ENABLED: "0",
+      },
     })
     expect(tools).toHaveLength(14)
     expect(tools.some((t) => (t.name as string) === "mcp_search")).toBe(true)

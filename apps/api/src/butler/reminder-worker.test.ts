@@ -120,7 +120,9 @@ describe("runReminderTick", () => {
   it("does not start the worker when disabled", async () => {
     const { db, wiring } = await setup()
     try {
-      expect(startReminderWorkerIfEnabled({ wiring, env: {} })).toBeNull()
+      expect(
+        startReminderWorkerIfEnabled({ wiring, env: { BUTLER_V5_REMINDERS_ENABLED: "0" } }),
+      ).toBeNull()
     } finally {
       await db.close()
     }

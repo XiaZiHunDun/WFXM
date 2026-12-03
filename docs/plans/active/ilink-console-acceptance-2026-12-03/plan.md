@@ -207,7 +207,7 @@ mock 扩展（仅测试工具）：`scripts/cutover/openclaw-mock.mjs` 新增 `/
 |---|---|---|---|
 | A（基础） | A1-A6、A8、A10、A12-A14、A17-A19 | A9、A16（均已修复并复测 PASS，见 7.6） | A7（重启丢 id）、A11（未构造并发）、A15（被残留审批卡住） |
 | B（媒体） | B1-B5 | B7（已加重试，瞬时失败复测 PASS，见 7.6） | B6（仅部分通过） |
-| D（真实开发） | D1、D3、D4、D7、D10、D11、D13-D15 | D2、D5、D6、D8、D9、D12 | —（D2/D5 的额度问题已修复，见 7.6） |
+| D（真实开发） | D1、D3、D4、D7、D10、D11、D13-D15；D2/D5/D6/D8/D9/D12 修复后复测通过（见 7.6/7.7） | — | — |
 | E（补充） | E1 dry-run | — | E1 幂等实跑、E2-E4 |
 
 ### 7.3 关键场景证据
@@ -270,5 +270,17 @@ mock 扩展（仅测试工具）：`scripts/cutover/openclaw-mock.mjs` 新增 `/
 修复后回归：`vitest run` 指定 4 个测试文件 103/103 通过；`@butler/runtime`、
 `@butler/api` typecheck 通过；改动文件 ESLint 通过。
 
-仍未修复（本轮范围外）：子代理结果英文占位、D8/D9 指代与状态错乱、
-`/v1/owner/usage` LLM 统计恒 0、D12 否认提醒能力、多次审批摩擦。
+### 7.7 第二轮修复（剩余问题，2026-12-03）
+
+| # | 问题 | 改动 | 复测 |
+|---|---|---|---|
+| 5 | `llmCalls/cost` 恒 0 | `butler-runtime.ts` 给模型调用传 `context.conversationId`；`assembly.ts` 在模型端口写 `step/llm_call` trace（tokens/cost/model） | 一次真实对话后 `/v1/owner/usage` 返回 `llmCalls=1, tokens=1947, costUsd≈$0.00062` |
+| 6 | 子代理只回英文计划 | `pi-task-runner.ts`：无工具调用且回复以 `I'll/Let me/...` 开头时判定失败，返回中文可读原因；完成通知标题 60→120 字 | 新增单测；`pnpm test` 全绿 |
+| 7 | D8 指代错乱 | 新增 `wechat/change-commands.ts`：确定性读取当前项目 `git status/diff --stat`，回答「刚才那个改动咋样了」 | 实测返回 4 个改动文件 + diff 统计，不再引用被拒绝任务 |
+| 8 | D9 不回滚、重跑已取消任务 | 同上：`撤回/撤销/回滚…改动` 先给清单并要求「确认撤回」，确认后只 `git restore` 已跟踪文件，保留未跟踪文件 | 实测撤回 4 个文件，`notes/`、`outputs/` 等未跟踪文件保留 |
+| 9 | D12 否认提醒能力 | 提醒默认开启（`=0` 关闭）；提醒工具接入 butler 工具链；系统提示注入 Asia/Shanghai 当前时间 | 实测「明早9点提醒我看下导出」创建提醒，`fireAt=2026-12-04T01:00Z`（北京 9:00） |
+
+回归：`pnpm test` 3063 passed / 5 skipped；`@butler/runtime`、`@butler/api` typecheck 通过；改动文件 ESLint 通过。
+
+仍未改（产品权衡）：逐文件/逐命令审批带来的手机端摩擦（拒绝已改为终态，但写文件仍逐步确认）；
+`/项目 概况`（带空格）不会命中命令，会落到模型；A7/A11/A15 属测试环境限制而非代码缺陷。

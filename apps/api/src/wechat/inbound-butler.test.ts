@@ -450,7 +450,7 @@ describe("runButlerLoop", () => {
       content: "hi",
       fromUserId: "u-1",
       projectId: "p-1",
-      env: {},
+      env: { BUTLER_V5_REMINDERS_ENABLED: "0" },
       logger: silentLogger,
       adapter,
     })
