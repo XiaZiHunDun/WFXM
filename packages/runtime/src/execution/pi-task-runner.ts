@@ -849,9 +849,32 @@ export class PiTaskRunner {
         "approval:expired",
       )
     }
-    const prompt = decision.approved
-      ? "审批已通过，请继续完成任务。"
-      : "用户拒绝执行上一步操作，请不要重复该操作，改用其他方式或向用户说明。"
+    // 拒绝是终态：不再让模型「换一种方式」继续，否则同一任务会连续弹
+    // 新的审批（验收 A9：拒绝后又要求确认执行命令）。先落 decidedAt，
+    // 再把任务关闭并返回可读结果。
+    if (!decision.approved) {
+      return this.runExclusive(session, async () => {
+        const latest = session.record.pendingStep
+        if (latest === null || latest.decidedAt) {
+          return this.settleLocked(
+            session,
+            pending,
+            "该审批已处理，未重复执行。",
+            "approval:duplicate",
+          )
+        }
+        if (this.isPendingExpired(latest)) {
+          return this.settleLocked(session, latest, "审批已过期，本步未执行。", "approval:expired")
+        }
+        await this.save(session, {
+          ...session.record,
+          pendingStep: { ...latest, decidedAt: nowIso() },
+          updatedAt: nowIso(),
+        })
+        return this.settleDenied(session, latest, decision.note)
+      })
+    }
+    const prompt = "审批已通过，请继续完成任务。"
     return this.runExclusive(session, async () => {
       const latest = session.record.pendingStep
       if (latest === null || latest.decidedAt) {
@@ -1044,6 +1067,47 @@ export class PiTaskRunner {
     trace: string,
   ): Promise<PiTaskTurnResult> {
     return this.runExclusive(session, () => this.settleLocked(session, pending, text, trace))
+  }
+
+  /**
+   * 用户拒绝后的终态：写入拒绝结果、清空 pending，并把任务关闭。
+   * 不启动模型回合，避免模型继续尝试其它工具触发新的审批。
+   */
+  private async settleDenied(
+    session: SessionState,
+    pending: PiTaskPendingStep,
+    note?: string,
+  ): Promise<PiTaskTurnResult> {
+    const trimmed = note?.trim() ?? ""
+    const toolText = trimmed ? `用户拒绝执行该操作：${trimmed}` : "用户拒绝执行该操作。"
+    const reply = "已拒绝执行，任务已停止。"
+    const messages = completeDanglingToolResults(
+      replaceToolResult(parseSnapshot(session.record), pending, toolText, true),
+      "任务已停止，本步未执行。",
+    )
+    const snapshot = {
+      ...session.record.snapshot,
+      messages: cloneMessages(messages),
+      lastReply: reply,
+    }
+    if (snapshot.lastError !== undefined) delete snapshot.lastError
+    const record: PiTaskSessionRecord = {
+      ...session.record,
+      status: "closed",
+      snapshot,
+      pendingStep: null,
+      updatedAt: nowIso(),
+    }
+    await this.save(session, record)
+    return {
+      taskId: record.taskId,
+      status: "closed",
+      reply,
+      toolCalls: [],
+      pendingStep: null,
+      traces: ["approval:denied-closed"],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    }
   }
 
   /**

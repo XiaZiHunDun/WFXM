@@ -190,15 +190,29 @@ export async function runIlinkPollCycle(
       deps.log?.(`[ilink-poller] inbound failed: ${reply.reason}`)
       continue
     }
-    const sentResult = await deps.sendMessage({
+    // 回复发送做有限重试：iLink 偶发 5xx/网络抖动时，重试能挽回整轮回复；
+    // 仍失败则记录并继续轮询，避免单条消息卡死 poller（验收 B6/B7）。
+    let sentResult = await deps.sendMessage({
       to: inbound.fromUserId,
       text: reply.value,
       ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
     })
+    const retryDelays = [500, 1500]
+    for (let attempt = 0; !sentResult.ok && attempt < retryDelays.length; attempt += 1) {
+      deps.log?.(
+        `[ilink-poller] send failed (attempt ${attempt + 1}/${retryDelays.length + 1}): ${sentResult.reason}`,
+      )
+      await deps.sleep(retryDelays[attempt] ?? 0)
+      sentResult = await deps.sendMessage({
+        to: inbound.fromUserId,
+        text: reply.value,
+        ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
+      })
+    }
     if (sentResult.ok) {
       sent += 1
     } else {
-      deps.log?.(`[ilink-poller] send failed: ${sentResult.reason}`)
+      deps.log?.(`[ilink-poller] send failed after retries: ${sentResult.reason}`)
     }
   }
   return { processed, sent, skipped, expired: false, empty: false }

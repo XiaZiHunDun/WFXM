@@ -157,6 +157,79 @@ describe("runIlinkPollCycle", () => {
     expect(inboundFromIlinkMsg(undefined)).toBeUndefined()
   })
 
+  it("重试临时失败的回复发送", async () => {
+    let attempts = 0
+    const sleeps: number[] = []
+    const stats = await runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "b3",
+            msgs: [
+              {
+                msg_id: "m-retry",
+                from_user_id: "u-wx",
+                item_list: [{ type: "text", text_item: { content: "在吗" } }],
+              },
+            ],
+          },
+        }),
+        postInbound: async () => ({ ok: true, value: "在的" }),
+        sendMessage: async () => {
+          attempts += 1
+          return attempts < 3
+            ? { ok: false, reason: "HTTP 503" }
+            : { ok: true, value: {} }
+        },
+        accountId: "bot-self",
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async (ms) => {
+          sleeps.push(ms)
+        },
+      },
+      { syncBuf: "", seenIds: new Set() },
+    )
+    expect(stats.sent).toBe(1)
+    expect(attempts).toBe(3)
+    expect(sleeps).toEqual([500, 1500])
+  })
+
+  it("持续失败时记录并继续轮询", async () => {
+    const logs: string[] = []
+    const stats = await runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "b4",
+            msgs: [
+              {
+                msg_id: "m-fail",
+                from_user_id: "u-wx",
+                item_list: [{ type: "text", text_item: { content: "在吗" } }],
+              },
+            ],
+          },
+        }),
+        postInbound: async () => ({ ok: true, value: "在的" }),
+        sendMessage: async () => ({ ok: false, reason: "HTTP 503" }),
+        accountId: "bot-self",
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async () => undefined,
+        log: (msg) => logs.push(msg),
+      },
+      { syncBuf: "", seenIds: new Set() },
+    )
+    expect(stats.sent).toBe(0)
+    expect(stats.processed).toBe(1)
+    expect(logs.some((line) => line.includes("send failed after retries"))).toBe(true)
+  })
+
   it("skips a message that arrives out of order", async () => {
     resetInboundOrdering()
     const inboundCalls: unknown[] = []

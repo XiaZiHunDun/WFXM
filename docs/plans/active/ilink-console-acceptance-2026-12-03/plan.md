@@ -205,9 +205,9 @@ mock 扩展（仅测试工具）：`scripts/cutover/openclaw-mock.mjs` 新增 `/
 
 | 组 | PASS | FAIL | BLOCKED / 未跑 |
 |---|---|---|---|
-| A（基础） | A1-A6、A8、A10、A12-A14、A17-A19 | A9（拒绝不终止）、A16（确认门失效） | A7（重启丢 id）、A11（未构造并发）、A15（被残留审批卡住） |
-| B（媒体） | B1-B5 | B7（持续 5xx 静默失败） | B6（仅部分通过） |
-| D（真实开发） | D1、D3、D4、D7、D10、D11、D13-D15 | D2、D5、D6、D8、D9、D12 | — |
+| A（基础） | A1-A6、A8、A10、A12-A14、A17-A19 | A9、A16（均已修复并复测 PASS，见 7.6） | A7（重启丢 id）、A11（未构造并发）、A15（被残留审批卡住） |
+| B（媒体） | B1-B5 | B7（已加重试，瞬时失败复测 PASS，见 7.6） | B6（仅部分通过） |
+| D（真实开发） | D1、D3、D4、D7、D10、D11、D13-D15 | D2、D5、D6、D8、D9、D12 | —（D2/D5 的额度问题已修复，见 7.6） |
 | E（补充） | E1 dry-run | — | E1 幂等实跑、E2-E4 |
 
 ### 7.3 关键场景证据
@@ -254,3 +254,21 @@ mock 扩展（仅测试工具）：`scripts/cutover/openclaw-mock.mjs` 新增 `/
 - 媒体外发需带 `BUTLER_V5_MOCK_CDN=1 MOCK_CDN_PORT=9999` 启动 API。
 - 失败注入：`POST /admin/fail-next-send {"count":1}`、`POST /admin/fail-sends {"enabled":true}`。
 - 审批/任务状态：`GET /v1/owner/approvals`；用量：`GET /v1/owner/usage`。
+
+### 7.6 修复记录（4 个高优先级，2026-12-03）
+
+| # | 问题 | 改动 | 复测 |
+|---|---|---|---|
+| 1 | 子代理 24 次工具额度不够 | `apps/api/src/butler/assembly.ts` 新增 `resolveTaskMaxToolCalls`，默认 40，支持 `BUTLER_V5_TASK_MAX_TOOL_CALLS`，上限 200 | 单测覆盖默认/覆盖/非法值；D 组场景逻辑上放宽 |
+| 2 | 拒绝后任务继续、重复审批 | `packages/runtime/src/execution/pi-task-runner.ts` 拒绝即 `settleDenied`：写入拒绝结果、清空 pending、任务置 `closed`，不再启动模型回合 | 复测：拒绝后返回「已拒绝执行，任务已停止。」，25s 内无新审批，文件未创建 |
+| 3 | 发送确认门可被模型绕过 | `apps/api/src/wechat/send-wechat-file.ts` 只认服务端原始用户消息（「确认发送」等），忽略模型 `confirm`；审批恢复路径用 `ownerConfirmed` 放行；新增 `userText` 透传 | 复测：第一次「发我」被拒并提示确认；回复「确认发送」后成功发出文件卡片 |
+| 4 | iLink 发送失败静默 | `apps/api/src/wechat/ilink-poller.ts` 回复发送失败重试 3 次（500ms/1500ms）并记录每次失败 | 注入 2 次 503：前两次失败、第三次成功，用户收到回复 |
+
+说明：持续 5xx（通道整体不可用）仍无法把错误送达用户，但不再瞬时丢消息，
+且日志可定位；这是传输层的物理限制。
+
+修复后回归：`vitest run` 指定 4 个测试文件 103/103 通过；`@butler/runtime`、
+`@butler/api` typecheck 通过；改动文件 ESLint 通过。
+
+仍未修复（本轮范围外）：子代理结果英文占位、D8/D9 指代与状态错乱、
+`/v1/owner/usage` LLM 统计恒 0、D12 否认提醒能力、多次审批摩擦。

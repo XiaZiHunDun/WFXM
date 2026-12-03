@@ -28,6 +28,10 @@ export interface SendWechatFileContext {
   readonly wechatContextToken?: string
   readonly sendWechatMedia?: SendWechatMediaFn
   readonly env?: NodeJS.ProcessEnv
+  /** 当前用户原始消息；确认门用它判断用户是否真的说了「确认发送」。 */
+  readonly userText?: string
+  /** 审批恢复路径：owner 已通过审批，可直接发送。 */
+  readonly ownerConfirmed?: boolean
   /** 提供时支持用 artifactId 发送统一产物库里的文件。 */
   readonly artifactService?: ArtifactService | null
 }
@@ -49,10 +53,25 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** 可选发送前确认：`BUTLER_V5_SEND_FILE_CONFIRM=1` 时必须传 confirm=true。 */
+/** 可选发送前确认：`BUTLER_V5_SEND_FILE_CONFIRM=1` 时必须收到用户的确认话术。 */
 function confirmRequired(env: NodeJS.ProcessEnv): boolean {
   const raw = (env["BUTLER_V5_SEND_FILE_CONFIRM"] ?? "").trim().toLowerCase()
   return raw === "1" || raw === "true" || raw === "on" || raw === "yes"
+}
+
+const SEND_CONFIRM_UTTERANCES = new Set(["确认发送", "确认发出", "确认发", "确认", "发吧", "发送"])
+
+/**
+ * 判断当前用户消息是否是明确的发送确认。必须由服务端从原始入站消息读取，
+ * 不能信任模型自己填的 `confirm` 参数（验收 A16：模型自行 confirm=true 绕过）。
+ */
+export function isSendConfirmationUtterance(text: string | undefined): boolean {
+  if (!text) return false
+  const normalized = text
+    .trim()
+    .replace(/[。！!，,、\s]+$/u, "")
+    .trim()
+  return SEND_CONFIRM_UTTERANCES.has(normalized)
 }
 
 function defaultSendWechatMedia(env: NodeJS.ProcessEnv): SendWechatMediaFn | undefined {
@@ -124,10 +143,14 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
             reason: `文件大小 ${formatSize(st.size)}，超过微信发送上限 ${formatSize(maxBytes)}`,
           }
         }
-        if (confirmRequired(env) && args["confirm"] !== true) {
-          return {
-            ok: false,
-            reason: `即将发送 ${fileName}（${formatSize(st.size)}）。确认发送请传 confirm=true。`,
+        if (confirmRequired(env)) {
+          const confirmed =
+            ctx.ownerConfirmed === true || isSendConfirmationUtterance(ctx.userText)
+          if (!confirmed) {
+            return {
+              ok: false,
+              reason: `即将发送 ${fileName}（${formatSize(st.size)}）。确认发送请回复「确认发送」。`,
+            }
           }
         }
         const plaintext = readFileSync(filePath)

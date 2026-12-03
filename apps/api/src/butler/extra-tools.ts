@@ -143,6 +143,7 @@ export function createButlerExtraTools(args: {
       const sendFile = makeSendWechatFileTool({
         workspaceRoot,
         wechatUserId: input.userId,
+        userText: input.content,
         env: args.env,
         artifactService: args.wiring.artifactService,
       })

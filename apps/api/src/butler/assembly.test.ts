@@ -24,7 +24,21 @@ import {
   resolveSpillRetentionMs,
   resolveTaskBashSandbox,
   resolveTaskContextMaxChars,
+  resolveTaskMaxToolCalls,
 } from "./assembly.js"
+
+describe("resolveTaskMaxToolCalls", () => {
+  it("defaults to 40 and honors the env override", () => {
+    expect(resolveTaskMaxToolCalls({})).toBe(40)
+    expect(resolveTaskMaxToolCalls({ BUTLER_V5_TASK_MAX_TOOL_CALLS: "60" })).toBe(60)
+  })
+
+  it("clamps invalid and oversized values", () => {
+    expect(resolveTaskMaxToolCalls({ BUTLER_V5_TASK_MAX_TOOL_CALLS: "0" })).toBe(40)
+    expect(resolveTaskMaxToolCalls({ BUTLER_V5_TASK_MAX_TOOL_CALLS: "abc" })).toBe(40)
+    expect(resolveTaskMaxToolCalls({ BUTLER_V5_TASK_MAX_TOOL_CALLS: "9999" })).toBe(200)
+  })
+})
 
 describe("resolvePiTaskTimeoutMs", () => {
   const DEFAULT = 30 * 60_000

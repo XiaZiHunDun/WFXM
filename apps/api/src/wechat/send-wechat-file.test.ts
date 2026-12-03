@@ -158,7 +158,7 @@ describe("makeSendWechatFileTool", () => {
     expect(sendWechatMedia).not.toHaveBeenCalled()
   })
 
-  it("开启确认开关时未确认不发送", async () => {
+  it("开启确认开关时只认用户原始确认话术，不认模型 confirm 参数", async () => {
     root = mkdtempSync(join(tmpdir(), "wx-send-"))
     writeFileSync(join(root, "a.txt"), "hello")
     const sendWechatMedia = vi.fn(async () => ({
@@ -169,14 +169,41 @@ describe("makeSendWechatFileTool", () => {
       workspaceRoot: root,
       wechatUserId: "u-wx",
       env: { BUTLER_V5_SEND_FILE_CONFIRM: "1" },
+      userText: "把 a.txt 发我",
       sendWechatMedia,
     })
-    const blocked = await runTool(tool, { path: "a.txt" }, { timeoutMs: 1000 })
+    const blocked = await runTool(tool, { path: "a.txt", confirm: true }, { timeoutMs: 1000 })
     expect(blocked.ok).toBe(false)
-    if (!blocked.ok) expect(blocked.reason).toContain("confirm=true")
+    if (!blocked.ok) expect(blocked.reason).toContain("确认发送")
     expect(sendWechatMedia).not.toHaveBeenCalled()
 
-    const sent = await runTool(tool, { path: "a.txt", confirm: true }, { timeoutMs: 1000 })
+    const confirmTool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      env: { BUTLER_V5_SEND_FILE_CONFIRM: "1" },
+      userText: "确认发送",
+      sendWechatMedia,
+    })
+    const sent = await runTool(confirmTool, { path: "a.txt" }, { timeoutMs: 1000 })
+    expect(sent.ok).toBe(true)
+    expect(sendWechatMedia).toHaveBeenCalledTimes(1)
+  })
+
+  it("审批恢复路径 ownerConfirmed 可跳过二次确认", async () => {
+    root = mkdtempSync(join(tmpdir(), "wx-send-"))
+    writeFileSync(join(root, "a.txt"), "hello")
+    const sendWechatMedia = vi.fn(async () => ({
+      ok: true as const,
+      value: { clientId: "c1", kind: "file" as const },
+    }))
+    const tool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      env: { BUTLER_V5_SEND_FILE_CONFIRM: "1" },
+      ownerConfirmed: true,
+      sendWechatMedia,
+    })
+    const sent = await runTool(tool, { path: "a.txt" }, { timeoutMs: 1000 })
     expect(sent.ok).toBe(true)
     expect(sendWechatMedia).toHaveBeenCalledTimes(1)
   })

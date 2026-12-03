@@ -269,9 +269,11 @@ describe("PiTaskRunner", () => {
     await openTask(run)
     await run.start("t1", "写 d.txt")
     const resumed = await run.resume("t1", { approved: false, note: "不要写" })
-    expect(resumed.status).toBe("idle")
+    expect(resumed.status).toBe("closed")
+    expect(resumed.reply).toContain("已拒绝")
     expect(() => readFileSync(join(root, "d.txt"), "utf8")).toThrow()
     const record = await run.load("t1")
+    expect(record?.status).toBe("closed")
     expect(JSON.stringify(record?.snapshot.messages)).toContain("用户拒绝执行该操作")
   })
 
@@ -654,17 +656,13 @@ describe("PiTaskRunner", () => {
         },
       })
 
-      let sawRepair = false
-      const streamFn: StreamFn = (_model, context) => {
-        sawRepair = JSON.stringify(context).includes("未执行")
-        return scriptedStream([{ text: "已取消" }])()
-      }
+      const streamFn: StreamFn = () => scriptedStream([{ text: "已取消" }])()
       const second = runner(streamFn, { store, approvalPolicy: approval })
       const result = await second.resume("t1", { approved: false })
 
-      expect(result.status).toBe("idle")
-      expect(sawRepair).toBe(true)
+      expect(result.status).toBe("closed")
       expect(existsSync(join(root, "b.txt"))).toBe(false)
+      expect(JSON.stringify((await second.load("t1"))?.snapshot.messages)).toContain("未执行")
     })
 
     it("completes calls skipped by an abort mid-batch", async () => {
@@ -860,7 +858,8 @@ describe("PiTaskRunner", () => {
       const denied = await run.resume("t1", { approved: false, note: "不要写" })
       expect(counter.runs).toBe(0)
       expect(denied.toolCalls).toHaveLength(0)
-      expect(denied.reply).toContain("已取消")
+      expect(denied.reply).toContain("已拒绝")
+      expect(denied.status).toBe("closed")
       expect((await run.load("t1"))?.pendingStep).toBeNull()
       expect(JSON.stringify((await run.load("t1"))?.snapshot.messages)).toContain("用户拒绝执行")
     })

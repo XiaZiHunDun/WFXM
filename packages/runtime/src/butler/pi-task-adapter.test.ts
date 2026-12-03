@@ -343,7 +343,8 @@ describe("createPiTaskPortAdapter", () => {
 
     const paused = await adapter.start({ projectId: "p1", goal: "写 c.txt" })
     const rejected = await adapter.approve(paused.taskId, false)
-    expect(rejected?.status).toBe("idle")
+    expect(rejected?.status).toBe("closed")
+    expect(rejected?.lastReply).toContain("已拒绝")
     expect(() => readFileSync(join(root, "c.txt"), "utf8")).toThrow()
   })
 

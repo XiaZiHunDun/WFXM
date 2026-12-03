@@ -60,6 +60,10 @@ export interface ButlerToolContext {
   /** Current inbound WeChat user; required by send_wechat_file. */
   readonly wechatUserId?: string
   readonly wechatContextToken?: string
+  /** 当前用户原始消息；send_wechat_file 的确认门只认它，不认模型参数。 */
+  readonly userText?: string
+  /** 审批恢复路径：owner 已通过审批，可跳过二次确认。 */
+  readonly ownerConfirmed?: boolean
   readonly env?: NodeJS.ProcessEnv
   /** Inject MCP discovery/invoke for tests; production uses wiring.mcp from bootstrap. */
   readonly mcp?: McpToolsOptions

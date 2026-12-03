@@ -508,6 +508,7 @@ async function runButlerLoopBody(args: {
     conversationId: args.conversationId,
     actor: { kind: "agent", id: "wechat-butler-v5" },
     wechatUserId: args.fromUserId,
+    userText: args.content,
     runtimeStore: args.wiring.runtimeStore,
     runId: args.runId,
     turnId: args.turnId,

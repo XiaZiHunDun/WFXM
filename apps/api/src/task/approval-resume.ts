@@ -261,6 +261,8 @@ async function continueLoopAfterCapability(args: {
     actor: { kind: "agent", id: "approval-resume" },
     ...(args.wechatUserId ? { wechatUserId: args.wechatUserId } : {}),
     ...(args.wechatContextToken ? { wechatContextToken: args.wechatContextToken } : {}),
+    // 审批恢复说明 owner 已批准，发送类工具不再二次索要「确认发送」。
+    ownerConfirmed: true,
     runtimeStore: args.wiring.runtimeStore,
     runId: args.runId,
     env: args.env,
@@ -511,6 +513,7 @@ export async function resumeApprovedCapability(
         actor: { kind: "agent", id: "approval-resume" },
         ...(pending.wechatUserId ? { wechatUserId: pending.wechatUserId } : {}),
         ...(pending.wechatContextToken ? { wechatContextToken: pending.wechatContextToken } : {}),
+        ownerConfirmed: true,
         runtimeStore: wiring.runtimeStore,
         runId: ctx.runId,
         env,

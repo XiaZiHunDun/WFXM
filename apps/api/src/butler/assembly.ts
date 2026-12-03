@@ -40,6 +40,20 @@ import {
   resolveBrowserToolsConfig,
 } from "@butler/runtime/web/index.js"
 import { resolveVerifyConfig } from "@butler/runtime/execution/write-verify.js"
+import { parsePositiveInt } from "../bootstrap/env-util.js"
+
+/**
+ * 任务层工具调用预算。默认 24 对真实改造偏紧：读结构 + 改多文件 + 跑测试
+ * 常在收尾前耗尽（验收 D2/D5 复现）。默认提到 40，并允许
+ * `BUTLER_V5_TASK_MAX_TOOL_CALLS` 覆盖；上限 200 防止误配成无限。
+ */
+const DEFAULT_TASK_MAX_TOOL_CALLS = 40
+const MAX_TASK_MAX_TOOL_CALLS = 200
+
+export function resolveTaskMaxToolCalls(env: NodeJS.ProcessEnv): number {
+  const parsed = parsePositiveInt(env["BUTLER_V5_TASK_MAX_TOOL_CALLS"], DEFAULT_TASK_MAX_TOOL_CALLS)
+  return Math.min(parsed, MAX_TASK_MAX_TOOL_CALLS)
+}
 
 function toLlmMessages(messages: readonly ButlerMessage[]): readonly LLMMessage[] {
   return messages.map((message) => ({
@@ -319,6 +333,7 @@ export async function createButlerAssembly(
       ...(approvalTtlMs === undefined ? {} : { approvalTtlMs }),
       ...(bashSandbox === undefined ? {} : { bashSandbox }),
       maxConcurrentTasks,
+      maxToolCalls: resolveTaskMaxToolCalls(env),
       contextMaxChars: resolveTaskContextMaxChars(env, options.logger),
       spillRetentionMs: resolveSpillRetentionMs(env, options.logger),
       // P14-C：任务层按项目目录发现 Skill；项目可用 .butler/prompts/ 覆盖提示词。
