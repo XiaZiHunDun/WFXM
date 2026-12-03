@@ -4,6 +4,7 @@
  * Owns the one assembly per process (lazy, failure not cached) and the
  * conversationId -> owner mapping used by detached task notifications.
  */
+import { createMediaAdapters } from "@butler/adapters"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ChannelKind } from "@butler/ports/core/channel.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
@@ -18,6 +19,7 @@ import { appendTaskSettledEvent } from "../task/run-background.js"
 import { formatTaskSettledNotice } from "./inbound.js"
 import { tryCapabilityCommand } from "../project/capability-commands.js"
 import { createButlerExtraTools } from "./extra-tools.js"
+import { createImageTools } from "../media/image-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./inbound.js"
 import { parseProjectRoots } from "./projects.js"
@@ -159,7 +161,16 @@ export function createButlerRuntimeProvider(
     // M2：legacy /任务 的 projectId 固定为 "task"，映射到工作区根目录。
     task: workspaceRoot,
   }
-  const extraTools = options.extraTools ?? createButlerExtraTools({ wiring, env, projects })
+  const media = createMediaAdapters({ env })
+  const imageTools = createImageTools({
+    env,
+    media,
+    projects,
+    attachmentService: wiring.attachmentService,
+  })
+  const extraTools =
+    options.extraTools ??
+    createButlerExtraTools({ wiring, env, projects, imageTools: imageTools.butlerTools })
   // Channel commands and shortcuts run inside the butler turn, so the HTTP
   // entry stays protocol-only.
   const preTurn =
@@ -239,6 +250,7 @@ export function createButlerRuntimeProvider(
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
                 extraTools,
+                extraTaskTools: imageTools.taskTools,
                 preTurn,
                 ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),
               }),

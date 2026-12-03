@@ -180,7 +180,11 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
 
 /** 附件解析文本注入消息时的摘要。 */
 export function formatAttachmentInline(record: AttachmentRecord, inlineChars: number): string {
+  const mimeType = (record.mimeType.split(";")[0] ?? "").trim().toLowerCase()
   const text = record.extractedText.trim()
+  if (text === "" && mimeType.startsWith("image/")) {
+    return `[图片] ${record.filename} attachmentId=${record.id}`
+  }
   if (!text || inlineChars <= 0) return ""
   const excerpt = text.length > inlineChars ? `${text.slice(0, inlineChars)}…` : text
   return `[附件] ${record.filename}\n${excerpt}`

@@ -10,6 +10,7 @@
  * Memory stays an injection point on purpose: WFXM does not import agent-rag.
  */
 import { Effect } from "effect"
+import type { AgentTool } from "@butler/pi-agent"
 import { resolveApprovalTtlMs } from "../task/approval-config.js"
 import { pickLLMForRole, type LLMAdapter, type LLMMessage, type LLMTool } from "@butler/adapters"
 import {
@@ -259,6 +260,11 @@ export interface ButlerAssemblyOptions {
   readonly resolveProjectName?: (raw: string) => string | null
   /** Per-turn extra tools (read-only MCP allowlist, file sending). */
   readonly extraTools?: ButlerRuntimeOptions["extraTools"]
+  /** 按任务追加的媒体工具；与 web/browser 工具合并。 */
+  readonly extraTaskTools?: (input: {
+    readonly cwd: string
+    readonly taskId: string
+  }) => readonly AgentTool[]
   /** Phase 15: capability center for managed Skills and tool packs. */
   readonly capabilities?: CapabilityManager
   /** Channel commands / shortcuts, injected by the composition root. */
@@ -354,6 +360,7 @@ export async function createButlerAssembly(
           ...(options.logger === undefined ? {} : { logger: options.logger }),
         }),
         ...(browserTools?.toolsFor({ cwd, taskId }) ?? []),
+        ...(options.extraTaskTools?.({ cwd, taskId }) ?? []),
       ],
       onTaskClosed: async (taskId) => {
         await browserTools?.close(taskId)

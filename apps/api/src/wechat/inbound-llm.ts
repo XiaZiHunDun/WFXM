@@ -1,4 +1,4 @@
-import { type LLMMessage } from "@butler/adapters"
+import { createMediaAdapters, type LLMMessage } from "@butler/adapters"
 import { shouldAdvertiseDelegate } from "./tool-profile.js"
 
 // D82 T3: `generateLLMReply` (and with it the LLM_TIMEOUT / LLMReplyLogger /
@@ -27,6 +27,7 @@ export function buildWechatInboundMessages(
 ): readonly LLMMessage[] {
   const includeExecTools = opts.includeExecTools ?? false
   const fromUserId = opts.fromUserId
+  const media = createMediaAdapters({ env })
   const advertiseDelegate = shouldAdvertiseDelegate({ includeExecTools, env })
   // D82 T3: single source of truth for the tag names used in this prompt.
   // They must match the tags `decodeDecision` accepts (packages/runtime/
@@ -65,6 +66,16 @@ export function buildWechatInboundMessages(
         ]
       : []),
     "- send_wechat_file(path, caption?): send a workspace image or file to the current WeChat user",
+    ...(media.vision === undefined
+      ? []
+      : [
+          "- image_understand(attachmentId?|path?, question?): 理解附件或工作区图片，返回文字描述。用户发来图片、截图或问“这是什么”时使用",
+        ]),
+    ...(media.image === undefined
+      ? []
+      : [
+          "- image_generate(prompt, aspectRatio?, count?, referenceAttachmentId?, referencePath?): 生成图片并写入工作区 outputs/images/，需要海报、示意图、配图时使用",
+        ]),
     ...(advertiseDelegate
       ? [
           includeExecTools

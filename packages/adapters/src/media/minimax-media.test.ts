@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from "vitest"
+import { createMediaAdapters } from "./minimax-media.js"
+
+interface CapturedRequest {
+  readonly url: string
+  readonly init: RequestInit
+}
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })
+}
+
+function captureFetch(body: unknown): {
+  readonly fetchImpl: typeof fetch
+  readonly calls: CapturedRequest[]
+} {
+  const calls: CapturedRequest[] = []
+  const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} })
+    return jsonResponse(body)
+  }) as unknown as typeof fetch
+  return { fetchImpl, calls }
+}
+
+function firstCall(calls: readonly CapturedRequest[]): CapturedRequest {
+  const call = calls[0]
+  if (call === undefined) throw new Error("no request captured")
+  return call
+}
+
+function parseBody(call: CapturedRequest): Record<string, unknown> {
+  return JSON.parse(String(call.init.body)) as Record<string, unknown>
+}
+
+describe("createMediaAdapters", () => {
+  it("无任何 key 时不构造端口", () => {
+    const adapters = createMediaAdapters({ env: {} })
+    expect(adapters.vision).toBeUndefined()
+    expect(adapters.image).toBeUndefined()
+  })
+
+  it("MiniMax 图片理解使用 data URL 与 M3.1 模型", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      choices: [{ message: { content: "一只猫" } }],
+    })
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+    expect(adapters.vision?.model).toBe("MiniMax-M3.1-Flash")
+
+    const result = await adapters.vision?.understand({
+      prompt: "这是什么",
+      images: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" }],
+    })
+
+    expect(result?.text).toBe("一只猫")
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.url).toBe("https://api.test/v1/chat/completions")
+    const headers = calls[0]?.init.headers as Record<string, string>
+    expect(headers["authorization"]).toBe("Bearer test-key")
+    const body = parseBody(firstCall(calls))
+    expect(body["model"]).toBe("MiniMax-M3.1-Flash")
+    const messages = body["messages"] as { content: Record<string, unknown>[] }[]
+    const imagePart = messages[0]?.content[1] as {
+      image_url: { url: string }
+    }
+    expect(imagePart.image_url.url.startsWith("data:image/jpeg;base64,")).toBe(true)
+  })
+
+  it("可切换到 DeepSeek 视觉模型", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      choices: [{ message: { content: "ok" } }],
+    })
+    const adapters = createMediaAdapters({
+      env: {
+        BUTLER_V5_VISION_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "deepseek-key",
+        DEEPSEEK_BASE_URL: "https://deepseek.test",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    await adapters.vision?.understand({
+      prompt: "描述",
+      images: [{ bytes: new Uint8Array([9]), mimeType: "image/png" }],
+    })
+
+    expect(adapters.vision?.model).toBe("deepseek-flash")
+    expect(calls[0]?.url).toBe("https://deepseek.test/v1/chat/completions")
+  })
+
+  it("legacy 图片生成解析 image_base64", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      data: { image_base64: "aGVsbG8=" },
+      base_resp: { status_code: 0 },
+    })
+    const adapters = createMediaAdapters({
+      env: { MINIMAX_API_KEY: "test-key", MINIMAX_BASE_URL: "https://api.test" },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    const result = await adapters.image?.generate({
+      prompt: "一只猫",
+      aspectRatio: "1:1",
+    })
+
+    expect(calls[0]?.url).toBe("https://api.test/v1/image_generation")
+    const body = parseBody(firstCall(calls))
+    expect(body["response_format"]).toBe("base64")
+    expect(body["aspect_ratio"]).toBe("1:1")
+    expect(Buffer.from(result?.images[0]?.bytes ?? []).toString()).toBe("hello")
+  })
+
+  it("H3 图片生成走 images/generations 并解析 b64_json", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      data: [{ b64_json: "aGVsbG8=" }],
+    })
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        MINIMAX_IMAGE_MODEL: "MiniMax-H3-Image",
+        MINIMAX_IMAGE_ENDPOINT: "h3",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    const result = await adapters.image?.generate({
+      prompt: "海报",
+      width: 1024,
+      height: 768,
+    })
+
+    expect(calls[0]?.url).toBe("https://api.test/v1/images/generations")
+    const body = parseBody(firstCall(calls))
+    expect(body["response_format"]).toBe("b64_json")
+    expect(body["size"]).toBe("1024x768")
+    expect(result?.model).toBe("MiniMax-H3-Image")
+    expect(result?.images).toHaveLength(1)
+  })
+
+  it("base_resp 非 0 时抛错", async () => {
+    const { fetchImpl } = captureFetch({
+      base_resp: { status_code: 1002, status_msg: "invalid prompt" },
+    })
+    const adapters = createMediaAdapters({
+      env: { MINIMAX_API_KEY: "test-key", MINIMAX_BASE_URL: "https://api.test" },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    await expect(adapters.image?.generate({ prompt: "x" })).rejects.toThrow("invalid prompt")
+  })
+})

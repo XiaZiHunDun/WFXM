@@ -156,4 +156,23 @@ describe("attachment helpers", () => {
     expect(formatAttachmentInline(record, 5)).toBe("[附件] a.txt\nxxxxx…")
     expect(formatAttachmentInline(record, 0)).toBe("")
   })
+
+  it("keeps image metadata when there is no extracted text", () => {
+    const record = {
+      id: "img-1",
+      subject: "owner",
+      filename: "photo.jpg",
+      mimeType: "image/jpeg",
+      byteSize: 10,
+      kind: "image" as const,
+      storagePath: "img-1/photo.jpg",
+      extractedText: "",
+      parseStatus: "parsed" as const,
+      parseError: null,
+      provenance: {},
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    expect(formatAttachmentInline(record, 0)).toBe("[图片] photo.jpg attachmentId=img-1")
+  })
 })
