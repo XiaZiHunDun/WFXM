@@ -26,7 +26,7 @@ import { parseTraceRetention } from "@butler/domain/observability/local-trace.js
 import { resetSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import { systemClock } from "@butler/ports/core/clock.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
-import { createWechatChannelPort } from "@butler/adapters"
+import { createWechatChannelPort, createOtlpTraceSinkFromEnv, createMediaAdapters } from "@butler/adapters"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { createAttachmentService, resolveAttachmentRootDir } from "../wechat/attachment-service.js"
 import { createArtifactService, resolveArtifactRootDir } from "../artifacts/artifact-service.js"
@@ -76,7 +76,24 @@ export async function createProductionWiring(
   const db = openedDb.value.db
   const traceStore = createTraceStore(db)
   // Phase 5 P0: dual-write traces (memory ring buffer + batched DB sink).
-  resetSharedLocalTracer(env, { sink: traceStore })
+  // Phase 18: DB 为主写入，OTLP 失败只记录日志，不影响本地 trace。
+  const otlpSink = createOtlpTraceSinkFromEnv(env)
+  const traceSink =
+    otlpSink === null
+      ? traceStore
+      : {
+          async append(events: Parameters<typeof traceStore.append>[0]): Promise<void> {
+            await traceStore.append(events)
+            try {
+              await otlpSink.append(events)
+            } catch (error) {
+              process.stderr.write(
+                `[otlp] trace export failed: ${error instanceof Error ? error.message : String(error)}\n`,
+              )
+            }
+          },
+        }
+  resetSharedLocalTracer(env, { sink: traceSink })
   const workerId = env["WORKER_ID"] ?? "w-default"
   const bridge = new EventBridge({
     db,
@@ -102,11 +119,27 @@ export async function createProductionWiring(
     rootDir: resolveArtifactRootDir(env),
     env,
   })
+  const mediaForOcr = createMediaAdapters({ env })
+  const visionForOcr = mediaForOcr.vision
+  const ocrEnabled = ["1", "true", "on", "yes"].includes(
+    (env["BUTLER_V5_OCR_ENABLED"] ?? "").trim().toLowerCase(),
+  )
+  const ocr =
+    ocrEnabled && visionForOcr !== undefined
+      ? async (input: { bytes: Uint8Array; mimeType: string }): Promise<string> => {
+          const result = await visionForOcr.understand({
+            prompt: "提取图片中的全部文字，按阅读顺序输出；没有文字时返回空字符串。不要解释。",
+            images: [{ bytes: input.bytes, mimeType: input.mimeType }],
+          })
+          return result.text
+        }
+      : undefined
   const attachmentService = createAttachmentService({
     store: attachmentStore,
     rootDir: resolveAttachmentRootDir(env),
     env,
     artifactService,
+    ...(ocr === undefined ? {} : { ocr }),
   })
   // 产物 TTL 清理：启动扫一次，之后按需周期执行（<=0 关闭周期）。
   const pruneArtifacts = (): void => {

@@ -185,6 +185,9 @@ export interface BrowserToolsConfig {
   /** 覆盖 MCP 启动命令；缺省从 @playwright/mcp 解析，失败回退 npx。 */
   readonly command?: string
   readonly args?: readonly string[]
+  /** 持久化 Chromium profile 目录；开启共享时所有任务复用同一 profile。 */
+  readonly profileDir?: string
+  readonly sharedProfile?: boolean
 }
 
 export interface BrowserToolsOptions extends BrowserToolsConfig {
@@ -251,6 +254,8 @@ export function resolveBrowserEnabled(env: NodeJS.ProcessEnv = {}): boolean {
 }
 
 export function resolveBrowserToolsConfig(env: NodeJS.ProcessEnv = {}): BrowserToolsConfig {
+  const sharedProfile = parseBool(envValue(env, "BUTLER_V5_BROWSER_SHARED_PROFILE"), false)
+  const profileDir = envValue(env, "BUTLER_V5_BROWSER_PROFILE_DIR")
   const maxSessions = parsePositiveInt(
     envValue(env, "BUTLER_V5_BROWSER_MAX_SESSIONS"),
     DEFAULT_MAX_SESSIONS,
@@ -261,10 +266,13 @@ export function resolveBrowserToolsConfig(env: NodeJS.ProcessEnv = {}): BrowserT
     maxChars: parsePositiveInt(envValue(env, "BUTLER_V5_BROWSER_MAX_CHARS"), DEFAULT_MAX_CHARS),
     timeoutMs: parsePositiveInt(envValue(env, "BUTLER_V5_BROWSER_TIMEOUT_MS"), DEFAULT_TIMEOUT_MS),
     idleTimeoutMs: parsePositiveInt(envValue(env, "BUTLER_V5_BROWSER_IDLE_MS"), DEFAULT_IDLE_MS),
-    maxSessions: Math.min(maxSessions, MAX_SESSIONS_CAP),
+    // 共享 profile 时 Chromium 只能有一个实例，强制单会话。
+    maxSessions: sharedProfile ? 1 : Math.min(maxSessions, MAX_SESSIONS_CAP),
     headless: parseBool(envValue(env, "BUTLER_V5_BROWSER_HEADLESS"), true),
-    isolated: parseBool(envValue(env, "BUTLER_V5_BROWSER_ISOLATED"), true),
+    isolated: sharedProfile && profileDir !== "" ? false : parseBool(envValue(env, "BUTLER_V5_BROWSER_ISOLATED"), true),
     noSandbox: parseBool(envValue(env, "BUTLER_V5_BROWSER_NO_SANDBOX"), false),
+    ...(profileDir === "" ? {} : { profileDir }),
+    sharedProfile,
     ...(envValue(env, "BUTLER_V5_BROWSER_MCP_COMMAND").length === 0
       ? {}
       : { command: envValue(env, "BUTLER_V5_BROWSER_MCP_COMMAND") }),
@@ -288,6 +296,9 @@ function buildMcpArgs(options: BrowserToolsConfig): readonly string[] {
   const args: string[] = ["--idle-timeout", String(options.idleTimeoutMs)]
   if (options.headless) args.push("--headless")
   if (options.isolated) args.push("--isolated")
+  if (options.sharedProfile === true && options.profileDir !== undefined) {
+    args.push("--user-data-dir", options.profileDir)
+  }
   args.push("--browser", "chromium")
   if (options.noSandbox) args.push("--no-sandbox")
   if (options.allowlist.length > 0) {
@@ -334,12 +345,14 @@ export function createBrowserTools(options: BrowserToolsOptions): BrowserToolset
   const args = [...(options.args ?? fallback.args), ...buildMcpArgs(options)]
   const sessions = new Map<string, SessionEntry>()
   const toolCache = new Map<string, { readonly cwd: string; readonly tools: readonly AgentTool[] }>()
+  const sharedProfile = options.sharedProfile === true && options.profileDir !== undefined
+  const sessionKey = (taskId: string): string => (sharedProfile ? "shared-profile" : taskId)
   // MCP 自动命名的快照/截图不落到用户项目里，统一放临时目录并在会话关闭时清理。
   const sessionOutputDir = (taskId: string): string =>
-    join(tmpdir(), "wfxm-browser", taskId.replace(/[^a-zA-Z0-9_-]/g, "_"))
+    join(tmpdir(), "wfxm-browser", sessionKey(taskId).replace(/[^a-zA-Z0-9_-]/g, "_"))
 
   function scheduleIdle(taskId: string): void {
-    const entry = sessions.get(taskId)
+    const entry = sessions.get(sessionKey(taskId))
     if (entry === undefined) return
     if (entry.timer !== undefined) clearTimeout(entry.timer)
     const timer = setTimeout(() => {
@@ -350,10 +363,11 @@ export function createBrowserTools(options: BrowserToolsOptions): BrowserToolset
   }
 
   async function closeTask(taskId: string): Promise<void> {
-    const entry = sessions.get(taskId)
+    const key = sessionKey(taskId)
+    const entry = sessions.get(key)
     toolCache.delete(taskId)
     if (entry === undefined) return
-    sessions.delete(taskId)
+    sessions.delete(key)
     if (entry.timer !== undefined) clearTimeout(entry.timer)
     try {
       await entry.session.close()
@@ -363,22 +377,28 @@ export function createBrowserTools(options: BrowserToolsOptions): BrowserToolset
     await rm(sessionOutputDir(taskId), { recursive: true, force: true }).catch(() => undefined)
   }
 
-  async function evictIfNeeded(currentTaskId: string): Promise<void> {
+  async function evictIfNeeded(currentKey: string): Promise<void> {
     if (sessions.size < maxSessions) return
     const victim = [...sessions.entries()]
-      .filter(([taskId]) => taskId !== currentTaskId)
+      .filter(([key]) => key !== currentKey)
       .sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]
-    if (victim !== undefined) await closeTask(victim[0])
+    if (victim !== undefined) {
+      const entry = victim[1]
+      sessions.delete(victim[0])
+      if (entry.timer !== undefined) clearTimeout(entry.timer)
+      await entry.session.close().catch(() => undefined)
+    }
   }
 
   async function ensureSession(taskId: string, cwd: string): Promise<BrowserMcpSession> {
-    const existing = sessions.get(taskId)
+    const key = sessionKey(taskId)
+    const existing = sessions.get(key)
     if (existing !== undefined) {
       existing.lastUsed = Date.now()
       scheduleIdle(taskId)
       return existing.session
     }
-    await evictIfNeeded(taskId)
+    await evictIfNeeded(key)
     const session =
       options.createSession?.({ taskId, cwd }) ??
       createBrowserMcpSession({
@@ -388,7 +408,7 @@ export function createBrowserTools(options: BrowserToolsOptions): BrowserToolset
         timeoutMs: options.timeoutMs,
         ...(options.logger === undefined ? {} : { logger: options.logger }),
       })
-    sessions.set(taskId, { session, lastUsed: Date.now() })
+    sessions.set(key, { session, lastUsed: Date.now() })
     scheduleIdle(taskId)
     return session
   }

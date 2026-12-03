@@ -65,6 +65,44 @@ describe("createAttachmentService", () => {
     expect(result.record.extractedText).toBe("")
   })
 
+  it("uses OCR for images when configured", async () => {
+    const service = createAttachmentService({
+      store,
+      rootDir: root,
+      env: {},
+      ocr: async () => "图片中的文字",
+    })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "scan.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    })
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.record.parseStatus).toBe("parsed")
+    expect(result.record.extractedText).toBe("图片中的文字")
+  })
+
+  it("keeps the attachment when OCR fails", async () => {
+    const service = createAttachmentService({
+      store,
+      rootDir: root,
+      env: {},
+      ocr: async () => {
+        throw new Error("vision timeout")
+      },
+    })
+    const result = await service.ingest({
+      subject: "owner",
+      filename: "scan.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    })
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.record.parseStatus).toBe("failed")
+    expect(result.record.extractedText).toBe("")
+  })
+
   it("rejects oversize files and disallowed mimes", async () => {
     const service = createAttachmentService({
       store,

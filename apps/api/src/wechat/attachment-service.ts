@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { resolve, sep } from "node:path"
-import { parseAttachment } from "@butler/adapters"
+import { parseAttachment, type ParseAttachmentResult } from "@butler/adapters"
 import {
   isAllowedAttachmentMime,
   isBlockedAttachmentMime,
@@ -54,6 +54,33 @@ export interface AttachmentServiceOptions {
   readonly logger?: { warn(message: string, extra?: unknown): void }
   /** 提供时附件文件统一落到 artifacts/upload，附件表只保留业务元数据。 */
   readonly artifactService?: ArtifactService
+  /**
+   * 可选 OCR：图片附件解析后调用；失败不阻塞入库，状态记为 failed。
+   * 扫描 PDF 需要页面渲染，本服务不内置，仍保持 unsupported。
+   */
+  readonly ocr?: (input: {
+    readonly bytes: Uint8Array
+    readonly mimeType: string
+  }) => Promise<string>
+}
+
+async function parseWithOcr(
+  options: AttachmentServiceOptions,
+  mimeType: string,
+  bytes: Uint8Array,
+  maxChars: number,
+  base: ParseAttachmentResult,
+): Promise<ParseAttachmentResult> {
+  if (options.ocr === undefined) return base
+  if (resolveAttachmentKind(mimeType, "") !== "image") return base
+  try {
+    const text = (await options.ocr({ bytes, mimeType })).trim()
+    if (text === "") return base
+    return { ok: true, text: text.slice(0, maxChars), status: "parsed" }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return { ok: false, status: "failed", reason: `OCR 失败：${reason}` }
+  }
 }
 
 export function resolveAttachmentRootDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -93,12 +120,13 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
       }
 
       const id = crypto.randomUUID()
-      const parsed = await parseAttachment({
+      const baseParsed = await parseAttachment({
         filename,
         mimeType,
         bytes: input.bytes,
         maxChars: limits.maxChars,
       })
+      const parsed = await parseWithOcr(options, mimeType, input.bytes, limits.maxChars, baseParsed)
       const nowMs = Date.now()
 
       // 统一产物库模式：文件写入 artifacts/upload，附件表只存业务视图。

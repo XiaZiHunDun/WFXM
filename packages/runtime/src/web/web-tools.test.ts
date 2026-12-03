@@ -188,6 +188,18 @@ describe("browser tools", () => {
     expect(createBrowserTools({ ...baseConfig, enabled: false })).toBeNull()
   })
 
+  it("parses shared profile config", () => {
+    const config = resolveBrowserToolsConfig({
+      BUTLER_V5_BROWSER: "1",
+      BUTLER_V5_BROWSER_PROFILE_DIR: "/tmp/wfxm-profile",
+      BUTLER_V5_BROWSER_SHARED_PROFILE: "1",
+    })
+    expect(config.sharedProfile).toBe(true)
+    expect(config.profileDir).toBe("/tmp/wfxm-profile")
+    expect(config.isolated).toBe(false)
+    expect(config.maxSessions).toBe(1)
+  })
+
   it("exposes only the safe browser allowlist", () => {
     const tools = createBrowserTools({
       ...baseConfig,
