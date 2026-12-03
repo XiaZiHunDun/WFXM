@@ -3,6 +3,15 @@
 状态：待开始  
 依赖：MiniMax 语音 API 官方文档
 
+## 0. 官方文档
+
+- 同步语音合成 WebSocket：`https://platform.minimaxi.com/docs/guides/speech-t2a-websocket.md`
+- 同步语音合成 HTTP：`https://platform.minimaxi.com/docs/api-reference/speech-t2a-http`
+- 文档索引：`https://platform.minimaxi.com/docs/llms.txt`（用于查 ASR 页面）
+- 模型：`speech-2.8-hd` / `speech-2.8-turbo` / `speech-2.6-hd` / `speech-2.6-turbo` / `speech-02-hd` / `speech-02-turbo`
+- 默认音色示例：`male-qn-qingse`；音频默认 `mp3`、32kHz、128kbps、单声道。
+
+
 ## 1. 目标
 
 给管家层与任务层增加语音合成与语音识别能力，复用统一产物库保存音频。
