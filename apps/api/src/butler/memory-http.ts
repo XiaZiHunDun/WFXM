@@ -163,6 +163,14 @@ export interface HttpMemoryPortsOptions {
   /** Resolved at bootstrap; when absent project recall is skipped. */
   readonly projectId?: string
   /**
+   * Per-project locators used by task outcomes. When a task reports a known
+   * `projectId`, memory is written to that project's agent-rag scope instead
+   * of the process-wide default.
+   */
+  readonly projectLocators?: Readonly<Record<string, ProjectLocator>>
+  /** Resolve (and cache) an agent-rag project id for a non-default locator. */
+  readonly ensureProjectIdFor?: (locator: ProjectLocator) => Promise<string | undefined>
+  /**
    * Called when `projectId` is still missing (bootstrap resolve failed because
    * agent-rag was not up yet). Implementations should throttle re-resolution.
    */
@@ -313,13 +321,25 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
 
   const task: TaskMemoryPort = {
     async recordTaskOutcome(event: TaskMemoryEvent): Promise<void> {
-      const projectId = await currentProjectId()
-      const target =
-        projectId !== undefined
-          ? { projectId }
-          : options.project === undefined
-            ? null
-            : { project: options.project }
+      const locator = options.projectLocators?.[event.projectId]
+      let target: { projectId: string } | { project: ProjectLocator } | null
+      if (locator !== undefined) {
+        const routedId = await options.ensureProjectIdFor?.(locator)
+        target = routedId === undefined ? { project: locator } : { projectId: routedId }
+      } else {
+        if (options.projectLocators !== undefined) {
+          logMemoryIssue(
+            `unknown projectId "${event.projectId}", falling back to default project`,
+          )
+        }
+        const projectId = await currentProjectId()
+        target =
+          projectId !== undefined
+            ? { projectId }
+            : options.project === undefined
+              ? null
+              : { project: options.project }
+      }
       if (target === null) {
         logMemoryIssue("task report skipped: set BUTLER_V5_MEMORY_PROJECT_PATH or _PROJECT_REMOTE")
         return
@@ -353,6 +373,8 @@ export interface HttpMemoryBootstrapOptions {
   readonly token?: string
   readonly clientName?: string
   readonly project?: ProjectLocator
+  /** 每个 WFXM projectId 对应的 agent-rag 项目定位。 */
+  readonly projectLocators?: Readonly<Record<string, ProjectLocator>>
   readonly timeoutMs?: number
   /** Minimum gap between lazy re-resolution attempts; default 5000ms. */
   readonly projectRetryMs?: number
@@ -395,23 +417,35 @@ export async function createHttpMemory(
   const resolvedClient: AgentRagClientLike = client
 
   let projectId: string | undefined
-  let lastProjectAttemptAt = 0
+  const routedProjectIds = new Map<string, string>()
+  const lastProjectAttempts = new Map<string, number>()
   const projectRetryMs = options.projectRetryMs ?? 5_000
+
+  async function resolveLocator(locator: ProjectLocator): Promise<string | undefined> {
+    const key = locator.remoteUrl ?? locator.localPath ?? ""
+    if (key === "") return undefined
+    const cached = routedProjectIds.get(key)
+    if (cached !== undefined) return cached
+    const now = Date.now()
+    if (now - (lastProjectAttempts.get(key) ?? 0) < projectRetryMs) return undefined
+    lastProjectAttempts.set(key, now)
+    try {
+      const resolved = (await resolvedClient.resolveProject(locator)).projectId
+      routedProjectIds.set(key, resolved)
+      logMemoryIssue(`project resolved (${key}): ${resolved}`)
+      return resolved
+    } catch (error) {
+      logMemoryIssue(`project resolve failed (${key}): ${errorMessage(error)}`)
+      return undefined
+    }
+  }
 
   async function ensureProjectId(): Promise<string | undefined> {
     if (projectId !== undefined) return projectId
     if (options.project === undefined) return undefined
-    const now = Date.now()
-    if (now - lastProjectAttemptAt < projectRetryMs) return undefined
-    lastProjectAttemptAt = now
-    try {
-      projectId = (await resolvedClient.resolveProject(options.project)).projectId
-      logMemoryIssue(`project resolved: ${projectId}`)
-      return projectId
-    } catch (error) {
-      logMemoryIssue(`project resolve failed: ${errorMessage(error)}`)
-      return undefined
-    }
+    const resolved = await resolveLocator(options.project)
+    if (resolved !== undefined) projectId = resolved
+    return resolved
   }
   await ensureProjectId()
 
@@ -422,6 +456,10 @@ export async function createHttpMemory(
       ...(options.clientName === undefined ? {} : { clientName: options.clientName }),
       ...(projectId === undefined ? {} : { projectId }),
       ensureProjectId,
+      ...(options.projectLocators === undefined
+        ? {}
+        : { projectLocators: options.projectLocators }),
+      ensureProjectIdFor: resolveLocator,
       ...(options.project === undefined ? {} : { project: options.project }),
       ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
     }),

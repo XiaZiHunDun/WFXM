@@ -20,6 +20,7 @@ import type { DurableMemoryStore } from "@butler/persistence"
 import { createDurableMemoryAdapter } from "../memory/local-memory.js"
 import { createLocalMemoryPorts, resolveLocalMemoryPath } from "../memory/local-memory-store.js"
 import { createMemoryChain } from "../memory/memory-runtime.js"
+import { parseProjectRoots } from "./projects.js"
 import {
   createHttpMemory,
   type AgentRagClientLike,
@@ -82,6 +83,24 @@ function projectLocatorFromEnv(env: NodeJS.ProcessEnv): ProjectLocator | undefin
   const workspace =
     envValue(env, "BUTLER_V5_WORKSPACE_ROOT") || envValue(env, "BUTLER_V5_DEMO_WORKSPACE")
   return workspace.length === 0 ? undefined : { localPath: workspace }
+}
+
+/**
+ * 每个 WFXM projectId 的 agent-rag 定位。`task` 固定映射到工作区根目录，
+ * 与 runtime-provider 的项目表保持一致；未知 projectId 回落默认项目。
+ */
+function projectLocatorsFromEnv(
+  env: NodeJS.ProcessEnv,
+): Readonly<Record<string, ProjectLocator>> | undefined {
+  const roots = parseProjectRoots(env)
+  const map: Record<string, ProjectLocator> = {}
+  for (const [projectId, path] of Object.entries(roots)) {
+    map[projectId] = { localPath: path }
+  }
+  const workspace =
+    envValue(env, "BUTLER_V5_WORKSPACE_ROOT") || envValue(env, "BUTLER_V5_DEMO_WORKSPACE")
+  if (workspace.length > 0 && map["task"] === undefined) map["task"] = { localPath: workspace }
+  return Object.keys(map).length === 0 ? undefined : map
 }
 
 function parseMode(env: NodeJS.ProcessEnv): "auto" | "http" | "local" | "off" {
@@ -151,6 +170,7 @@ export async function createButlerMemoryFromEnv(
   const timeoutMs = parseTimeout(envValue(env, "BUTLER_V5_MEMORY_TIMEOUT_MS"))
   const projectRetryMs = parseRetryMs(envValue(env, "BUTLER_V5_MEMORY_PROJECT_RETRY_MS"))
   const project = deps.project ?? projectLocatorFromEnv(env)
+  const projectLocators = projectLocatorsFromEnv(env)
   // HTTP ports swallow errors by design; relay them to the chain so it can
   // fall back instead of silently dropping the write.
   const failureListeners: ((operation: string, error: unknown) => void)[] = []
@@ -160,6 +180,7 @@ export async function createButlerMemoryFromEnv(
     token,
     clientName,
     ...(project === undefined ? {} : { project }),
+    ...(projectLocators === undefined ? {} : { projectLocators }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(projectRetryMs === undefined ? {} : { projectRetryMs }),
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),

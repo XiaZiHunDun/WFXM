@@ -79,6 +79,55 @@ afterEach(() => {
 })
 
 describe("HTTP memory bootstrap", () => {
+  it("routes task memory to the project's own agent-rag scope", async () => {
+    const client = makeClient({ resolve: async () => ({ projectId: "prj_default" }) })
+    client.resolveProject = async (locator) => {
+      const path = locator.localPath ?? ""
+      return { projectId: path.endsWith("/a") ? "prj_a" : path.endsWith("/b") ? "prj_b" : "prj_default" }
+    }
+    const boot = await createButlerMemoryFromEnv(
+      {
+        ...baseEnv,
+        BUTLER_V5_WORKSPACE_ROOT: "/repos/default",
+        BUTLER_V5_PROJECT_ROOTS: JSON.stringify({ p1: "/repos/a", p2: "/repos/b" }),
+      },
+      { agentRagClient: client },
+    )
+
+    await boot?.ports.task.recordTaskOutcome({
+      taskId: "t1",
+      projectId: "p1",
+      goal: "改 A",
+      summary: "完成 A",
+      status: "completed",
+      occurredAt: new Date().toISOString(),
+    })
+    await boot?.ports.task.recordTaskOutcome({
+      taskId: "t2",
+      projectId: "p2",
+      goal: "改 B",
+      summary: "完成 B",
+      status: "completed",
+      occurredAt: new Date().toISOString(),
+    })
+    // 未知项目回落默认项目，并打日志。
+    await boot?.ports.task.recordTaskOutcome({
+      taskId: "t3",
+      projectId: "unknown",
+      goal: "改 C",
+      summary: "完成 C",
+      status: "completed",
+      occurredAt: new Date().toISOString(),
+    })
+
+    const reports = client.calls
+      .filter((call) => call.op === "reportTask")
+      .map((call) => call.input as HttpMemoryReportTaskInput)
+    expect(reports[0]?.projectId).toBe("prj_a")
+    expect(reports[1]?.projectId).toBe("prj_b")
+    expect(reports[2]?.projectId).toBe("prj_default")
+  })
+
   it("maps session/task/recall/remember onto the agent-rag client", async () => {
     const client = makeClient()
     const boot = await createButlerMemoryFromEnv(baseEnv, { agentRagClient: client })

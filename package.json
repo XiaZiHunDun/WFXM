@@ -20,6 +20,7 @@
     "test:e2e:demo": "playwright test",
     "test:e2e:real": "BUTLER_V5_REAL_LLM_E2E=1 vitest run tests/e2e-real --testTimeout=240000 --hookTimeout=240000",
     "chat": "tsx scripts/chat.ts",
+    "memory:import": "tsx scripts/import-memory.ts",
     "smoke:chat": "tsx scripts/chat.ts --script scripts/chat-scenario.example.json",
     "verify:butler": "tsx scripts/chat.ts --dir scripts/chat-scenarios",
     "verify:butler:real": "tsx scripts/chat.ts --dir scripts/chat-scenarios-real --real --verbose",
