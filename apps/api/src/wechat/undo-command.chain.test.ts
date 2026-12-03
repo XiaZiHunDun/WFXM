@@ -8,8 +8,8 @@ import {
   UNDO_CHAIN_CONV_FOR_TEST,
   resetUndoChain,
   resetUndoStack,
-} from "../workspace-tools-undo.js"
-import type { Wiring } from "../wiring.js"
+} from "../project/workspace-tools-undo.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 const stubWiring = {} as Wiring
 const FROM = "owner-1"
@@ -122,7 +122,7 @@ describe("D49 wechat-undo-command chain branch", () => {
   })
 
   it("C7: chain undo success shows table with writes + command side-effects", async () => {
-    const { UNDO_CHAIN_FOR_TEST: _ } = await import("../workspace-tools-undo.js")
+    const { UNDO_CHAIN_FOR_TEST: _ } = await import("../project/workspace-tools-undo.js")
     UNDO_CHAIN_FOR_TEST.set("run-7", [
       { kind: "write", path: FILE_A, beforeContent: "OLD_A", tool: "write_file", pushedAt: 1 },
       {
@@ -160,7 +160,7 @@ describe("D49 wechat-undo-command chain branch", () => {
 
   it("C8: cross-conversation chain is rejected", async () => {
     const { UNDO_CHAIN_FOR_TEST, UNDO_CHAIN_CONV_FOR_TEST } =
-      await import("../workspace-tools-undo.js")
+      await import("../project/workspace-tools-undo.js")
     UNDO_CHAIN_FOR_TEST.set("run-8", [
       { kind: "write", path: FILE_A, beforeContent: "OLD_A", tool: "write_file", pushedAt: 1 },
     ])
@@ -189,7 +189,7 @@ describe("D49 wechat-undo-command chain branch", () => {
   // D54 follow-up: formatChainReply must render non-write kinds (was MEDIUM bug — silent drop)
   it("D54-followup: formatChainReply renders edit_file reverted entry (no silent drop)", async () => {
     const { UNDO_CHAIN_FOR_TEST, UNDO_CHAIN_CONV_FOR_TEST } =
-      await import("../workspace-tools-undo.js")
+      await import("../project/workspace-tools-undo.js")
     // Simulate: edit_file was just run, replacing OLD with NEW
     writeFileSync(FILE_A, "NEW_EDIT", "utf8")
     UNDO_CHAIN_FOR_TEST.set("run-edit", [

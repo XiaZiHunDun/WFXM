@@ -14,7 +14,7 @@ import { describe, expect, it, afterAll, beforeAll } from "vitest"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ALL_SCENARIOS, type ScenarioSetupCtx } from "./_fixtures.js"
-import { resetUndoStack } from "@butler/api/workspace-tools.js"
+import { resetUndoStack } from "@butler/api/project/workspace-tools.js"
 import { makeAcceptanceApp, sendWechatMessage, type AcceptanceApp } from "../harness.js"
 import { runMultiRound } from "../multi-round.js"
 

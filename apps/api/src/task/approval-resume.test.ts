@@ -13,7 +13,7 @@ import {
   resumeApprovedCapability,
   toRunResult,
 } from "./approval-resume.js"
-import { makeWiring } from "../wiring.js"
+import { makeWiring } from "../bootstrap/wiring.js"
 
 describe("post-approval continuation budget (F15)", () => {
   it("keeps exec tools after an approved write so remaining edits can finish", () => {

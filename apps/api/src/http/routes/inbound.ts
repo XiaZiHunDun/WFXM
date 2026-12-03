@@ -7,11 +7,11 @@
  */
 import type { Context, Hono } from "hono"
 import { normalizeWechatInbound } from "@butler/runtime/intake/index.js"
-import type { Wiring } from "../../wiring.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
 import { isChannelApiEnabled, resolveChannelEngine } from "../../wechat/channel-config.js"
 import { ChannelInboundError, handleChannelInbound } from "../../wechat/channel-inbound.js"
-import type { ButlerRuntimeProvider } from "../../butler-runtime-provider.js"
-import { createButlerRuntimeProvider } from "../../butler-runtime-provider.js"
+import type { ButlerRuntimeProvider } from "../../butler/runtime-provider.js"
+import { createButlerRuntimeProvider } from "../../butler/runtime-provider.js"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import type { ButlerLoopResult } from "../../wechat/inbound-butler.js"
@@ -21,18 +21,18 @@ import { resolveWechatInboundProjectId } from "../../wechat/active-project.js"
 import { tryWechatInboundCommand } from "../../wechat/inbound-commands.js"
 import { captureWechatSessionSnapshot } from "../../wechat/session-snapshot.js"
 import { maybePrependSessionDigest } from "../../wechat/session-digest.js"
-import { envTruthy, requireInboundSharedSecret } from "../../env-util.js"
+import { envTruthy, requireInboundSharedSecret } from "../../bootstrap/env-util.js"
 import { markChannelSeen } from "../../lib/channel-seen-ids.js"
 import { present } from "@butler/runtime/butler/presentation-pipeline.js"
-import { createPresentationObserver } from "../../presentation-observer.js"
+import { createPresentationObserver } from "../../butler/presentation-observer.js"
 import {
   combinePresentationObservers,
   createAuditPresentationObserver,
-} from "../../presentation-audit.js"
+} from "../../butler/presentation-audit.js"
 import {
   PRESENTATION_PROFILE_HEADER,
   resolvePresentationProfile,
-} from "../../presentation-profile.js"
+} from "../../butler/presentation-profile.js"
 import { handleButlerInboundHttp } from "./butler.js"
 
 const presentationObserver = createPresentationObserver()

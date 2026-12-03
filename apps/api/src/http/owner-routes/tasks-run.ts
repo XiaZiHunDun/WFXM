@@ -9,11 +9,11 @@
  * (memories.ts) so failed audit writes log to stderr instead of vanishing.
  */
 import type { Context } from "hono"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { runTaskGoal } from "../../task/run.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import { safeOwnerError } from "../safe-owner-error.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 
 export async function handleTaskRun(c: Context, wiring: Wiring): Promise<Response> {
   if (!ownerAuthorized(c)) return unauthorizedForOwner(c)

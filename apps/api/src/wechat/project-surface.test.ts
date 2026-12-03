@@ -8,7 +8,7 @@ import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore } from "@butler/persistence/project-knowledge-store.js"
 import { createTaskStore } from "@butler/persistence/task-procedure-store.js"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import {
   loadWechatProjectPathsConfig,
   summarizeWechatToolProfile,

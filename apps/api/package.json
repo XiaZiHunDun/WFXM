@@ -6,8 +6,8 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./bootstrap-wiring.js": "./src/bootstrap-wiring.ts",
-    "./cli-run.js": "./src/cli-run.ts",
+    "./bootstrap-wiring.js": "./src/bootstrap/bootstrap-wiring.ts",
+    "./cli-run.js": "./src/bootstrap/cli-run.ts",
     "./ws-routes.js": "./src/http/ws-routes.ts",
     "./workspace-tools.js": "./src/workspace-tools.ts"
   },

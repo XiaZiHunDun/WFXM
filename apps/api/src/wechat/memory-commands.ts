@@ -6,11 +6,11 @@ import {
 import { findSimilarMemories } from "@butler/domain/knowledge/dedup.js"
 import type { DurableMemoryStore } from "@butler/persistence"
 import { getWechatActiveProjectId } from "./active-project.js"
-import { parseDedupConfig } from "../dedup-config.js"
-import { resolveProjectLabel } from "../owner-jargon.js"
-import { safeOwnerError } from "../safe-owner-error.js"
+import { parseDedupConfig } from "../memory/dedup-config.js"
+import { resolveProjectLabel } from "../http/owner-jargon.js"
+import { safeOwnerError } from "../http/safe-owner-error.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 function shortenReasons(
   failed: readonly { readonly token: string; readonly reason: string }[],

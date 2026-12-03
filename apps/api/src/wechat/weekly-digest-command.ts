@@ -2,7 +2,7 @@
  * `/周报` (alias `/weekly`) — manual, LLM-free weekly digest.
  * Reuses the exact same collector + renderer as the scheduled push.
  */
-import { formatReminderTime } from "../reminder-time.js"
+import { formatReminderTime } from "../butler/reminder-time.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
 import {
   collectWeeklyDigest,
@@ -10,8 +10,8 @@ import {
   renderEmptyWeeklyDigest,
   renderWeeklyDigest,
   type TraceReader,
-} from "../weekly-digest.js"
-import type { Wiring } from "../wiring.js"
+} from "../butler/weekly-digest.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 function done(reply: string, traces: readonly string[]): ButlerLoopResult {
   return {

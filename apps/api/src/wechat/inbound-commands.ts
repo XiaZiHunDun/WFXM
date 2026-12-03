@@ -9,7 +9,7 @@ import { tryWechatTaskCommand } from "./task-commands.js"
 import { tryWechatUndoCommand } from "./undo-command.js"
 import { tryWechatWeeklyDigestCommand } from "./weekly-digest-command.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 /**
  * Pre-loop WeChat slash commands: project surface, tasks, memory, quality gate, subagent.

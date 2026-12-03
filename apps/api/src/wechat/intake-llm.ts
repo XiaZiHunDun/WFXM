@@ -3,7 +3,7 @@
  */
 import { Effect } from "effect"
 import { pickIntakeLLM, type LLMMessage } from "@butler/adapters"
-import { envTruthy } from "../env-util.js"
+import { envTruthy } from "../bootstrap/env-util.js"
 import type { WechatIntent, WechatIntentKind } from "./intake.js"
 
 const INTAKE_TIMEOUT = "6 seconds" as const

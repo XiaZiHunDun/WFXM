@@ -27,10 +27,10 @@
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
 | `DATABASE_URL` | string | `postgres://butler:butler@localhost:5432/butler_v5` | Postgres DSN；`BUTLER_V5_DB=postgres` 时启用 | [`packages/persistence/src/runtime-store.ts`](../packages/persistence/src/runtime-store.ts), DESIGN §16 | ✅ (生产) |
-| `BUTLER_V5_DB` | enum | `pglite` | `postgres` \| `pglite`；`postgres` 需 `DATABASE_URL` | [`apps/api/src/wiring.ts`](../apps/api/src/wiring.ts) | 🟡 |
+| `BUTLER_V5_DB` | enum | `pglite` | `postgres` \| `pglite`；`postgres` 需 `DATABASE_URL` | [`apps/api/src/bootstrap/wiring.ts`](../apps/api/src/bootstrap/wiring.ts) | 🟡 |
 | `BUTLER_V5_PGLITE_DATA_DIR` | path | `~/.butler/v5-data` | PGlite 落盘；`memory` / `:memory:` 强制内存 | [`packages/persistence/src/memory/runtime-store.ts`](../packages/persistence/src/memory/runtime-store.ts) | 🟡 |
 | `BUTLER_V5_READ_MODEL` | enum | `relational` | `event_store` \| `hybrid` \| `relational` | `wiring.ts` | 🟡 |
-| `BUTLER_V5_WORKSPACE_ROOT` | path | cwd | `read_file` / `run_command` 工作区根 | [`apps/api/src/workspace-tools.ts`](../apps/api/src/workspace-tools.ts) | ✅ (D77 T6 harden) |
+| `BUTLER_V5_WORKSPACE_ROOT` | path | cwd | `read_file` / `run_command` 工作区根 | [`apps/api/src/project/workspace-tools.ts`](../apps/api/src/project/workspace-tools.ts) | ✅ (D77 T6 harden) |
 | `BUTLER_V5_WORKING_SET_MAX_CHARS` | int | 20000 | 单 Run working set 字符上限 | [`packages/runtime/src/working-set.ts`](../packages/runtime/src/working-set.ts), DESIGN §6.1 | 🟡 |
 | `BUTLER_V5_WORKING_SET_MAX_MESSAGES` | int | 50 | working set 消息条数上限 | `working-set.ts` | 🟡 |
 | `BUTLER_V5_DEV_WORKING_SET_MAX_CHARS` | int | 同上 | dev role 专属 working set 上限 | `working-set.ts` | 🟡 |
@@ -108,7 +108,7 @@
 | `BUTLER_V5_LLM_TIMEOUT_MS` | int | `30000` | LLM 调用超时 | [`packages/runtime/src/conversation-loop.ts`](../packages/runtime/src/conversation-loop.ts), DESIGN §6.2 | 🟡 |
 | `BUTLER_V5_LLM_FIXTURE_DIR` | path | — | 脚本化 LLM fixture dir（demo 用） | [`tests/acceptance/harness/`](../tests/acceptance/harness/) | 🟡 |
 | `BUTLER_V5_DEEPSEEK_THINKING` | bool | `0` | DeepSeek thinking 协议开关 | `model-router.ts` | 🟡 |
-| `BUTLER_V5_PRICING_<MODEL>_INPUT_PER_MTOK` | float | `null` | 模型输入价格 USD/Mtoken；缺 = `costUsd=null` | [`apps/api/src/llm-pricing.ts`](../apps/api/src/llm-pricing.ts), DESIGN §14 | 🟡 |
+| `BUTLER_V5_PRICING_<MODEL>_INPUT_PER_MTOK` | float | `null` | 模型输入价格 USD/Mtoken；缺 = `costUsd=null` | [`apps/api/src/observability/llm-pricing.ts`](../apps/api/src/observability/llm-pricing.ts), DESIGN §14 | 🟡 |
 | `BUTLER_V5_PRICING_<MODEL>_OUTPUT_PER_MTOK` | float | `null` | 模型输出价格 USD/Mtoken | `llm-pricing.ts` | 🟡 |
 | `ANTHROPIC_API_KEY` | secret | — | Anthropic API key（demo 可空） | [`README.md`](../README.md) | ✅ (生产) |
 | `OPENAI_API_KEY` | secret | — | OpenAI API key | `model-router.ts` | 🟡 |
@@ -130,7 +130,7 @@
 | `BUTLER_V5_MCP_TOKEN` | secret | — | MCP HTTP/SSE Bearer token | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_TIMEOUT_MS` | int | `30000` | MCP 传输超时 | `mcp-config.ts` | 🟡 |
 | `BUTLER_V5_MCP_REQUIRED` | bool | `0` | `1` 时 bootstrap 失败拒绝启动 | `mcp-bootstrap.ts` | 🟡 |
-| `BUTLER_V5_MCP_READONLY_TOOLS` | csv | — | 允许管家层直接调用的只读 MCP 工具名；未列出的 MCP 只在任务层使用 | [`apps/api/src/butler-extra-tools.ts`](../apps/api/src/butler-extra-tools.ts) | 🟡 |
+| `BUTLER_V5_MCP_READONLY_TOOLS` | csv | — | 允许管家层直接调用的只读 MCP 工具名；未列出的 MCP 只在任务层使用 | [`apps/api/src/butler/extra-tools.ts`](../apps/api/src/butler/extra-tools.ts) | 🟡 |
 | `BUTLER_V5_MCP_REQUIRE_CONSENT` | bool | `0` | `1` 时仅 bootstrap `BUTLER_V5_MCP_CONSENT` 列出的 server | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_CONSENT` | csv | — | 已 consent 的 MCP server id | `mcp-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MCP_SERVER_ID` | string | — | 显式 server id（覆盖 URL hostname 推导） | `mcp-config.ts` | 🟡 |
@@ -158,7 +158,7 @@
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
 | `BUTLER_V5_TASK_RUN_ASYNC` | bool | `0` | task run 异步执行 | [`apps/api/src/task/run-background.ts`](../apps/api/src/task/run-background.ts) | 🟡 |
-| `BUTLER_V5_DEV_SESSION_GRANT_MINUTES` | int | — | dev session grant TTL | [`apps/api/src/dev-session-grant.ts`](../apps/api/src/dev-session-grant.ts) | 🟡 |
+| `BUTLER_V5_DEV_SESSION_GRANT_MINUTES` | int | — | dev session grant TTL | [`apps/api/src/dev/dev-session-grant.ts`](../apps/api/src/dev/dev-session-grant.ts) | 🟡 |
 | `BUTLER_V5_DEV_SESSION_MAX_USES` | int | — | dev session grant 最大使用次数 | `dev-session-grant.ts` | 🟡 |
 | `BUTLER_V5_DEV_DIRECT_EXEC` | bool | `0` | dev role 直接 exec（绕过 chain） | `dev-session-grant.ts` | 🟡 |
 
@@ -168,24 +168,24 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_DURABLE` | bool | `0` | `1` 启用 durable memory migration（表始终迁移） | [`apps/api/src/durable-memory-inject.ts`](../apps/api/src/durable-memory-inject.ts) | 🟡 |
+| `BUTLER_V5_DURABLE` | bool | `0` | `1` 启用 durable memory migration（表始终迁移） | [`apps/api/src/memory/durable-memory-inject.ts`](../apps/api/src/memory/durable-memory-inject.ts) | 🟡 |
 | `BUTLER_V5_DURABLE_MEMORY` | bool | `0` | `1` 将 **confirmed** memory 注入 Loop working set | `durable-memory-inject.ts` | 🟡 |
-| `BUTLER_V5_AUTO_PROMOTE_ENABLED` | bool | `0` | `1` 启用 G4 candidate 3d auto-promote sweeper | [`apps/api/src/auto-promote-config.ts`](../apps/api/src/auto-promote-config.ts) | 🟡 |
+| `BUTLER_V5_AUTO_PROMOTE_ENABLED` | bool | `0` | `1` 启用 G4 candidate 3d auto-promote sweeper | [`apps/api/src/memory/auto-promote-config.ts`](../apps/api/src/memory/auto-promote-config.ts) | 🟡 |
 | `BUTLER_V5_AUTO_PROMOTE_WINDOW_DAYS` | int | `3` | G4 promote 前等待天数 | `auto-promote-config.ts` | 🟡 |
 | `BUTLER_V5_AUTO_PROMOTE_ROLLBACK_WINDOW_DAYS` | int | `7` | G4 owner 撤销窗口 | `auto-promote-config.ts` | 🟡 |
-| `BUTLER_V5_AUTO_PROMOTE_SWEEP_INTERVAL_HOURS` | int | — | sweeper tick 间隔（小时） | [`apps/api/src/auto-promote-sweeper.ts`](../apps/api/src/auto-promote-sweeper.ts) | 🟡 |
+| `BUTLER_V5_AUTO_PROMOTE_SWEEP_INTERVAL_HOURS` | int | — | sweeper tick 间隔（小时） | [`apps/api/src/memory/auto-promote-sweeper.ts`](../apps/api/src/memory/auto-promote-sweeper.ts) | 🟡 |
 | `BUTLER_V5_AUTO_PROMOTE_SWEEP_LIMIT` | int | — | sweeper 单 tick 处理上限 | `auto-promote-sweeper.ts` | 🟡 |
-| `BUTLER_V5_CANDIDATE_EXPIRES_ENABLED` | bool | `0` | `1` 启用 G1 stale candidate expire sweeper | [`apps/api/src/candidate-expires-sweeper.ts`](../apps/api/src/candidate-expires-sweeper.ts) | 🟡 |
+| `BUTLER_V5_CANDIDATE_EXPIRES_ENABLED` | bool | `0` | `1` 启用 G1 stale candidate expire sweeper | [`apps/api/src/memory/candidate-expires-sweeper.ts`](../apps/api/src/memory/candidate-expires-sweeper.ts) | 🟡 |
 | `BUTLER_V5_CANDIDATE_EXPIRES_TTL_MS` | int | `604800000` (7d) | G1 stale 阈值 | `candidate-expires-sweeper.ts` | 🟡 |
 | `BUTLER_V5_CANDIDATE_EXPIRES_INTERVAL_MS` | int | — | G1 sweeper tick | `candidate-expires-sweeper.ts` | 🟡 |
 | `BUTLER_V5_CANDIDATE_EXPIRES_BATCH_LIMIT` | int | — | G1 sweeper 单 tick 处理上限 | `candidate-expires-sweeper.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 trigram Jaccard dedup 阈值；设为 `0` 关闭去重 | [`apps/api/src/dedup-config.ts`](../apps/api/src/dedup-config.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 trigram Jaccard dedup 阈值；设为 `0` 关闭去重 | [`apps/api/src/memory/dedup-config.ts`](../apps/api/src/memory/dedup-config.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_LIMIT` | int | — | G2 dedup 候选上限 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_RECENT_MS` | int | — | G2 dedup 候选时间窗 | `dedup-config.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_MODE` | enum | `local` | 默认只走 WFXM 自带本地 JSON，**不接 agent-rag**；`auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`off`：关闭记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
-| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址；`auto` 下共享不可用/未安装时回落 WFXM 自带本地记忆 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
-| `BUTLER_V5_MEMORY_PATH` | path | `~/.butler/memory/memory.json` | `local` / `auto` 的本地 JSON 记忆文件；不依赖 agent-rag | [`apps/api/src/local-memory-store.ts`](../apps/api/src/local-memory-store.ts) | 🟡 |
-| `BUTLER_V5_OWNER_ID` | string | `owner` | 记忆 owner；单 owner 部署可省略，多用户部署必须显式设置 | [`apps/api/src/butler-memory-bootstrap.ts`](../apps/api/src/butler-memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_MODE` | enum | `local` | 默认只走 WFXM 自带本地 JSON，**不接 agent-rag**；`auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`off`：关闭记忆 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址；`auto` 下共享不可用/未安装时回落 WFXM 自带本地记忆 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_PATH` | path | `~/.butler/memory/memory.json` | `local` / `auto` 的本地 JSON 记忆文件；不依赖 agent-rag | [`apps/api/src/memory/local-memory-store.ts`](../apps/api/src/memory/local-memory-store.ts) | 🟡 |
+| `BUTLER_V5_OWNER_ID` | string | `owner` | 记忆 owner；单 owner 部署可省略，多用户部署必须显式设置 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_TOKEN` | string | — | HTTP 模式 token；回退 `AGENT_RAG_TOKEN` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CLIENT` | string | `wfxm` | 写入记录的 `source.client` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_PROJECT_PATH` | string | — | 项目解析用工作区路径（如 `/home/ailearn/projects/LingWen`） | `butler-memory-bootstrap.ts` | 🟡 |
@@ -227,9 +227,9 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_SCHEDULE_ENABLED` | bool | `0` | `1` 启用 schedule worker | [`apps/api/src/schedule-config.ts`](../apps/api/src/schedule-config.ts) | 🟡 |
+| `BUTLER_V5_SCHEDULE_ENABLED` | bool | `0` | `1` 启用 schedule worker | [`apps/api/src/butler/schedule-config.ts`](../apps/api/src/butler/schedule-config.ts) | 🟡 |
 | `BUTLER_V5_SCHEDULE_DEFER_WHEN_BUSY` | bool | `0` | `1` 时 Run 忙则推迟 schedule | `schedule-config.ts` | 🟡 |
-| `BUTLER_V5_SCHEDULE_TICK_MS` | int | — | schedule tick 间隔 | [`apps/api/src/schedule-worker.ts`](../apps/api/src/schedule-worker.ts) | 🟡 |
+| `BUTLER_V5_SCHEDULE_TICK_MS` | int | — | schedule tick 间隔 | [`apps/api/src/butler/schedule-worker.ts`](../apps/api/src/butler/schedule-worker.ts) | 🟡 |
 | `BUTLER_V5_SCHEDULE_JOBS` | csv | — | 静态 schedule jobs（逗号分隔） | `schedule-config.ts` | 🟡 |
 | `BUTLER_V5_SCHEDULE_JOBS_PATH` | path | — | schedule jobs 文件路径（YAML） | `schedule-config.ts` | 🟡 |
 | `BUTLER_V5_MAX_DECODE_RETRIES` | int | `1` | decoder 失败最大重试 | [`packages/runtime/src/conversation-loop.ts`](../packages/runtime/src/conversation-loop.ts), DESIGN §6.2 line 269 | 🟡 |
@@ -238,11 +238,11 @@
 | `BUTLER_V5_STUCK_LOOP_THRESHOLD` | int | — | Run stuck 检测阈值 | [`packages/runtime/src/run-engine.ts`](../packages/runtime/src/run-engine.ts) | 🟡 |
 | `BUTLER_V5_POST_APPROVAL_LOOP` | bool | `0` | `1` 审批后 Run 自动继续 | `run-engine.ts` | 🟡 |
 | `BUTLER_V5_APPROVAL_TTL_MS` | int | `1800000` | legacy 审批与 pi 任务审批共用的等待上限（毫秒）；`<=0` 关闭过期判定 | [`apps/api/src/task/approval-config.ts`](../apps/api/src/task/approval-config.ts), [`packages/runtime/src/approval-runtime.ts`](../packages/runtime/src/approval-runtime.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
-| `BUTLER_V5_TASK_TIMEOUT_MS` | int | `1800000` | 单个任务轮次上限（毫秒），与审批窗对齐；超时中止并回报失败；`<=0` 关闭 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts) | ✅ |
-| `BUTLER_V5_DETACHED_TASKS` | bool | `1` | 任务默认后台执行：`start` 立即回执，完成/失败/待审批主动推送；`0/false/no/off` 关闭 | [`apps/api/src/butler-runtime-provider.ts`](../apps/api/src/butler-runtime-provider.ts) | ✅ |
-| `BUTLER_V5_MAX_CONCURRENT_TASKS` | int | `2` | 全局并发任务上限；按项目串行，同项目第二个任务与超上限均明确拒绝而非排队 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
-| `BUTLER_V5_TASK_CONTEXT_MAX_CHARS` | int | `48000` | 任务层单次模型请求的消息字符预算；超限折叠旧消息为摘要；`<=0` 关闭压缩 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/task-context.ts`](../packages/runtime/src/execution/task-context.ts) | ✅ |
-| `BUTLER_V5_SPILL_RETENTION_HOURS` | number | `24` | 任务 bash 大输出 spill 文件保留小时数；`<=0` 关闭清理 | [`apps/api/src/butler-assembly.ts`](../apps/api/src/butler-assembly.ts), [`packages/runtime/src/execution/pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts) | ✅ |
+| `BUTLER_V5_TASK_TIMEOUT_MS` | int | `1800000` | 单个任务轮次上限（毫秒），与审批窗对齐；超时中止并回报失败；`<=0` 关闭 | [`apps/api/src/butler/assembly.ts`](../apps/api/src/butler/assembly.ts) | ✅ |
+| `BUTLER_V5_DETACHED_TASKS` | bool | `1` | 任务默认后台执行：`start` 立即回执，完成/失败/待审批主动推送；`0/false/no/off` 关闭 | [`apps/api/src/butler/runtime-provider.ts`](../apps/api/src/butler/runtime-provider.ts) | ✅ |
+| `BUTLER_V5_MAX_CONCURRENT_TASKS` | int | `2` | 全局并发任务上限；按项目串行，同项目第二个任务与超上限均明确拒绝而非排队 | [`apps/api/src/butler/assembly.ts`](../apps/api/src/butler/assembly.ts), [`packages/runtime/src/execution/pi-task-runner.ts`](../packages/runtime/src/execution/pi-task-runner.ts) | ✅ |
+| `BUTLER_V5_TASK_CONTEXT_MAX_CHARS` | int | `48000` | 任务层单次模型请求的消息字符预算；超限折叠旧消息为摘要；`<=0` 关闭压缩 | [`apps/api/src/butler/assembly.ts`](../apps/api/src/butler/assembly.ts), [`packages/runtime/src/execution/task-context.ts`](../packages/runtime/src/execution/task-context.ts) | ✅ |
+| `BUTLER_V5_SPILL_RETENTION_HOURS` | number | `24` | 任务 bash 大输出 spill 文件保留小时数；`<=0` 关闭清理 | [`apps/api/src/butler/assembly.ts`](../apps/api/src/butler/assembly.ts), [`packages/runtime/src/execution/pi-native-tools.ts`](../packages/runtime/src/execution/pi-native-tools.ts) | ✅ |
 | `BUTLER_V5_WEB` | bool | `1` | `0/false/no/off` 关闭任务层 `web_search` / `web_fetch` | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
 | `BUTLER_V5_TAVILY_API_KEY` | secret | — | Tavily 搜索密钥；缺失时 `web_search` 返回“未配置”而不是发起请求 | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
 | `BUTLER_V5_WEB_FETCH_ALLOWLIST` | csv | — | 非空时 `web_fetch` 只允许这些域名及其子域 | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
@@ -262,10 +262,10 @@
 | `BUTLER_V5_TASK_VERIFY_COMMANDS` | string | — | 验证命令，分号/换行分隔；缺省时读 `<cwd>/.butler/verify.json` 的 `commands` | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
 | `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/wechat/inbound-ordering.ts`](../apps/api/src/wechat/inbound-ordering.ts) | ✅ |
 | `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/task/approval-preview.ts`](../apps/api/src/task/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
-| `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/reminder-config.ts`](../apps/api/src/reminder-config.ts) | 🟡 |
+| `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/butler/reminder-config.ts`](../apps/api/src/butler/reminder-config.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_TICK_MS` | int | `30000` | 提醒轮询间隔（限定 5s–5min） | `reminder-config.ts` | 🟡 |
 | `BUTLER_V5_REMINDERS_MAX_PER_OWNER` | int | `20` | 每个 owner 的 active 提醒上限（1–100） | `reminder-config.ts` | 🟡 |
-| `BUTLER_V5_WEEKLY_DIGEST_ENABLED` | bool | `0` | `1` 启用每周周报自动推送 | [`apps/api/src/weekly-digest-config.ts`](../apps/api/src/weekly-digest-config.ts) | 🟡 |
+| `BUTLER_V5_WEEKLY_DIGEST_ENABLED` | bool | `0` | `1` 启用每周周报自动推送 | [`apps/api/src/butler/weekly-digest-config.ts`](../apps/api/src/butler/weekly-digest-config.ts) | 🟡 |
 | `BUTLER_V5_WEEKLY_DIGEST_TO` | string | — | 周报接收人 wechat user id；缺失时 worker 不启动 | `weekly-digest-config.ts` | 🟡 |
 | `BUTLER_V5_WEEKLY_DIGEST_WEEKDAY` | int | `1` | 推送星期（0=周日 … 6=周六，Asia/Shanghai） | `weekly-digest-config.ts` | 🟡 |
 | `BUTLER_V5_WEEKLY_DIGEST_TIME` | string | `09:00` | 推送时间 `HH:mm`（Asia/Shanghai） | `weekly-digest-config.ts` | 🟡 |
@@ -299,7 +299,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_CI_SMOKE` | bool | `0` | CI smoke 模式（精简 fixture） | [`apps/api/src/dev-quality-gate.ts`](../apps/api/src/dev-quality-gate.ts) | 🟡 |
+| `BUTLER_V5_CI_SMOKE` | bool | `0` | CI smoke 模式（精简 fixture） | [`apps/api/src/dev/dev-quality-gate.ts`](../apps/api/src/dev/dev-quality-gate.ts) | 🟡 |
 | `BUTLER_V5_DEV_VERIFY_ENABLED` | bool | `0` | dev role edit 后自动 verify | [`apps/api/src/dev-verify.ts`](../apps/api/src/dev-verify.ts) | 🟡 |
 | `BUTLER_V5_DEV_VERIFY_CMD` | string | — | dev verify 命令覆盖 | `dev-verify.ts` | 🟡 |
 | `BUTLER_V5_DEV_VERIFY_INLINE` | bool | `0` | dev verify inline 输出 | `dev-verify.ts` | 🟡 |
@@ -323,7 +323,7 @@
 | `BUTLER_V5_TRACE_MAX_EVENTS` | int | — | trace 单 Run 事件数上限 | `trace.ts` | 🟡 |
 | `BUTLER_V5_TRACE_REDACT` | csv | — | trace redaction 字段（csv） | `trace.ts` | 🟡 |
 | `BUTLER_V5_OTEL_EXPORTER` | enum | unset | OTEL exporter（unset = 不启用） | `trace.ts`, DESIGN §18 deferred | 📅 |
-| `BUTLER_V5_ENV_FILE` | path | `.env` | env file 路径覆盖 | [`apps/api/src/env-util.ts`](../apps/api/src/env-util.ts) | 🟡 |
+| `BUTLER_V5_ENV_FILE` | path | `.env` | env file 路径覆盖 | [`apps/api/src/bootstrap/env-util.ts`](../apps/api/src/bootstrap/env-util.ts) | 🟡 |
 | `BUTLER_V5_ENV_PATH` | path | — | env file 搜索路径 | `env-util.ts` | 🟡 |
 | `BUTLER_V5_LLM_FIXTURE_DIR` | path | — | LLM fixture 目录（demo） | `harness/` | 🟡 |
 
@@ -360,7 +360,7 @@
 
 > **注意**：`BUTLER_V5_DEV_VERIFY_CMD` 必须是**真实项目门禁**（例如
 > `["pnpm","typecheck"]`）。历史配置曾指向
-> `vitest run apps/api/src/dev-quality-gate.test.ts`——自指测试，不验证任何项目。
+> `vitest run apps/api/src/dev/dev-quality-gate.test.ts`——自指测试，不验证任何项目。
 
 ## §16 总览 / 统计
 

@@ -10,9 +10,9 @@ const APPS_SRC = join(__dirname, "../../apps/api/src")
 const RUN_ENGINE = join(RUNTIME_SRC, "run-engine.ts")
 const POLICY_GATE = join(RUNTIME_SRC, "policy-gate.ts")
 const CAPABILITY_BOUNDARY = join(RUNTIME_SRC, "capability-boundary.ts")
-const BOOTSTRAP_WIRING = join(APPS_SRC, "bootstrap-wiring.ts")
-const TOOL_BOUNDARY = join(APPS_SRC, "tool-boundary.ts")
-const WECHAT_INBOUND_BUTLER = join(APPS_SRC, "wechat-inbound-butler.ts")
+const BOOTSTRAP_WIRING = join(APPS_SRC, "bootstrap/bootstrap-wiring.ts")
+const TOOL_BOUNDARY = join(APPS_SRC, "project/tool-boundary.ts")
+const WECHAT_INBOUND_BUTLER = join(APPS_SRC, "wechat/inbound-butler.ts")
 
 function listProductionTs(root: string): string[] {
   const out: string[] = []

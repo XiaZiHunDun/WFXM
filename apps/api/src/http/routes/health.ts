@@ -14,7 +14,7 @@
  */
 import { Hono } from "hono"
 import { sql } from "drizzle-orm"
-import type { Wiring } from "../../wiring.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
 
 /** Minimal interface for the DB connectivity check. */
 interface HealthcheckDb {

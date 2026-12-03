@@ -9,7 +9,7 @@
 
 ```text
 WFXM/
-├── apps/api/                 # 网关与装配：src/http/、src/wechat/、src/task/、src/mcp/
+├── apps/api/                 # 网关与装配：src/{bootstrap,http,wechat,task,mcp,butler,project,memory,observability,dev,acceptance}/
 ├── cli/                      # 运维 CLI：start、wechat-login、sandbox 预检与探测
 ├── packages/
 │   ├── domain/               # 纯领域类型与治理策略（零 I/O）
@@ -65,27 +65,30 @@ packages/domain  ←  packages/ports  ←  packages/adapters
 
 > 这些测试包含按**文件路径**断言的用例。任何物理移动都要先改守卫测试，再移动文件。
 
-### 2.2 `apps/api/src` 分区与物理目录
+### 2.2 `apps/api/src` 物理目录
 
-`src/` 已完成四批物理迁移：`wechat/`、`task/`、`mcp/`、`http/`。其余域暂留 `src/` 根，新增文件按下表归位；同一域文件继续增多时再建子目录。
+`src/` 根只保留入口 `index.ts`，其余文件全部按域归入子目录。新增文件直接落入对应目录，不再往根堆散文件。
 
-| 物理目录 / 逻辑分区 | 现有前缀 / 目录                                                                        | 职责                                |
-| ------------------- | -------------------------------------------------------------------------------------- | ----------------------------------- |
-| `http/`             | `routes/`、`owner-routes/`、`routes.ts`、`*-routes.ts`、`ws-*`                         | HTTP/WS 与 owner 控制面             |
-| `wechat/`           | 原 `wechat-*`、`ilink-*`、`channel-*`、`attachment-*`、`inbound-*`                     | 微信/iLink 接入、媒体、去重、上下文 |
-| `task/`             | 原 `task-*`、`approval-*`、`exec-*`、`delegation-*`、`p4-*`                            | 任务、审批、执行、子代理            |
-| `mcp/`              | 原 `mcp-*`                                                                             | MCP 装配、门禁与 supervisor         |
-| bootstrap           | `bootstrap-wiring`、`wiring`、`env-util`、`cli-run`、`index`                           | 装配、启动、环境解析                |
-| butler              | `butler-*`、`presentation-*`、`reminder-*`、`schedule-*`、`weekly-*`、`conversation-*` | 管家循环、呈现、提醒与日程          |
-| project             | `project-*`、`workspace-*`、`audit-*`、`capability-*`、`tool-*`                        | 项目、工作区、能力、审计            |
-| acceptance          | `acceptance-app`、`*-harness`                                                          | 验收与演示 harness                  |
-| lib                 | `lib/`                                                                                 | 跨域小工具                          |
+| 物理目录         | 内容                                                                                                                               | 职责                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `bootstrap/`     | `bootstrap-wiring`、`wiring`、`env-util`、`cli-run`                                                                                | 装配、启动、环境解析                |
+| `http/`          | `routes/`、`owner-routes/`、`routes.ts`、`owner-*`、`safe-owner-*`、`diagnostics`、`ws-*`                                          | HTTP/WS 与 owner 控制面             |
+| `wechat/`        | 原 `wechat-*`、`ilink-*`、`channel-*`、`attachment-*`、`inbound-*`、`send-wechat-file`、`slack-intake`                             | 微信/iLink 接入、媒体、去重、上下文 |
+| `task/`          | 原 `task-*`、`approval-*`、`exec-*`、`delegation-*`、`p4-*`                                                                        | 任务、审批、执行、子代理            |
+| `mcp/`           | 原 `mcp-*`                                                                                                                         | MCP 装配、门禁与 supervisor         |
+| `butler/`        | 原 `butler-*`、`presentation-*`、`reminder-*`、`schedule-*`、`weekly-*`、`conversation-*`、`outbound-summarizer`、`spam-detectors` | 管家循环、呈现、提醒与日程          |
+| `project/`       | 原 `project-*`、`workspace-*`、`audit-*`、`capability-*`、`tool-*`、`tools`                                                        | 项目、工作区、能力、审计            |
+| `memory/`        | `auto-promote-*`、`candidate-expires-*`、`dedup-*`、`durable-memory-inject`、`local-memory*`、`memory-runtime`                     | 记忆写入、去重与淘汰                |
+| `observability/` | `observability-heartbeat`、`failure-clusters`、`eval-baseline`、`llm-pricing`                                                      | 可观测性与成本                      |
+| `dev/`           | `dev-quality-gate`、`dev-session-grant`                                                                                            | 本地开发与验证                      |
+| `acceptance/`    | `acceptance-app`                                                                                                                   | 验收与演示 harness                  |
+| `lib/`           | `lib/`                                                                                                                             | 跨域小工具                          |
 
 ## 3. 目录与命名约定
 
 ### 3.1 放文件
 
-- 新增 `apps/api` 文件先按 §2.2 归入对应域；同一域文件持续增多时建子目录，不再往 `src/` 根堆散文件。
+- 新增 `apps/api` 文件直接放入 §2.2 对应目录；`src/` 根只保留 `index.ts` 入口。
 - 测试默认与源码 colocate（`foo.ts` ↔ `foo.test.ts`）；跨模块、架构、契约、验收测试放 `tests/<layer>/`。
 - 一次性脚本放 `scripts/cutover/` 或 `scripts/acceptance/`，不新增 `scripts/` 根散脚本。
 

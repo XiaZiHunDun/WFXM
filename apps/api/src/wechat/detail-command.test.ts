@@ -5,7 +5,7 @@ import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore, createTaskStore, type TaskRecord } from "@butler/persistence"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { tryWechatDetailCommand } from "./detail-command.js"
 
 const SUBJECT = "u-detail"

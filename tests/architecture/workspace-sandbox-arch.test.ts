@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const WORKSPACE_TOOLS = join(process.cwd(), "apps/api/src/workspace-tools.ts")
+const WORKSPACE_TOOLS = join(process.cwd(), "apps/api/src/project/workspace-tools.ts")
 
 const SUBPROCESS_RUNNERS = [
   join(process.cwd(), "packages/adapters/src/sandbox/bubblewrap-runner.ts"),

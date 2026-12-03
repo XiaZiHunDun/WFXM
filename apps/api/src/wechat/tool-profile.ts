@@ -1,8 +1,8 @@
 /** Shared WeChat tool surface: plan (read-only) vs exec (write/command). */
-import { WEIBUTLER_LLM_TOOLS } from "../tools.js"
-import { envTruthy } from "../env-util.js"
-import { isRemindersEnabled } from "../reminder-config.js"
-import { REMINDER_TOOL_NAMES } from "../reminder-tools.js"
+import { WEIBUTLER_LLM_TOOLS } from "../project/tools.js"
+import { envTruthy } from "../bootstrap/env-util.js"
+import { isRemindersEnabled } from "../butler/reminder-config.js"
+import { REMINDER_TOOL_NAMES } from "../butler/reminder-tools.js"
 
 export type WechatIntakeIntentKind =
   "chat" | "dev_task" | "dev_session" | "switch_project" | "continue_dev" | "task_digest"

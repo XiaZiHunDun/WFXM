@@ -1,11 +1,11 @@
 import type { Hono } from "hono"
 import { denyWaitingStep, parsePendingCapabilityInput } from "@butler/runtime/approval-runtime.js"
 import { cancelRunCascade, expireOverdueRuns } from "@butler/runtime/run-lifecycle.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { safeOwnerError } from "../safe-owner-error.js"
 import { handleApproveStep } from "./approvals-approve.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 import { parseOwnerPage, sliceOwnerPage } from "./pagination.js"
 
 /**

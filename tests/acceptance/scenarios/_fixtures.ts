@@ -23,7 +23,7 @@ import {
   UNDO_CHAIN_FOR_TEST,
   resetUndoChain,
   undoChain_listChainIds,
-} from "@butler/api/workspace-tools.js"
+} from "@butler/api/project/workspace-tools.js"
 import type { AcceptanceApp, FixtureEntry } from "../harness.js"
 
 export type ScenarioCategory = "A-concrete" | "B-open" | "C-edge" | "D-combo" | "E-demo"

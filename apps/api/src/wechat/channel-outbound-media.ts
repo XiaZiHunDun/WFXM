@@ -1,6 +1,6 @@
 import { readFile, access } from "node:fs/promises"
 import { realpathSync } from "node:fs"
-import { envTruthy } from "../env-util.js"
+import { envTruthy } from "../bootstrap/env-util.js"
 import { basename, isAbsolute, resolve } from "node:path"
 // D59 T4 (audit #2 F-04): ChannelOutboundResult was defined identically
 // in both channel-outbound.ts and channel-outbound-media.ts. Import the

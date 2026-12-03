@@ -2,9 +2,9 @@ import type { Hono } from "hono"
 import type { TraceEvent } from "@butler/domain/observability/local-trace.js"
 import { isFailedRunTrace } from "@butler/domain/observability/local-trace.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 
 /**
  * Per-conversation usage breakdown. `capabilityCalls` is a name → count

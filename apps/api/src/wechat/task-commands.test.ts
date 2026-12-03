@@ -13,7 +13,7 @@ import {
   type TaskRecord,
   type TaskStore,
 } from "@butler/persistence"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { setWechatActiveProjectId } from "./active-project.js"
 import type * as TaskRunBackgroundModule from "../task/run-background.js"
 import { tryWechatTaskCommand } from "./task-commands.js"

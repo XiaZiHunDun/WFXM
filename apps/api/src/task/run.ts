@@ -7,7 +7,7 @@ import {
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { ButlerLoopResult } from "../wechat/inbound-butler.js"
 import { resolveTaskLayerPort } from "./layer.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 /** M2：pi 任务结果映射回管家循环结果，保持三个调用方的返回形状不变。 */
 function loopFromTaskRef(ref: ButlerTaskRef): ButlerLoopResult {

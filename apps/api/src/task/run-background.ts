@@ -1,7 +1,7 @@
 import { runTaskGoal } from "./run.js"
-import { envTruthy } from "../env-util.js"
-import type { Wiring } from "../wiring.js"
-import { safeOwnerError } from "../safe-owner-error.js"
+import { envTruthy } from "../bootstrap/env-util.js"
+import type { Wiring } from "../bootstrap/wiring.js"
+import { safeOwnerError } from "../http/safe-owner-error.js"
 import {
   createNotifyObservation,
   formatTaskRunCompletionNotifyAsync,
@@ -9,8 +9,8 @@ import {
   sendWechatProactiveNotify,
   taskRunDeliveryKey,
 } from "../wechat/run-notify.js"
-import { createLlmOutboundSummarizer } from "../outbound-summarizer.js"
-import { createDeliveryLedger } from "../presentation-audit.js"
+import { createLlmOutboundSummarizer } from "../butler/outbound-summarizer.js"
+import { createDeliveryLedger } from "../butler/presentation-audit.js"
 
 /** Background /运行 when 1 or when run notify is enabled. */
 export function isTaskRunAsyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {

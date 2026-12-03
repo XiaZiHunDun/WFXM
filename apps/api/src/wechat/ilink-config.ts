@@ -1,5 +1,5 @@
 import { homedir } from "node:os"
-import { envTruthy, parsePositiveInt } from "../env-util.js"
+import { envTruthy, parsePositiveInt } from "../bootstrap/env-util.js"
 import { join } from "node:path"
 import {
   DEFAULT_ILINK_BASE_URL,

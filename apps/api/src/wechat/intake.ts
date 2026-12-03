@@ -14,7 +14,7 @@ import {
   ensureDevSessionGrants,
   formatDevSessionEnabledReply,
   isDevSessionPhrase,
-} from "../dev-session-grant.js"
+} from "../dev/dev-session-grant.js"
 import {
   getWechatActiveProjectId,
   parseWechatProjectCatalog,
@@ -23,14 +23,14 @@ import {
 } from "./active-project.js"
 import { normalizeWechatSwitchCommand } from "./project-switch.js"
 import { summarizeWechatToolProfile } from "./project-surface.js"
-import { updateProjectState } from "../project-state.js"
+import { updateProjectState } from "../project/state.js"
 import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { resolveToolNamesForIntake, isDevWorkIntent } from "./tool-profile.js"
-import { enrichDevRunResult } from "../dev-quality-gate.js"
+import { enrichDevRunResult } from "../dev/dev-quality-gate.js"
 import { classifyWechatIntentWithLlm } from "./intake-llm.js"
 import { formatTaskDigestReply } from "./task-digest-reply.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 export type WechatIntentKind =
   "chat" | "dev_task" | "dev_session" | "switch_project" | "continue_dev" | "task_digest"

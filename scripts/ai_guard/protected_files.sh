@@ -23,7 +23,7 @@ PROTECTED_FILES=(
     "packages/runtime/src/run-engine.ts"
     "packages/persistence/src/event-bridge.ts"
     "packages/runtime/src/capability-boundary.ts"
-    "apps/api/src/tool-boundary.ts"
-    "apps/api/src/capability-guard.ts"
-    "apps/api/src/workspace-tools.ts"
+    "apps/api/src/project/tool-boundary.ts"
+    "apps/api/src/project/capability-guard.ts"
+    "apps/api/src/project/workspace-tools.ts"
 )

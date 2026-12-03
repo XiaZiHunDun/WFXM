@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { runReminderTick } from "@butler/api/reminder-worker.js"
+import { runReminderTick } from "@butler/api/butler/reminder-worker.js"
 import {
   makeAcceptanceApp,
   sendWechatMessage,

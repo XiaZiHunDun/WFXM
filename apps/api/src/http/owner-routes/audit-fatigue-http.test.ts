@@ -16,7 +16,7 @@
 import { describe, test, expect, vi } from "vitest"
 import { Hono } from "hono"
 import { registerAuditFatigueRoutes } from "./audit-fatigue.js"
-import type { Wiring } from "../../wiring.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
 import type { RuntimeStore, AuditEventRecord } from "@butler/domain/runtime.js"
 
 function makeMockRuntimeStore(events: readonly AuditEventRecord[] = []): RuntimeStore {

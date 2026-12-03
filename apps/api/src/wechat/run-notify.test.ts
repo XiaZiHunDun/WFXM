@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
-import { createDeliveryLedger } from "../presentation-audit.js"
+import { createDeliveryLedger } from "../butler/presentation-audit.js"
 import {
   formatSubagentCompletionNotify,
   isRunNotifyEnabled,

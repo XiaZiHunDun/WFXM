@@ -12,11 +12,11 @@
 import type { TraceEvent } from "@butler/domain/observability/local-trace.js"
 import { turnIdShort } from "@butler/domain/observability/error-codes.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
-import { collectDiagnostics, type DiagnosticsReport } from "../diagnostics.js"
+import { collectDiagnostics, type DiagnosticsReport } from "../http/diagnostics.js"
 import { parseCsvIds } from "./ilink-config.js"
-import { resolveOwnerSubject } from "../tool-boundary-helpers.js"
+import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000

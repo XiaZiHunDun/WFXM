@@ -16,10 +16,10 @@ import {
 } from "@butler/persistence"
 import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { createRoutes } from "../http/routes.js"
 import { createOwnerRoutes } from "../http/owner-routes.js"
-import { runScheduleJob } from "../schedule-run.js"
+import { runScheduleJob } from "../butler/schedule-run.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 import type { ScheduleJobSpec } from "@butler/domain/runtime.js"
 

@@ -55,10 +55,10 @@ LingWen 仓库（`WFXM`）：`b99b0440`（STATUS 文档补充）、`485fe703`（
 | 主题 | 文件 |
 |------|------|
 | 沙箱 Git 身份 | `packages/adapters/src/sandbox/bubblewrap-runner.ts`（`resolveSandboxGitIdentityEnv`） |
-| 命令工具接线 | `apps/api/src/workspace-tools.ts` |
-| 提醒 worker | `apps/api/src/reminder-worker.ts`、`reminder-config.ts`、`reminder-time.ts` |
+| 命令工具接线 | `apps/api/src/project/workspace-tools.ts` |
+| 提醒 worker | `apps/api/src/butler/reminder-worker.ts`、`reminder-config.ts`、`reminder-time.ts` |
 | 审批预览 | `apps/api/src/task/approval-preview.ts` |
-| 周报 | `apps/api/src/weekly-digest.ts`、`weekly-digest-worker.ts`、`wechat-weekly-digest-command.ts` |
+| 周报 | `apps/api/src/butler/weekly-digest.ts`、`weekly-digest-worker.ts`、`wechat-weekly-digest-command.ts` |
 | Demo 真实模式 | `scripts/demo-server.ts` |
 | Phase 4 spec | `docs/plans/active/phase4-real-project-2026-11-23/spec.md` |
 | Phase 2 选点 | `docs/plans/active/phase2-feature-deepening-2026-11-23.md` |
@@ -108,7 +108,7 @@ systemctl --user restart butler-v5-gateway.service
 - 所有文档 / 回复用中文；代码注释沿用中文。
 - **不自动提交、不自动推送**；提交需 owner 明确指令。
 - 受保护文件（见 `AGENTS.md`）修改后提交需在 message 加 `[MANUAL-OVERRIDE]` 并写明理由。
-- `pnpm test` 全量在负载高时，`apps/api/src/tool-boundary-helpers.test.ts` 可能 10s 超时；
+- `pnpm test` 全量在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能 10s 超时；
   单独复跑通常通过，先复跑再判断回归。
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会导致 `format:check` 失败，
   提交前先格式化或删除该生成物。

@@ -27,9 +27,9 @@ import { makeAcceptanceApp, type AcceptanceApp } from "../tests/acceptance/harne
 import {
   createButlerMemoryFromEnv,
   type ButlerMemoryBootstrap,
-} from "../apps/api/src/butler-memory-bootstrap.js"
+} from "../apps/api/src/butler/memory-bootstrap.js"
 import type { RoutesOptions } from "../apps/api/src/http/routes.js"
-import type { Wiring } from "../apps/api/src/wiring.js"
+import type { Wiring } from "../apps/api/src/bootstrap/wiring.js"
 
 const HOST = "127.0.0.1"
 const DEFAULT_PORT = 4520

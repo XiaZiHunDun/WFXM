@@ -12,8 +12,8 @@
  * outbox) so no new outbound path is introduced.
  */
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
-import { envTruthy } from "../env-util.js"
-import { describeEnvKnob } from "../owner-jargon.js"
+import { envTruthy } from "../bootstrap/env-util.js"
+import { describeEnvKnob } from "../http/owner-jargon.js"
 import { sendWechatProactiveNotify } from "./run-notify.js"
 
 type SweeperType = "candidate_expires" | "auto_promote"

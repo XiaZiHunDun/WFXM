@@ -6,11 +6,11 @@
  */
 import type { Hono } from "hono"
 import type { CapabilityScope, CapabilityTarget } from "@butler/domain/capability.js"
-import type { Wiring } from "../wiring.js"
-import { ownerAuthorized } from "../owner-auth.js"
-import { unauthorizedForOwner } from "../owner-jargon.js"
-import { safeOwnerError } from "../safe-owner-error.js"
-import { capabilityConsoleHtml, capabilityConsoleJs } from "../capability-console.js"
+import type { Wiring } from "../bootstrap/wiring.js"
+import { ownerAuthorized } from "./owner-auth.js"
+import { unauthorizedForOwner } from "./owner-jargon.js"
+import { safeOwnerError } from "./safe-owner-error.js"
+import { capabilityConsoleHtml, capabilityConsoleJs } from "../project/capability-console.js"
 
 const OWNER_ACTOR = { kind: "owner" as const, subject: "owner" }
 

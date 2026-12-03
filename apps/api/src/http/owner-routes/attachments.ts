@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../../owner-jargon.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
 import { parseOwnerPage } from "./pagination.js"
 
 /**

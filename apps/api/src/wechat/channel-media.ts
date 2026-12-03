@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises"
-import { envTruthy } from "../env-util.js"
+import { envTruthy } from "../bootstrap/env-util.js"
 import { join } from "node:path"
 import type { ChannelInboundMedia, ChannelMediaContent } from "@butler/adapters/slack/index.js"
 

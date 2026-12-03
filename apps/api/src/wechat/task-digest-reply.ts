@@ -13,7 +13,7 @@
  */
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import { formatStatusDigest } from "./project-surface.js"
 import { formatOpenTasksDigest } from "./task-commands.js"
 import { formatMemoryCandidatesDigest } from "./memory-commands.js"

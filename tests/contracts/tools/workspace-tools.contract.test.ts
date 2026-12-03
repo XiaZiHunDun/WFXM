@@ -10,9 +10,9 @@ import {
   makeRunCommandTool,
   makeWriteFileTool,
   validateRunCommandArgs,
-} from "../../../apps/api/src/workspace-tools.js"
-import { makeSendWechatFileTool } from "../../../apps/api/src/send-wechat-file.js"
-import type { SendWechatFileContext } from "../../../apps/api/src/send-wechat-file.js"
+} from "../../../apps/api/src/project/workspace-tools.js"
+import { makeSendWechatFileTool } from "../../../apps/api/src/wechat/send-wechat-file.js"
+import type { SendWechatFileContext } from "../../../apps/api/src/wechat/send-wechat-file.js"
 import {
   COMMAND_OUTPUT_LIMIT_BYTES,
   READ_LIMIT_BYTES,

@@ -18,7 +18,7 @@
  *     they do not invoke grant creation themselves.
  *   - `issuePreconfiguredGrants` and `createScopedGrant` are reachable
  *     from exactly three explicit authorization paths:
- *       (a) `apps/api/src/dev-session-grant.ts` — owner preconfigured
+ *       (a) `apps/api/src/dev/dev-session-grant.ts` — owner preconfigured
  *           dev session
  *       (b) `apps/api/src/delegation-grants.ts` — parent run authorizes
  *           child run
@@ -42,7 +42,7 @@ const POLICY_GATE = join(__dirname, "../../packages/runtime/src/policy-gate.ts")
 const CAPABILITY_BOUNDARY = join(__dirname, "../../packages/runtime/src/capability-boundary.ts")
 const SCOPED_GRANT_SERVICE = join(__dirname, "../../packages/runtime/src/scoped-grant-service.ts")
 const APPROVAL_RUNTIME = join(__dirname, "../../packages/runtime/src/approval-runtime.ts")
-const DEV_SESSION_GRANT = join(__dirname, "../../apps/api/src/dev-session-grant.ts")
+const DEV_SESSION_GRANT = join(__dirname, "../../apps/api/src/dev/dev-session-grant.ts")
 const DELEGATION_GRANTS = join(__dirname, "../../apps/api/src/task/delegation-grants.ts")
 
 function extractMethodBody(src: string, signatureRegex: RegExp): string | null {

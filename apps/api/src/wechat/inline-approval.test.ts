@@ -4,7 +4,7 @@ import { makeTestDb } from "@butler/persistence/testing.js"
 import { createWaitingApprovalStep } from "@butler/runtime/approval-runtime.js"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
-import { makeWiring } from "../wiring.js"
+import { makeWiring } from "../bootstrap/wiring.js"
 import { tryWechatInlineApproval } from "./inline-approval.js"
 
 describe("tryWechatInlineApproval", () => {

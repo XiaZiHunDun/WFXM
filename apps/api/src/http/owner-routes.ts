@@ -1,5 +1,5 @@
 import type { Hono } from "hono"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import { registerConversationsScheduleRoutes } from "./owner-routes/conversations-schedule.js"
 import { registerApprovalsRunsRoutes } from "./owner-routes/approvals-runs.js"
 import { registerMemoriesRoutes } from "./owner-routes/memories.js"
@@ -13,8 +13,8 @@ import { registerAuditFatigueRoutes } from "./owner-routes/audit-fatigue.js"
 import { registerReminderRoutes } from "./owner-routes/reminders.js"
 import { registerCapabilityRoutes } from "./capability-routes.js"
 import { ownerRateLimitRetryAfterSeconds, tryAcquireOwnerSlot } from "../lib/owner-rate-limit.js"
-import { ownerAuthorized } from "../owner-auth.js"
-import { unauthorizedForOwner } from "../owner-jargon.js"
+import { ownerAuthorized } from "./owner-auth.js"
+import { unauthorizedForOwner } from "./owner-jargon.js"
 
 /**
  * Owner control-surface routes — aggregation entry.

@@ -52,14 +52,14 @@
   ],
   "ignoreIssues": {
     "apps/api/src/task/approval-resume.ts": ["exports", "types"],
-    "apps/api/src/acceptance-app.ts": ["exports", "types"],
+    "apps/api/src/acceptance/acceptance-app.ts": ["exports", "types"],
     "apps/api/src/mcp/config.ts": ["exports"],
     "apps/api/src/wechat/channel-outbound-media.ts": ["exports"],
     "apps/api/src/lib/fatigue/audit-event.ts": ["types"],
     "apps/api/src/lib/fatigue/checklist.ts": ["types"],
     "apps/api/src/lib/fatigue/replay.ts": ["types"],
     "apps/api/src/lib/owner-rate-limit.ts": ["exports"],
-    "apps/api/src/workspace-tools.ts": ["exports"]
+    "apps/api/src/project/workspace-tools.ts": ["exports"]
   },
   "ignoreBinaries": ["capsh", "bwrap"]
 }

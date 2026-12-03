@@ -7,12 +7,12 @@ import {
   type DurableMemoryStatus,
 } from "@butler/domain/knowledge/durable-memory.js"
 import type { DurableMemoryStore } from "@butler/persistence"
-import { parseAutoPromoteConfig } from "../../auto-promote-config.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import { parseAutoPromoteConfig } from "../../memory/auto-promote-config.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { makeDedupChecker } from "./memory-dedup.js"
 import { handleRollbackAutoPromote } from "./memories-rollback.js"
-import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../../owner-jargon.js"
+import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
 
 /**
  * Owner control-surface routes for durable memories, including batch

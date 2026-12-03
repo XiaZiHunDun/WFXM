@@ -33,9 +33,9 @@ import {
 } from "@butler/persistence"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { systemClock } from "@butler/ports/core/clock.js"
-import { makeWiring, type Wiring } from "../../apps/api/src/wiring.js"
+import { makeWiring, type Wiring } from "../../apps/api/src/bootstrap/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
-import { buildHonoApp } from "../../apps/api/src/acceptance-app.js"
+import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */

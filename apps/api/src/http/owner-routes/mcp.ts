@@ -6,11 +6,11 @@ import {
   defaultMcpProviderMetadata,
   mcpProviderMetadataFromManifest,
 } from "@butler/domain/governance/mcp-tool-capability.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { loadMcpManifestFromEnv, resolveMcpManifestServer } from "../../mcp/manifest.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
-import { isAllowedSubject, unauthorizedForOwner } from "../../owner-jargon.js"
+import { safeOwnerError } from "../safe-owner-error.js"
+import { isAllowedSubject, unauthorizedForOwner } from "../owner-jargon.js"
 
 /**
  * Owner control-surface routes for MCP status and scoped-grant revocation.

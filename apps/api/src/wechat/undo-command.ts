@@ -24,10 +24,10 @@ import {
   getUndoChainConversation,
   undoChain_listConversations,
   type ChainRevertResult,
-} from "../workspace-tools-undo.js"
-import { safeOwnerError } from "../safe-owner-error.js"
+} from "../project/workspace-tools-undo.js"
+import { safeOwnerError } from "../http/safe-owner-error.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 // Match an undo intent at the start of trimmed content, optionally followed
 // by whitespace. Allow trailing content (path) so `/undo foo.txt` keeps

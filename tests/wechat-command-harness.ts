@@ -17,7 +17,7 @@ import {
   createProjectKnowledgeStore,
   createTaskStore,
 } from "@butler/persistence"
-import { makeWiring, type Wiring } from "../apps/api/src/wiring.js"
+import { makeWiring, type Wiring } from "../apps/api/src/bootstrap/wiring.js"
 
 export interface WechatCommandHarness {
   readonly db: Awaited<ReturnType<typeof makeTestDb>>

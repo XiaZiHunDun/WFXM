@@ -17,17 +17,17 @@
 import type { Hono } from "hono"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import { registerInboundRoutes } from "./routes/inbound.js"
 import { registerSlackEventsRoutes } from "./routes/slack-events.js"
 import { registerTelegramWebhookRoutes } from "./routes/telegram-webhook.js"
 import { registerWsSubscribeRoutes } from "./routes/ws-subscribe.js"
 import { registerHealthRoutes } from "./routes/health.js"
 import { registerButlerRoutes } from "./routes/butler.js"
-import { createButlerRuntimeProvider } from "../butler-runtime-provider.js"
-import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
+import { createButlerRuntimeProvider } from "../butler/runtime-provider.js"
+import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { registerTaskLayerPort } from "../task/layer.js"
-import { collectDiagnostics } from "../diagnostics.js"
+import { collectDiagnostics } from "./diagnostics.js"
 
 /**
  * D71 T3 (audit #12 SEC-004 / SEC-005): parse a comma-separated
@@ -67,7 +67,7 @@ export function createRoutes(app: Hono, wiring: Wiring, options: RoutesOptions =
     // Previously any caller could appendConversationEvent into the event
     // bridge with no auth, enabling event-bridge write DoS if Hono bound
     // beyond loopback.
-    const { requireInboundSharedSecret } = await import("../env-util.js")
+    const { requireInboundSharedSecret } = await import("../bootstrap/env-util.js")
     const denied = requireInboundSharedSecret(process.env, c.req.header("x-inbound-secret"))
     if (denied) return denied
     const body = (await c.req.json().catch(() => null)) as null | {

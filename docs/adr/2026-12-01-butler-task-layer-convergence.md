@@ -57,7 +57,7 @@ Phase 9 的呈现/审计/通知链目前接在路径 A 的出口与 subagent 通
 ### M1 — 统一出站呈现（低风险）
 
 - 把 `present()`、呈现 audit、`/详情` 引用抽成渠道无关 adapter，`ButlerRuntime` 回复与 `PiTaskRunner` 任务通知接入同一出口。
-- 状态：✅ 已落地（2026-12-01，`apps/api/src/presentation-outbound.ts`）。
+- 状态：✅ 已落地（2026-12-01，`apps/api/src/butler/presentation-outbound.ts`）。
 - 验收：同一 fixture 经 A/C 产出一致的 profile 快照；audit 在 C 路径可查；现有 Phase 9 测试全绿。
 
 ### M2 — 任务执行回归任务层

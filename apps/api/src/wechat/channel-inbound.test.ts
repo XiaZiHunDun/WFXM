@@ -6,7 +6,7 @@ import {
   telegramWebhookAuthorized,
 } from "./channel-inbound.js"
 import { checkInboundOrder, resetInboundOrdering } from "./inbound-ordering.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import { parseSlackEventPayload, verifySlackSignature } from "@butler/adapters/slack/index.js"
 
 describe("slack channel adapter", () => {

@@ -8,7 +8,7 @@ import { sendSlackOutboundFile, sendSlackOutboundMessage } from "@butler/adapter
 import { DEFAULT_TELEGRAM_TEXT_TIMEOUT_MS } from "@butler/adapters"
 import { finalizeReply, splitForWechat } from "@butler/runtime/butler/presentation.js"
 import { Secret } from "@butler/adapters/wechat/secret.js"
-import { mapChannelErrorToOwnerJargon } from "../owner-jargon.js"
+import { mapChannelErrorToOwnerJargon } from "../http/owner-jargon.js"
 
 export type ChannelOutboundResult =
   { readonly ok: true } | { readonly ok: false; readonly reason: string }

@@ -189,10 +189,10 @@ node scripts/cutover/ws-routes-e2e.mjs
 | LLM adapter (Anthropic + OpenAI-compatible)       | `packages/adapters/src/llm-provider.ts` + `anthropic.ts` + `openai-compatible.ts`       |
 | EventBridge (append conversation events)          | `packages/runtime/src/bridge.ts`                                                        |
 | Tool execution + runTool                          | `packages/runtime/src/tool-runtime.ts`                                                  |
-| Tool registry (current 8 tools)                   | `apps/api/src/tools.ts`                                                                 |
+| Tool registry (current 8 tools)                   | `apps/api/src/project/tools.ts`                                                                 |
 | Subagent worker (polls outbox → LLM → reply)      | `apps/api/src/subagent-worker.ts`                                                       |
 | WebSocket server + pushEventToSubscribers         | `apps/api/src/http/ws-routes.ts`                                                             |
-| Audit log (R8.x.9 capability + delegation)        | `apps/api/src/audit-log.ts`                                                             |
+| Audit log (R8.x.9 capability + delegation)        | `apps/api/src/project/audit-log.ts`                                                             |
 | Capability allowlist                              | `packages/runtime/src/delegate-runtime.ts` (`ALLOWED_CAPABILITIES`)                     |
 | Subagent push e2e test                            | `scripts/cutover/ws-subagent-push-e2e.mjs`                                              |
 | WS handshake test                                 | `scripts/cutover/ws-routes-e2e.mjs`                                                     |
@@ -316,7 +316,7 @@ See [`v5-post-boundary-roadmap-2026-08.md`](../plans/active/v5-post-boundary-roa
 ### 9.1 Use existing tools, don't reinvent
 
 - LLM call → use `pickLLMProvider(env).complete(messages, opts)` from `apps/api/src/llm-provider.ts` (already Anthropic + OpenAI-compatible)
-- Tool definition → extend `WEIBUTLER_LLM_TOOLS` in `apps/api/src/tools.ts`; side effects also require Policy/ScopedGrant design
+- Tool definition → extend `WEIBUTLER_LLM_TOOLS` in `apps/api/src/project/tools.ts`; side effects also require Policy/ScopedGrant design
 - Capability gating → current `ALLOWED_CAPABILITIES` is tool-name-only and must converge to the P1 lease model before broad expansion
 - Event persistence → `bridge.appendConversationEvent(...)` from `packages/runtime/src/bridge.ts`
 - Test infra → `apps/api/src/<file>.test.ts` pattern + `scripts/cutover/<file>.mjs` for live e2e
@@ -354,7 +354,7 @@ If starting fresh with this document:
    - `apps/api/src/http/routes.ts` — HTTP routes + butler loop entry
    - `apps/api/src/wechat/inbound-butler.ts` — production Loop
    - `packages/runtime/src/agent-kernel.ts` — state machine
-   - `apps/api/src/tools.ts` — tool registry (extend here for new tools)
+   - `apps/api/src/project/tools.ts` — tool registry (extend here for new tools)
 3. **Run 5-gate** to confirm baseline:
    ```bash
    cd /home/ailearn/projects/WFXM/butler-v5

@@ -7,14 +7,14 @@
 
 | 公共仓 | 方向 | 机制 | 入口 | 失败语义 |
 |--------|------|------|------|----------|
-| agent-rag | WFXM 消费共享记忆（**可选**） | 端口注入 + 适配器链 `http → durable → local` | `apps/api/src/butler-memory-bootstrap.ts` | 永不抛错；未部署/未安装时使用自带本地记忆 |
+| agent-rag | WFXM 消费共享记忆（**可选**） | 端口注入 + 适配器链 `http → durable → local` | `apps/api/src/butler/memory-bootstrap.ts` | 永不抛错；未部署/未安装时使用自带本地记忆 |
 | agent-eval | 评测引擎消费 WFXM | 子进程驱动契约（stdin JSON / stdout `__EVAL_RESULT__`） | `scripts/eval/run-task.ts`、`run-butler.mts` | 驱动报错→引擎判失败，不影响生产进程 |
 
 ## 2. agent-rag：组合根端口注入
 
 - 端口定义在 `packages/ports/src/core/butler-memory.ts`，运行时只依赖端口，不 import 存储。
 - **agent-rag 是可选依赖**：`@agent-rag/client` 通过动态 import 加载，未安装/未部署时不会导致构建或启动失败；`apps/api/package.json` 不再声明 `link:` 依赖。
-- **唯一装配点**：`apps/api/src/butler-memory-bootstrap.ts`。
+- **唯一装配点**：`apps/api/src/butler/memory-bootstrap.ts`。
 - 适配器链：
   - 主适配器 `butler-memory-http.ts`（agent-rag client，项目解析失败会懒重试）；
   - 兜底 `local-memory.ts`（本地 `durable_memories` 表）；

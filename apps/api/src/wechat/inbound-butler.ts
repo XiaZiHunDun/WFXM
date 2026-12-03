@@ -8,7 +8,11 @@ import {
   formatFailureEnvelope,
   resolveErrorCode,
 } from "@butler/domain/observability/error-codes.js"
-import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "../llm-pricing.js"
+import {
+  computeCostUsd,
+  parseLlmPricing,
+  resolveCurrentLlmModel,
+} from "../observability/llm-pricing.js"
 import {
   DEFAULT_MAX_LOOP_ITERATIONS,
   runConversationLoop,
@@ -22,12 +26,12 @@ import {
   validateRunTrigger,
   type RunTrigger,
 } from "@butler/domain/runtime.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
-import { findTool, llmToolsForButler, makeWeibutlerTools } from "../tools.js"
-import { makeToolExecutor, toolTimeoutMs } from "../tool-boundary.js"
-import { resolveOwnerSubject } from "../tool-boundary-helpers.js"
+import { findTool, llmToolsForButler, makeWeibutlerTools } from "../project/tools.js"
+import { makeToolExecutor, toolTimeoutMs } from "../project/tool-boundary.js"
+import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import { isPendingApprovalOutcome, toRunResult } from "../task/approval-resume.js"
 import {
   ActiveMainRunConflict,
@@ -40,10 +44,10 @@ import { isExecCapability } from "./tool-profile.js"
 import {
   compactConversationHistoryWithLlm,
   eventsToHistoryMessages,
-} from "../conversation-memory.js"
+} from "../butler/conversation-memory.js"
 import { tryWechatInlineApproval } from "./inline-approval.js"
-import { loadDurableMemorySystemPrefix } from "../durable-memory-inject.js"
-import { loadProjectKnowledgeSystemPrefix } from "../project-knowledge-inject.js"
+import { loadDurableMemorySystemPrefix } from "../memory/durable-memory-inject.js"
+import { loadProjectKnowledgeSystemPrefix } from "../project/knowledge-inject.js"
 import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { executeToolWithFatigue } from "../lib/fatigue/execute-tool-with-fatigue.js"
 import { auditFatigueReader } from "../lib/fatigue/audit-reader.js"
@@ -961,7 +965,7 @@ import {
   hasRepeatedTokens,
   MAX_SPAM_CHARS,
   resolveMaxSpamChars,
-} from "../spam-detectors.js"
+} from "../butler/spam-detectors.js"
 
 /**
  * Cheap heuristic spam detection before invoking the LLM. Returns a short

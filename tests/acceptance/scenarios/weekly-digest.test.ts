@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { runWeeklyDigestTick } from "@butler/api/weekly-digest-worker.js"
+import { runWeeklyDigestTick } from "@butler/api/butler/weekly-digest-worker.js"
 import { makeAcceptanceApp, sendWechatMessage, type AcceptanceApp } from "../harness.js"
 
 describe("acceptance/weekly-digest (手动 /周报 → 自动推送)", () => {

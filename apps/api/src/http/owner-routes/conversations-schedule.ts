@@ -1,10 +1,10 @@
 import type { Hono } from "hono"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { parseScheduleWorkerConfig } from "../../schedule-config.js"
-import { runScheduleTick } from "../../schedule-worker.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { parseScheduleWorkerConfig } from "../../butler/schedule-config.js"
+import { runScheduleTick } from "../../butler/schedule-worker.js"
+import { safeOwnerError } from "../safe-owner-error.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 import { parseOwnerPage } from "./pagination.js"
 
 /**

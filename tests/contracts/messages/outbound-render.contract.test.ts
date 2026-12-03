@@ -15,7 +15,7 @@ import {
   formatSubagentCompletionNotify,
   formatTaskRunCompletionNotify,
 } from "../../../apps/api/src/wechat/run-notify.js"
-import { mapChannelErrorToOwnerJargon } from "../../../apps/api/src/owner-jargon.js"
+import { mapChannelErrorToOwnerJargon } from "../../../apps/api/src/http/owner-jargon.js"
 import { LONG_TEXT_200K, MIXED_TEXT } from "./messages-fixtures.js"
 
 /** 通知类渲染的宽松可发送上限：远小于 WeChat 单条上限，且不随内部字段细节漂移。 */

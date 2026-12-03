@@ -1,6 +1,6 @@
 import type { Hono } from "hono"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { auditFatigueReader } from "../../lib/fatigue/audit-reader.js"
 import {
   CrossActorReplayError,
@@ -8,8 +8,8 @@ import {
   replayFatigueSequence,
   type UndoFn,
 } from "../../lib/fatigue/replay.js"
-import { undoLastWrite } from "../../workspace-tools-undo.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import { undoLastWrite } from "../../project/workspace-tools-undo.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 import { parseOwnerPage, sliceOwnerPage } from "./pagination.js"
 
 /**

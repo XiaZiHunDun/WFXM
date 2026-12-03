@@ -12,7 +12,7 @@
  * surface is the digest builder, which renders `?` for `null`.
  */
 import { writeWechatSessionState, type SessionRunStatus } from "./session-state.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 
 /** Subset of ButlerLoopResult we actually inspect to derive run status. */
 export type CaptureRunResult = {

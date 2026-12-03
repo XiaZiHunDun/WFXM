@@ -1,5 +1,5 @@
 import { DEFAULT_ILINK_BASE_URL, ilinkSendMessage, type ILinkClientConfig } from "@butler/adapters"
-import { envTruthy } from "../env-util.js"
+import { envTruthy } from "../bootstrap/env-util.js"
 import { appendFileSync } from "node:fs"
 import type { EventBridge } from "@butler/persistence/event-bridge.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
@@ -8,20 +8,20 @@ import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 // owner-facing reply strings in this file still leak the raw enums.
 // formatDecision: maps run-decision enums to Chinese (e.g. "Respond" → "已回复").
 // formatSubagentRoleForOwner: maps subagent role enums (e.g. "developer" → "开发").
-import { formatDecision, formatSubagentRoleForOwner } from "../owner-jargon.js"
+import { formatDecision, formatSubagentRoleForOwner } from "../http/owner-jargon.js"
 import { present, presentAsync } from "@butler/runtime/butler/presentation-pipeline.js"
 import type { PresentOptions, RawOutbound } from "@butler/runtime/butler/presentation-pipeline.js"
-import { createPresentationObserver } from "../presentation-observer.js"
-import { createLlmOutboundSummarizer } from "../outbound-summarizer.js"
+import { createPresentationObserver } from "../butler/presentation-observer.js"
+import { createLlmOutboundSummarizer } from "../butler/outbound-summarizer.js"
 import {
   combinePresentationObservers,
   createAuditPresentationObserver,
   createDeliveryLedger,
   type DeliveryLedger,
-} from "../presentation-audit.js"
+} from "../butler/presentation-audit.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import type { PresentationObserver } from "@butler/runtime/butler/presentation-pipeline.js"
-import { safeOwnerError } from "../safe-owner-error.js"
+import { safeOwnerError } from "../http/safe-owner-error.js"
 
 /** P2: 通知正文交给 present 按预算压缩，不再在调用方做盲截断。 */
 const presentationObserver = createPresentationObserver()

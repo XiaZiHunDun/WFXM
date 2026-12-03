@@ -13,16 +13,16 @@ import type { ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
 import { normalizeWechatInbound } from "@butler/runtime/intake/index.js"
-import { handleButlerInbound } from "../../butler-inbound.js"
-import type { ButlerAssembly } from "../../butler-assembly.js"
-import { requireInboundSharedSecret } from "../../env-util.js"
-import { parseProjectRoots } from "../../butler-projects.js"
+import { handleButlerInbound } from "../../butler/inbound.js"
+import type { ButlerAssembly } from "../../butler/assembly.js"
+import { requireInboundSharedSecret } from "../../bootstrap/env-util.js"
+import { parseProjectRoots } from "../../butler/projects.js"
 import {
   createButlerRuntimeProvider,
   type ButlerRuntimeProvider,
-} from "../../butler-runtime-provider.js"
+} from "../../butler/runtime-provider.js"
 import { resolveWechatInboundProjectId } from "../../wechat/active-project.js"
-import type { Wiring } from "../../wiring.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
 
 export { parseProjectRoots }
 

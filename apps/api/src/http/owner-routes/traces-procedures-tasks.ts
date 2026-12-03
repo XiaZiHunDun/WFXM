@@ -5,11 +5,11 @@ import {
 } from "@butler/runtime/observability/local-tracer.js"
 import { createProcedureRecord, createTaskRecord } from "@butler/domain/knowledge/task-procedure.js"
 import type { TraceKind } from "@butler/domain/observability/local-trace.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { handleTaskRun } from "./tasks-run.js"
-import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../../owner-jargon.js"
-import { collectDiagnostics } from "../../diagnostics.js"
+import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
+import { collectDiagnostics } from "../diagnostics.js"
 import { parseOwnerPage } from "./pagination.js"
 
 /**

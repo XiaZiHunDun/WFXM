@@ -8,7 +8,7 @@ import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { createTraceStore, type TraceStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { parseWechatReplayCommand, tryWechatReplayCommand } from "./replay-commands.js"
 
 const NOW = Date.UTC(2026, 10, 25, 1, 0, 0)

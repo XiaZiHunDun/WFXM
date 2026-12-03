@@ -16,15 +16,15 @@ import {
   approveWaitingStep,
   parsePendingCapabilityInput,
 } from "@butler/runtime/approval-runtime.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import { resumeApprovedCapability } from "../../task/approval-resume.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
+import { safeOwnerError } from "../safe-owner-error.js"
 import {
   assertOwnerApprovalRunTrigger,
   buildOwnerApprovalRunTrigger,
-} from "../../owner-approval-trigger.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+} from "../owner-approval-trigger.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 
 export async function handleApproveStep(c: Context, wiring: Wiring): Promise<Response> {
   if (!ownerAuthorized(c)) return unauthorizedForOwner(c)

@@ -9,7 +9,7 @@ import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createOwnerRoutes } from "../owner-routes.js"
-import { makeWiring, type Wiring } from "../../wiring.js"
+import { makeWiring, type Wiring } from "../../bootstrap/wiring.js"
 import { createAttachmentService } from "../../wechat/attachment-service.js"
 import { resetOwnerRateLimitForTests } from "../../lib/owner-rate-limit.js"
 

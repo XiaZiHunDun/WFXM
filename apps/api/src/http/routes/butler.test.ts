@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { Hono } from "hono"
 import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { ButlerRuntime, MemoryButlerSessionStore } from "@butler/runtime/butler/index.js"
-import type { ButlerAssembly } from "../../butler-assembly.js"
-import type { Wiring } from "../../wiring.js"
+import type { ButlerAssembly } from "../../butler/assembly.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
 import { parseProjectRoots, registerButlerRoutes } from "./butler.js"
 
 const env: NodeJS.ProcessEnv = {

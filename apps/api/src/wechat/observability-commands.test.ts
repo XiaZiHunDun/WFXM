@@ -5,7 +5,7 @@ import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { createTraceStore, type TraceStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
-import { makeWiring, type Wiring } from "../wiring.js"
+import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import {
   formatDiagnosticsReply,
   formatTraceLogReply,
@@ -13,7 +13,7 @@ import {
   parseWechatObservabilityCommand,
   tryWechatObservabilityCommand,
 } from "./observability-commands.js"
-import type { DiagnosticsReport } from "../diagnostics.js"
+import type { DiagnosticsReport } from "../http/diagnostics.js"
 
 function diagnosticsReport(
   overrides: Partial<DiagnosticsReport["checks"]> = {},

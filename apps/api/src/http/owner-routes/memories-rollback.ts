@@ -12,10 +12,10 @@
  */
 import type { Context } from "hono"
 import { rollbackAutoPromotedCandidate } from "@butler/domain/knowledge/auto-promote.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
-import { unauthorizedForOwner } from "../../owner-jargon.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { safeOwnerError } from "../safe-owner-error.js"
+import { unauthorizedForOwner } from "../owner-jargon.js"
 
 export async function handleRollbackAutoPromote(
   c: Context,

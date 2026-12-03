@@ -12,8 +12,8 @@
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import { resolveSandboxNetworkMode } from "@butler/domain/governance/network-allowlist.js"
 import { issuePreconfiguredGrants } from "@butler/runtime/scoped-grant-service.js"
-import { executableCapabilities } from "../capability-guard.js"
-import { envTruthy } from "../env-util.js"
+import { executableCapabilities } from "../project/capability-guard.js"
+import { envTruthy } from "../bootstrap/env-util.js"
 
 const DELEGATION_CONFIRM_TOOLS = ["run_command", "write_file", "edit_file"] as const
 

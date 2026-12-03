@@ -142,7 +142,7 @@ Persistence → 单一 repository schema
 
 > **§3 主体实施 audit state**（D33, 2026-08-31）：
 >
-> - **§3 #1 依赖方向向内核**（D33 case #1 lock）：Core (`packages/domain + packages/runtime`) 0 import `@butler/adapters` / `packages/adapters` / `@butler/persistence` / `packages/persistence`；具体实现由 `apps/api/src/bootstrap-wiring.ts`（composition root）注入。继承 D26A §20 #2 lock。
+> - **§3 #1 依赖方向向内核**（D33 case #1 lock）：Core (`packages/domain + packages/runtime`) 0 import `@butler/adapters` / `packages/adapters` / `@butler/persistence` / `packages/persistence`；具体实现由 `apps/api/src/bootstrap/bootstrap-wiring.ts`（composition root）注入。继承 D26A §20 #2 lock。
 > - **§3 #2 Intake 不含 Agent 规划**（D33 case #2 lock）：`apps/api/src/wechat/intake.ts` 0 import `PolicyGate` / `CapabilityRegistry` / `decidePermission` / `decidePolicy` / `ActiveMainRunConflict` / `grantMatchesAction`；Intake 保持 parsing/normalization 单一职责，决策逻辑全在 Core.Application。
 > - **§3 #3 模型调用只经 Model Port**（D33 case #3 lock）：`apps/api/src/**` 0 直接 fetch upstream LLM endpoints (anthropic / openai / deepseek / dashscope)；继承 D26A §20 #3 lock。
 > - **§3 #4 Governance SDK-isolated**（D33 case #4 lock）：`packages/runtime/src/policy-gate.ts` 0 import `@butler/adapters` / `@butler/persistence` / `slack` / `wechat` / `mcp` / `axios` / `node-fetch`；Governance 与 Channel/工具/Provider SDK 完全解耦。
@@ -428,7 +428,7 @@ Schedule 只负责按时产生 Trigger，不拥有另一套 Workflow、Policy �
 
 **边界**：Driving Adapter 只做协议适配、认证、归一化、幂等键与回复寻址，不做意图决策。斜杠命令与意图短路（如微信 dev_task / 聊天、`/project` 切换）属于管家层（Concierge + Router）；Adapter 只把原始消息归一化为 `RunTrigger` / `InboundMessage`。
 
-> **§8 实施 audit state**（D29, 2026-08-31）：`TriggerSource` union (`packages/domain/src/runtime/types.ts:8`) 覆盖 7 source — `channel` / `cli` / `api` / `webhook` / `schedule` / `parent_run` / `task`（§8 line 313 "至少包括 6 项" superset）。6 个 `build*RunTrigger` builders（wechat/channel/api/cli/task + schedule）按 §8 source literal 配对；`parent_run` 由 `delegate-runtime.ts` 直接 set `triggerSource: "parent_run"` on child Run record（§8 line 327 不反向调 Intake）。Schedule (`apps/api/src/schedule-run.ts`) 仅 build trigger + dispatch runButlerLoop，不另立 Workflow/Policy/engine（§8 line 325）。
+> **§8 实施 audit state**（D29, 2026-08-31）：`TriggerSource` union (`packages/domain/src/runtime/types.ts:8`) 覆盖 7 source — `channel` / `cli` / `api` / `webhook` / `schedule` / `parent_run` / `task`（§8 line 313 "至少包括 6 项" superset）。6 个 `build*RunTrigger` builders（wechat/channel/api/cli/task + schedule）按 §8 source literal 配对；`parent_run` 由 `delegate-runtime.ts` 直接 set `triggerSource: "parent_run"` on child Run record（§8 line 327 不反向调 Intake）。Schedule (`apps/api/src/butler/schedule-run.ts`) 仅 build trigger + dispatch runButlerLoop，不另立 Workflow/Policy/engine（§8 line 325）。
 >
 > 锁定方式：`tests/architecture/section8-9-adapters-boundary.test.ts`（D29 §8 段 3 cases）+ D26A §20 #4 RunTrigger 入口归一化 + D26A §20 #1 RunEngine 唯一。
 
@@ -703,7 +703,7 @@ Run 内部的摘要、截断、滚动摘要和工具结果压缩是可重建、�
 >   - Persistence: `listBySubject` 加 `offset`；新 `countBySubject({subject, status?})` 方法
 >   - Subject mismatch / not found / already confirmed / DB error 一律进 `failed[]`（partial-failure 语义，整体仍 200）
 >   - 不引入新 first-class event；不引入新 Core Port；不动 §11.4 不默认建设项
-> - **G1 candidate expires cleanup** (2026-09-01 D40 ship)：owner 撞 "candidate 多到处理不动" 后 stale candidate 7d 自动软删除（status='expired'）。Owner-routes 加 expired 409 guard；`apps/api/src/candidate-expires-sweeper.ts` opt-in 同进程 sweeper（复用 schedule-worker 模式）；不引入新 Core Port / 不引入新 first-class event / 不建独立 worker 进程（§20 #11 + §18 #11 lock 保持）。Persistence 加 `listExpiredCandidates` + `markExpired` 2 能力；domain 加 `expireOldCandidates` 纯函数。
+> - **G1 candidate expires cleanup** (2026-09-01 D40 ship)：owner 撞 "candidate 多到处理不动" 后 stale candidate 7d 自动软删除（status='expired'）。Owner-routes 加 expired 409 guard；`apps/api/src/memory/candidate-expires-sweeper.ts` opt-in 同进程 sweeper（复用 schedule-worker 模式）；不引入新 Core Port / 不引入新 first-class event / 不建独立 worker 进程（§20 #11 + §18 #11 lock 保持）。Persistence 加 `listExpiredCandidates` + `markExpired` 2 能力；domain 加 `expireOldCandidates` 纯函数。
 > - **G2 candidate dedup** (2026-09-01 D41 ship)：trigram Jaccard 检测新 candidate vs 已存在记忆 (confirmed + candidate + rejected) 相似度；>= 0.85 返回 409 with existingMemoryId + similarity；owner 可 `force=true` bypass。Domain 加 `trigramJaccard` + `findSimilarMemories` 纯函数；persistence 加 `findCandidatesForDedup` 1 能力；owner-routes + wechat `/记住` 3 调用点集成。Embed-free（§12 line 593 + D30 case #6 lock 保持）；不引入新 Core Port / 不引入新 first-class event / 0 新 LLM 调用。
 > - **G4 candidate auto-promote** (2026-09-01 D42 ship)：owner 撞的下一阶段痛点是 "candidate 长期滞留要 owner 逐条 confirm"，G4 闭环 §12 知识层 4 治理链路 (G3 + G1 + G2 + **G4**)。Candidate 3d 自动 promote 到 confirmed；owner 7d 撤销窗口 + POST `/v1/owner/memories/:memoryId/rollback-auto-promote` API + audit log 3 层 safety net。**违反 §12 line 599 默认不建设 + §12 line 589 模型生成默认 candidate**；spec 显式承认。Domain 加 `autoPromoteOldCandidates` + `rollbackAutoPromotedCandidate` 2 纯函数；persistence 加 `findAutoPromoteCandidates` + `markAutoPromoted` + `rollbackAutoPromoted` 3 能力 + 5 column migration (`promoted_by` / `promoted_at` / `rolled_back_by` / `rolled_back_at` / `rollback_reason`) + 1 partial index；apps/api 加 `auto-promote-config.ts` (env parser) + `auto-promote-sweeper.ts` opt-in (与 G1 expiry sweeper 同模式) + owner-routes 1 route。Embed-free (§12 line 593 + D30 case #6 lock 保持); 不引入新 Core Port / 不引入新 first-class event / 0 新 LLM 调用。
 > - **G5 跨 project PK recall** (2026-09-02 D43 ship)：owner 真撞 "其它 project 的项目知识 recall 目前只能查当前 project" 痛点，闭环 §12 recall gap。`recall_project_knowledge` 语义从 "deny cross-project" 改为 "默认当前 project + 显式跨 project 召回"——不传 `projectId`/`projects` 时仍只召回当前对话 project（向后兼容）；`projectId` 可指向任意 project；新增 `projects` 参数（逗号分隔列表 / `"*"` 全量），跨 project 结果带 `[projectId]` 标签。Persistence 加 `listAllProjects` + `listByProjects` 2 能力；domain 加 `expandRecallProjectIds` + `formatCrossProjectRecall` 2 纯函数。沿用 substring recall（§12 line 593 + D30 case #6 lock 保持，embed-free）；0 新 Core Port / 0 新 first-class event / 0 migration。
@@ -779,7 +779,7 @@ Schedule 不是长期授权主体；它以 `system:scheduler` 创建 Run，能�
 > - **detail Record workaround**（3/14）：`modelProvider` / `retry` / `终止原因`（仅缺 §14 字段在结构上不便单独建模的部分；走 `TraceEvent.detail`）。
 > - **未捕获**（0/14）：D21 标记的 `token` / `cost` 缺口已被 D23（token 路径）+ D24（cost 路径）双双闭环。
 >
-> **LLM pricing env vars**（D24，`apps/api/src/llm-pricing.ts` 解析）：
+> **LLM pricing env vars**（D24，`apps/api/src/observability/llm-pricing.ts` 解析）：
 >
 > | Env var                                     | 含义                          | 默认              |
 > | ------------------------------------------- | ----------------------------- | ----------------- |
@@ -790,7 +790,7 @@ Schedule 不是长期授权主体；它以 `system:scheduler` 创建 Run，能�
 >
 > **内置价格表**（ISSUE-02，2026-11-12）：env 变量名无法表达含 `.` 的模型 id，故 `llm-pricing.ts` 内置 `MiniMax-M3.1-Flash`（$0.15 输入 / $0.60 输出）与 DeepSeek Flash（`deepseek-flash` / 旧 id `deepseek-v4-flash`，峰值 $0.30 / $1.20；非峰值减半，取峰值避免低估）。未建模 cache-hit 折扣，costUsd 用于回归对比，不作账单依据；价格变动时可继续用 env 覆盖名称可表达的模型。
 >
-> 锁定方式：`tests/architecture/section14-observability-fields.test.ts`（D21 + D23 更新）+ `tests/architecture/section14-token-cost.test.ts`（D23，9 cases）+ `tests/architecture/section14-costusd.test.ts`（D24，7 cases）+ `apps/api/src/llm-pricing.test.ts`（D24，19 单元）。
+> 锁定方式：`tests/architecture/section14-observability-fields.test.ts`（D21 + D23 更新）+ `tests/architecture/section14-token-cost.test.ts`（D23，9 cases）+ `tests/architecture/section14-costusd.test.ts`（D24，7 cases）+ `apps/api/src/observability/llm-pricing.test.ts`（D24，19 单元）。
 
 默认使用结构化日志和本地诊断。OpenTelemetry exporter 是可选适配器，不是运行依赖。
 

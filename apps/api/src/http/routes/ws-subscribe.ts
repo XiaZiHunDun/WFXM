@@ -14,7 +14,7 @@
 import type { Hono } from "hono"
 import { parseClientConversationId } from "@butler/runtime/intake/index.js"
 import { issueSubscribeToken } from "../ws-subscribe.js"
-import { requireInboundSharedSecret } from "../../env-util.js"
+import { requireInboundSharedSecret } from "../../bootstrap/env-util.js"
 
 /**
  * D73 SEC-001: canonical caller allowlist for /v1/ws/subscribe.

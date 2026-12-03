@@ -9,10 +9,10 @@
  */
 import type { Context } from "hono"
 import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
 import type { makeDedupChecker } from "./memory-dedup.js"
-import { safeOwnerErrorString, unauthorizedForOwner } from "../../owner-jargon.js"
+import { safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
 
 export async function handlePromoteMemory(
   c: Context,

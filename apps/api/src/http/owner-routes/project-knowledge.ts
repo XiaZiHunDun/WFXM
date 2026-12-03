@@ -4,16 +4,16 @@ import {
   type ProjectKnowledgeKind,
 } from "@butler/domain/knowledge/project-knowledge.js"
 import { readFileSync } from "node:fs"
-import type { Wiring } from "../../wiring.js"
-import { ownerAuthorized } from "../../owner-auth.js"
-import { safeOwnerError } from "../../safe-owner-error.js"
-import { resolveUnderWorkspace, workspaceRootFrom } from "../../workspace-tools.js"
+import type { Wiring } from "../../bootstrap/wiring.js"
+import { ownerAuthorized } from "../owner-auth.js"
+import { safeOwnerError } from "../safe-owner-error.js"
+import { resolveUnderWorkspace, workspaceRootFrom } from "../../project/workspace-tools.js"
 import {
   loadProjectKnowledgeSourcesFromEnv,
   isProjectKnowledgeWatchEnabled,
-} from "../../project-knowledge-sources-config.js"
-import { syncProjectKnowledgeFromManifest } from "../../project-knowledge-sync.js"
-import { safeOwnerErrorString, unauthorizedForOwner } from "../../owner-jargon.js"
+} from "../../project/knowledge-sources-config.js"
+import { syncProjectKnowledgeFromManifest } from "../../project/knowledge-sync.js"
+import { safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
 import { parseOwnerPage } from "./pagination.js"
 
 /**

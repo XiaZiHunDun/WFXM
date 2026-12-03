@@ -27,7 +27,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { resetSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
-import { resetUndoStack } from "@butler/api/workspace-tools.js"
+import { resetUndoStack } from "@butler/api/project/workspace-tools.js"
 import {
   makeAcceptanceApp,
   sendWechatMessage,

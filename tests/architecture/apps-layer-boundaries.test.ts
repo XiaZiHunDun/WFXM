@@ -90,17 +90,17 @@ describe("apps layer boundaries", () => {
 
   it("every LLM entry point reaches the canonical loop via runButlerLoop", () => {
     const entryPoints = [
-      "cli-run.ts",
-      "schedule-run.ts",
+      "bootstrap/cli-run.ts",
+      "butler/schedule-run.ts",
       "wechat/intake.ts",
       "wechat/channel-inbound.ts",
-      "routes/inbound.ts",
+      "http/routes/inbound.ts",
     ]
     for (const name of entryPoints) {
       const path = join(API_SRC, name)
       if (!existsSync(path)) continue
       expect(readFileSync(path, "utf8"), `${name} must import runButlerLoop`).toMatch(
-        /import\s*\{[^}]*runButlerLoop[^}]*\}\s*from\s*["']\.{1,2}\/(?:wechat\/)?inbound-butler\.js["']/,
+        /import\s*\{[^}]*runButlerLoop[^}]*\}\s*from\s*["'](?:\.\.\/)*(?:\.\/)?(?:wechat\/)?inbound-butler\.js["']/,
       )
     }
     // M5: task-run owns the task port directly; it must not fall back to A.

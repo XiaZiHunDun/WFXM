@@ -39,7 +39,7 @@
 | File | Marker | Class | 共识 |
 |------|--------|-------|------|
 | _(none — production code clean)_ | — | — | ✅ 健康状态 |
-| `apps/api/src/tools.ts:498` | `TODO` (in string literal) | false positive | keep（example usage `"rg", "TODO", "src"`） |
+| `apps/api/src/project/tools.ts:498` | `TODO` (in string literal) | false positive | keep（example usage `"rg", "TODO", "src"`） |
 | `scripts/cutover/*` | `TODOIST_API_TOKEN` (env var name) | false positive | keep（env var literal） |
 | `tests/.../recordings-archive/*.json` | `TODO` (in 2 files) | archived body text | gitignored（D45 engineering-hygiene） |
 

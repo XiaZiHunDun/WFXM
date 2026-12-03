@@ -1,15 +1,15 @@
 import { normalizeChannelInbound } from "@butler/runtime/intake/index.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import {
   isChannelAllowed,
   parseAllowedChannelIds,
   resolveChannelProjectId,
   type ChannelEngine,
 } from "./channel-config.js"
-import type { ButlerAssembly } from "../butler-assembly.js"
-import { handleButlerInbound } from "../butler-inbound.js"
-import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
+import type { ButlerAssembly } from "../butler/assembly.js"
+import { handleButlerInbound } from "../butler/inbound.js"
+import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { runButlerLoop } from "./inbound-butler.js"
 import { describeTelegramMedia, type ChannelInboundMedia } from "./channel-media.js"
 import { checkInboundOrder, type InboundOrderSkipReason } from "./inbound-ordering.js"

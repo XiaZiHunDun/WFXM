@@ -16,11 +16,11 @@ import { describe, expect, it } from "vitest"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
-const SCHEDULE_WORKER = join(__dirname, "../../apps/api/src/schedule-worker.ts")
+const SCHEDULE_WORKER = join(__dirname, "../../apps/api/src/butler/schedule-worker.ts")
 const MCP_BOOTSTRAP = join(__dirname, "../../apps/api/src/mcp/bootstrap.ts")
 const PROJECT_KNOWLEDGE_WATCH = join(
   __dirname,
-  "../../apps/api/src/project-knowledge-watch-worker.ts",
+  "../../apps/api/src/project/knowledge-watch-worker.ts",
 )
 
 describe("arch: single LLM-tool loop (§20 #11)", () => {

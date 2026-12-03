@@ -5,7 +5,7 @@
  * （任务表、run 表、会话事件流），不新增存储正本，也不在呈现热路径里查询。
  */
 import { defaultTaskConversationId } from "@butler/domain/knowledge/task-procedure.js"
-import type { Wiring } from "../wiring.js"
+import type { Wiring } from "../bootstrap/wiring.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
 
 const USAGE = "用法：/详情 <任务ID 或 run ID>（完成通知末尾的 /详情 引用可直接复制）"

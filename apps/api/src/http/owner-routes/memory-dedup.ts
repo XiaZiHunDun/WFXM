@@ -1,7 +1,7 @@
 import { findSimilarMemories } from "@butler/domain/knowledge/dedup.js"
 import type { DurableMemoryStatus } from "@butler/domain/knowledge/durable-memory.js"
 import type { DurableMemoryStore } from "@butler/persistence"
-import { parseDedupConfig } from "../../dedup-config.js"
+import { parseDedupConfig } from "../../memory/dedup-config.js"
 
 /**
  * G2 dedup guard shared by the owner memories and document promote-memory
