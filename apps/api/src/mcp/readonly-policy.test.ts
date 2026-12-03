@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isMcpReadonlyAutoAllowEnabled } from "./mcp-readonly-policy.js"
+import { isMcpReadonlyAutoAllowEnabled } from "./readonly-policy.js"
 
 describe("mcp-readonly-policy", () => {
   it("is off by default", () => {

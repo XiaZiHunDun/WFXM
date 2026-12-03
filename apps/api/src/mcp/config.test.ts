@@ -6,7 +6,7 @@ import {
   mcpHasServerEndpoint,
   parseMcpConnectionConfig,
   parseMcpTransportKind,
-} from "./mcp-config.js"
+} from "./config.js"
 
 const httpManifestServer: McpManifestServer = {
   id: "tools.example.com",

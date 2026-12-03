@@ -3,9 +3,9 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { toMcpCapabilityNameForServer } from "@butler/domain/governance/mcp-tool-capability.js"
-import { parseWechatToolAllowlistJson } from "./wechat/tool-allowlist.js"
+import { parseWechatToolAllowlistJson } from "../wechat/tool-allowlist.js"
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..")
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../..")
 
 function loadJson<T>(relativePath: string): T {
   const text = readFileSync(join(repoRoot, relativePath), "utf8")

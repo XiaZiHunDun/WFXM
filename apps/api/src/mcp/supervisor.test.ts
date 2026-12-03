@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { CapabilityManifest, CapabilityRecord } from "@butler/domain/capability.js"
-import type { McpToolBundle } from "./mcp-bootstrap.js"
-import { createMcpSupervisor } from "./mcp-supervisor.js"
+import type { McpToolBundle } from "./bootstrap.js"
+import { createMcpSupervisor } from "./supervisor.js"
 
 const base: McpToolBundle = {
   runtimeTools: [],

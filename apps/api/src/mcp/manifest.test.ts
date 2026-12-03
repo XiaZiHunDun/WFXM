@@ -6,7 +6,7 @@ import {
   assertMcpServerInManifest,
   loadMcpManifestFromPath,
   mcpManifestPathFromEnv,
-} from "./mcp-manifest.js"
+} from "./manifest.js"
 
 describe("MCP manifest loader", () => {
   it("returns none when env path is unset", () => {

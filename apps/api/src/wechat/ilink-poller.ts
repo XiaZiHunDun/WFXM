@@ -26,7 +26,7 @@ import {
 } from "./ilink-config.js"
 import { loadSyncBuf, saveSyncBuf } from "./ilink-sync.js"
 import { resolveWechatInboundProjectId } from "./active-project.js"
-import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "../mcp-config.js"
+import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "../mcp/config.js"
 import { basename, extname } from "node:path"
 import { resolveAttachmentLimits } from "@butler/domain"
 import { checkInboundOrder } from "./inbound-ordering.js"

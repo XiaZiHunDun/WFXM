@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
-import { bootstrapMcpTools } from "./mcp-bootstrap.js"
+import { bootstrapMcpTools } from "./bootstrap.js"
 
 describe("bootstrapMcpTools", () => {
   it("returns off bundle when MCP disabled", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { loadMcpLlmTools, loadMcpToolDefinitions } from "./mcp-tools.js"
+import { loadMcpLlmTools, loadMcpToolDefinitions } from "./tools.js"
 
 describe("mcp-tools opt-in", () => {
   it("returns no tools when MCP is disabled", () => {

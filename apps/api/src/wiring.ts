@@ -13,8 +13,8 @@ import type {
   TaskStore,
   TraceStore,
 } from "@butler/persistence"
-import type { McpToolBundle } from "./mcp-bootstrap.js"
-import type { McpSupervisor } from "./mcp-supervisor.js"
+import type { McpToolBundle } from "./mcp/bootstrap.js"
+import type { McpSupervisor } from "./mcp/supervisor.js"
 import type { AttachmentService } from "./wechat/attachment-service.js"
 import {
   createNoopCapabilityManager,

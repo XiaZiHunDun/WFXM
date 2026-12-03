@@ -8,7 +8,7 @@ import {
 } from "@butler/domain/governance/mcp-tool-capability.js"
 import type { Wiring } from "../wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
-import { loadMcpManifestFromEnv, resolveMcpManifestServer } from "../mcp-manifest.js"
+import { loadMcpManifestFromEnv, resolveMcpManifestServer } from "../mcp/manifest.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import { isAllowedSubject, unauthorizedForOwner } from "../owner-jargon.js"
 

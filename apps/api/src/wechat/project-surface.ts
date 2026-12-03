@@ -9,7 +9,7 @@ import {
 } from "./active-project.js"
 import { normalizeWechatSwitchCommand } from "./project-switch.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
-import type { McpToolBundle } from "../mcp-bootstrap.js"
+import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { Wiring } from "../wiring.js"
 import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { formatProjectStateLines, getProjectState } from "../project-state.js"

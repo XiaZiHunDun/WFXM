@@ -16,8 +16,8 @@ import { revokeScopedGrantsForMcpServer } from "@butler/runtime/mcp-grant-lifecy
 import {
   bootstrapSingleMcpServer,
   type McpToolBundle,
-} from "./mcp-bootstrap.js"
-import type { McpConnectionConfig } from "./mcp-config.js"
+} from "./bootstrap.js"
+import type { McpConnectionConfig } from "./config.js"
 
 const DEFAULT_TIMEOUT_MS = 60_000
 

@@ -53,7 +53,7 @@
   "ignoreIssues": {
     "apps/api/src/task/approval-resume.ts": ["exports", "types"],
     "apps/api/src/acceptance-app.ts": ["exports", "types"],
-    "apps/api/src/mcp-config.ts": ["exports"],
+    "apps/api/src/mcp/config.ts": ["exports"],
     "apps/api/src/wechat/channel-outbound-media.ts": ["exports"],
     "apps/api/src/lib/fatigue/audit-event.ts": ["types"],
     "apps/api/src/lib/fatigue/checklist.ts": ["types"],

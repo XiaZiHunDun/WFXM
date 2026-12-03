@@ -23,8 +23,8 @@ import {
   makeEditFileTool,
   type WorkspaceToolContext,
 } from "./workspace-tools.js"
-import { loadMcpToolDefinitions, loadMcpLlmTools, type McpToolsOptions } from "./mcp-tools.js"
-import type { McpToolBundle } from "./mcp-bootstrap.js"
+import { loadMcpToolDefinitions, loadMcpLlmTools, type McpToolsOptions } from "./mcp/tools.js"
+import type { McpToolBundle } from "./mcp/bootstrap.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
 

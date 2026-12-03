@@ -29,7 +29,7 @@ import { resolveToolNamesForIntake, isDevWorkIntent } from "./tool-profile.js"
 import { enrichDevRunResult } from "../dev-quality-gate.js"
 import { classifyWechatIntentWithLlm } from "./intake-llm.js"
 import { formatTaskDigestReply } from "./task-digest-reply.js"
-import type { McpToolBundle } from "../mcp-bootstrap.js"
+import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { Wiring } from "../wiring.js"
 
 export type WechatIntentKind =

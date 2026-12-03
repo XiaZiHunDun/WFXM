@@ -34,7 +34,7 @@ import {
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/wiring.js"
-import { bootstrapMcpTools } from "../../apps/api/src/mcp-bootstrap.js"
+import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance-app.js"
 import type { RoutesOptions } from "../../apps/api/src/routes.js"
 

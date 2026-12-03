@@ -6,7 +6,7 @@ import {
   DEFAULT_WECHAT_CDN_BASE_URL,
   type ILinkResult,
 } from "@butler/adapters"
-import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "../mcp-config.js"
+import { envAllowsPrivateInboundHosts, isBlockedInboundHost } from "../mcp/config.js"
 
 export type DmPolicy = "open" | "allowlist" | "disabled"
 

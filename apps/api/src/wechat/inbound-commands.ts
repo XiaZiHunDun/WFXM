@@ -8,7 +8,7 @@ import { tryWechatReplayCommand } from "./replay-commands.js"
 import { tryWechatTaskCommand } from "./task-commands.js"
 import { tryWechatUndoCommand } from "./undo-command.js"
 import { tryWechatWeeklyDigestCommand } from "./weekly-digest-command.js"
-import type { McpToolBundle } from "../mcp-bootstrap.js"
+import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { Wiring } from "../wiring.js"
 
 /**

@@ -9,7 +9,7 @@ import {
   buildWechatAllowedToolNames,
   type WechatToolAllowlistConfig,
 } from "@butler/domain/runtime.js"
-import type { McpToolBundle } from "../mcp-bootstrap.js"
+import type { McpToolBundle } from "../mcp/bootstrap.js"
 
 function parseProjectEntry(raw: unknown): { readonly mcpTools: readonly string[] | "*" } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { makeMcpToolDefinition } from "./mcp-tools.js"
+import { makeMcpToolDefinition } from "./mcp/tools.js"
 import { makeToolExecutor, toolTimeoutMs } from "./tool-boundary.js"
 import { resolveOwnerSubject } from "./tool-boundary-helpers.js"
 import { validateRunCommandArgs } from "./workspace-tools.js"

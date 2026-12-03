@@ -20,7 +20,7 @@ import {
   readKillSwitch,
   type CapabilityRegistry,
 } from "@butler/runtime/policy-gate.js"
-import { isMcpReadonlyAutoAllowEnabled } from "./mcp-readonly-policy.js"
+import { isMcpReadonlyAutoAllowEnabled } from "./mcp/readonly-policy.js"
 import { DEFAULT_APPROVAL_TTL_MS, resolveApprovalTtlMs } from "./task/approval-config.js"
 import type { ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { devSessionRunId } from "./dev-session-grant.js"

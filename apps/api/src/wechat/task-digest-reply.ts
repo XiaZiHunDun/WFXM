@@ -11,7 +11,7 @@
  * `/状态` / `/待办` / `/记忆候选` already call, so per-section wording
  * stays in lockstep with the slash commands.
  */
-import type { McpToolBundle } from "../mcp-bootstrap.js"
+import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
 import type { Wiring } from "../wiring.js"
 import { formatStatusDigest } from "./project-surface.js"

@@ -20,25 +20,25 @@ import {
   assertMcpServerInManifest,
   loadMcpManifestFromEnv,
   resolveMcpManifestServer,
-} from "./mcp-manifest.js"
+} from "./manifest.js"
 import {
   loadMcpLlmTools,
   loadMcpToolDefinitions,
   mcpLlmToolDescriptor,
   type McpDiscoveredTool,
   type McpInvokeFn,
-} from "./mcp-tools.js"
+} from "./tools.js"
 import {
   mcpFailClosedOnBootstrap,
   mcpHasServerEndpoint,
   mcpUsesStubTools,
   parseMcpConnectionConfig,
   type McpConnectionConfig,
-} from "./mcp-config.js"
-import { makeNodeStdioSpawn } from "./mcp-spawn.js"
-import type { ExecAuditContext } from "./task/exec-audit.js"
-import { makeGuardedFetch } from "./lib/dns-recheck.js"
-import { isBlockedMcpHost, envAllowsPrivateMcpHosts } from "./mcp-config.js"
+} from "./config.js"
+import { makeNodeStdioSpawn } from "./spawn.js"
+import type { ExecAuditContext } from "../task/exec-audit.js"
+import { makeGuardedFetch } from "../lib/dns-recheck.js"
+import { isBlockedMcpHost, envAllowsPrivateMcpHosts } from "./config.js"
 
 type McpBootstrapMode = "off" | "stub" | "multi" | McpConnectionConfig["kind"]
 

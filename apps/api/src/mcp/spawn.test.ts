@@ -10,7 +10,7 @@ vi.mock("node:child_process", () => ({
 }))
 
 // 在 mock 之后导入（vitest hoists vi.mock）
-const { nodeStdioSpawn } = await import("./mcp-spawn.js")
+const { nodeStdioSpawn } = await import("./spawn.js")
 
 describe("nodeStdioSpawn sandbox gating (R16)", () => {
   const originalSandboxEnv = process.env["BUTLER_V5_SANDBOX"]

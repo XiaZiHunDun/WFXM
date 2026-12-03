@@ -10,7 +10,7 @@ const WORKSPACE_TOOLS = join(process.cwd(), "apps/api/src/workspace-tools.ts")
 const SUBPROCESS_RUNNERS = [
   join(process.cwd(), "packages/adapters/src/sandbox/bubblewrap-runner.ts"),
   join(process.cwd(), "packages/adapters/src/sandbox/slirp-egress.ts"),
-  join(process.cwd(), "apps/api/src/mcp-spawn.ts"),
+  join(process.cwd(), "apps/api/src/mcp/spawn.ts"),
 ]
 
 const CORE_IMPORT_PATTERNS = [
