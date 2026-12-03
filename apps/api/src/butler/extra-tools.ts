@@ -27,6 +27,7 @@ const SEND_FILE_SPEC: ButlerToolSpec = {
       path: { type: "string", description: "相对项目工作区的文件路径" },
       artifactId: { type: "string", description: "统一产物库的 artifactId（与 path 二选一）" },
       caption: { type: "string", description: "可选说明文字" },
+      confirm: { type: "boolean", description: "开启发送前确认时，必须显式传 true" },
     },
   },
 }

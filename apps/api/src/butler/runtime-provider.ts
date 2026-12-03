@@ -23,6 +23,7 @@ import { createImageTools } from "../media/image-tools.js"
 import { createSpeechTools } from "../media/speech-tools.js"
 import { createVideoTools } from "../media/video-tools.js"
 import { createMediaBudget } from "../media/media-budget.js"
+import { createCacheCleanTools } from "../project/cache-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./inbound.js"
 import { parseProjectRoots } from "./projects.js"
@@ -194,6 +195,7 @@ export function createButlerRuntimeProvider(
           artifactService: wiring.artifactService,
           budget: mediaBudget,
         })
+  const cacheCleanTools = createCacheCleanTools({ env })
   const extraTools =
     options.extraTools ??
     createButlerExtraTools({
@@ -286,6 +288,7 @@ export function createButlerRuntimeProvider(
                   ...imageTools.taskTools(input),
                   ...speechTools.taskTools(input),
                   ...(videoTools?.taskTools(input) ?? []),
+                  ...cacheCleanTools.taskTools(input),
                 ],
                 preTurn,
                 ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),

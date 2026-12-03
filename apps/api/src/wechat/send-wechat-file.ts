@@ -43,6 +43,18 @@ function mediaMaxBytes(env: NodeJS.ProcessEnv): number {
   return Math.min(raw, MAX_MEDIA_BYTES_CAP)
 }
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} 字节`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** 可选发送前确认：`BUTLER_V5_SEND_FILE_CONFIRM=1` 时必须传 confirm=true。 */
+function confirmRequired(env: NodeJS.ProcessEnv): boolean {
+  const raw = (env["BUTLER_V5_SEND_FILE_CONFIRM"] ?? "").trim().toLowerCase()
+  return raw === "1" || raw === "true" || raw === "on" || raw === "yes"
+}
+
 function defaultSendWechatMedia(env: NodeJS.ProcessEnv): SendWechatMediaFn | undefined {
   const token = (env["WECHAT_TOKEN"] ?? "").trim()
   if (!token) return undefined
@@ -106,20 +118,39 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
       try {
         const st = statSync(filePath)
         if (!st.isFile()) return { ok: false, reason: "path is not a file" }
-        if (st.size > maxBytes) return { ok: false, reason: `file exceeds ${maxBytes} bytes` }
+        if (st.size > maxBytes) {
+          return {
+            ok: false,
+            reason: `文件大小 ${formatSize(st.size)}，超过微信发送上限 ${formatSize(maxBytes)}`,
+          }
+        }
+        if (confirmRequired(env) && args["confirm"] !== true) {
+          return {
+            ok: false,
+            reason: `即将发送 ${fileName}（${formatSize(st.size)}）。确认发送请传 confirm=true。`,
+          }
+        }
         const plaintext = readFileSync(filePath)
         const send = ctx.sendWechatMedia ?? defaultSendWechatMedia(env)
         if (!send) return { ok: false, reason: "WECHAT_TOKEN is not configured" }
-        const sent = await send({
-          to: wechatUserId,
-          fileName,
-          plaintext,
-          ...(caption ? { caption } : {}),
-          ...(ctx.wechatContextToken ? { contextToken: ctx.wechatContextToken } : {}),
-        })
-        if (!sent.ok) return sent
-        const label = sent.value.kind === "image" ? "图片" : "文件"
-        return { ok: true, output: `已发送${label} ${fileName}` }
+        let lastReason = ""
+        // 失败重试一次；只重试网络/上游失败，不做无限重试。
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+          const sent = await send({
+            to: wechatUserId,
+            fileName,
+            plaintext,
+            ...(caption ? { caption } : {}),
+            ...(ctx.wechatContextToken ? { contextToken: ctx.wechatContextToken } : {}),
+          })
+          if (sent.ok) {
+            const label = sent.value.kind === "image" ? "图片" : "文件"
+            return { ok: true, output: `已发送${label} ${fileName}` }
+          }
+          lastReason = sent.reason
+          if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 300))
+        }
+        return { ok: false, reason: `发送失败（已重试 1 次）：${lastReason}` }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
       }

@@ -364,7 +364,7 @@ describe("send_wechat_file contract", () => {
       { path: "ten.txt" },
     )
     expect(result.ok).toBe(false)
-    expect(reasonOf(result)).toBe("file exceeds 4 bytes")
+    expect(reasonOf(result)).toBe("文件大小 10 字节，超过微信发送上限 4 字节")
   })
 
   it("fails closed when no sender is configured", async () => {

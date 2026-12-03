@@ -104,4 +104,80 @@ describe("makeSendWechatFileTool", () => {
     expect(result.ok).toBe(false)
     expect(sendWechatMedia).not.toHaveBeenCalled()
   })
+
+  it("失败后重试一次", async () => {
+    root = mkdtempSync(join(tmpdir(), "wx-send-"))
+    writeFileSync(join(root, "a.txt"), "hello")
+    let attempt = 0
+    const sendWechatMedia = vi.fn(async () => {
+      attempt += 1
+      if (attempt === 1) return { ok: false as const, reason: "network down" }
+      return { ok: true as const, value: { clientId: "c1", kind: "file" as const } }
+    })
+    const tool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      sendWechatMedia,
+    })
+    const result = await runTool(tool, { path: "a.txt" }, { timeoutMs: 2000 })
+    expect(result.ok).toBe(true)
+    expect(sendWechatMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it("重试后仍失败时返回可读错误", async () => {
+    root = mkdtempSync(join(tmpdir(), "wx-send-"))
+    writeFileSync(join(root, "a.txt"), "hello")
+    const sendWechatMedia = vi.fn(async () => ({ ok: false as const, reason: "cdn 502" }))
+    const tool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      sendWechatMedia,
+    })
+    const result = await runTool(tool, { path: "a.txt" }, { timeoutMs: 2000 })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toContain("已重试 1 次")
+    expect(result.reason).toContain("cdn 502")
+    expect(sendWechatMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it("超过微信上限时给出明确提示", async () => {
+    root = mkdtempSync(join(tmpdir(), "wx-send-"))
+    writeFileSync(join(root, "big.bin"), Buffer.alloc(2048))
+    const sendWechatMedia = vi.fn()
+    const tool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      env: { WECHAT_MEDIA_MAX_BYTES: "1024" },
+      sendWechatMedia,
+    })
+    const result = await runTool(tool, { path: "big.bin" }, { timeoutMs: 1000 })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toContain("超过微信发送上限")
+    expect(sendWechatMedia).not.toHaveBeenCalled()
+  })
+
+  it("开启确认开关时未确认不发送", async () => {
+    root = mkdtempSync(join(tmpdir(), "wx-send-"))
+    writeFileSync(join(root, "a.txt"), "hello")
+    const sendWechatMedia = vi.fn(async () => ({
+      ok: true as const,
+      value: { clientId: "c1", kind: "file" as const },
+    }))
+    const tool = makeSendWechatFileTool({
+      workspaceRoot: root,
+      wechatUserId: "u-wx",
+      env: { BUTLER_V5_SEND_FILE_CONFIRM: "1" },
+      sendWechatMedia,
+    })
+    const blocked = await runTool(tool, { path: "a.txt" }, { timeoutMs: 1000 })
+    expect(blocked.ok).toBe(false)
+    if (!blocked.ok) expect(blocked.reason).toContain("confirm=true")
+    expect(sendWechatMedia).not.toHaveBeenCalled()
+
+    const sent = await runTool(tool, { path: "a.txt", confirm: true }, { timeoutMs: 1000 })
+    expect(sent.ok).toBe(true)
+    expect(sendWechatMedia).toHaveBeenCalledTimes(1)
+  })
 })

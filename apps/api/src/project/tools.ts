@@ -509,6 +509,10 @@ export const WEIBUTLER_LLM_TOOLS: readonly LLMTool[] = [
           type: "string",
           description: "Optional text sent before the attachment.",
         },
+        confirm: {
+          type: "boolean",
+          description: "Required when BUTLER_V5_SEND_FILE_CONFIRM is enabled.",
+        },
       },
     },
   },
