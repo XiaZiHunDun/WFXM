@@ -8,7 +8,7 @@
     ".": "./src/index.ts",
     "./bootstrap-wiring.js": "./src/bootstrap-wiring.ts",
     "./cli-run.js": "./src/cli-run.ts",
-    "./ws-routes.js": "./src/ws-routes.ts",
+    "./ws-routes.js": "./src/http/ws-routes.ts",
     "./workspace-tools.js": "./src/workspace-tools.ts"
   },
   "bin": {

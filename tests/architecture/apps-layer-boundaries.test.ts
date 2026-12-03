@@ -108,7 +108,7 @@ describe("apps layer boundaries", () => {
     expect(taskRun).toMatch(/resolveTaskLayerPort/)
     expect(taskRun).not.toMatch(/runButlerLoop/)
     // Health probe is deliberately outside the LLM path.
-    const health = join(API_SRC, "routes/health.ts")
+    const health = join(API_SRC, "http/routes/health.ts")
     if (existsSync(health)) {
       expect(readFileSync(health, "utf8")).not.toContain("runButlerLoop")
     }

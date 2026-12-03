@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
-const OWNER_ROUTES_ENTRY = join(__dirname, "../../apps/api/src/owner-routes.ts")
-const OWNER_ROUTES_DIR = join(__dirname, "../../apps/api/src/owner-routes")
+const OWNER_ROUTES_ENTRY = join(__dirname, "../../apps/api/src/http/owner-routes.ts")
+const OWNER_ROUTES_DIR = join(__dirname, "../../apps/api/src/http/owner-routes")
 
 /**
  * Owner control-surface route source = aggregation entry + all submodule files.

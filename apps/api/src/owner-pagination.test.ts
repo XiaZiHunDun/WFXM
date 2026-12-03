@@ -13,7 +13,7 @@ import { createProcedureRecord, createTaskRecord } from "@butler/domain/knowledg
 import { ingestDocumentRecord } from "@butler/domain/knowledge/document-ingest.js"
 import { createProjectKnowledgeRecord } from "@butler/domain/knowledge/project-knowledge.js"
 import { resetOwnerRateLimitForTests } from "./lib/owner-rate-limit.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 import { makeWiring } from "./wiring.js"
 
 const BASE_MS = Date.parse("2026-12-01T00:00:00Z")

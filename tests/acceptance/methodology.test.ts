@@ -176,7 +176,7 @@ describe("D53a methodology", () => {
       ".github/workflows/release.yml",
       ".github/dependabot.yml",
       "docker-compose.yml",
-      "apps/api/src/routes/health.ts",
+      "apps/api/src/http/routes/health.ts",
       "docs/deployment/production-hardening.md",
       "docs/deployment/README.md",
       "tests/acceptance/scenarios_docker_deploy.md",

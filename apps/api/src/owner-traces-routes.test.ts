@@ -6,7 +6,7 @@ import { resetSharedLocalTracer } from "@butler/runtime/observability/local-trac
 import { createRuntimeStore } from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "./wiring.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 
 describe("owner traces routes", () => {
   let db: Awaited<ReturnType<typeof makeTestDb>>

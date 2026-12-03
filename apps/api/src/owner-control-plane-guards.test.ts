@@ -29,7 +29,7 @@ import { makeTestDb } from "@butler/persistence/testing.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { resetSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import { resetOwnerRateLimitForTests } from "./lib/owner-rate-limit.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 import { makeWiring } from "./wiring.js"
 
 interface BuiltApp {

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
-const OWNER_ENTRY = join(__dirname, "../../apps/api/src/owner-routes.ts")
-const OWNER_DIR = join(__dirname, "../../apps/api/src/owner-routes")
+const OWNER_ENTRY = join(__dirname, "../../apps/api/src/http/owner-routes.ts")
+const OWNER_DIR = join(__dirname, "../../apps/api/src/http/owner-routes")
 const CLI_ENTRY = join(__dirname, "../../cli/src/index.ts")
 
 function readProductionOwnerRoutes(): string {

@@ -7,7 +7,7 @@ import { createProcedureStore, createRuntimeStore, createTaskStore } from "@butl
 import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "../wiring.js"
-import { createOwnerRoutes } from "../owner-routes.js"
+import { createOwnerRoutes } from "../http/owner-routes.js"
 import { runTaskGoal } from "./run.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 

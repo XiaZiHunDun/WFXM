@@ -28,7 +28,7 @@ import {
   createButlerMemoryFromEnv,
   type ButlerMemoryBootstrap,
 } from "../apps/api/src/butler-memory-bootstrap.js"
-import type { RoutesOptions } from "../apps/api/src/routes.js"
+import type { RoutesOptions } from "../apps/api/src/http/routes.js"
 import type { Wiring } from "../apps/api/src/wiring.js"
 
 const HOST = "127.0.0.1"

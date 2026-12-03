@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest"
 import { Hono } from "hono"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"

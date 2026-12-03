@@ -8,7 +8,7 @@ import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore, createTaskStore } from "@butler/persistence"
-import { createRoutes, type RoutesOptions } from "./routes.js"
+import { createRoutes, type RoutesOptions } from "./http/routes.js"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { readWechatSessionState } from "./wechat/session-state.js"
 

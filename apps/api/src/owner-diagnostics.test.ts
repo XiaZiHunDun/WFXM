@@ -11,7 +11,7 @@ import {
 } from "@butler/runtime/observability/local-tracer.js"
 import { createTaskRecord } from "@butler/domain/knowledge/task-procedure.js"
 import { makeWiring } from "./wiring.js"
-import { registerTracesProceduresTasksRoutes } from "./owner-routes/traces-procedures-tasks.js"
+import { registerTracesProceduresTasksRoutes } from "./http/owner-routes/traces-procedures-tasks.js"
 
 describe("GET /v1/owner/diagnostics", () => {
   let db: Awaited<ReturnType<typeof makeTestDb>>

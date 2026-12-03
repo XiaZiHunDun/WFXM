@@ -1,6 +1,6 @@
 import { Hono } from "hono"
-import { createRoutes } from "./routes.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createRoutes } from "./http/routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 import { createProductionWiring } from "./bootstrap-wiring.js"
 import { createButlerMemoryFromEnv } from "./butler-memory-bootstrap.js"
 import { startScheduleWorkerIfEnabled } from "./schedule-worker.js"

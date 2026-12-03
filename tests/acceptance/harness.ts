@@ -36,7 +36,7 @@ import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance-app.js"
-import type { RoutesOptions } from "../../apps/api/src/routes.js"
+import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */
 export interface FixtureEntry {

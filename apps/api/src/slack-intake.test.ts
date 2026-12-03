@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { Hono } from "hono"
 import { createHmac } from "node:crypto"
-import { createRoutes } from "./routes.js"
+import { createRoutes } from "./http/routes.js"
 
 function signSlack(secret: string, ts: string, raw: string): string {
   return `v0=${createHmac("sha256", secret).update(`v0:${ts}:${raw}`).digest("hex")}`

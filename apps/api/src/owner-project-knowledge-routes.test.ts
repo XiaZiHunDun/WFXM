@@ -11,7 +11,7 @@ import {
 } from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring } from "./wiring.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 
 describe("owner project knowledge routes", () => {
   it("adds, lists, promotes from document, and deletes project knowledge", async () => {

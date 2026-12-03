@@ -14,8 +14,8 @@
  * VITEST env short-circuit), so no separate auth setup is required.
  */
 import { Hono } from "hono"
-import { createRoutes, type RoutesOptions } from "./routes.js"
-import { createOwnerRoutes } from "./owner-routes.js"
+import { createRoutes, type RoutesOptions } from "./http/routes.js"
+import { createOwnerRoutes } from "./http/owner-routes.js"
 import type { Wiring } from "./wiring.js"
 
 // ts-prune-ignore-next: 仅被 tests/acceptance 使用（tests 不参与 ts-prune 扫描）。
