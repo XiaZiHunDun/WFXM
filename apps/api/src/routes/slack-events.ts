@@ -18,10 +18,10 @@ import {
   type ChannelPort,
 } from "@butler/ports/core/channel.js"
 import type { Wiring } from "../wiring.js"
-import { isSlackChannelEnabled, resolveChannelEngine } from "../channel-config.js"
-import { ChannelInboundError, handleChannelInbound } from "../channel-inbound.js"
+import { isSlackChannelEnabled, resolveChannelEngine } from "../wechat/channel-config.js"
+import { ChannelInboundError, handleChannelInbound } from "../wechat/channel-inbound.js"
 import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
-import { deliverSlackChannelReply, slackBotToken } from "../channel-outbound.js"
+import { deliverSlackChannelReply, slackBotToken } from "../wechat/channel-outbound.js"
 import { parseSlackEventPayload, verifySlackSignature } from "@butler/adapters/slack/index.js"
 import { markChannelSeen } from "../lib/channel-seen-ids.js"
 

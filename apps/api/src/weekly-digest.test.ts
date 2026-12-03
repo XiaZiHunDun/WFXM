@@ -25,7 +25,7 @@ import {
   type WeeklyDigestConfig,
 } from "./weekly-digest-worker.js"
 import { parseWeeklyDigestConfig } from "./weekly-digest-config.js"
-import { tryWechatWeeklyDigestCommand } from "./wechat-weekly-digest-command.js"
+import { tryWechatWeeklyDigestCommand } from "./wechat/weekly-digest-command.js"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 2026-11-23 09:00 Asia/Shanghai. */

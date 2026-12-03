@@ -18,7 +18,7 @@ import { runs } from "../../packages/persistence/src/schema.js"
 import { makeTestDb } from "../../packages/persistence/src/testing.js"
 import { RunEngine } from "../../packages/runtime/src/run-engine.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/wiring.js"
-import { runButlerLoop, type ButlerLoopLogger } from "../../apps/api/src/wechat-inbound-butler.js"
+import { runButlerLoop, type ButlerLoopLogger } from "../../apps/api/src/wechat/inbound-butler.js"
 
 type TestDb = Awaited<ReturnType<typeof makeTestDb>>
 type AdapterStep = (messages: readonly LLMMessage[]) => LLMAssistantResponse

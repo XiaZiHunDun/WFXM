@@ -15,7 +15,7 @@ import {
   type WeeklyDigestData,
 } from "./weekly-digest.js"
 import { formatReminderTime } from "./reminder-time.js"
-import { sendWechatText } from "./wechat-run-notify.js"
+import { sendWechatText } from "./wechat/run-notify.js"
 import type { Wiring } from "./wiring.js"
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000

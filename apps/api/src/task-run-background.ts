@@ -8,7 +8,7 @@ import {
   isRunNotifyEnabled,
   sendWechatProactiveNotify,
   taskRunDeliveryKey,
-} from "./wechat-run-notify.js"
+} from "./wechat/run-notify.js"
 import { createLlmOutboundSummarizer } from "./outbound-summarizer.js"
 import { createDeliveryLedger } from "./presentation-audit.js"
 

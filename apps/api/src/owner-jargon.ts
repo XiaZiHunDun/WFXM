@@ -10,7 +10,7 @@
  * lookup at 2 sites in `wechat-project-surface.ts` — this module centralizes
  * that and the other substitutions.
  */
-import { parseWechatProjectCatalog } from "./wechat-active-project.js"
+import { parseWechatProjectCatalog } from "./wechat/active-project.js"
 
 /**
  * Resolve a projectId to its owner-visible label. If the catalog has no

@@ -18,16 +18,16 @@ import {
   type ChannelPort,
 } from "@butler/ports/core/channel.js"
 import type { Wiring } from "../wiring.js"
-import { isTelegramChannelEnabled, resolveChannelEngine } from "../channel-config.js"
+import { isTelegramChannelEnabled, resolveChannelEngine } from "../wechat/channel-config.js"
 import {
   ChannelInboundError,
   handleChannelInbound,
   parseTelegramUpdate,
   telegramWebhookAuthorized,
-} from "../channel-inbound.js"
+} from "../wechat/channel-inbound.js"
 import type { ButlerRuntimeProvider } from "../butler-runtime-provider.js"
-import { deliverTelegramChannelReply, telegramBotToken } from "../channel-outbound.js"
-import { resolveTelegramInboundContent } from "../channel-media.js"
+import { deliverTelegramChannelReply, telegramBotToken } from "../wechat/channel-outbound.js"
+import { resolveTelegramInboundContent } from "../wechat/channel-media.js"
 import { markChannelSeen } from "../lib/channel-seen-ids.js"
 
 export function registerTelegramWebhookRoutes(

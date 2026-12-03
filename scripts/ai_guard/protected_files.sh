@@ -18,7 +18,7 @@ PROTECTED_FILES=(
     "scripts/ai_guard/pre_tool_use_hook.py"
     "scripts/ai_guard/post_tool_use_hook.py"
     "packages/persistence/src/migrations/0001_initial.sql"
-    "apps/api/src/wechat-inbound-butler.ts"
+    "apps/api/src/wechat/inbound-butler.ts"
     "packages/runtime/src/agent-kernel.ts"
     "packages/runtime/src/run-engine.ts"
     "packages/persistence/src/event-bridge.ts"

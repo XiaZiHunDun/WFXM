@@ -15,7 +15,7 @@ import type {
 } from "@butler/persistence"
 import type { McpToolBundle } from "./mcp-bootstrap.js"
 import type { McpSupervisor } from "./mcp-supervisor.js"
-import type { AttachmentService } from "./attachment-service.js"
+import type { AttachmentService } from "./wechat/attachment-service.js"
 import {
   createNoopCapabilityManager,
   type CapabilityManager,

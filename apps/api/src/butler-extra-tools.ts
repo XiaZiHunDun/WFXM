@@ -13,7 +13,7 @@ import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
 import { createCapabilityManageTool } from "./capability-tool.js"
 import { makeSendWechatFileTool } from "./send-wechat-file.js"
-import { resolveWechatAllowedToolNames } from "./wechat-tool-allowlist.js"
+import { resolveWechatAllowedToolNames } from "./wechat/tool-allowlist.js"
 import type { Wiring } from "./wiring.js"
 
 function stringifyOutput(output: unknown): string {

@@ -22,7 +22,7 @@ import {
 import {
   formatSubagentCompletionNotify,
   formatTaskRunCompletionNotify,
-} from "../../../apps/api/src/wechat-run-notify.js"
+} from "../../../apps/api/src/wechat/run-notify.js"
 
 const chatRaw = (body: string, correlationId = "conv-1"): RawOutbound => ({
   kind: "chat",

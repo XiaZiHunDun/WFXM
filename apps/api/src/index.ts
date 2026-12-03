@@ -19,7 +19,7 @@ import {
   isSweeperNotifyEnabled,
   pushSweeperNotify,
   resolveSweeperNotifyOwner,
-} from "./wechat-sweeper-notify.js"
+} from "./wechat/sweeper-notify.js"
 
 // D60 T4.4 (audit #1 F-09/F-24/F-25) + D63 T4 (audit #9 F-08): Hono app
 // has no bodyLimit configured. Routes that accept body.text / body.content
@@ -259,5 +259,5 @@ if (wiring.traceStore) {
 // (used by cli). All other re-exports accumulate into a public API
 // surface nobody consumes — drop 11 dead re-exports.
 export const __wiring__ = wiring
-export { startIlinkPollerIfEnabled } from "./ilink-poller.js"
+export { startIlinkPollerIfEnabled } from "./wechat/ilink-poller.js"
 export default app

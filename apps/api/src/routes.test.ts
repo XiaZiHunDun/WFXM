@@ -10,7 +10,7 @@ import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createProjectKnowledgeStore, createTaskStore } from "@butler/persistence"
 import { createRoutes, type RoutesOptions } from "./routes.js"
 import { makeWiring, type Wiring } from "./wiring.js"
-import { readWechatSessionState } from "./wechat-session-state.js"
+import { readWechatSessionState } from "./wechat/session-state.js"
 
 const USAGE = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
 

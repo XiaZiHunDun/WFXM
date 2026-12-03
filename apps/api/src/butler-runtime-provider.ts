@@ -26,12 +26,12 @@ import {
   deliverTelegramChannelReply,
   slackBotToken,
   telegramBotToken,
-} from "./channel-outbound.js"
+} from "./wechat/channel-outbound.js"
 import { parseBooleanFlag } from "./env-util.js"
-import { resolveWechatProjectAlias } from "./wechat-active-project.js"
-import { tryWechatInboundCommand } from "./wechat-inbound-commands.js"
-import { resolveWechatShortcut } from "./wechat-intake.js"
-import { sendWechatProactiveNotify } from "./wechat-run-notify.js"
+import { resolveWechatProjectAlias } from "./wechat/active-project.js"
+import { tryWechatInboundCommand } from "./wechat/inbound-commands.js"
+import { resolveWechatShortcut } from "./wechat/intake.js"
+import { sendWechatProactiveNotify } from "./wechat/run-notify.js"
 import type { Wiring } from "./wiring.js"
 
 /** Where a conversation's owner lives, used for proactive pushes. */

@@ -10,7 +10,7 @@ import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createRoutes } from "./routes.js"
 
-vi.mock("./wechat-inbound-butler.js", () => ({
+vi.mock("./wechat/inbound-butler.js", () => ({
   runButlerLoop: vi.fn(async () => ({
     reply: "stub-reply",
     iterations: 1,

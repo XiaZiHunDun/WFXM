@@ -42,7 +42,7 @@ describe("apps layer boundaries", () => {
   })
 
   it("wechat intake stays parsing/normalization only (no policy/decision logic)", () => {
-    const src = readFileSync(join(API_SRC, "wechat-intake.ts"), "utf8")
+    const src = readFileSync(join(API_SRC, "wechat/intake.ts"), "utf8")
     const forbidden = [
       /\bPolicyGate\b/,
       /\bCapabilityRegistry\b/,
@@ -92,15 +92,15 @@ describe("apps layer boundaries", () => {
     const entryPoints = [
       "cli-run.ts",
       "schedule-run.ts",
-      "wechat-intake.ts",
-      "channel-inbound.ts",
+      "wechat/intake.ts",
+      "wechat/channel-inbound.ts",
       "routes/inbound.ts",
     ]
     for (const name of entryPoints) {
       const path = join(API_SRC, name)
       if (!existsSync(path)) continue
       expect(readFileSync(path, "utf8"), `${name} must import runButlerLoop`).toMatch(
-        /import\s*\{[^}]*runButlerLoop[^}]*\}\s*from\s*["']\.{1,2}\/wechat-inbound-butler\.js["']/,
+        /import\s*\{[^}]*runButlerLoop[^}]*\}\s*from\s*["']\.{1,2}\/(?:wechat\/)?inbound-butler\.js["']/,
       )
     }
     // M5: task-run owns the task port directly; it must not fall back to A.

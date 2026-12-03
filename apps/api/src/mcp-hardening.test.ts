@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { toMcpCapabilityNameForServer } from "@butler/domain/governance/mcp-tool-capability.js"
-import { parseWechatToolAllowlistJson } from "./wechat-tool-allowlist.js"
+import { parseWechatToolAllowlistJson } from "./wechat/tool-allowlist.js"
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..")
 

@@ -14,7 +14,7 @@ import {
 import {
   formatSubagentCompletionNotify,
   formatTaskRunCompletionNotify,
-} from "../../../apps/api/src/wechat-run-notify.js"
+} from "../../../apps/api/src/wechat/run-notify.js"
 import { mapChannelErrorToOwnerJargon } from "../../../apps/api/src/owner-jargon.js"
 import { LONG_TEXT_200K, MIXED_TEXT } from "./messages-fixtures.js"
 

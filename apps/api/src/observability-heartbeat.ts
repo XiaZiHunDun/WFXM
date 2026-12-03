@@ -15,7 +15,7 @@
 import { collectDiagnostics } from "./diagnostics.js"
 import { envTruthy, parsePositiveInt } from "./env-util.js"
 import { formatReminderTime } from "./reminder-time.js"
-import { sendWechatText } from "./wechat-run-notify.js"
+import { sendWechatText } from "./wechat/run-notify.js"
 import type { Wiring } from "./wiring.js"
 
 export interface AlertSignal {

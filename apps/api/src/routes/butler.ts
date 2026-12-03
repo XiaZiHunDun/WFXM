@@ -21,7 +21,7 @@ import {
   createButlerRuntimeProvider,
   type ButlerRuntimeProvider,
 } from "../butler-runtime-provider.js"
-import { resolveWechatInboundProjectId } from "../wechat-active-project.js"
+import { resolveWechatInboundProjectId } from "../wechat/active-project.js"
 import type { Wiring } from "../wiring.js"
 
 export { parseProjectRoots }

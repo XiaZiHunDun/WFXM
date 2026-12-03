@@ -3,7 +3,7 @@ import type { ButlerModelPort } from "@butler/runtime/butler/index.js"
 import { ButlerRuntime } from "@butler/runtime/butler/index.js"
 import type { ChannelPort } from "@butler/ports/core/channel.js"
 import type { ButlerAssembly } from "./butler-assembly.js"
-import { ChannelInboundError, handleChannelInbound } from "./channel-inbound.js"
+import { ChannelInboundError, handleChannelInbound } from "./wechat/channel-inbound.js"
 import type { ButlerOwnerRef, ButlerRuntimeProvider } from "./butler-runtime-provider.js"
 import type { Wiring } from "./wiring.js"
 
