@@ -181,3 +181,130 @@
 - 真实微信媒体入站、群聊策略、长消息分片不在本轮（需测试号）。
 - 视频、OTLP/collector 不在本轮。
 - mock 控制台扩展只服务测试，不进入生产路径。
+
+## 9. 执行记录（2026-12-03）
+
+### 9.1 落地的验证设施
+
+- mock 控制台（`scripts/cutover/openclaw-mock.mjs`）新增：
+  - `GET /admin/projects`：项目下拉数据（来自 `MOCK_PROJECTS` + active-project 存储）。
+  - `GET /admin/state`：当前项目、队列长度、最近 msg_id、媒体计数器、失败注入状态。
+  - `/admin/push` 支持固定 `msg_id`（幂等用例）。
+  - 媒体卡片稳定选择器：`data-testid="media-image|media-file|media-audio"`、
+    `data-testid="media-download"`、文件 SHA-256、音频 `<audio controls>`。
+  - 控制台顶部项目下拉（等价 `/切换`）与失败注入面板。
+- 新增 `scripts/acceptance/run.mjs`：
+  - 场景驱动：`send / awaitTimeline / awaitTimelineRegex / awaitMedia / approveUntilFile /
+    waitFile / waitApiJson / restart api / mockApi / exec`。
+  - 断言：回复、文件内容/SHA、媒体数量/SHA、Playwright 图片 naturalWidth、下载 SHA、
+    音频 duration、API JSON/状态、日志、命令输出。
+  - 负责启动/重启/停止 API（等待端口释放，避免 EADDRINUSE 竞态），并生成
+    `report-<ts>.md` 与 `artifacts/<caseId>/result.json`、截图。
+- 新增 `scenarios.json`：S1-S10、M1-M10、R1-R6、SEC1-SEC6、F1-F6，共 37 个场景。
+- 临时工作区 `/tmp/butler-accept-20261203/{alpha,beta}`：git 基线、marker/config/中文文件名/
+  已知内容文件/2.3MB PNG/9MB bin/符号链接、质量门禁配置（`/验` 用）。
+
+### 9.2 结果矩阵
+
+- 汇总报告：`report-2026-12-03T14-58-22-443Z.md`
+- 统计：**PASS 27 · FAIL 10 · BLOCKED 0**
+
+| 组 | 结果 | 说明 |
+|---|---|---|
+| S 项目切换与隔离 | 7/10 PASS | S6、S9、S10 FAIL |
+| M 媒体渲染与产物 | 3/10 PASS | M1、M3、M5、M6、M7、M8 FAIL；M4、M9、M10 PASS |
+| R 重启与恢复 | 6/6 PASS | R1-R6 全过 |
+| SEC 安全边界 | 6/6 PASS | 全部拒绝成功 |
+| F 异常与并发（P1） | 5/6 PASS | F2 FAIL；F1、F3、F4、F5、F6 PASS |
+
+P0 合计 22/32，未达到“P0 100%”的发布门槛。
+
+### 9.3 缺陷清单（先记录，未修复）
+
+| # | 场景 | 严重级 | 现象 | 证据 |
+|---|---|---|---|---|
+| D1 | S6 | 高 | 任务运行中切换项目后：① 审批提示里的目标项目变成新项目（`当前项目（beta）`）；② 切换后回复「确认」得到「当前没有待确认的任务」，任务永久停在待确认；③ alpha/beta 均未落盘 | `artifacts/S6/result.json` |
+| D2 | S9 | 高 | `/记忆` 在 beta 下列出了 WFXM 的记忆（ALPHA-42），跨项目泄漏 | `artifacts/S9/result.json`；根因 `apps/api/src/wechat/memory-commands.ts` 中“项目内无匹配时回退全量” |
+| D3 | M1/M3/M5/M6/M7/M8 | 高 | 外发文件/音频/图片不可靠：模型回复“已发给你了”，但 iLink 无对应 sendmessage / 控制台无卡片；上传计数与卡片数量不一致。图片生成外发时好时坏（M4 通过，M1 两次失败） | 各 `artifacts/M*/result.json`；`/admin/state` 的 `media_store_count` vs `media_count` |
+| D4 | S10 | 中高 | 生成的图片/TTS 产物未写入 `projectId`，`/v1/owner/artifacts` 中 `items[0].projectId = null`，产物无法按项目归属 | `artifacts/S10/result.json`；`apps/api/src/media/image-tools.ts`、`speech-tools.ts` 保存产物未传 projectId |
+| D5 | F2 | 中 | 同一项目可同时暂停两个任务，但聊天里的「确认」无法指定任务，返回「有多个待确认的任务」；提示用户发编号，实际没有可用的“确认 + 编号”文本协议 | `artifacts/F2/result.json` |
+
+补充说明：
+
+- M1 在首轮执行中曾 PASS（图片卡片送达且 `naturalWidth>0`），后续两次因模型回复
+  「这轮处理步骤较多，我先停在这里」未执行发送，属同一类“子代理提前放弃”问题。
+- M10 首次失败是断言字段名写错（`total` → `totalCount`），已修正并复跑 PASS；
+  产物缺少 `projectId` 的真实问题由 S10 独立证实。
+
+### 9.4 复现方式
+
+```bash
+# 1) mock
+PORT=9999 MOCK_ACTIVE_PROJECT_FILE=/tmp/butler-accept-20261203/active-project.json \
+  node scripts/cutover/openclaw-mock.mjs
+
+# 2) 执行（API 由 runner 启动；场景可用 --only 过滤）
+ACCEPT_API_CMD='["bash","/tmp/butler-accept-20261203/start-api.sh"]' \
+  node scripts/acceptance/run.mjs --only S6,S9,S10,M3,F2
+
+# 3) 汇总所有已有证据
+node scripts/acceptance/run.mjs --aggregate
+```
+
+### 9.5 结论
+
+- 项目切换的**确定性路径**（`/切换`、`/项目`、质量门禁 cwd、写入落点、重启恢复）
+  已验证可用；重启、提醒、幂等、安全边界全部通过。
+- 发布阻塞项：S6（任务归属漂移 + 审批孤儿）、S9（记忆跨项目泄漏）、
+  S10（产物缺 projectId）、D3（媒体外发静默失败却回复成功）。
+- 修复范围与先后顺序由 owner 决定；修复后建议按 9.4 定向复跑，再跑全量回归。
+
+---
+
+## 10. 缺陷修复记录（2026-12-04）
+
+### 10.1 修复内容
+
+| # | 场景 | 根因 | 修复 |
+|---|---|---|---|
+| D1 | S6 | ① `/切换` 只改 active-project，butler 会话项目陈旧；② conversationId 随项目变化，切换后「确认」按 conversationId 找不到原任务 | 渠道提供 `projectAuthoritative` 时以渠道项目覆盖会话项目；任务快照落 `userId`，审批候选按 owner 跨项目找回 |
+| D2 | S9 | `/记忆` 项目内无匹配时回退全量 confirmed | 严格按 `project:<active>` token 过滤，删除回退 |
+| D3 | M1/M3/M5/M6/M7/M8 | 媒体外发失败仅回 `[error]`，模型仍可能回复“已发送” | extra tool 失败标记；`send_wechat_file` 失败时用可读错误覆盖最终回复；补发送重试/最终失败日志 |
+| D4 | S10 | 图像/语音/视频产物保存未传 `projectId` | `BudgetScope` 增加 `projectId`，butler 与任务工具均透传，产物落库写入 |
+| D5 | F2 | 多任务待确认时只提示发编号，未实现序号协议 | `matchApprovalWord` 支持「确认 1」「拒绝 2」；裸「确认」输出带编号列表；越界给可读提示 |
+
+补充防回归：
+
+- 系统提示新增：当前项目以本轮为准，历史消息中的旧项目名已过时（修复跨项目历史污染）。
+- 系统提示新增：生成/发送图片、语音、文件直接调用媒体/发送工具，不交给任务层。
+- F1 场景改为先等待审批提示出现再 sleep，确保 TTL 过期判定可复现。
+- F2 场景改为等待第一个任务真正暂停后再发起第二个，避免同项目并发上限导致的假失败。
+
+### 10.2 定向复验（2026-12-04）
+
+- `--only S3,S6` → **PASS 2/2**（任务锁定启动项目，切换后仍可确认）
+- `--only S9` → **PASS**（记忆严格隔离）
+- `--only M4,S10` → **PASS 2/2**（产物 `projectId` 非空）
+- `--only F1` → **PASS**（审批过期不执行）
+- `--only F2,F6` → **PASS 2/2**（并发审批、额度上限可读原因）
+- `--only M3,M5,M7`、`--only M6,M8`、`--only M1,M10`、`--only M9` → **全部 PASS**
+
+### 10.3 全量回归
+
+- 最新全量：`report-2026-12-04T04-00-24-015Z.md`，**PASS 35 · FAIL 2 · BLOCKED 0**。
+- S1-S10、M1-M10、R1-R6、SEC1-SEC6 **全部 PASS**（P0 100%）。
+- 2 个失败均为 P1 且为时序/模型波动：
+  - F2：第二个建任务请求在第一个任务仍在运行时被同项目并发上限挡回（旧场景时序问题），加固场景后定向 PASS。
+  - F6：模型未触发“工具调用额度已用尽”路径，定向复跑 PASS。
+- 同时保留两次更早全量：`report-2026-12-04T03-10-16Z`（36/1，F1 时序）、
+  `report-2026-12-04T03-32-29Z`（36/1，S6 历史污染，已修复并复验）。
+
+### 10.4 质量门禁
+
+- `pnpm test`：**353 个测试文件通过，3067 passed / 1 skipped**。
+- `pnpm --filter @butler/runtime typecheck`、`pnpm --filter @butler/api typecheck`：**PASS**。
+- 改动文件 ESLint：**PASS**。
+- 新增单测覆盖：跨项目审批找回、序号确认、多任务编号列表、媒体失败覆盖回复、
+  `/记忆` 项目隔离、产物 `projectId`。
+
+

@@ -178,6 +178,46 @@ describe("memory candidate review", () => {
     return s
   }
 
+  it("/记忆 only lists confirmed memories of the active project", async () => {
+    setWechatActiveProjectId("owner-mem-scope", "WFXM", h.env)
+    const records = [
+      createDurableMemoryRecord({
+        subject: "owner-mem-scope",
+        content: "alpha-fact",
+        sourceKind: "owner",
+        status: "confirmed",
+        provenance: { note: "project:WFXM" },
+      }),
+      createDurableMemoryRecord({
+        subject: "owner-mem-scope",
+        content: "beta-fact",
+        sourceKind: "owner",
+        status: "confirmed",
+        provenance: { note: "project:OTHER" },
+      }),
+      createDurableMemoryRecord({
+        subject: "owner-mem-scope",
+        content: "unscoped-fact",
+        sourceKind: "owner",
+        status: "confirmed",
+      }),
+    ]
+    for (const record of records) {
+      if (!record.ok) throw new Error("seed")
+      await store().create(record.value)
+    }
+
+    const result = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-mem-scope",
+      content: "/记忆",
+      env: h.env,
+    })
+    expect(result?.reply).toContain("alpha-fact")
+    expect(result?.reply).not.toContain("beta-fact")
+    expect(result?.reply).not.toContain("unscoped-fact")
+  })
+
   it("/记忆候选 lists pending candidates scoped to the active project", async () => {
     setWechatActiveProjectId("owner-A", "WFXM", h.env)
     const records = [

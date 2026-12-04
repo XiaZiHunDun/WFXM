@@ -1,0 +1,70 @@
+{
+  "id": "M5",
+  "title": "文件下载 SHA 与源文件一致",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 8627,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3504
+    },
+    {
+      "input": "把 notes/payload.txt 发给我",
+      "texts": [
+        "已发送：notes/payload.txt，请查收。"
+      ],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "payload.txt",
+          "size": 48,
+          "sha256": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20",
+          "url": "/admin/media/mock-eqp-1796357537691-44",
+          "aesKey": "ZDg4YjFiMmI2MDc4M2IyZGYyYjhhZDViMmFiNTY0NGI="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 4211
+    },
+    {
+      "input": "(await media file × 1)",
+      "texts": [],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "payload.txt",
+          "size": 48,
+          "sha256": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20",
+          "url": "/admin/media/mock-eqp-1796357537691-44",
+          "aesKey": "ZDg4YjFiMmI2MDc4M2IyZGYyYjhhZDViMmFiNTY0NGI="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 0
+    }
+  ],
+  "assertions": [
+    {
+      "type": "media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "browser-download-sha256",
+      "ok": true,
+      "detail": "ok",
+      "expected": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20",
+      "actual": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20"
+    }
+  ],
+  "apiResponses": []
+}

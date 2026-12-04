@@ -38,6 +38,8 @@ export interface PiTaskSessionSnapshot {
   readonly lastError?: string
   /** Conversation that owns the task; approvals are scoped to it. */
   readonly conversationId?: string
+  /** Owner that created the task; lets approvals survive a project switch. */
+  readonly userId?: string
   /** Parent task id when this session is a task-layer subagent. */
   readonly parentTaskId?: string
   /** Capability allowlist applied when the subagent session is reconstructed. */

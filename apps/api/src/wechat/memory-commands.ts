@@ -325,12 +325,20 @@ export async function tryWechatMemoryCommand(args: {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
     }
     const confirmed = await store.listBySubject({ subject, status: "confirmed", limit: 10 })
-    const scoped = confirmed.filter(
-      (item) => !item.provenance.note || item.provenance.note.includes(active),
+    // 严格按项目隔离：只保留 provenance 里带 `project:<active>` 标记的记忆。
+    // 不再回退到全量 confirmed，否则切换项目后会泄漏其他项目的记忆（S9）。
+    const projectToken = `project:${active}`
+    const items = confirmed.filter((item) =>
+      (item.provenance.note ?? "")
+        .split(";")
+        .map((token) => token.trim())
+        .includes(projectToken),
     )
-    const items = scoped.length > 0 ? scoped : confirmed
     if (items.length === 0) {
-      return done("暂无已确认记忆。使用 /记住 … 添加。", ["wechat-memory: empty"])
+      return done(
+        `暂无已确认记忆（项目 ${resolveProjectLabel(active, env)}）。使用 /记住 … 添加。`,
+        ["wechat-memory: empty"],
+      )
     }
     const lines = [`记忆（${resolveProjectLabel(active, env)}，最近 ${items.length} 条）:`]
     for (const item of items) {

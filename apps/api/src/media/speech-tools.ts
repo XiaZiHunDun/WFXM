@@ -40,7 +40,11 @@ const ALLOWED_MIME = new Set(Object.values(EXT_MIME))
 
 export interface SpeechToolsBundle {
   readonly butlerTools: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
-  readonly taskTools: (input: { readonly cwd: string; readonly taskId: string }) => readonly AgentTool[]
+  readonly taskTools: (input: {
+    readonly cwd: string
+    readonly taskId: string
+    readonly projectId?: string
+  }) => readonly AgentTool[]
 }
 
 export interface SpeechToolsOptions {
@@ -69,6 +73,8 @@ interface BudgetScope {
   readonly scopeId: string
   readonly conversationId?: string | null
   readonly taskId?: string | null
+  /** 产物归属项目；写入 artifacts 时使用（S10）。 */
+  readonly projectId?: string | null
 }
 
 type SourceResult =
@@ -245,6 +251,7 @@ async function runSynthesize(
           filename: name,
           mimeType,
           bytes: result.audio.bytes,
+          projectId: scope.projectId ?? null,
           metadata: { voice: voice || "default", textPreview: text.slice(0, 200), workspacePath: relative },
         })
         if (saved.ok) {
@@ -385,6 +392,7 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
             return await runSynthesize(deps, cwd, raw, {
               scopeId: input.conversationId,
               conversationId: input.conversationId,
+              projectId: input.projectId,
             })
           },
         })
@@ -396,6 +404,7 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
             return await runTranscribe(deps, cwd, raw, {
               scopeId: input.conversationId,
               conversationId: input.conversationId,
+              projectId: input.projectId,
             })
           },
         })
@@ -408,14 +417,22 @@ export function createSpeechTools(options: SpeechToolsOptions): SpeechToolsBundl
       if (options.speech.synthesis !== undefined) {
         tools.push(
           makeAgentTool(SYNTHESIZE_SPEC, (raw) =>
-            runSynthesize(deps, input.cwd, raw, { scopeId: input.taskId, taskId: input.taskId }),
+            runSynthesize(deps, input.cwd, raw, {
+              scopeId: input.taskId,
+              taskId: input.taskId,
+              projectId: input.projectId,
+            }),
           ),
         )
       }
       if (options.speech.recognition !== undefined) {
         tools.push(
           makeAgentTool(TRANSCRIBE_SPEC, (raw) =>
-            runTranscribe(deps, input.cwd, raw, { scopeId: input.taskId, taskId: input.taskId }),
+            runTranscribe(deps, input.cwd, raw, {
+              scopeId: input.taskId,
+              taskId: input.taskId,
+              projectId: input.projectId,
+            }),
           ),
         )
       }

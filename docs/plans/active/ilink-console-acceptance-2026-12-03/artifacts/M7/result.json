@@ -1,0 +1,81 @@
+{
+  "id": "M7",
+  "title": "大图/透明 PNG 渲染成功",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 9351,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3506
+    },
+    {
+      "input": "把 big.png 发给我",
+      "texts": [
+        "big.png",
+        "已发送 big.png，请查收。"
+      ],
+      "media": [
+        {
+          "kind": "image",
+          "fileName": "image",
+          "size": 2315061,
+          "sha256": "5b3c8a4848979fccf9cd593f3c9b812f0bdced2792ddb5440ef19412eb729e4e",
+          "url": "/admin/media/mock-eqp-1796357555896-46",
+          "aesKey": "NjdhNGEwYmE3OTA4ODNhMGU3ZmMyOTBiNTYwNTBjYzg="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 4909
+    },
+    {
+      "input": "(await media image × 1)",
+      "texts": [],
+      "media": [
+        {
+          "kind": "image",
+          "fileName": "image",
+          "size": 2315061,
+          "sha256": "5b3c8a4848979fccf9cd593f3c9b812f0bdced2792ddb5440ef19412eb729e4e",
+          "url": "/admin/media/mock-eqp-1796357555896-46",
+          "aesKey": "NjdhNGEwYmE3OTA4ODNhMGU3ZmMyOTBiNTYwNTBjYzg="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 0
+    }
+  ],
+  "assertions": [
+    {
+      "type": "media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "media-min-size",
+      "ok": true,
+      "detail": "ok",
+      "expected": ">=1000000",
+      "actual": [
+        2315061,
+        2315061
+      ]
+    },
+    {
+      "type": "browser-image",
+      "ok": true,
+      "detail": "ok",
+      "expected": ">=1",
+      "actual": 2000
+    }
+  ],
+  "apiResponses": []
+}

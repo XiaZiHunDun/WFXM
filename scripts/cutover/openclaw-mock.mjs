@@ -34,7 +34,7 @@
 
 import http from "node:http"
 import fs from "node:fs"
-import { createDecipheriv } from "node:crypto"
+import { createDecipheriv, createHash } from "node:crypto"
 
 const PORT = Number(process.env.PORT || 9999)
 const OUTBOX_PATH = process.env.OUTBOX_PATH || "/tmp/openclaw-mock-outbox.jsonl"
@@ -42,6 +42,33 @@ const SYNC_BUF = process.env.SYNC_BUF || "mock-sync-buf-0"
 /** 模拟微信用户 id；可在控制台每次发送时覆盖。 */
 const DEFAULT_FROM_USER = process.env.MOCK_FROM_USER || "wechat-mock-user"
 const MAX_TIMELINE = 200
+/**
+ * 验收辅助配置（仅测试用）：
+ * - MOCK_PROJECTS: JSON 数组 [{id,label}]，控制台项目下拉选项。
+ * - MOCK_ACTIVE_PROJECT_FILE: API 的 active-project JSON 存储文件，用于 /admin/state。
+ * - MOCK_ACTIVE_USER: 读取上述文件时使用的用户 id。
+ */
+const PROJECTS = (() => {
+  const raw = (process.env.MOCK_PROJECTS ?? "").trim()
+  if (!raw) {
+    return [
+      { id: "wechat", label: "alpha" },
+      { id: "ledger", label: "beta" },
+    ]
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((it) => it && typeof it.id === "string" && typeof it.label === "string")
+      .map((it) => ({ id: it.id, label: it.label }))
+  } catch {
+    return []
+  }
+})()
+const ACTIVE_PROJECT_FILE = (process.env.MOCK_ACTIVE_PROJECT_FILE ?? "").trim()
+const ACTIVE_USER = (process.env.MOCK_ACTIVE_USER ?? DEFAULT_FROM_USER).trim()
+let lastQueuedMsgId = null
 
 // Pre-loaded message queue (FIFO). v4 wechat-gateway long-polls and
 // drains this queue one message per getupdates call.
@@ -141,6 +168,11 @@ function mediaContentType(kind, fileName) {
   }
   if (ext === "pdf") return "application/pdf"
   if (ext === "json") return "application/json"
+  if (ext === "mp3") return "audio/mpeg"
+  if (ext === "wav") return "audio/wav"
+  if (ext === "m4a") return "audio/mp4"
+  if (ext === "ogg") return "audio/ogg"
+  if (ext === "aac") return "audio/aac"
   if (ext === "txt" || ext === "md") return "text/plain; charset=utf-8"
   return "application/octet-stream"
 }
@@ -169,19 +201,35 @@ function describeSendItems(msg) {
     const aesKey = typeof media.aes_key === "string" ? media.aes_key : ""
     const fileName = isFile ? String(nested?.file_name || "file") : "image"
     const stored = mediaStore.get(eqp)
-    const plainSize = stored
-      ? (decryptMedia(stored.ciphertext, aesKey)?.length ?? stored.ciphertext.length)
-      : Number(nested?.len || nested?.mid_size || 0)
+    let plain = null
+    if (stored) plain = aesKey ? decryptMedia(stored.ciphertext, aesKey) : stored.ciphertext
+    const plainSize = plain ? plain.length : Number(nested?.len || nested?.mid_size || 0)
+    const sha256 = plain ? createHash("sha256").update(plain).digest("hex") : ""
+    const audioFile = isFile && /\.(mp3|wav|m4a|ogg|aac|amr)$/i.test(fileName)
     out.push({
-      kind: isImage ? "image" : "file",
+      kind: isImage ? "image" : audioFile ? "audio" : "file",
       eqp,
       fileName,
       aesKey,
       size: Number.isFinite(plainSize) ? plainSize : 0,
+      sha256,
       knownUpload: Boolean(stored),
     })
   }
   return out
+}
+
+/** 读取 API 的 active-project 存储（只读），用于控制台与 /admin/state 断言。 */
+function readActiveProject() {
+  if (!ACTIVE_PROJECT_FILE) return null
+  try {
+    const store = JSON.parse(fs.readFileSync(ACTIVE_PROJECT_FILE, "utf8"))
+    if (!store || typeof store !== "object" || Array.isArray(store)) return null
+    const value = store[ACTIVE_USER]
+    return typeof value === "string" && value.trim() ? value.trim() : null
+  } catch {
+    return null
+  }
 }
 
 function sendJson(res, status, body) {
@@ -232,8 +280,15 @@ function consoleHtml() {
   .bubble p { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.55; word-break:break-word; }
   .media-card { margin-top:6px; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fafafa; }
   .media-card img { display:block; max-width:100%; max-height:260px; border-radius:6px; }
+  .media-card audio { width:100%; }
   .media-card .meta { margin-top:6px; font-size:12px; color:var(--muted); display:flex; gap:8px; align-items:center; }
   .media-card a { color:#2563eb; text-decoration:none; font-size:12px; }
+  .sha { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; color:var(--muted); word-break:break-all; }
+  select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; background:var(--panel); color:var(--ink); }
+  #active-project { font-size:12px; color:var(--muted); }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 18px; border-top:1px solid var(--line); background:#fafafa; font-size:12px; color:var(--muted); }
+  .toolbar button { padding:5px 10px; font-size:12px; }
+  .toolbar.failing { background:#fef2f2; color:#b91c1c; }
   .composer { display:flex; gap:8px; padding:12px 18px 18px; }
   .composer input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:8px; font-size:14px; outline:none; }
   .composer input:focus { border-color:var(--accent); }
@@ -247,12 +302,21 @@ function consoleHtml() {
     <p class="sub">你在这里发消息 = 微信用户发给 bot；下方是 Gateway 的 sendmessage 回复</p>
   </div>
   <div class="actions">
+    <label class="sub" for="project-select">项目</label>
+    <select id="project-select" data-testid="project-select"></select>
+    <span id="active-project" data-testid="active-project">-</span>
     <span id="status">连接中…</span>
     <button id="reset">清空会话</button>
   </div>
 </header>
 <main>
   <div id="transcript" class="transcript"></div>
+  <div class="toolbar" id="toolbar">
+    <span>故障注入：</span>
+    <button id="fail-next" data-testid="fail-next" type="button">下一次发送失败</button>
+    <button id="fail-all" data-testid="fail-all" type="button">持续失败：关</button>
+    <span id="fail-state" data-testid="fail-state">next=0 all=off</span>
+  </div>
   <form id="composer" class="composer">
     <input id="input" type="text" autocomplete="off" maxlength="4000" placeholder="输入一条微信消息，例如：你好">
     <button id="send" class="primary" type="submit">发送</button>
@@ -267,6 +331,12 @@ function consoleHtml() {
   var send = document.getElementById('send')
   var reset = document.getElementById('reset')
   var statusEl = document.getElementById('status')
+  var projectSelect = document.getElementById('project-select')
+  var activeProjectEl = document.getElementById('active-project')
+  var failNext = document.getElementById('fail-next')
+  var failAll = document.getElementById('fail-all')
+  var failState = document.getElementById('fail-state')
+  var toolbar = document.getElementById('toolbar')
   var lastSig = ''
   var busy = false
 
@@ -288,15 +358,28 @@ function consoleHtml() {
     div.className = 'bubble assistant'
     var who = document.createElement('span')
     who.className = 'who'
-    who.textContent = 'Butler · ' + (media.kind === 'image' ? '图片' : '文件')
+    who.textContent =
+      'Butler · ' +
+      (media.kind === 'image' ? '图片' : media.kind === 'audio' ? '语音' : '文件')
     var card = document.createElement('div')
     card.className = 'media-card'
+    card.setAttribute('data-sha256', media.sha256 || '')
     var src = mediaUrl(media)
     if (media.kind === 'image' && src) {
       var img = document.createElement('img')
       img.src = src
       img.alt = media.fileName || 'image'
+      img.setAttribute('data-testid', 'media-image')
       card.appendChild(img)
+    } else if (media.kind === 'audio' && src) {
+      var audio = document.createElement('audio')
+      audio.controls = true
+      audio.preload = 'metadata'
+      audio.src = src
+      audio.setAttribute('data-testid', 'media-audio')
+      card.appendChild(audio)
+    } else {
+      card.setAttribute('data-testid', 'media-file')
     }
     var meta = document.createElement('div')
     meta.className = 'meta'
@@ -308,9 +391,17 @@ function consoleHtml() {
       link.href = src
       link.target = '_blank'
       link.textContent = '下载/预览'
+      link.setAttribute('data-testid', 'media-download')
       meta.appendChild(link)
     }
     card.appendChild(meta)
+    if (media.sha256) {
+      var sha = document.createElement('div')
+      sha.className = 'sha'
+      sha.setAttribute('data-testid', 'media-sha256')
+      sha.textContent = 'SHA-256 ' + media.sha256
+      card.appendChild(sha)
+    }
     div.appendChild(who)
     div.appendChild(card)
     transcript.appendChild(div)
@@ -347,6 +438,59 @@ function consoleHtml() {
     statusEl.textContent = text
     statusEl.className = cls || ''
   }
+  function loadProjects() {
+    return fetch('/admin/projects').then(function (res) { return res.json() }).then(function (data) {
+      if (!Array.isArray(data.projects)) return
+      projectSelect.textContent = ''
+      data.projects.forEach(function (p) {
+        var opt = document.createElement('option')
+        opt.value = p.label
+        opt.textContent = p.label
+        opt.setAttribute('data-project-id', p.id)
+        projectSelect.appendChild(opt)
+      })
+      var active = data.projects.filter(function (p) { return p.id === data.active })[0]
+      if (active) projectSelect.value = active.label
+    }).catch(function () {})
+  }
+  function refreshState() {
+    return fetch('/admin/state').then(function (res) { return res.json() }).then(function (s) {
+      activeProjectEl.textContent = '当前：' + (s.active_project || '?')
+      if (typeof s.active_project === 'string' && s.active_project) {
+        var match = null
+        for (var i = 0; i < projectSelect.options.length; i += 1) {
+          if (projectSelect.options[i].getAttribute('data-project-id') === s.active_project) {
+            match = projectSelect.options[i]
+          }
+        }
+        if (match) projectSelect.value = match.value
+      }
+      failState.textContent = 'next=' + s.fail_next_send + ' all=' + (s.fail_all_sends ? 'on' : 'off')
+      failAll.textContent = '持续失败：' + (s.fail_all_sends ? '开' : '关')
+      toolbar.className = 'toolbar' + (s.fail_all_sends || s.fail_next_send > 0 ? ' failing' : '')
+    }).catch(function () {})
+  }
+  function switchProject() {
+    var label = projectSelect.value
+    if (!label || busy) return
+    busy = true
+    send.disabled = true
+    fetch('/admin/push', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: '/切换 ' + label })
+    }).then(function (res) { return res.json() }).then(function (data) {
+      if (data.error) throw new Error(data.error)
+      setStatus('已切换，等待 bot 回复…', '')
+      return poll()
+    }).catch(function (err) {
+      setStatus(err.message || '切换失败', 'warn')
+    }).then(function () {
+      busy = false
+      send.disabled = false
+      refreshState()
+    })
+  }
   function poll() {
     return fetch('/admin/timeline').then(function (res) { return res.json() }).then(function (data) {
       render(Array.isArray(data.messages) ? data.messages : [])
@@ -356,6 +500,7 @@ function consoleHtml() {
       } else {
         setStatus('等待网关轮询', 'warn')
       }
+      refreshState()
     }).catch(function () {
       setStatus('mock 服务不可达', 'warn')
     })
@@ -393,6 +538,23 @@ function consoleHtml() {
       poll()
     })
   })
+  projectSelect.addEventListener('change', switchProject)
+  failNext.addEventListener('click', function () {
+    fetch('/admin/fail-next-send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ count: 1 })
+    }).then(refreshState).catch(function () {})
+  })
+  failAll.addEventListener('click', function () {
+    var turningOn = failAll.textContent.indexOf('开') < 0
+    fetch('/admin/fail-sends', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: turningOn })
+    }).then(refreshState).catch(function () {})
+  })
+  loadProjects()
   poll()
   setInterval(poll, 1200)
   input.focus()
@@ -479,6 +641,7 @@ const server = http.createServer(async (req, res) => {
             kind: it.kind,
             fileName: it.fileName,
             size: it.size,
+            sha256: it.sha256,
             url,
             aesKey: it.aesKey,
           },
@@ -548,7 +711,11 @@ const server = http.createServer(async (req, res) => {
       const fileName = u.searchParams.get("name") || ""
       const plain = aesKey ? decryptMedia(stored.ciphertext, aesKey) : null
       const body = plain ?? stored.ciphertext
-      const kind = /\.(png|jpg|jpeg|gif|webp)$/i.test(fileName) ? "image" : "file"
+      const kind = /\.(png|jpg|jpeg|gif|webp)$/i.test(fileName)
+        ? "image"
+        : /\.(mp3|wav|m4a|ogg|aac|amr)$/i.test(fileName)
+          ? "audio"
+          : "file"
       res.writeHead(200, {
         "content-type": mediaContentType(kind, fileName),
         "content-length": String(body.length),
@@ -597,6 +764,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     // --- admin surface (for owner testing) ---
+    if (path === "/admin/projects" && method === "GET") {
+      return sendJson(res, 200, {
+        active: readActiveProject(),
+        active_user: ACTIVE_USER,
+        projects: PROJECTS,
+      })
+    }
+
+    if (path === "/admin/state" && method === "GET") {
+      return sendJson(res, 200, {
+        active_project: readActiveProject(),
+        active_user: ACTIVE_USER,
+        queue_size: messageQueue.length,
+        last_msg_id: lastQueuedMsgId,
+        timeline_count: timeline.length,
+        assistant_count: timeline.filter((it) => it.role === "assistant").length,
+        media_count: timeline.filter((it) => Boolean(it.media)).length,
+        fail_next_send: failNextSendCount,
+        fail_all_sends: failAllSends,
+        media_store_count: mediaStore.size,
+        last_getupdates_at: lastGetUpdatesAt,
+        last_sendmessage_at: lastSendMessageAt,
+      })
+    }
+
     if (path === "/admin/push" && method === "POST") {
       const body = await readJsonBody(req)
       const content = typeof body.content === "string" ? body.content : ""
@@ -604,7 +796,10 @@ const server = http.createServer(async (req, res) => {
       // Push a fake incoming wechat message into the queue
       const fromUserId = body.from_user_id || DEFAULT_FROM_USER
       const msg = {
-        msg_id: `mock-msg-${Date.now()}-${(messageSeq += 1)}`,
+        msg_id:
+          typeof body.msg_id === "string" && body.msg_id.trim()
+            ? body.msg_id.trim()
+            : `mock-msg-${Date.now()}-${(messageSeq += 1)}`,
         from_user_id: fromUserId,
         to_user_id: body.to_user_id || "mock-bot-account",
         create_time: Math.floor(Date.now() / 1000),
@@ -621,6 +816,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.context_token) msg.context_token = body.context_token
       messageQueue.push(msg)
+      lastQueuedMsgId = msg.msg_id
       pushTimeline("user", content, { from: fromUserId })
       console.log(`[mock] queued message from=${msg.from_user_id} content=${content.slice(0, 80)}`)
       return sendJson(res, 200, {
@@ -654,6 +850,8 @@ const server = http.createServer(async (req, res) => {
       const cleared = messageQueue.length
       messageQueue.length = 0
       timeline.length = 0
+      mediaStore.clear()
+      lastQueuedMsgId = null
       lastGetUpdatesAt = null
       lastSendMessageAt = null
       try {

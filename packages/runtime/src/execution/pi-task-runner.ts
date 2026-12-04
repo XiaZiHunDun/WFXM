@@ -63,6 +63,8 @@ export interface PiTaskOpenInput {
   readonly systemPrompt?: string
   /** Conversation that owns the task; persisted for approval scoping. */
   readonly conversationId?: string
+  /** Owner that created the task; lets approvals survive a project switch. */
+  readonly userId?: string
   /** Marks this task as a task-layer subagent of `parentTaskId`. */
   readonly parentTaskId?: string
   /** Owner constraints carried into every turn of this task. */
@@ -277,6 +279,7 @@ export interface PiTaskRunnerOptions {
   readonly extraTools?: (input: {
     readonly cwd: string
     readonly taskId: string
+    readonly projectId?: string
   }) => readonly AgentTool[]
   /**
    * Phase 15: 已启用工具包的工具名白名单；undefined 表示不限制。
@@ -769,6 +772,7 @@ export class PiTaskRunner {
           DEFAULT_PI_TASK_SYSTEM_PROMPT,
         ...(input.summary === undefined ? {} : { summary: input.summary }),
         ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+        ...(input.userId === undefined ? {} : { userId: input.userId }),
         ...(input.parentTaskId === undefined ? {} : { parentTaskId: input.parentTaskId }),
         ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
         ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
@@ -1180,7 +1184,7 @@ export class PiTaskRunner {
     const withExtras =
       this.options.extraTools === undefined
         ? withSkills
-        : [...withSkills, ...this.options.extraTools({ cwd, taskId: record.taskId })]
+        : [...withSkills, ...this.options.extraTools({ cwd, taskId: record.taskId, projectId: record.projectId })]
     if (this.delegationHandler === null || record.snapshot.parentTaskId !== undefined) {
       return withExtras
     }

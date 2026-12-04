@@ -334,6 +334,7 @@ export interface ButlerAssemblyOptions {
   readonly extraTaskTools?: (input: {
     readonly cwd: string
     readonly taskId: string
+    readonly projectId?: string
   }) => readonly AgentTool[]
   /** Phase 15: capability center for managed Skills and tool packs. */
   readonly capabilities?: CapabilityManager
@@ -425,13 +426,17 @@ export async function createButlerAssembly(
         undefined,
       // P14-D：每轮构建一组 Web / 浏览器工具；浏览器默认关闭，按 ENV opt-in。
       verify: (cwd) => resolveVerifyConfig(cwd, env),
-      extraTools: ({ cwd, taskId }) => [
+      extraTools: ({ cwd, taskId, projectId }) => [
         ...createWebTools({
           env,
           ...(options.logger === undefined ? {} : { logger: options.logger }),
         }),
         ...(browserTools?.toolsFor({ cwd, taskId }) ?? []),
-        ...(options.extraTaskTools?.({ cwd, taskId }) ?? []),
+        ...(options.extraTaskTools?.({
+          cwd,
+          taskId,
+          ...(projectId === undefined ? {} : { projectId }),
+        }) ?? []),
       ],
       onTaskClosed: async (taskId) => {
         await browserTools?.close(taskId)

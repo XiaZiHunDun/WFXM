@@ -1,0 +1,56 @@
+{
+  "id": "R5",
+  "title": "长会话后仍能回顾最近改动",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 17543,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "你好",
+      "texts": [
+        "你好！当前项目是 WFXM。\n\n顺便说一下之前那件事：创建 notes/r3.txt 的任务还没真正执行，现在是“待命”状态，所以文件内容我还没核实过。要我现在就执行吗？回“执行”即可。\n\n另外待办里还有一条 d48367ef R2-检查 没动，需要的话也可以一起处理。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 7013
+    },
+    {
+      "input": "刚才那个改动咋样了",
+      "texts": [
+        "当前未提交改动（WFXM）：\n M notes/payload.txt\n?? identity-proof.json\n?? notes/f3.txt\n?? notes/r3.txt\n?? notes/task-a.txt\n?? outputs/\n 1 file changed, 3 insertions(+)"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "刚才那个改动咋样了",
+      "texts": [
+        "当前未提交改动（WFXM）：\n M notes/payload.txt\n?? identity-proof.json\n?? notes/f3.txt\n?? notes/r3.txt\n?? notes/task-a.txt\n?? outputs/\n 1 file changed, 4 insertions(+)"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    }
+  ],
+  "assertions": [
+    {
+      "type": "reply-index-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "notes/payload.txt",
+      "actual": "当前未提交改动（WFXM）：\n M notes/payload.txt\n?? identity-proof.json\n?? notes/f3.txt\n?? notes/r3.txt\n?? notes/task-a.txt\n?? outputs/\n 1 file changed, 4 insertions(+)"
+    }
+  ],
+  "apiResponses": []
+}

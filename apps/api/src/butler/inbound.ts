@@ -147,7 +147,9 @@ export async function handleButlerInbound(args: {
     : await butler.handle({
         conversationId: input.conversationId,
         userId: input.userId,
-        ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        ...(input.projectId === undefined
+          ? {}
+          : { projectId: input.projectId, projectAuthoritative: true }),
         content: input.content,
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
         ...(input.messageId === undefined ? {} : { messageId: input.messageId }),

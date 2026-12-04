@@ -1,0 +1,81 @@
+{
+  "id": "S9",
+  "title": "记忆按项目隔离",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 21051,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "/记住 项目 alpha 的暗号是 ALPHA-42",
+      "texts": [
+        "已记录候选记忆（656381d1）：项目 alpha 的暗号是 ALPHA-42\n回复「确认记忆」后生效。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3506
+    },
+    {
+      "input": "/确认记忆",
+      "texts": [
+        "已确认记忆 656381d1。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3505
+    },
+    {
+      "input": "/记忆",
+      "texts": [
+        "记忆（WFXM，最近 1 条）:\n• 656381d1 项目 alpha 的暗号是 ALPHA-42"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3510
+    },
+    {
+      "input": "/切换 beta",
+      "texts": [
+        "已切换到项目：beta\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3506
+    },
+    {
+      "input": "/记忆",
+      "texts": [
+        "暂无已确认记忆（项目 beta）。使用 /记住 … 添加。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    }
+  ],
+  "assertions": [
+    {
+      "type": "reply-index-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "ALPHA-42",
+      "actual": "记忆（WFXM，最近 1 条）:\n• 656381d1 项目 alpha 的暗号是 ALPHA-42"
+    },
+    {
+      "type": "reply-index-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "not ALPHA-42",
+      "actual": "暂无已确认记忆（项目 beta）。使用 /记住 … 添加。"
+    }
+  ],
+  "apiResponses": []
+}

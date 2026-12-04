@@ -120,6 +120,7 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
     ...(record.snapshot.conversationId === undefined
       ? {}
       : { conversationId: record.snapshot.conversationId }),
+    ...(record.snapshot.userId === undefined ? {} : { userId: record.snapshot.userId }),
     ...(lastReply === undefined ? {} : { lastReply }),
     ...(lastError === undefined ? {} : { error: lastError }),
     ...(changedFiles.length === 0 ? {} : { changedFiles }),
@@ -259,6 +260,7 @@ export function createPiTaskPortAdapter(
       ...(parent.snapshot.conversationId === undefined
         ? {}
         : { conversationId: parent.snapshot.conversationId }),
+      ...(parent.snapshot.userId === undefined ? {} : { userId: parent.snapshot.userId }),
       parentTaskId: parent.taskId,
       ...(capabilities === undefined ? {} : { capabilities }),
       systemPrompt,
@@ -290,6 +292,7 @@ export function createPiTaskPortAdapter(
             outcome: "progress",
             summary: input.goal,
             ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+            ...(input.userId === undefined ? {} : { userId: input.userId }),
           }
         )
       }
@@ -343,6 +346,7 @@ export function createPiTaskPortAdapter(
             outcome: "progress",
             summary: input.goal,
             ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+            ...(input.userId === undefined ? {} : { userId: input.userId }),
           }
         )
       }
@@ -354,6 +358,7 @@ export function createPiTaskPortAdapter(
           summary: input.goal,
           ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+          ...(input.userId === undefined ? {} : { userId: input.userId }),
           ...(repoMap.length === 0
             ? {}
             : {

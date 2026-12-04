@@ -32,6 +32,7 @@ export interface VideoToolsBundle {
   readonly taskTools: (input: {
     readonly cwd: string
     readonly taskId: string
+    readonly projectId?: string
   }) => readonly AgentTool[]
 }
 
@@ -49,6 +50,8 @@ interface BudgetScope {
   readonly scopeId: string
   readonly conversationId?: string | null
   readonly taskId?: string | null
+  /** 产物归属项目；写入 artifacts 时使用（S10）。 */
+  readonly projectId?: string | null
 }
 
 type ImageSourceResult =
@@ -263,6 +266,7 @@ async function runGenerate(
           filename: name,
           mimeType: video.mimeType,
           bytes: video.bytes,
+          projectId: scope.projectId ?? null,
           metadata: { prompt, workspacePath: relative, taskId: job.taskId },
         })
         if (saved.ok) {
@@ -330,6 +334,7 @@ export function createVideoTools(options: VideoToolsOptions): VideoToolsBundle {
             const text = await runGenerate(options, input.cwd, raw, {
               scopeId: input.taskId,
               taskId: input.taskId,
+              projectId: input.projectId,
             }, signal)
             return textResult(text, text.startsWith("[error]"))
           } catch (error) {

@@ -1,0 +1,116 @@
+{
+  "id": "S3",
+  "title": "切换后写入落点与同名隔离",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 153626,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "在 notes 目录下创建 a.txt，内容写 alpha-write",
+      "texts": [
+        "任务已创建，正在 beta 项目的 notes 目录下生成 a.txt（内容 alpha-write），完成后我告诉你结果。",
+        "任务 task-d6e3f3025eb4c81e4f8d 需要确认\n目标：在当前项目（beta）的 notes 目录下创建文件 a.txt，文件内容写入：alpha-write\n待执行：修改文件\n原因：修改文件前需要你确认。\n回复「确认」继续，或「拒绝」取消。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 7712
+    },
+    {
+      "input": "确认",
+      "texts": [],
+      "media": [],
+      "timedOut": true,
+      "elapsedMs": 60316
+    },
+    {
+      "input": "/切换 beta",
+      "texts": [
+        "【任务完成】项目 wechat · 任务 task-d6e 在当前项目（beta）的 notes 目录下创建文件 a.txt，文件内容写入：alpha-write\n改动：notes/a.txt\n结果：任务完成。\n\n执行结果\n\n创建的文件：notes/a.txt（工作区相对路径）\n内容：alpha-write（与仓库中该文件的规范版本字节一致：alpha-write\\n，12 字节）\n\n验证：\n- xxd/cat -A 确认文件内容为 alpha-write（末尾带一个换行符，与 git HEAD 中该文件的规范内容完全一致，git diff 为空）\n- npm test（node --test）通过：1 个测试全部 pass，0 fail\n\n需要说明的一处环境不一致\n\n任务文案写的是「当前项目（beta）」，但本会话的实际工作区是 alpha 项目（项目目录）：\n\n- 工作区 marker.txt = alpha-marker，config.json = `{\"project\":\"alpha",
+        "已确认，继续执行 task-d6e3f3025eb4c81e4f8d。\n任务完成。\n\n执行结果\n\n创建的文件：notes/a.txt（工作区相对路径）\n内容：alpha-write（与仓库中该文件的规范版本字节一致：alpha-write\\n，12 字节）\n\n验证：\n- xxd/cat -A 确认文件内容为 alpha-write（末尾带一个换行符，与 git HEAD 中该文件的规范内容完全一致，git diff 为空）\n- npm test（node --test）通过：1 个测试全部 pass，0 fail\n\n需要说明的一处环境不一致\n\n任务文案写的是「当前项目（beta）」，但本会话的实际工作区是 alpha 项目（项目目录）：\n\n- 工作区 marker.txt = alpha-marker，config.json = {\"project\":\"alpha\"}\n- 任务记录里登记的写入计划为 path: notes/a.txt / content: alpha-write，其项目根目录指向 .../alpha\n- 兄弟目录 ../beta（项目 ledger）是另一个独立项目，拥有自己的 notes/ 与 notes/b.txt，由另一个任务负责\n\n因此我只在当前工作区 notes/a.txt 落地，没有向 ../beta/notes/ 写入同名文件——跨项目写入同名文件会破坏两项目之间的同名隔离。提示词中的「（beta）」应是任务派发时项目标签渲染与任务实际捕获的项目根目录不一致所致。若你确实希望 beta 项目里也有一份 notes/a.txt，告诉我，我再补写。",
+        "已切换到项目：beta\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 35073
+    },
+    {
+      "input": "在 notes 目录下创建 b.txt，内容写 beta-write",
+      "texts": [
+        "任务已提交（task-64ac7173b383613702c2），正在当前项目里创建 notes/b.txt，内容为 beta-write。完成后我把结果告诉你。\n\n补充一句：按系统当前生效的项目上下文，这个任务落在 ledger 上，不是你刚才提的 WFXM。如果你确实要写到 WFXM，告诉我，我重新下发。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 7715
+    },
+    {
+      "input": "确认",
+      "texts": [
+        "当前没有待确认的任务。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3508
+    },
+    {
+      "input": "确认",
+      "texts": [
+        "当前没有待确认的任务。",
+        "任务 task-64ac7173b383613702c2 需要确认\n目标：在当前项目（ledger）的 notes 目录下创建 b.txt，文件内容为 beta-write\n待执行：修改文件\n原因：修改文件前需要你确认。\n回复「确认」继续，或「拒绝」取消。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3510
+    },
+    {
+      "input": "确认",
+      "texts": [
+        "【任务完成】项目 ledger · 任务 task-64a 在当前项目（ledger）的 notes 目录下创建 b.txt，文件内容为 beta-write\n改动：notes/b.txt\n结果：已完成。\n\n操作\n- 创建 notes/b.txt，内容严格为 beta-write（10 字节，无多余换行：b e t a - w r i t e）。\n\n验证\n- od -c notes/b.txt 确认字节内容为 beta-write，末尾无换行符，满足“内容严格为 beta-write”。\n- git status --porcelain 只显示 ?? identity-proof.json（该文件在改动前就已是未跟踪状态，非本次产生），notes/b.txt 之外没有新增或修改任何已跟踪文件。\n- 运行 npm test（node --test）：1 个测试全部通过（1 pass / 0 fail）。该测试会重写 cwd-proof.txt 与 identity-proof.json，我事先比对了内容，重写后与原内容完",
+        "已确认，继续执行 task-64ac7173b383613702c2。\n已完成。\n\n操作\n- 创建 notes/b.txt，内容严格为 beta-write（10 字节，无多余换行：b e t a - w r i t e）。\n\n验证\n- od -c notes/b.txt 确认字节内容为 beta-write，末尾无换行符，满足“内容严格为 beta-write”。\n- git status --porcelain 只显示 ?? identity-proof.json（该文件在改动前就已是未跟踪状态，非本次产生），notes/b.txt 之外没有新增或修改任何已跟踪文件。\n- 运行 npm test（node --test）：1 个测试全部通过（1 pass / 0 fail）。该测试会重写 cwd-proof.txt 与 identity-proof.json，我事先比对了内容，重写后与原内容完全一致，因此没有违反“只动 notes/b.txt”的约束。\n\n未做的事：未修改 notes/payload.txt、marker/config 等任何其他文件。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 32265
+    }
+  ],
+  "assertions": [
+    {
+      "type": "file-content",
+      "ok": true,
+      "detail": "ok",
+      "expected": "contains alpha-write",
+      "actual": "alpha-write\n"
+    },
+    {
+      "type": "file-content",
+      "ok": true,
+      "detail": "ok",
+      "expected": "contains beta-write",
+      "actual": "beta-write"
+    },
+    {
+      "type": "file-absent",
+      "ok": true,
+      "detail": "ok",
+      "expected": "absent /tmp/butler-accept-20261203/beta/notes/a.txt",
+      "actual": true
+    },
+    {
+      "type": "file-absent",
+      "ok": true,
+      "detail": "ok",
+      "expected": "absent /tmp/butler-accept-20261203/alpha/notes/b.txt",
+      "actual": true
+    }
+  ],
+  "apiResponses": []
+}

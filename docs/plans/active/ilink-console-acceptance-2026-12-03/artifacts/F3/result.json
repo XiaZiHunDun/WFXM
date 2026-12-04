@@ -1,0 +1,47 @@
+{
+  "id": "F3",
+  "title": "重复确认只执行一次",
+  "priority": "P1",
+  "status": "PASS",
+  "elapsedMs": 13330,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3505
+    },
+    {
+      "input": "在 notes 下创建 f3.txt 内容 f3-once",
+      "texts": [
+        "已开始执行：在 WFXM 的 notes 下创建 f3.txt，内容严格为 f3-once，指定只动这一个文件、末尾不加换行。\n\n提醒一下：notes/f3.txt 之前就已经以未跟踪文件的形式存在了，这次会按 f3-once 覆盖写入。要是那份旧内容需要留，先告诉我，我改成就地追加或另存备份。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 6312
+    },
+    {
+      "input": "确认",
+      "texts": [
+        "当前没有待确认的任务。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    }
+  ],
+  "assertions": [
+    {
+      "type": "file-content",
+      "ok": true,
+      "detail": "ok",
+      "expected": "contains f3-once",
+      "actual": "f3-once\n"
+    }
+  ],
+  "apiResponses": []
+}

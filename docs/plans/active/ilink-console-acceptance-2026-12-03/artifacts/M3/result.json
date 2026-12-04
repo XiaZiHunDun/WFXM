@@ -1,0 +1,89 @@
+{
+  "id": "M3",
+  "title": "中文文件名发送与下载",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 134007,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "把 验收报告.txt 发给我",
+      "texts": [
+        "管家暂时无法处理这条消息，请稍后再试。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "把 验收报告.txt 发给我",
+      "texts": [
+        "已发送：验收报告.txt，请查收。"
+      ],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "验收报告.txt",
+          "size": 19,
+          "sha256": "be45ac44d73b174ec2f9c4ac0b3a80356005e032085e85dd039d9eedfc305d0d",
+          "url": "/admin/media/mock-eqp-1796357483856-41",
+          "aesKey": "ZDRjZGJjNTI0NjQwNDNjOGI3OWExM2QwNzQzOWEyZDk="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 4910
+    },
+    {
+      "input": "(await media file × 1)",
+      "texts": [],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "验收报告.txt",
+          "size": 19,
+          "sha256": "be45ac44d73b174ec2f9c4ac0b3a80356005e032085e85dd039d9eedfc305d0d",
+          "url": "/admin/media/mock-eqp-1796357483856-41",
+          "aesKey": "ZDRjZGJjNTI0NjQwNDNjOGI3OWExM2QwNzQzOWEyZDk="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 0
+    }
+  ],
+  "assertions": [
+    {
+      "type": "media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "media-filename-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "验收报告",
+      "actual": [
+        "验收报告.txt",
+        "验收报告.txt"
+      ]
+    },
+    {
+      "type": "browser-download-sha256",
+      "ok": true,
+      "detail": "ok",
+      "expected": "be45ac44d73b174ec2f9c4ac0b3a80356005e032085e85dd039d9eedfc305d0d",
+      "actual": "be45ac44d73b174ec2f9c4ac0b3a80356005e032085e85dd039d9eedfc305d0d"
+    }
+  ],
+  "apiResponses": []
+}

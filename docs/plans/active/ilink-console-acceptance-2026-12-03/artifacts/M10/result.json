@@ -1,0 +1,38 @@
+{
+  "id": "M10",
+  "title": "产物列表与媒体卡片一致",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 3519,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3505
+    }
+  ],
+  "assertions": [
+    {
+      "type": "api-json",
+      "ok": true,
+      "detail": "ok",
+      "expected": "gte undefined / length undefined",
+      "actual": "1796357546736-cb9ece9f.mp3",
+      "status": 200
+    },
+    {
+      "type": "api-json",
+      "ok": true,
+      "detail": "ok",
+      "expected": "gte 1 / length undefined",
+      "actual": 4,
+      "status": 200
+    }
+  ],
+  "apiResponses": []
+}

@@ -40,8 +40,9 @@ export type ButlerRuleAction =
       readonly name: string
       readonly taskId: string
       readonly approved: boolean
+      /** 1-based selection when several tasks await approval ("确认 2"). */
+      readonly index?: number
     }
-
 export interface ButlerRuleInput {
   readonly content: string
   readonly activeTaskId?: string
@@ -54,11 +55,24 @@ const DIAGNOSE_WORDS = new Set(["诊断", "诊断一下"])
 const UNDO_WORDS = new Set(["撤销", "撤销刚才", "撤销上一步"])
 
 /** Bare approval words; the runtime resolves the task from the conversation. */
-export function matchApprovalWord(content: string): { approved: boolean } | null {
+export interface ButlerApprovalWord {
+  readonly approved: boolean
+  /** 1-based selection in a numbered approval list ("确认 2" → 2). */
+  readonly index?: number
+}
+
+export function matchApprovalWord(content: string): ButlerApprovalWord | null {
   const text = content.trim()
   const lower = text.toLowerCase()
   if (APPROVE_WORDS.has(lower) || APPROVE_WORDS.has(text)) return { approved: true }
   if (REJECT_WORDS.has(lower) || REJECT_WORDS.has(text)) return { approved: false }
+  const numbered = /^(确认|同意|通过|approve|拒绝|不同意|reject)\s*(\d{1,2})$/i.exec(text)
+  if (numbered) {
+    const index = Number.parseInt(numbered[2] ?? "", 10)
+    if (!Number.isFinite(index) || index < 1) return null
+    const word = (numbered[1] ?? "").toLowerCase()
+    return { approved: APPROVE_WORDS.has(word) || APPROVE_WORDS.has(text), index }
+  }
   return null
 }
 

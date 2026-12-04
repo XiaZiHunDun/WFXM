@@ -38,6 +38,7 @@ export interface ImageToolsBundle {
   readonly taskTools: (input: {
     readonly cwd: string
     readonly taskId: string
+    readonly projectId?: string
   }) => readonly AgentTool[]
 }
 
@@ -67,6 +68,8 @@ interface BudgetScope {
   readonly scopeId: string
   readonly conversationId?: string | null
   readonly taskId?: string | null
+  /** 产物归属项目；写入 artifacts 时使用（S10）。 */
+  readonly projectId?: string | null
 }
 
 type SourceResult =
@@ -321,6 +324,7 @@ async function runGenerate(
               filename: name,
               mimeType,
               bytes: image.bytes,
+              projectId: scope.projectId ?? null,
               metadata: { prompt, workspacePath: relative },
             })
             if (saved.ok) {
@@ -444,6 +448,7 @@ export function createImageTools(options: ImageToolsOptions): ImageToolsBundle {
             return await runGenerate(deps, cwd, raw, {
               scopeId: input.conversationId,
               conversationId: input.conversationId,
+              projectId: input.projectId,
             })
           },
         })
@@ -459,7 +464,11 @@ export function createImageTools(options: ImageToolsOptions): ImageToolsBundle {
       if (options.media.image !== undefined) {
         tools.push(
           makeAgentTool(GENERATE_SPEC, (raw) =>
-            runGenerate(deps, input.cwd, raw, { scopeId: input.taskId, taskId: input.taskId }),
+            runGenerate(deps, input.cwd, raw, {
+              scopeId: input.taskId,
+              taskId: input.taskId,
+              projectId: input.projectId,
+            }),
           ),
         )
       }

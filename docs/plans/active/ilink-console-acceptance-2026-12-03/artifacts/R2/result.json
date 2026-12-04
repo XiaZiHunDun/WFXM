@@ -1,0 +1,54 @@
+{
+  "id": "R2",
+  "title": "重启后待办不重复执行",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 17066,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3508
+    },
+    {
+      "input": "/待办 新增 R2-检查",
+      "texts": [
+        "已添加待办 d48367ef：R2-检查\n运行：/运行 d48367ef"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "/待办",
+      "texts": [
+        "待办（WFXM）:\n• d48367ef R2-检查\n  目标: R2-检查\n\n命令：/运行 <id> · /完成 <id>"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    }
+  ],
+  "assertions": [
+    {
+      "type": "reply-index-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "R2-检查",
+      "actual": "待办（WFXM）:\n• d48367ef R2-检查\n  目标: R2-检查\n\n命令：/运行 <id> · /完成 <id>"
+    },
+    {
+      "type": "reply-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    }
+  ],
+  "apiResponses": []
+}

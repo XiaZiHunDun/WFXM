@@ -225,7 +225,7 @@ describe("createImageTools", () => {
       attachmentService: null,
       artifactService,
     })
-    const tool = toolAt(tools.taskTools({ cwd, taskId: "t1" }), 1)
+    const tool = toolAt(tools.taskTools({ cwd, taskId: "t1", projectId: "p" }), 1)
     const text = textOf(await tool.execute("call", { prompt: "一只猫", count: 1 }))
 
     expect(text).toContain("已生成 1 张图片")
@@ -234,6 +234,7 @@ describe("createImageTools", () => {
     expect(saved[0]).toMatchObject({
       source: "generated",
       mimeType: "image/png",
+      projectId: "p",
       metadata: { prompt: "一只猫" },
     })
   })

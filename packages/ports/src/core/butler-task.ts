@@ -56,6 +56,8 @@ export interface ButlerTaskRef {
   readonly projectId: string
   /** Conversation that created the task; approvals are scoped to it. */
   readonly conversationId?: string
+  /** Owner that created the task; lets approvals survive a project switch. */
+  readonly userId?: string
   readonly status: ButlerTaskStatus
   outcome?: ButlerTaskOutcome
   readonly summary?: string
@@ -86,6 +88,8 @@ export interface ButlerTaskPort {
     readonly projectId: string
     readonly goal: string
     readonly conversationId?: string
+    /** Owner that started the task; persisted for cross-project approvals. */
+    readonly userId?: string
     /**
      * M2：用宿主侧的稳定 id（如 TaskRecord.id）对齐任务层会话，
      * 让审批/重试可以按同一个 id 找回 pi 任务。

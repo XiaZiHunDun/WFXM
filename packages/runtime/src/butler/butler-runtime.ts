@@ -105,6 +105,12 @@ export interface ButlerTurnInput {
   readonly conversationId: string
   readonly userId: string
   readonly projectId?: string
+  /**
+   * `true` when the channel owns the project (e.g. 微信 active project).
+   * The channel value then wins over a stale project stored on the session,
+   * because conversation ids change with the project and old sessions resurface.
+   */
+  readonly projectAuthoritative?: boolean
   readonly content: string
   /** Task awaiting approval; enables the 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
@@ -205,7 +211,16 @@ export class ButlerRuntime {
     const now = this.clock()
     const loaded = await this.loadSession(input)
     let session = this.compactSession(loaded, now)
-    const effectiveProjectId = session.projectId ?? input.projectId
+    // 渠道拥有项目时（微信 active project），每轮以渠道值为准；会话里可能
+    // 残留上一次切换前的项目（conversationId 随项目变化，旧会话会被复用）。
+    const channelOwnsProject =
+      input.projectAuthoritative === true && input.projectId !== undefined
+    if (channelOwnsProject && session.projectId !== input.projectId) {
+      session = { ...session, projectId: input.projectId }
+    }
+    const effectiveProjectId = channelOwnsProject
+      ? input.projectId
+      : session.projectId ?? input.projectId
     const traces: string[] = []
     const userMessage: ButlerMessage = { role: "user", content: input.content }
     const pre = await this.options.preTurn?.(input).catch((error: unknown) => {
@@ -368,6 +383,8 @@ export class ButlerRuntime {
     readonly approved: boolean
     readonly conversationId: string
     readonly projectId?: string
+    /** Owner id; lets an approval survive a project switch. */
+    readonly userId?: string
     /** 规则路径保留旧的 duplicate 探测；卡片路径不重复调用 approve。 */
     readonly probeDuplicate?: boolean
   }): Promise<ButlerApprovalResult> {
@@ -385,7 +402,7 @@ export class ButlerRuntime {
     if (!current) {
       return { kind: "not-found", reply: `没有找到任务 ${input.taskId}。` }
     }
-    if (!taskBelongsToConversation(current, input.conversationId, input.projectId)) {
+    if (!taskBelongsToConversation(current, input.conversationId, input.projectId, input.userId)) {
       return { kind: "forbidden", reply: `任务 ${input.taskId} 不属于当前会话，无法操作。` }
     }
     if (current.status !== "paused") {
@@ -475,6 +492,7 @@ export class ButlerRuntime {
       taskId: input.taskId,
       approved: input.approved,
       conversationId: input.conversationId,
+      userId: input.userId,
       ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
     })
     const reply = finalizeReply(result.reply)
@@ -563,7 +581,11 @@ export class ButlerRuntime {
         reply: "暂时无法查询待确认任务，请稍后再试。",
       }
     }
-    const owned = pending.filter((task) => task.conversationId === input.conversationId)
+    const owned = pending.filter(
+      (task) =>
+        task.conversationId === input.conversationId ||
+        (task.userId !== undefined && task.userId === input.userId),
+    )
     const candidates =
       owned.length > 0
         ? owned
@@ -575,11 +597,31 @@ export class ButlerRuntime {
     if (candidates.length === 0) {
       return { kind: "reply", name: "approve-none", reply: "当前没有待确认的任务。" }
     }
+    if (intent.index !== undefined) {
+      if (intent.index < 1 || intent.index > candidates.length) {
+        return {
+          kind: "reply",
+          name: "approve-range",
+          reply: `没有第 ${intent.index} 个待确认的任务。\n\n${formatPendingChoices(candidates)}`,
+        }
+      }
+      const picked = candidates[intent.index - 1]
+      if (picked === undefined) {
+        return { kind: "reply", name: "approve-none", reply: "当前没有待确认的任务。" }
+      }
+      return {
+        kind: "approve",
+        name: intent.approved ? "approve" : "reject",
+        taskId: picked.taskId,
+        approved: intent.approved,
+        index: intent.index,
+      }
+    }
     if (candidates.length > 1) {
       return {
         kind: "reply",
         name: "approve-many",
-        reply: "有多个待确认的任务，请点击审批卡片，或先用 /status 确认是哪一个。",
+        reply: formatPendingChoices(candidates),
       }
     }
     const only = candidates[0]
@@ -686,6 +728,7 @@ export class ButlerRuntime {
         projectId,
         goal,
         conversationId: input.conversationId,
+        userId: input.userId,
         ...(this.turnIdempotencyKey(input) === undefined
           ? {}
           : { idempotencyKey: this.turnIdempotencyKey(input) }),
@@ -765,6 +808,7 @@ export class ButlerRuntime {
           projectId,
           goal: rule.goal,
           conversationId: input.conversationId,
+          userId: input.userId,
           ...(this.turnIdempotencyKey(input) === undefined
             ? {}
             : { idempotencyKey: this.turnIdempotencyKey(input) }),
@@ -788,6 +832,7 @@ export class ButlerRuntime {
           taskId: rule.taskId,
           approved: rule.approved,
           conversationId: input.conversationId,
+          userId: input.userId,
           ...(projectId === undefined ? {} : { projectId }),
           probeDuplicate: true,
         })
@@ -956,12 +1001,18 @@ export class ButlerRuntime {
       this.options.systemPrompt ??
       DEFAULT_BUTLER_SYSTEM_PROMPT
     const clockLine = shanghaiNowLine(new Date(now))
+    // 会话会跨项目复用（conversationId 按项目重建），历史里可能残留旧项目名。
+    // 明确当前项目，避免模型把任务目标写成上一个项目（S6）。
+    const projectLine =
+      projectId === undefined
+        ? ""
+        : `\n当前项目：${projectId}。创建任务或写文件时只面向当前项目；历史消息里出现的其他项目名已经过时，不要把任务目标写成其他项目。`
     const bounded = this.enforcePromptBudget(session, memoryBlock, input.content, now, basePrompt)
     const summaryBlock = bounded.summary ? `\n\n[此前对话摘要]\n${bounded.summary}` : ""
     const messages: ButlerMessage[] = [
       {
         role: "system",
-        content: `${basePrompt}\n\n${clockLine}${memoryBlock}${summaryBlock}`,
+        content: `${basePrompt}\n\n${clockLine}${projectLine}${memoryBlock}${summaryBlock}`,
       },
       ...bounded.messages.filter((message) => message.role !== "system"),
       userMessage,
@@ -974,6 +1025,8 @@ export class ButlerRuntime {
     let reply = ""
     let taskId: string | undefined
     let decision: ButlerDecision | undefined
+    /** Latest `send_wechat_file` failure; overrides a fake "sent" reply. */
+    let deliveryError: string | undefined
 
     for (let iteration = 0; iteration < maxIterations; iteration += 1) {
       traces.push(`agent:iteration:${iteration + 1}`)
@@ -1023,6 +1076,11 @@ export class ButlerRuntime {
         executed += 1
         const outcome = await this.executeTool(call, input, projectId)
         traces.push(`tool:${call.name}:${outcome.failed ? "error" : "ok"}`)
+        if (call.name === "send_wechat_file") {
+          deliveryError = outcome.failed
+            ? outcome.output.trimStart().replace(/^\[error\]\s*/, "")
+            : undefined
+        }
         if (outcome.taskId) taskId = outcome.taskId
         if (outcome.decision) decision = outcome.decision
         messages.push({
@@ -1037,6 +1095,12 @@ export class ButlerRuntime {
     if (!reply) {
       reply = "这轮处理步骤较多，我先停在这里。你可以继续追问或让我重试。"
       traces.push("agent:iteration-limit")
+    }
+    // 媒体外发失败必须让主人看到真实原因，绝不能沿用模型的“已发送”。
+    if (deliveryError !== undefined) {
+      const reason = deliveryError.replace(/^发送失败[:：]?\s*/, "").trim() || "未知原因"
+      reply = `发送失败：${reason}，请稍后重试。`
+      traces.push("agent:delivery-failed")
     }
 
     await this.safePersist(
@@ -1145,7 +1209,10 @@ export class ButlerRuntime {
       const extra = this.options.extraTools?.(input).find((tool) => tool.spec.name === call.name)
       if (extra) {
         const output = await extra.execute(call.args, input)
-        return { output }
+        // 渠道工具的失败以 `[error]` 前缀返回；标记 failed，便于上层对
+        // 外发类动作做“失败可见”，而不是让模型自行宣称成功（D3）。
+        const failed = output.trimStart().startsWith("[error]")
+        return failed ? { output, failed: true } : { output }
       }
       if (call.name === "session_search") {
         return { output: await this.runSessionSearch(call.args, input, projectId) }
@@ -1221,6 +1288,7 @@ export class ButlerRuntime {
             projectId: decision.projectId,
             goal: decision.goal,
             conversationId: input.conversationId,
+            userId: input.userId,
             ...(decision.idempotencyKey === undefined
               ? {}
               : { idempotencyKey: decision.idempotencyKey }),
@@ -1692,7 +1760,9 @@ function taskBelongsToConversation(
   task: ButlerTaskRef,
   conversationId: string,
   projectId: string | undefined,
+  userId?: string,
 ): boolean {
+  if (userId !== undefined && task.userId !== undefined && task.userId === userId) return true
   if (task.conversationId !== undefined) return task.conversationId === conversationId
   // Tasks created before conversation binding fall back to project scope.
   return projectId === undefined || task.projectId === projectId
@@ -1714,6 +1784,17 @@ function describeTask(task: ButlerTaskRef): string {
 function formatTaskList(items: readonly ButlerTaskRef[]): string {
   if (items.length === 0) return "当前没有任务。"
   return `共 ${items.length} 个任务：\n${items.map((item) => `- ${describeTask(item)}`).join("\n")}`
+}
+
+/** Numbered approval list so the owner can answer「确认 2」. */
+function formatPendingChoices(items: readonly ButlerTaskRef[]): string {
+  const lines = items.map((item, index) => {
+    const summary = item.summary?.trim() ?? ""
+    const label =
+      summary.length === 0 ? "" : `：${summary.slice(0, 40)}${summary.length > 40 ? "…" : ""}`
+    return `${index + 1}. ${item.taskId}（项目 ${item.projectId}）${label}`
+  })
+  return `有 ${items.length} 个待确认的任务：\n${lines.join("\n")}\n回复「确认 序号」继续，或「拒绝 序号」取消。`
 }
 
 function addUsage(base: ButlerTokenUsage, extra: ButlerTokenUsage | undefined): ButlerTokenUsage {

@@ -338,6 +338,104 @@ describe("ButlerRuntime", () => {
     expect(tasks.approvals).toEqual([{ taskId: "t1", approved: true }])
   })
 
+  it("approves the owner's paused task after switching to another project", async () => {
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "alpha",
+        conversationId: "c-alpha-u1",
+        userId: "u1",
+        status: "paused",
+        pending: { toolName: "write", reason: "修改文件前需要你确认。" },
+      },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c-beta-u1",
+      userId: "u1",
+      projectId: "beta",
+      content: "确认",
+    })
+    expect(result.rule).toBe("approve")
+    expect(tasks.approvals).toEqual([{ taskId: "t1", approved: true }])
+  })
+
+  it("asks for a number when several tasks await approval and honors 确认 2", async () => {
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "alpha",
+        conversationId: "c-alpha-u1",
+        userId: "u1",
+        status: "paused",
+        summary: "第一个任务",
+        pending: { toolName: "write", reason: "需要确认" },
+      },
+      {
+        taskId: "t2",
+        projectId: "beta",
+        conversationId: "c-beta-u1",
+        userId: "u1",
+        status: "paused",
+        summary: "第二个任务",
+        pending: { toolName: "write", reason: "需要确认" },
+      },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const many = await runtime.handle({
+      conversationId: "c-beta-u1",
+      userId: "u1",
+      projectId: "beta",
+      content: "确认",
+    })
+    expect(many.reply).toContain("确认 序号")
+    expect(tasks.approvals).toHaveLength(0)
+
+    const second = await runtime.handle({
+      conversationId: "c-beta-u1",
+      userId: "u1",
+      projectId: "beta",
+      content: "确认 2",
+    })
+    expect(second.rule).toBe("approve")
+    expect(tasks.approvals).toEqual([{ taskId: "t2", approved: true }])
+  })
+
+  it("turns a failed media send into an owner-visible error, never a fake success", async () => {
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [{ id: "call-1", name: "send_wechat_file", args: { path: "a.png" } }],
+      },
+      { content: "已发给你了" },
+    ])
+    const runtime = new ButlerRuntime({
+      model,
+      extraTools: () => [
+        {
+          spec: {
+            name: "send_wechat_file",
+            description: "send a file",
+            parameters: { type: "object", properties: {} },
+          },
+          async execute() {
+            return "[error] 发送失败（已重试 1 次）：sendmessage ret=11004"
+          },
+        },
+      ],
+      clock,
+    })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "把图发我",
+    })
+    expect(result.reply).toContain("发送失败")
+    expect(result.reply).not.toContain("已发给你了")
+    expect(result.traces).toContain("agent:delivery-failed")
+  })
+
   it("notifies onApprovalSettled when approval closes the task", async () => {
     const tasks = fakeTasks([{ taskId: "t1", projectId: "p1", status: "paused" }])
     const rawApprove = tasks.approve.bind(tasks)
@@ -1234,7 +1332,8 @@ describe("ButlerRuntime", () => {
       content: "确认",
     })
 
-    expect(result.reply).toContain("多个待确认")
+    expect(result.reply).toContain("2 个待确认的任务")
+    expect(result.reply).toContain("确认 序号")
     expect(tasks.approvals).toHaveLength(0)
   })
 

@@ -1,0 +1,94 @@
+{
+  "id": "M8",
+  "title": "CDN 5xx 一次后重试成功且卡片只出现一次",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 9260,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "把 notes/payload.txt 发给我",
+      "texts": [
+        "notes/payload.txt",
+        "已发送 notes/payload.txt，请查收。"
+      ],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "payload.txt",
+          "size": 48,
+          "sha256": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20",
+          "url": "/admin/media/mock-eqp-1796357565222-48",
+          "aesKey": "MDZkMjg4MjdkYzBlZjRhYzJiYWJmMTQ5YmFiMGNlMmU="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 4911
+    },
+    {
+      "input": "(await media file × 1)",
+      "texts": [],
+      "media": [
+        {
+          "kind": "file",
+          "fileName": "payload.txt",
+          "size": 48,
+          "sha256": "d76950219b807dd68230234f3ae1f1888f9a7118f8253775cee3f78f838eaa20",
+          "url": "/admin/media/mock-eqp-1796357565222-48",
+          "aesKey": "MDZkMjg4MjdkYzBlZjRhYzJiYWJmMTQ5YmFiMGNlMmU="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 0
+    }
+  ],
+  "assertions": [
+    {
+      "type": "media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "browser-media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "log-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "send failed (attempt",
+      "actual": "[ilink-poller] recv 1 message(s)\n[ilink-poller] recv 1 message(s)\n[butler] c-wechat-wechat-mock-user model call failed (FiberFailure) LLMRequestError: openai-compatible request failed: network attempts=1 (fetch failed)\n    at postJsonWithRetry (/home/ailearn/projects/WFXM/packages/adapters/src/llm/http-retry.ts:113:21)\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at async call (/home/ailearn/projects/WFXM/packages/adapters/src/llm/openai-compatible.ts:26…"
+    }
+  ],
+  "apiResponses": [
+    {
+      "req": {
+        "method": "POST",
+        "path": "/admin/fail-next-send",
+        "body": {
+          "count": 1
+        }
+      },
+      "status": 200,
+      "body": {
+        "ok": true,
+        "fail_next_send": 1
+      },
+      "target": "mock"
+    }
+  ]
+}

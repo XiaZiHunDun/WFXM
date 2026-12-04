@@ -1,0 +1,55 @@
+{
+  "id": "R6",
+  "title": "同一 msg_id 重复推送只处理一次",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 15438,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "/状态",
+      "texts": [
+        "当前项目：WFXM\n知识库：0 条\n工具：0 核心\n待办：1 条 open（/待办 查看）\n\n发送 /项目概况 查看摘要，/项目 体检 做只读检查。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3508
+    },
+    {
+      "input": "/状态",
+      "texts": [],
+      "media": [],
+      "timedOut": true,
+      "elapsedMs": 8416
+    }
+  ],
+  "assertions": [
+    {
+      "type": "replies-empty",
+      "ok": true,
+      "detail": "ok",
+      "expected": 0,
+      "actual": 0
+    },
+    {
+      "type": "active-project",
+      "ok": true,
+      "detail": "ok",
+      "expected": "wechat",
+      "actual": {
+        "store": "wechat",
+        "mock": "wechat"
+      }
+    }
+  ],
+  "apiResponses": []
+}

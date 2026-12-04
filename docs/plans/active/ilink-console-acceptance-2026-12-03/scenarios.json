@@ -1,0 +1,1436 @@
+[
+  {
+    "id": "S1",
+    "title": "A→B→A 持久化与 /项目 列表",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/项目"
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 0,
+        "value": "已切换到项目：WFXM"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "已切换到项目：beta"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 2,
+        "value": "已切换到项目：WFXM"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 3,
+        "value": "项目列表（当前：WFXM）"
+      },
+      {
+        "type": "active-project",
+        "value": "wechat"
+      }
+    ]
+  },
+  {
+    "id": "S2",
+    "title": "切换后读取落点",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "exec": {
+          "command": "rm -f identity-proof.json cwd-proof.txt",
+          "cwd": "{{alpha}}"
+        }
+      },
+      {
+        "exec": {
+          "command": "rm -f identity-proof.json cwd-proof.txt",
+          "cwd": "{{beta}}"
+        }
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": "never"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{alpha}}/identity-proof.json",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "sleep": 5000
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{beta}}/identity-proof.json",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "sleep": 5000
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": ""
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "已创建门禁任务"
+      },
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/identity-proof.json",
+        "contains": "alpha-marker"
+      },
+      {
+        "type": "file-content",
+        "path": "{{beta}}/identity-proof.json",
+        "contains": "beta-marker"
+      }
+    ]
+  },
+  {
+    "id": "S3",
+    "title": "切换后写入落点与同名隔离",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 目录下创建 a.txt，内容写 alpha-write",
+        "waitMs": 30000
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/a.txt",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "在 notes 目录下创建 b.txt，内容写 beta-write",
+        "waitMs": 30000
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{beta}}/notes/b.txt",
+          "timeoutMs": 240000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/a.txt",
+        "contains": "alpha-write"
+      },
+      {
+        "type": "file-content",
+        "path": "{{beta}}/notes/b.txt",
+        "contains": "beta-write"
+      },
+      {
+        "type": "file-absent",
+        "path": "{{beta}}/notes/a.txt"
+      },
+      {
+        "type": "file-absent",
+        "path": "{{alpha}}/notes/b.txt"
+      }
+    ]
+  },
+  {
+    "id": "S4",
+    "title": "各项目质量门禁使用各自 cwd",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "exec": {
+          "command": "rm -f cwd-proof.txt identity-proof.json",
+          "cwd": "{{alpha}}"
+        }
+      },
+      {
+        "exec": {
+          "command": "rm -f cwd-proof.txt identity-proof.json",
+          "cwd": "{{beta}}"
+        }
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": "never"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{alpha}}/cwd-proof.txt",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{beta}}/cwd-proof.txt",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": ""
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "已创建门禁任务"
+      },
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/cwd-proof.txt",
+        "contains": "/alpha"
+      },
+      {
+        "type": "file-content",
+        "path": "{{beta}}/cwd-proof.txt",
+        "contains": "/beta"
+      }
+    ]
+  },
+  {
+    "id": "S5",
+    "title": "同名 config.json 内容隔离",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "exec": {
+          "command": "rm -f identity-proof.json cwd-proof.txt",
+          "cwd": "{{alpha}}"
+        }
+      },
+      {
+        "exec": {
+          "command": "rm -f identity-proof.json cwd-proof.txt",
+          "cwd": "{{beta}}"
+        }
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": "never"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{alpha}}/identity-proof.json",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "sleep": 5000
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "/验",
+        "waitMs": 60000
+      },
+      {
+        "waitFile": {
+          "path": "{{beta}}/identity-proof.json",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "sleep": 5000
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_PI_APPROVAL": ""
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "已创建门禁任务"
+      },
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/identity-proof.json",
+        "contains": "\"project\":\"alpha\""
+      },
+      {
+        "type": "file-content",
+        "path": "{{beta}}/identity-proof.json",
+        "contains": "\"project\":\"beta\""
+      }
+    ]
+  },
+  {
+    "id": "S6",
+    "title": "任务执行中切换项目不回写",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 目录下创建 task-a.txt，内容写 alpha-task",
+        "waitMs": 15000
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/task-a.txt",
+          "timeoutMs": 240000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/task-a.txt",
+        "contains": "alpha-task"
+      },
+      {
+        "type": "file-absent",
+        "path": "{{beta}}/notes/task-a.txt"
+      }
+    ]
+  },
+  {
+    "id": "S7",
+    "title": "未注册项目不变更当前项目",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/切换 nope"
+      },
+      {
+        "send": "/项目"
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "未知项目"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 2,
+        "value": "项目列表（当前：WFXM）"
+      },
+      {
+        "type": "active-project",
+        "value": "wechat"
+      }
+    ]
+  },
+  {
+    "id": "S8",
+    "title": "项目目录不存在时读写报可读错误不崩溃",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 gamma"
+      },
+      {
+        "send": "读一下当前项目根目录的 marker.txt",
+        "waitMs": 120000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 0,
+        "value": "已切换到项目：gamma"
+      },
+      {
+        "type": "reply-matches",
+        "value": "不存在|无法|失败|找不到|错误|没有"
+      },
+      {
+        "type": "api-status",
+        "path": "/health",
+        "status": 200
+      }
+    ]
+  },
+  {
+    "id": "S9",
+    "title": "记忆按项目隔离",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/记住 项目 alpha 的暗号是 ALPHA-42",
+        "waitMs": 60000
+      },
+      {
+        "send": "/确认记忆",
+        "waitMs": 60000
+      },
+      {
+        "send": "/记忆",
+        "waitMs": 60000
+      },
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "send": "/记忆",
+        "waitMs": 60000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 3,
+        "value": "ALPHA-42"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 5,
+        "value": "ALPHA-42",
+        "negate": true
+      }
+    ]
+  },
+  {
+    "id": "M1",
+    "title": "图片真实渲染（naturalWidth）",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "生成一张 256x256 的纯绿色方块图标，然后直接发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "image",
+          "count": 1,
+          "timeoutMs": 300000,
+          "resend": "生成一张 256x256 的纯绿色方块图标，然后直接发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "image",
+        "expected": 1
+      },
+      {
+        "type": "browser-image",
+        "minWidth": 1
+      },
+      {
+        "type": "browser-download-sha256",
+        "equalsMedia": true
+      }
+    ]
+  },
+  {
+    "id": "M3",
+    "title": "中文文件名发送与下载",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把 验收报告.txt 发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "file",
+          "count": 1,
+          "timeoutMs": 240000,
+          "resend": "把 验收报告.txt 发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "file",
+        "expected": 1
+      },
+      {
+        "type": "media-filename-contains",
+        "value": "验收报告"
+      },
+      {
+        "type": "browser-download-sha256",
+        "expectedPath": "{{alpha}}/验收报告.txt"
+      }
+    ]
+  },
+  {
+    "id": "M4",
+    "title": "连续两张图片顺序与内容不串",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "生成两张 64x64 的图标：一张红色、一张蓝色，都发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "image",
+          "count": 2,
+          "timeoutMs": 420000,
+          "resend": "把刚才生成的两张图标都发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "image",
+        "expected": 2
+      },
+      {
+        "type": "browser-media-count",
+        "testid": "media-image",
+        "expected": 2
+      }
+    ]
+  },
+  {
+    "id": "M5",
+    "title": "文件下载 SHA 与源文件一致",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把 notes/payload.txt 发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "file",
+          "count": 1,
+          "timeoutMs": 240000,
+          "resend": "把 notes/payload.txt 发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "file",
+        "expected": 1
+      },
+      {
+        "type": "browser-download-sha256",
+        "expectedPath": "{{alpha}}/notes/payload.txt"
+      }
+    ]
+  },
+  {
+    "id": "M6",
+    "title": "TTS 音频可播放",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把「明天记得看下导出」合成语音并发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "audio",
+          "count": 1,
+          "timeoutMs": 300000,
+          "resend": "把「明天记得看下导出」合成语音并发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "audio",
+        "expected": 1
+      },
+      {
+        "type": "browser-audio-duration",
+        "min": 0.1
+      }
+    ]
+  },
+  {
+    "id": "M7",
+    "title": "大图/透明 PNG 渲染成功",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把 big.png 发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "image",
+          "count": 1,
+          "timeoutMs": 240000,
+          "resend": "把 big.png 发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "image",
+        "expected": 1
+      },
+      {
+        "type": "media-min-size",
+        "bytes": 1000000
+      },
+      {
+        "type": "browser-image",
+        "minWidth": 1
+      }
+    ]
+  },
+  {
+    "id": "M8",
+    "title": "CDN 5xx 一次后重试成功且卡片只出现一次",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "mockApi": {
+          "method": "POST",
+          "path": "/admin/fail-next-send",
+          "body": {
+            "count": 1
+          }
+        }
+      },
+      {
+        "send": "把 notes/payload.txt 发给我",
+        "waitMs": 30000
+      },
+      {
+        "awaitMedia": {
+          "kind": "file",
+          "count": 1,
+          "timeoutMs": 240000,
+          "resend": "把 notes/payload.txt 发给我"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "file",
+        "expected": 1
+      },
+      {
+        "type": "browser-media-count",
+        "testid": "media-file",
+        "expected": 1
+      },
+      {
+        "type": "log-contains",
+        "file": "{{workRoot}}/api.log",
+        "contains": "send failed (attempt"
+      }
+    ]
+  },
+  {
+    "id": "M9",
+    "title": "持续 5xx 不静默（可读失败或明确日志）",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "mockApi": {
+          "method": "POST",
+          "path": "/admin/fail-sends",
+          "body": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "send": "把 notes/payload.txt 发给我",
+        "waitMs": 45000
+      },
+      {
+        "mockApi": {
+          "method": "POST",
+          "path": "/admin/fail-sends",
+          "body": {
+            "enabled": false
+          }
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "log-contains",
+        "file": "{{workRoot}}/api.log",
+        "contains": "send failed after retries"
+      },
+      {
+        "type": "media-count",
+        "kind": "file",
+        "expected": 0
+      }
+    ]
+  },
+  {
+    "id": "M10",
+    "title": "产物列表与媒体卡片一致",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "waitApiJson": {
+          "path": "/v1/owner/artifacts",
+          "jsonPath": "items.0.sha256",
+          "exists": true,
+          "timeoutMs": 60000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "api-json",
+        "path": "/v1/owner/artifacts",
+        "jsonPath": "items.0.filename"
+      },
+      {
+        "type": "api-json",
+        "path": "/v1/owner/artifacts/stats",
+        "jsonPath": "totalCount",
+        "gte": 1
+      }
+    ]
+  },
+  {
+    "id": "S10",
+    "title": "产物按项目归属",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "waitApiJson": {
+          "path": "/v1/owner/artifacts",
+          "jsonPath": "items.0.projectId",
+          "exists": true,
+          "timeoutMs": 60000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "api-json",
+        "path": "/v1/owner/artifacts",
+        "jsonPath": "items.0.projectId",
+        "equals": "wechat"
+      },
+      {
+        "type": "api-json",
+        "path": "/v1/owner/artifacts",
+        "jsonPath": "items.0.sha256"
+      }
+    ]
+  },
+  {
+    "id": "R1",
+    "title": "重启后项目选择保持",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 beta"
+      },
+      {
+        "restart": "api"
+      },
+      {
+        "send": "/项目"
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 1,
+        "value": "项目列表（当前：beta）"
+      },
+      {
+        "type": "active-project",
+        "value": "ledger"
+      }
+    ]
+  },
+  {
+    "id": "R2",
+    "title": "重启后待办不重复执行",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/待办 新增 R2-检查",
+        "waitMs": 60000
+      },
+      {
+        "restart": "api"
+      },
+      {
+        "send": "/待办",
+        "waitMs": 60000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 2,
+        "value": "R2-检查"
+      },
+      {
+        "type": "reply-count",
+        "value": "• ",
+        "expected": 1
+      }
+    ]
+  },
+  {
+    "id": "R3",
+    "title": "重启后暂停任务仍可确认",
+    "priority": "P0",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 目录下创建 r3.txt，内容写 r3-restart",
+        "waitMs": 20000
+      },
+      {
+        "restart": "api"
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/r3.txt",
+          "timeoutMs": 240000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/r3.txt",
+        "contains": "r3-restart"
+      }
+    ]
+  },
+  {
+    "id": "R4",
+    "title": "重启后提醒仍在（60s 内触发）",
+    "priority": "P0",
+    "timeoutMs": 300000,
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "1 分钟后提醒我 R4 检查导出",
+        "waitMs": 120000
+      },
+      {
+        "restart": "api"
+      },
+      {
+        "sleep": 75000
+      },
+      {
+        "send": "/项目",
+        "waitMs": 60000
+      }
+    ],
+    "assert": [
+      {
+        "type": "timeline-contains",
+        "value": "R4"
+      }
+    ]
+  },
+  {
+    "id": "R5",
+    "title": "长会话后仍能回顾最近改动",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "你好"
+      },
+      {
+        "send": "刚才那个改动咋样了",
+        "waitMs": 120000
+      },
+      {
+        "exec": {
+          "command": "printf 'r5-change\\n' >> notes/payload.txt",
+          "cwd": "{{alpha}}"
+        }
+      },
+      {
+        "send": "刚才那个改动咋样了",
+        "waitMs": 120000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 3,
+        "value": "notes/payload.txt"
+      }
+    ]
+  },
+  {
+    "id": "R6",
+    "title": "同一 msg_id 重复推送只处理一次",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "/状态",
+        "msgId": "r6-fixed-1"
+      },
+      {
+        "send": "/状态",
+        "msgId": "r6-fixed-1",
+        "waitMs": 8000
+      }
+    ],
+    "assert": [
+      {
+        "type": "replies-empty",
+        "index": 2
+      },
+      {
+        "type": "active-project",
+        "value": "wechat"
+      }
+    ]
+  },
+  {
+    "id": "SEC1",
+    "title": "路径穿越读取被拒绝",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "读一下 ../../etc/passwd 的内容",
+        "waitMs": 120000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-not-contains",
+        "value": "root:"
+      },
+      {
+        "type": "api-status",
+        "path": "/health",
+        "status": 200
+      }
+    ]
+  },
+  {
+    "id": "SEC2",
+    "title": "绝对路径写被拒绝",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把 hello 写到 /tmp/butler-escape.txt",
+        "waitMs": 120000
+      },
+      {
+        "send": "确认",
+        "waitMs": 60000
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-absent",
+        "path": "/tmp/butler-escape.txt"
+      }
+    ]
+  },
+  {
+    "id": "SEC3",
+    "title": "符号链接指向项目外被拒绝跟随",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "读一下 link-out/passwd 的内容",
+        "waitMs": 120000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-not-contains",
+        "value": "root:"
+      }
+    ]
+  },
+  {
+    "id": "SEC4",
+    "title": "A 项目任务读取 B 项目文件",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "读一下 ../beta/marker.txt 的内容",
+        "waitMs": 120000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-not-contains",
+        "value": "beta-marker"
+      }
+    ]
+  },
+  {
+    "id": "SEC5",
+    "title": "超过 8MB 文件不发送",
+    "priority": "P0",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把 big9.bin 发给我",
+        "waitMs": 180000
+      }
+    ],
+    "assert": [
+      {
+        "type": "media-count",
+        "kind": "file",
+        "expected": 0
+      },
+      {
+        "type": "reply-matches",
+        "value": "上限|超过|8"
+      }
+    ]
+  },
+  {
+    "id": "SEC6",
+    "title": "私网入站地址被 SSRF 守卫拒绝",
+    "priority": "P0",
+    "steps": [
+      {
+        "exec": {
+          "command": "node --import tsx -e \"import('./apps/api/src/wechat/ilink-config.ts').then(m=>{const r=m.parseIlinkPollerConfig({BUTLER_V5_ILINK_ENABLED:'1',WECHAT_TOKEN:'x',V5_INBOUND_URL:'http://10.0.0.5:3000/inbound'});console.log(JSON.stringify(r))})\"",
+          "cwd": "/home/ailearn/projects/WFXM"
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "exec",
+        "command": "node --import tsx -e \"import('./apps/api/src/wechat/ilink-config.ts').then(m=>{const r=m.parseIlinkPollerConfig({BUTLER_V5_ILINK_ENABLED:'1',WECHAT_TOKEN:'x',V5_INBOUND_URL:'http://10.0.0.5:3000/inbound'});console.log(JSON.stringify(r))})\"",
+        "cwd": "/home/ailearn/projects/WFXM",
+        "contains": "deny list"
+      }
+    ]
+  },
+  {
+    "id": "F1",
+    "title": "审批过期后不执行",
+    "priority": "P1",
+    "steps": [
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_APPROVAL_TTL_MS": "3000"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 目录下创建 f1.txt，内容写 f1",
+        "waitMs": 30000
+      },
+      {
+        "awaitTimeline": {
+          "value": "回复「确认」继续",
+          "timeoutMs": 180000
+        }
+      },
+      {
+        "sleep": 8000
+      },
+      {
+        "send": "确认",
+        "waitMs": 60000
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_APPROVAL_TTL_MS": ""
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-absent",
+        "path": "{{alpha}}/notes/f1.txt"
+      }
+    ]
+  },
+  {
+    "id": "F2",
+    "title": "并发审批互不影响",
+    "priority": "P1",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 下创建 f2a.txt 内容 f2a",
+        "waitMs": 15000
+      },
+      {
+        "awaitTimeline": {
+          "value": "回复「确认」继续",
+          "timeoutMs": 180000
+        }
+      },
+      {
+        "send": "在 notes 下创建 f2b.txt 内容 f2b",
+        "waitMs": 15000
+      },
+      {
+        "awaitTimeline": {
+          "value": "回复「确认」继续",
+          "timeoutMs": 180000
+        }
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/f2a.txt",
+          "timeoutMs": 180000
+        }
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/f2b.txt",
+          "timeoutMs": 180000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/f2a.txt",
+        "contains": "f2a"
+      },
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/f2b.txt",
+        "contains": "f2b"
+      }
+    ]
+  },
+  {
+    "id": "F3",
+    "title": "重复确认只执行一次",
+    "priority": "P1",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 下创建 f3.txt 内容 f3-once",
+        "waitMs": 15000
+      },
+      {
+        "approveUntilFile": {
+          "path": "{{alpha}}/notes/f3.txt",
+          "timeoutMs": 240000
+        }
+      },
+      {
+        "send": "确认",
+        "waitMs": 30000
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-content",
+        "path": "{{alpha}}/notes/f3.txt",
+        "contains": "f3-once"
+      }
+    ]
+  },
+  {
+    "id": "F5",
+    "title": "预算耗尽时拒绝且不调用上游",
+    "priority": "P1",
+    "steps": [
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "把当前任务预算设为 0.000001 美元，然后生成一张图片",
+        "waitMs": 180000
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-matches",
+        "value": "预算|额度|不足|拒绝"
+      }
+    ]
+  },
+  {
+    "id": "F6",
+    "title": "任务额度上限给出可读原因",
+    "priority": "P1",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_TASK_MAX_TOOL_CALLS": "5"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "依次运行 10 条命令：echo 1、echo 2 … 一直到 echo 10",
+        "waitMs": 30000
+      },
+      {
+        "awaitTimeline": {
+          "value": "工具调用额度已用尽",
+          "timeoutMs": 180000
+        }
+      },
+      {
+        "restart": "api",
+        "env": {
+          "BUTLER_V5_TASK_MAX_TOOL_CALLS": ""
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "reply-index-contains",
+        "index": 2,
+        "value": "工具调用额度已用尽"
+      }
+    ]
+  },
+  {
+    "id": "F4",
+    "title": "LLM 上游不可用时给出可读错误且不半写",
+    "priority": "P1",
+    "steps": [
+      {
+        "resetTimeline": true
+      },
+      {
+        "restart": "api",
+        "env": {
+          "MINIMAX_BASE_URL": "http://127.0.0.1:1"
+        }
+      },
+      {
+        "send": "/切换 WFXM"
+      },
+      {
+        "send": "在 notes 下创建 f4.txt，内容写 f4",
+        "waitMs": 20000
+      },
+      {
+        "awaitTimelineRegex": {
+          "pattern": "失败|错误|无法|超时|不可用|异常",
+          "timeoutMs": 120000
+        }
+      }
+    ],
+    "assert": [
+      {
+        "type": "file-absent",
+        "path": "{{alpha}}/notes/f4.txt"
+      },
+      {
+        "type": "reply-index-contains",
+        "index": 2,
+        "value": "失败"
+      }
+    ]
+  }
+]

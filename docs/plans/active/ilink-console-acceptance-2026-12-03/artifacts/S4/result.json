@@ -1,0 +1,70 @@
+{
+  "id": "S4",
+  "title": "各项目质量门禁使用各自 cwd",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 69175,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3506
+    },
+    {
+      "input": "/验",
+      "texts": [
+        "已创建门禁任务 task-4a63ce6c3b3b437d0872（running），完成后我会汇总结果。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3506
+    },
+    {
+      "input": "/切换 beta",
+      "texts": [
+        "已切换到项目：beta\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3508
+    },
+    {
+      "input": "/验",
+      "texts": [
+        "已创建门禁任务 task-67c908a6a766648caee9（running），完成后我会汇总结果。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3508
+    }
+  ],
+  "assertions": [
+    {
+      "type": "reply-index-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "已创建门禁任务",
+      "actual": "已创建门禁任务 task-4a63ce6c3b3b437d0872（running），完成后我会汇总结果。"
+    },
+    {
+      "type": "file-content",
+      "ok": true,
+      "detail": "ok",
+      "expected": "contains /alpha",
+      "actual": "/tmp/butler-accept-20261203/alpha"
+    },
+    {
+      "type": "file-content",
+      "ok": true,
+      "detail": "ok",
+      "expected": "contains /beta",
+      "actual": "/tmp/butler-accept-20261203/beta"
+    }
+  ],
+  "apiResponses": []
+}

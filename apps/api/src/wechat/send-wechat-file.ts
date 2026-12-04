@@ -171,8 +171,15 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
             return { ok: true, output: `已发送${label} ${fileName}` }
           }
           lastReason = sent.reason
+          // 运维可见：媒体发送失败不再只表现为“没卡片”，每次尝试都留痕。
+          // eslint-disable-next-line no-console -- operator-facing retry log
+          console.warn(
+            `[send-wechat-file] send failed (attempt ${attempt}/2): ${lastReason}`,
+          )
           if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 300))
         }
+        // eslint-disable-next-line no-console -- operator-facing failure log
+        console.warn(`[send-wechat-file] send failed after retries: ${lastReason}`)
         return { ok: false, reason: `发送失败（已重试 1 次）：${lastReason}` }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }

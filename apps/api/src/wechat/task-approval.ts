@@ -42,12 +42,17 @@ export async function tryPiTaskApproval(args: {
 
   let refs: Awaited<ReturnType<typeof port.list>>
   try {
-    refs = await port.list("task")
+    // 项目切换后 conversationId 会变（c-<project>-<user>），所以按全量暂停
+    // 任务找回，再用 owner 归属过滤；旧任务无 userId 时仍可精确匹配会话。
+    refs = await port.list()
   } catch {
     return null
   }
   const paused = refs.filter(
-    (ref) => ref.status === "paused" && ref.conversationId === args.conversationId,
+    (ref) =>
+      ref.status === "paused" &&
+      (ref.conversationId === args.conversationId ||
+        (ref.userId !== undefined && ref.userId === args.fromUserId)),
   )
   if (paused.length === 0) return null
   if (paused.length > 1) {

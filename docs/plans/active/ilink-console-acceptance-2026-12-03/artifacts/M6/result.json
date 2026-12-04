@@ -1,0 +1,71 @@
+{
+  "id": "M6",
+  "title": "TTS 音频可播放",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 9268,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "把「明天记得看下导出」合成语音并发给我",
+      "texts": [
+        "明天记得看下导出",
+        "语音已发送，内容是「明天记得看下导出」。要不要我顺便设个提醒？"
+      ],
+      "media": [
+        {
+          "kind": "audio",
+          "fileName": "1796357546736-cb9ece9f.mp3",
+          "size": 36276,
+          "sha256": "6e31ef5dcd6cb9fa16182ed0ae1488b314629f1eb536383d1b51ca410f5576b7",
+          "url": "/admin/media/mock-eqp-1796357547205-45",
+          "aesKey": "NGJjNGI1Y2VlYWE5NGUwYTk4ZTkwYTgwMTg1MzA3Mjc="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 4908
+    },
+    {
+      "input": "(await media audio × 1)",
+      "texts": [],
+      "media": [
+        {
+          "kind": "audio",
+          "fileName": "1796357546736-cb9ece9f.mp3",
+          "size": 36276,
+          "sha256": "6e31ef5dcd6cb9fa16182ed0ae1488b314629f1eb536383d1b51ca410f5576b7",
+          "url": "/admin/media/mock-eqp-1796357547205-45",
+          "aesKey": "NGJjNGI1Y2VlYWE5NGUwYTk4ZTkwYTgwMTg1MzA3Mjc="
+        }
+      ],
+      "timedOut": false,
+      "elapsedMs": 0
+    }
+  ],
+  "assertions": [
+    {
+      "type": "media-count",
+      "ok": true,
+      "detail": "ok",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "type": "browser-audio-duration",
+      "ok": true,
+      "detail": "ok",
+      "expected": ">=0.1",
+      "actual": 2.089813
+    }
+  ],
+  "apiResponses": []
+}

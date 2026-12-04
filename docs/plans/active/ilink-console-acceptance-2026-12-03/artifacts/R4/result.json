@@ -1,0 +1,47 @@
+{
+  "id": "R4",
+  "title": "重启后提醒仍在（60s 内触发）",
+  "priority": "P0",
+  "status": "PASS",
+  "elapsedMs": 92770,
+  "error": null,
+  "replies": [
+    {
+      "input": "/切换 WFXM",
+      "texts": [
+        "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3507
+    },
+    {
+      "input": "1 分钟后提醒我 R4 检查导出",
+      "texts": [
+        "提醒已设好：今天 12:15（约 1 分钟后）提醒你「R4 检查导出」。"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 4208
+    },
+    {
+      "input": "/项目",
+      "texts": [
+        "项目列表（当前：WFXM）\n→ WFXM（wechat）· 知识库 0 条 · 0 核心\n  beta（ledger）· 知识库 0 条 · 0 核心\n  gamma（gamma）· 知识库 0 条 · 0 核心\n\n命令：/切换 <名> · /项目概况 · /项目 体检"
+      ],
+      "media": [],
+      "timedOut": false,
+      "elapsedMs": 3505
+    }
+  ],
+  "assertions": [
+    {
+      "type": "timeline-contains",
+      "ok": true,
+      "detail": "ok",
+      "expected": "R4",
+      "actual": "已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。\n已开始处理：在当前项目 WFXM 的 notes 目录下创建 r3.txt，内容为 r3-restart。任务还在执行中，完成后我把验证结果同步给你。\n已切换到项目：WFXM\n知识库：就绪 · 工具：0 核心\n后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。\n提醒已设好：今天 12:15（约 1 分钟后）提醒你「R4 检查导出」。\n【提醒】R4 检查导出\n项目列表（当前：WFXM）\n→ WFXM（wechat）· 知识库 0 条 · 0 核心\n  beta（ledger）· 知识库 0 条 · 0 核心\n  gamma（gamma）· 知识库 0 条 · 0 核心\n\n命令：/切换 <名> · /项目概况 · /项目 体检"
+    }
+  ],
+  "apiResponses": []
+}
