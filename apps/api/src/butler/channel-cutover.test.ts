@@ -96,9 +96,9 @@ describe("channel cutover", () => {
     })
 
     expect(result.meta.finalDecision).toBe("Respond")
-    expect(result.reply).toContain("/retry [任务ID]")
+    expect(result.reply).toContain("重试")
     expect(result.delivered).toBe(true)
-    expect(channel.sent[0]).toContain("/status")
+    expect(channel.sent[0]).toContain("直接用中文吩咐")
     expect(provider.owners.get("c1")).toMatchObject({
       channelKind: "slack",
       address: "U1",

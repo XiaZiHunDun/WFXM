@@ -166,7 +166,7 @@ export async function tryWechatUndoCommand(args: {
     if (!chainId) {
       if (currentConv) {
         return done(
-          "当前对话没有可撤销的轮次。如果你想撤销其他对话的轮次，请用 `/撤销 <chainId>` 显式指定。",
+          "当前对话没有可撤销的轮次。如果你想撤销其他对话的轮次，请说「撤销 <chainId>」显式指定。",
           ["wechat-undo: chain not found for current conversation"],
         )
       }
@@ -187,7 +187,7 @@ export async function tryWechatUndoCommand(args: {
   if (rest.length === 0) {
     if (isExplicit) {
       // F2: 显式 /undo 无 path → graceful fallback
-      return done("请用 `/undo <path>` 指定要还原的文件路径。")
+      return done("请说「撤销 <路径>」指定要还原的文件路径。")
     }
     // F1: 中文 NL 无 path → 找最近的写；没有就 honest "无可撤销"
     const most = popMostRecentWrite()

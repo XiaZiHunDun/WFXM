@@ -328,7 +328,7 @@ describe("createButlerAssembly", () => {
     })
 
     expect(result.route).toBe("rule")
-    expect(result.reply).toContain("/new")
+    expect(result.reply).toContain("直接用中文吩咐")
     expect(calls).toHaveLength(0)
   })
 

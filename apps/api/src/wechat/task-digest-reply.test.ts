@@ -65,7 +65,7 @@ describe("formatTaskDigestReply", () => {
     expect(result.reply).toContain("【项目状态】")
     expect(result.reply).toMatch(/【开放待办】（WFXM）/u)
     expect(result.reply).toMatch(/【候选记忆】（WFXM）/u)
-    expect(result.reply).toContain("如需详情：/状态 · /待办 · /记忆候选")
+    expect(result.reply).toContain("如需详情：说「状态」「待办」或「记忆候选」")
     // Empty sections show the digest-context 暂无 wording (per owner choice)
     expect(result.reply).toContain("暂无开放待办。")
     expect(result.reply).toContain("暂无待审记忆。")

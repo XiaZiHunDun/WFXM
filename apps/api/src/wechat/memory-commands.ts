@@ -197,7 +197,7 @@ export async function tryWechatMemoryCommand(args: {
       ? trimmed.slice("/记住".length).trim()
       : (naturalRemember?.[1] ?? "").trim()
     if (!text) {
-      return done("用法：/记住 <要记住的内容>", ["wechat-memory: remember usage"])
+      return done("用法：直接说「记住：<要记住的内容>」。", ["wechat-memory: remember usage"])
     }
     const created = createDurableMemoryRecord({
       subject,
@@ -280,7 +280,7 @@ export async function tryWechatMemoryCommand(args: {
         `[memory-dedup] wechat correction hit existingId=${dedupHit.existingMemoryId} similarity=${dedupHit.similarity.toFixed(3)} status=${dedupHit.status}`,
       )
       return done(
-        `这条纠错与已有记忆相似度 ${(dedupHit.similarity * 100).toFixed(0)}%，请先用 /记忆 查看，避免重复`,
+        `这条纠错与已有记忆相似度 ${(dedupHit.similarity * 100).toFixed(0)}%，请先说「记忆」查看，避免重复`,
         ["wechat-memory: correction dedup hit"],
       )
     }
@@ -304,7 +304,7 @@ export async function tryWechatMemoryCommand(args: {
     return done(baseReply, [`wechat-memory: correction-candidate ${saved.id}`])
   }
 
-  if (trimmed === "/记忆候选" || trimmed === "/memories-pending") {
+  if (trimmed === "/记忆候选" || trimmed === "/memories-pending" || trimmed === "记忆候选") {
     const digest = await formatMemoryCandidatesDigest({
       wiring: args.wiring,
       fromUserId: args.fromUserId,
@@ -320,7 +320,7 @@ export async function tryWechatMemoryCommand(args: {
     ])
   }
 
-  if (trimmed === "/记忆" || trimmed === "/memories") {
+  if (trimmed === "/记忆" || trimmed === "/memories" || trimmed === "记忆") {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
     }
@@ -336,7 +336,7 @@ export async function tryWechatMemoryCommand(args: {
     )
     if (items.length === 0) {
       return done(
-        `暂无已确认记忆（项目 ${resolveProjectLabel(active, env)}）。使用 /记住 … 添加。`,
+        `暂无已确认记忆（项目 ${resolveProjectLabel(active, env)}）。直接说「记住：…」添加。`,
         ["wechat-memory: empty"],
       )
     }

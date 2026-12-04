@@ -7,20 +7,17 @@
  */
 
 export const BUTLER_HELP_TEXT = [
-  "可用指令：",
-  "/help 查看帮助",
-  "/status [任务ID] 查看任务，缺省看当前任务",
-  "/详情 [任务ID|run ID] 查看完整回复",
-  "/tasks 列出项目任务",
-  "/new <目标> 创建任务",
-  "/continue [补充要求] 继续最近的任务（也可用 /继续）",
-  "/retry [任务ID] 重试失败或中断的任务",
-  "/diagnose 诊断当前会话与任务状态",
-  "/undo 查看撤销边界（不支持自动撤销）",
-  "/门禁 [步骤] 运行项目质量门禁",
-  "/project [项目ID] 查看或切换项目",
-  "/remember <内容> 记住一条长期信息",
-  "确认 / 拒绝 处理任务审批",
+  "直接用中文吩咐即可，例如：",
+  "· 状态 / 任务列表 / 新建任务：… / 继续 / 重试",
+  "· 记住：… / 记忆 / 记忆候选 / 切到 <项目名> / 质量门禁",
+  "· 撤销 <路径> / 确认 / 拒绝",
+  "",
+  "少数精确操作保留斜杠：",
+  "/详情 <任务ID|run ID> 查看完整回复",
+  "/诊断 查看会话诊断，/日志 [n] 查看最近日志",
+  "/复盘 [n] 查看最近失败，/转用例 <turnId> 转成验收用例",
+  "/周报 生成周报",
+  "/确认记忆 <编号> 精确确认候选记忆",
 ].join("\n")
 
 export type ButlerRuleAction =
@@ -108,7 +105,7 @@ export function matchButlerRule(input: ButlerRuleInput): ButlerRuleAction | null
     return {
       kind: "reply",
       name: "remember-usage",
-      reply: "用法：/remember <要记住的内容>，例如 /remember 我偏好先结论后细节",
+      reply: "用法：直接说「记住：<要记住的内容>」，例如「记住：我偏好先结论后细节」。",
     }
   }
 
@@ -137,7 +134,7 @@ export function matchButlerRule(input: ButlerRuleInput): ButlerRuleAction | null
   if (goal) return { kind: "start_task", name: "new", goal }
 
   if (lower === "/new" || text === "新任务" || text === "新建任务") {
-    return { kind: "reply", name: "new-usage", reply: "用法：/new <目标>，例如 /new 修复登录超时" }
+    return { kind: "reply", name: "new-usage", reply: "直接说「新建任务：<目标>」，例如「新建任务：修复登录超时」。" }
   }
 
   const continueMatch = /^\/(?:continue|继续)(?:\s+([\s\S]+))?$/i.exec(text)

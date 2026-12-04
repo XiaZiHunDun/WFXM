@@ -44,7 +44,7 @@ export function formatCandidateExpiresNotify(input: {
   if (input.expired <= 0) return ""
   return [
     `【候选过期清理】${input.expired} 条候选已自动过期（扫描 ${input.scanned} 条）。`,
-    `查看 /记忆候选，或调整 ${describeEnvKnob("BUTLER_V5_CANDIDATE_EXPIRES_TTL_MS")}。`,
+    `说「记忆候选」查看，或调整 ${describeEnvKnob("BUTLER_V5_CANDIDATE_EXPIRES_TTL_MS")}。`,
   ].join("\n")
 }
 
@@ -55,7 +55,7 @@ export function formatAutoPromoteNotify(input: {
   if (input.promoted <= 0) return ""
   return [
     `【候选自动升级】${input.promoted} 条候选已自动升级为已确认（扫描 ${input.scanned} 条）。`,
-    "查看 /记忆；如有疑问请回复「撤销刚才」。",
+    "说「记忆」查看；如有疑问请回复「撤销刚才」。",
   ].join("\n")
 }
 

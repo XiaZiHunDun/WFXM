@@ -212,7 +212,7 @@ export async function tryWechatTaskCommand(args: {
         [
           `待办 ${shortId(match.id)} 已在后台运行。`,
           "完成后会主动推送微信。",
-          "进度：/状态    取消：/取消 " + shortId(match.id),
+          "进度：说「状态」    取消：/取消 " + shortId(match.id),
         ].join("\n"),
         [`wechat-task: async run ${match.id}`],
       )

@@ -57,7 +57,7 @@ export async function tryPiTaskApproval(args: {
   if (paused.length === 0) return null
   if (paused.length > 1) {
     return reply(
-      "当前对话有多个待确认的任务。请回复 /任务 查看，或先处理其中一个。",
+      "当前对话有多个待确认的任务。请说「任务列表」查看，或先处理其中一个。",
       "pi-approval: ambiguous paused tasks",
     )
   }
@@ -75,7 +75,7 @@ export async function tryPiTaskApproval(args: {
     return reply("任务执行失败，请稍后重试。", `pi-approval: approve threw ${ref.taskId}`)
   }
   if (result === null) {
-    return reply("任务状态已变化，请回复 /任务 查看。", "pi-approval: approve returned null")
+    return reply("任务状态已变化，请说「任务列表」查看。", "pi-approval: approve returned null")
   }
 
   const outcome = result.approvalOutcome

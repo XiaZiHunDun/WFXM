@@ -203,9 +203,12 @@ describe("ButlerRuntime", () => {
     })
     expect(result.route).toBe("rule")
     expect(result.rule).toBe("help")
-    expect(result.reply).toContain("/new <目标>")
-    expect(result.reply).toContain("/remember <内容>")
-    expect(result.reply).toContain("/project [项目ID]")
+    expect(result.reply).toContain("直接用中文吩咐")
+    expect(result.reply).toContain("/详情")
+    expect(result.reply).toContain("/确认记忆")
+    expect(result.reply).not.toContain("/status")
+    expect(result.reply).not.toContain("/remember")
+    expect(result.reply).not.toContain("/project")
     expect(result.usage.totalTokens).toBe(0)
     expect(model.requests).toHaveLength(0)
   })
@@ -1396,7 +1399,7 @@ describe("ButlerRuntime", () => {
     expect(result.reply).toContain("t2")
   })
 
-  it("points to /tasks when the explicit task id is unknown", async () => {
+  it("points to the natural-language task list when the explicit task id is unknown", async () => {
     const runtime = new ButlerRuntime({ model: fakeModel(), tasks: fakeTasks(), clock })
     const result = await runtime.handle({
       conversationId: "c1",
@@ -1406,7 +1409,7 @@ describe("ButlerRuntime", () => {
     })
 
     expect(result.reply).toContain("没有找到任务 nope")
-    expect(result.reply).toContain("/tasks")
+    expect(result.reply).toContain("「任务列表」")
   })
 
   it("documents the optional task id in help", async () => {
@@ -1417,7 +1420,8 @@ describe("ButlerRuntime", () => {
       content: "/help",
     })
 
-    expect(result.reply).toContain("/status [任务ID]")
+    expect(result.reply).toContain("直接用中文吩咐")
+    expect(result.reply).toContain("/详情")
   })
 
   it("scopes recalled memory and its cache by user", async () => {
@@ -1591,7 +1595,7 @@ describe("ButlerRuntime", () => {
       userId: "u1",
       content: "/help",
     })
-    expect(rule.reply).toContain("可用指令")
+    expect(rule.reply).toContain("直接用中文吩咐")
 
     const agent = await runtime.handle({
       conversationId: "c1",

@@ -113,7 +113,7 @@ describe("D49 wechat-undo-command chain branch", () => {
     expect(r).not.toBeNull()
     if (!r) return
     expect(r.reply).toContain("当前对话没有可撤销的轮次")
-    expect(r.reply).toContain("/撤销 <chainId>")
+    expect(r.reply).toContain("「撤销 <chainId>」")
     // File must NOT have been reverted (silent fallback would have
     // overwritten FILE_A back to beforeContent, but we never even read
     // its current content for this test — the contract is the reply
@@ -183,7 +183,7 @@ describe("D49 wechat-undo-command chain branch", () => {
     // Now we surface the new error path because the silent fallback was
     // removed — owner cannot accidentally cross-conversation revert.
     expect(r.reply).toContain("当前对话没有可撤销的轮次")
-    expect(r.reply).toContain("/撤销 <chainId>")
+    expect(r.reply).toContain("「撤销 <chainId>」")
   })
 
   // D54 follow-up: formatChainReply must render non-write kinds (was MEDIUM bug — silent drop)

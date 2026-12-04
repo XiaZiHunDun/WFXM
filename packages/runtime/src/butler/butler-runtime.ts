@@ -83,7 +83,7 @@ const REWRITE_HINT = /这个|那个|它|刚才|上面|之前|那次|该|此/
 
 /** `/undo` boundary: the task layer owns file edits and has no undo stack. */
 const UNDO_BOUNDARY_TEXT =
-  "管家的文件改动由任务层执行，暂不支持自动撤销。可以先用 /status 查看任务结果；需要回滚时，在项目目录用 git diff 确认改动后手工处理。"
+  "管家的文件改动由任务层执行，暂不支持自动撤销。可以先用「状态」查看任务结果；需要回滚时，在项目目录用 git diff 确认改动后手工处理。"
 
 const SUMMARY_PROMPT = [
   "你是管家会话复盘助手。阅读会话记录，只输出 JSON（不要 markdown 代码块）：",
@@ -663,8 +663,8 @@ export class ButlerRuntime {
         session,
         reply:
           current === undefined
-            ? "当前还没有选择项目。用 /project <项目ID> 选择。"
-            : `当前项目：${current}。用 /project <项目ID> 切换。`,
+            ? "当前还没有选择项目。说「切到 <项目名>」选择。"
+            : `当前项目：${current}。说「切到 <项目名>」切换。`,
       }
     }
     const raw = rule.projectId.trim()
@@ -672,7 +672,7 @@ export class ButlerRuntime {
     if (resolved === null || resolved.length === 0) {
       return {
         session,
-        reply: `没有找到项目 ${raw}。用 /project 查看当前项目。`,
+        reply: `没有找到项目 ${raw}。说「项目」查看当前项目。`,
       }
     }
     return { session: { ...session, projectId: resolved }, reply: `已切换到项目 ${resolved}。` }
@@ -742,7 +742,7 @@ export class ButlerRuntime {
     if (rule.kind === "continue") {
       if (!tasks?.continue) return { reply: "任务层尚未接入，暂时无法继续任务。" }
       const target = await this.latestTask(tasks, input.conversationId)
-      if (!target) return { reply: "这个会话还没有可继续的任务，可以用 /new 新建一个。" }
+      if (!target) return { reply: "这个会话还没有可继续的任务，可以让我「新建任务：…」。" }
       const continued = await tasks.continue(target.taskId, rule.goal ?? "继续完成任务。")
       if (!continued) return { reply: `没有找到任务 ${target.taskId}。` }
       if (continued.status === "paused") {
@@ -777,7 +777,7 @@ export class ButlerRuntime {
     switch (rule.kind) {
       case "project": {
         // Handled in `handle` because it mutates the conversation session.
-        return { reply: "用 /project 查看或切换项目。" }
+        return { reply: "说「项目」查看当前项目，或说「切到 <项目名>」切换。" }
       }
       case "list_tasks": {
         const items = await tasks.list(projectId)
@@ -786,7 +786,7 @@ export class ButlerRuntime {
       case "task_status": {
         const task = await tasks.status(rule.taskId)
         if (!task || !taskVisibleToProject(task, projectId)) {
-          return { reply: `没有找到任务 ${rule.taskId}，可以用 /tasks 查看项目任务。` }
+          return { reply: `没有找到任务 ${rule.taskId}，可以说「任务列表」查看项目任务。` }
         }
         const notice = buildApprovalNotice(task)
         return {
@@ -932,7 +932,7 @@ export class ButlerRuntime {
       }
     }
     lines.push(`长期记忆：${this.options.memory ? "已接入" : "未接入"}`)
-    lines.push("可用：/status 查看任务，/retry 重试，/tasks 列出任务")
+    lines.push("直接说「状态」查看任务、「任务列表」列出任务、「重试」重试失败任务")
     return lines.join("\n")
   }
 
@@ -962,7 +962,7 @@ export class ButlerRuntime {
     const current = await tasks.status(taskId)
     if (!current) return { reply: `没有找到任务 ${taskId}。` }
     if (current.status === "running") {
-      return { reply: `任务 ${taskId} 正在执行，稍后用 /status 查看。` }
+      return { reply: `任务 ${taskId} 正在执行，稍后说「状态」查看。` }
     }
     if (current.status === "paused") {
       return { reply: `任务 ${taskId} 正在等待审批，请先确认或拒绝。` }

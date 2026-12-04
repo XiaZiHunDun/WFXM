@@ -178,7 +178,7 @@ async function buildProjectListReply(args: {
       }),
     )
   }
-  lines.push("", "命令：/切换 <名> · /项目概况 · /项目 体检")
+  lines.push("", "可以直接说「项目概况」「项目体检」或「切到 <项目名>」。")
   return lines.join("\n")
 }
 
@@ -241,7 +241,7 @@ export async function formatStatusDigest(args: ProjectSurfaceArgs): Promise<stri
   if (openTasks !== null) {
     lines.push(`待办：${openTasks} 条 open（/待办 查看）`)
   }
-  lines.push("", "发送 /项目概况 查看摘要，/项目 体检 做只读检查。")
+  lines.push("", "说「项目概况」查看摘要，「项目体检」做只读检查。")
   return lines.join("\n")
 }
 
@@ -322,7 +322,7 @@ async function buildHealthReply(args: {
     ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
   })
   checks.push(`✓ 工具配置：${tools.label}`)
-  checks.push("", "（只读检查；执行测试请用 /验）")
+  checks.push("", "（只读检查；执行测试请说「质量门禁」）")
   return checks.join("\n")
 }
 
@@ -342,7 +342,7 @@ function switchReply(
     [
       `已切换到项目：${label}`,
       `知识库：就绪 · 工具：${tools.label}`,
-      "后续消息使用新会话。发送 /项目概况 或 /状态 查看详情。",
+      "后续消息使用新会话。说「项目概况」或「状态」查看详情。",
     ].join("\n"),
     [`project-switch: ${projectId}`],
   )
@@ -377,11 +377,17 @@ export async function tryWechatProjectCommand(args: {
     return doneResult(await formatStatusDigest(resolvedArgs), ["project-surface: status"])
   }
 
-  if (normalized === "/项目概况" || normalized === "/概况" || normalized === "/project overview") {
+  if (
+    normalized === "/项目概况" ||
+    normalized === "/概况" ||
+    normalized === "/project overview" ||
+    normalized === "项目概况" ||
+    normalized === "概况"
+  ) {
     return doneResult(await buildOverviewReply(resolvedArgs), ["project-surface: overview"])
   }
 
-  if (normalized === "/项目 体检" || normalized === "/体检") {
+  if (normalized === "/项目 体检" || normalized === "/体检" || normalized === "项目体检" || normalized === "体检") {
     return doneResult(await buildHealthReply(resolvedArgs), ["project-surface: health"])
   }
 
@@ -389,7 +395,7 @@ export async function tryWechatProjectCommand(args: {
     const sep = normalized.startsWith("/切换") ? "/切换" : "/switch"
     const name = normalized.slice(sep.length).trim()
     if (!name) {
-      return doneResult(`用法：/切换 <项目名>\n\n${await buildProjectListReply(resolvedArgs)}`, [
+      return doneResult(`用法：说「切到 <项目名>」。\n\n${await buildProjectListReply(resolvedArgs)}`, [
         "project-switch: missing name",
       ])
     }

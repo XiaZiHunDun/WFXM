@@ -24,7 +24,7 @@ import { resolveWechatProjectLabel } from "./active-project.js"
  *  scannable on mobile and matches the owner-set budget for this surface. */
 const DIGEST_MAX_CHARS = 1500
 
-const TRUNCATION_NOTE = "\n\n（…摘要过长，详见 /状态 · /待办 · /记忆候选）"
+const TRUNCATION_NOTE = "\n\n（…摘要过长，说「状态」「待办」或「记忆候选」看详情）"
 
 const FAILURE_FALLBACK = {
   status: "项目状态查询失败，请稍后重试。",
@@ -118,7 +118,7 @@ export async function formatTaskDigestReply(args: {
     candidatesText,
     "",
     "——",
-    "如需详情：/状态 · /待办 · /记忆候选",
+    "如需详情：说「状态」「待办」或「记忆候选」",
   ].join("\n")
 
   const reply =

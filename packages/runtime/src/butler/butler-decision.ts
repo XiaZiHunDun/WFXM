@@ -122,7 +122,7 @@ export function resolveButlerDecision(
     return { kind: "clarify", question: "请把任务目标说得更具体一些，我再交给任务层。" }
   }
   if (context.projectId === undefined) {
-    return { kind: "clarify", question: "请先选择项目（例如 /project <项目ID>），再创建任务。" }
+    return { kind: "clarify", question: "请先选择项目（例如「切到 WFXM」），再创建任务。" }
   }
   const constraints = stringList(call.args["constraints"])
   return {

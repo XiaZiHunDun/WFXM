@@ -236,7 +236,7 @@ describe("local WeChat replay", () => {
     expect(outcome.result.route).toBe("rule")
     expect(outcome.sent).toBe(true)
     assertPlain(channel.sent)
-    expect(channel.sent.join("\n")).toContain("/new")
+    expect(channel.sent.join("\n")).toContain("直接用中文吩咐")
   })
 
   it("replays /new and confirms the created task", async () => {
