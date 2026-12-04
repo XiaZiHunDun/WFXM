@@ -83,6 +83,28 @@ describe("formatFailureEnvelope", () => {
     expect(text).toContain("3 次操作")
     expect(text).not.toContain("请稍后再发一次")
   })
+
+  it("v2: shows the incident id instead of the internal turn id", () => {
+    const text = formatFailureEnvelope({
+      code: "E-TOOL-01",
+      turnId: "turn-1723456789",
+      incidentId: "IN-7K3F9Q",
+    })
+    expect(text.startsWith("问题编号：IN-7K3F9Q（E-TOOL-01）")).toBe(true)
+    expect(text).not.toContain("turn-172")
+    expect(text).toContain("上次怎么了")
+  })
+
+  it("v2: keeps delegated guidance and never leaks raw error text", () => {
+    const text = formatFailureEnvelope({
+      code: "E-LLM-01",
+      incidentId: "IN-ABCDEF",
+      delegated: true,
+    })
+    expect(text).toContain("问题编号：IN-ABCDEF")
+    expect(text).toContain("已交给后台执行")
+    expect(text).not.toMatch(/stack|Error:|postgres/i)
+  })
 })
 
 describe("ERROR_CODES registry", () => {

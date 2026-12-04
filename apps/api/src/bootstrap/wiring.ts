@@ -21,6 +21,7 @@ import {
   createNoopCapabilityManager,
   type CapabilityManager,
 } from "@butler/runtime/capabilities/index.js"
+import type { IncidentService } from "../observability/incident-service.js"
 
 export interface WiringConfig {
   readonly bridge: EventBridge
@@ -49,6 +50,8 @@ export interface WiringConfig {
   readonly reminderStore?: ReminderStore
   /** Phase 5 P0: durable trace sink (optional; null disables dual-write). */
   readonly traceStore?: TraceStore
+  /** Phase 1: 失败编号与结构化记录（可选；null 时只生成编号不落库）。 */
+  readonly incidentService?: IncidentService
   /** ChannelPort registry, keyed by ChannelKind. Populated by Composition Root. */
   readonly channels?: ReadonlyMap<ChannelKind, ChannelPort>
 }
@@ -78,6 +81,8 @@ export interface Wiring {
   readonly taskStore: TaskStore | null
   readonly reminderStore: ReminderStore | null
   readonly traceStore: TraceStore | null
+  /** Phase 1: 失败编号与结构化记录；未注入时为 null。 */
+  readonly incidentService: IncidentService | null
   /** ChannelPort registry — empty when Composition Root provides no env. */
   readonly channels: ReadonlyMap<ChannelKind, ChannelPort>
 }
@@ -125,6 +130,7 @@ export function makeWiring(config: WiringConfig): Wiring {
     taskStore: config.taskStore ?? null,
     reminderStore: config.reminderStore ?? null,
     traceStore: config.traceStore ?? null,
+    incidentService: config.incidentService ?? null,
     channels: config.channels ?? new Map(),
   }
 }

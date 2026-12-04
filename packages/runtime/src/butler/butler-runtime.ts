@@ -45,6 +45,12 @@ import { buildApprovalNotice, type ButlerApprovalNotice } from "./approval-notic
 import type { ButlerApprovalResult } from "./approval-result.js"
 import { finalizeReply, taskStatusLabel } from "./presentation.js"
 import { MemoryButlerSessionStore } from "./session-store.js"
+import {
+  ERROR_CODES,
+  formatFailureEnvelope,
+  resolveErrorCode,
+  type TraceErrorCode,
+} from "@butler/domain/observability/error-codes.js"
 
 const DEFAULT_MAX_ITERATIONS = 3
 const DEFAULT_MAX_TOOL_CALLS = 8
@@ -100,6 +106,19 @@ const MEMORY_FACT_KINDS = new Set([
   "convention",
   "note",
 ])
+
+/** Phase 1：失败事件交给频道层记录问题编号（运行时不能直接写库）。 */
+export interface ButlerIncident {
+  readonly stage: "tool" | "llm"
+  readonly errorCode: TraceErrorCode
+  readonly conversationId: string
+  readonly userId: string
+  readonly messageId?: string
+  readonly projectId?: string
+  readonly toolName?: string
+  readonly summary: string
+  readonly parameterKeys?: readonly string[]
+}
 
 export interface ButlerTurnInput {
   readonly conversationId: string
@@ -177,6 +196,8 @@ export interface ButlerRuntimeOptions {
   readonly resolveProjectName?: (raw: string) => string | null
   readonly clock?: () => string
   readonly logger?: { warn(message: string, extra?: unknown): void }
+  /** Phase 1：失败时上报，由频道层生成问题编号并落库；返回编号用于回复。 */
+  readonly onIncident?: (input: ButlerIncident) => string | null | void | Promise<string | null | void>
 }
 
 export interface ButlerSummarizeOptions {
@@ -1038,9 +1059,25 @@ export class ButlerRuntime {
           context: { conversationId: input.conversationId },
         })
       } catch (error) {
+        const errorCode = resolveErrorCode(error)
+        let incidentId: string | null = null
+        try {
+          const recorded = await this.options.onIncident?.({
+            stage: "llm",
+            errorCode,
+            conversationId: input.conversationId,
+            userId: input.userId,
+            ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+            summary: ERROR_CODES[errorCode].title,
+          })
+          incidentId = typeof recorded === "string" ? recorded : null
+        } catch {
+          // 记录失败不得影响本轮回复。
+        }
         traces.push(`agent:error:${error instanceof Error ? error.message : String(error)}`)
         this.logger.warn(`[butler] ${input.conversationId} model call failed`, error)
-        reply = "管家暂时无法处理这条消息，请稍后再试。"
+        reply = formatFailureEnvelope({ code: errorCode, incidentId })
         break
       }
       usage = addUsage(usage, completion.usage)
@@ -1305,6 +1342,22 @@ export class ButlerRuntime {
       }
     } catch (error) {
       this.logger.warn(`[butler] tool ${call.name} failed`, error)
+      const errorCode = resolveErrorCode(error)
+      try {
+        await this.options.onIncident?.({
+          stage: "tool",
+          toolName: call.name,
+          errorCode,
+          conversationId: input.conversationId,
+          userId: input.userId,
+          ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+          summary: ERROR_CODES[errorCode].title,
+          parameterKeys: Object.keys(call.args),
+        })
+      } catch {
+        // 记录失败不得影响本轮回复。
+      }
       return {
         output:
           describeTaskAdmissionError(error) ??

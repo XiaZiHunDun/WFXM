@@ -14,7 +14,7 @@ import {
 } from "@butler/adapters/embeddings/dashscope.js"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { safeOwnerErrorString } from "../http/owner-jargon.js"
-import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
+import { makeSendWechatFileTool, type SendWechatIncidentRecorder } from "../wechat/send-wechat-file.js"
 import type { ArtifactService } from "../artifacts/artifact-service.js"
 import {
   makeReadFileTool,
@@ -82,6 +82,8 @@ export interface ButlerToolContext {
   readonly reminderStore?: ReminderStore | null
   /** 统一产物库；提供时 send_wechat_file 支持 artifactId。 */
   readonly artifactService?: ArtifactService | null
+  /** Phase 1：媒体发送失败时记录问题编号（由频道层注入）。 */
+  readonly recordIncident?: SendWechatIncidentRecorder
 }
 
 function storedMessageText(content: Readonly<Record<string, unknown>>): string {

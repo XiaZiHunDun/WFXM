@@ -340,6 +340,8 @@ export interface ButlerAssemblyOptions {
   readonly capabilities?: CapabilityManager
   /** Channel commands / shortcuts, injected by the composition root. */
   readonly preTurn?: ButlerRuntimeOptions["preTurn"]
+  /** Phase 1：工具失败上报（由频道层落库并生成问题编号）。 */
+  readonly onIncident?: ButlerRuntimeOptions["onIncident"]
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -498,6 +500,7 @@ export async function createButlerAssembly(
       ? {}
       : { onApprovalSettled: options.onApprovalSettled }),
     ...(options.preTurn === undefined ? {} : { preTurn: options.preTurn }),
+    ...(options.onIncident === undefined ? {} : { onIncident: options.onIncident }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 

@@ -35,6 +35,8 @@ export interface AlertConfig {
 }
 
 export const DEFAULT_RUN_STUCK_MS = 30 * 60_000
+/** 近 24 小时同类用户可见问题超过该值即告警。 */
+export const DEFAULT_INCIDENT_ALERT_THRESHOLD = 5
 
 export type HeartbeatLogger = {
   readonly info: (msg: string, ...args: unknown[]) => void
@@ -75,6 +77,7 @@ export function evaluateAlertSignals(
   report: Awaited<ReturnType<typeof collectDiagnostics>>,
   failureThreshold: number,
   runStuckMs: number = DEFAULT_RUN_STUCK_MS,
+  incidentThreshold: number = DEFAULT_INCIDENT_ALERT_THRESHOLD,
 ): readonly AlertSignal[] {
   const signals: AlertSignal[] = []
   if (report.checks.db.status !== "up") {
@@ -98,6 +101,16 @@ export function evaluateAlertSignals(
     signals.push({
       key: "failure_rate",
       text: `近 7 天失败 ${failures.total} 次（阈值 ${failureThreshold}）${
+        top ? `，最多：${top.key}（${top.count}）` : ""
+      }`,
+    })
+  }
+  const incidents = report.checks.incidents
+  if (incidents.total > incidentThreshold) {
+    const top = incidents.top_error_codes[0]
+    signals.push({
+      key: "incident_rate",
+      text: `近 24 小时用户可见问题 ${incidents.total} 次（阈值 ${incidentThreshold}）${
         top ? `，最多：${top.key}（${top.count}）` : ""
       }`,
     })
@@ -177,9 +190,26 @@ export async function runHeartbeatTick(args: {
   const nowMs = args.nowMs ?? Date.now()
   const logger = args.logger ?? defaultLogger
   const lastSent = args.lastSent ?? new Map<string, number>()
+  const incidentThreshold = parsePositiveInt(
+    env["BUTLER_V5_ALERT_INCIDENT_THRESHOLD"],
+    DEFAULT_INCIDENT_ALERT_THRESHOLD,
+  )
 
   const report = await collectDiagnostics(args.wiring, env, nowMs)
-  const signals = evaluateAlertSignals(report, config.failureThreshold, config.runStuckMs)
+  const signals = evaluateAlertSignals(
+    report,
+    config.failureThreshold,
+    config.runStuckMs,
+    incidentThreshold,
+  )
+  // Phase 3：结构化记录用户可见问题的聚合，便于日志侧按 key 检索。
+  if (report.checks.incidents.total > incidentThreshold) {
+    logger.info(
+      `[observability-heartbeat] incident-rate total=${report.checks.incidents.total} top=${report.checks.incidents.top_error_codes
+        .map((bucket) => `${bucket.key}:${bucket.count}`)
+        .join(",")}`,
+    )
+  }
   if (signals.length === 0) {
     logger.info("[observability-heartbeat] healthy")
     return { signals, fresh: [], sent: false, reason: "healthy" }

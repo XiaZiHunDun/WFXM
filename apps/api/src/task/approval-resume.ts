@@ -268,6 +268,20 @@ async function continueLoopAfterCapability(args: {
     env: args.env,
     mcpBundle: args.wiring.mcp,
     artifactService: args.wiring.artifactService,
+    // Phase 1：审批恢复后的媒体发送失败同样带问题编号。
+    recordIncident: async (payload) => {
+      const recorded = await args.wiring.incidentService?.record({
+        stage: "media",
+        errorCode: "E-TOOL-01",
+        conversationId: args.conversationId,
+        subject: resolveOwnerSubject(args.env, args.subject),
+        runId: args.runId,
+        toolName: payload.toolName ?? "send_wechat_file",
+        summary: payload.summary,
+        detail: payload.detail,
+      })
+      return recorded?.incidentId ?? null
+    },
   })
   const allowWrites = allowExecToolsAfterApproval(args.capability, args.execFailed === true)
   const tools = allowWrites ? allTools : allTools.filter((t) => !isExecCapability(t.name as string))
@@ -519,6 +533,20 @@ export async function resumeApprovedCapability(
         env,
         mcpBundle: wiring.mcp,
         artifactService: wiring.artifactService,
+        // Phase 1：审批恢复后的媒体发送失败同样带问题编号。
+        recordIncident: async (payload) => {
+          const recorded = await wiring.incidentService?.record({
+            stage: "media",
+            errorCode: "E-TOOL-01",
+            conversationId: pending.conversationId,
+            subject: resolveOwnerSubject(env, pending.subject),
+            runId: ctx.runId,
+            toolName: payload.toolName ?? "send_wechat_file",
+            summary: payload.summary,
+            detail: payload.detail,
+          })
+          return recorded?.incidentId ?? null
+        },
       })
       const def = findTool(tools, pending.capability)
       if (!def) {

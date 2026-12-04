@@ -28,6 +28,26 @@ export type {
 export { createCapabilityStore } from "./capability-store.js"
 export { createTraceStore } from "./trace-store.js"
 export type { TraceListFilter, TracePruneResult, TraceStore } from "./trace-store.js"
+export { createIncidentStore } from "./incident-store.js"
+export type {
+  IncidentListFilter,
+  IncidentRecord,
+  IncidentRecordInput,
+  IncidentStage,
+  IncidentStatBucket,
+  IncidentStats,
+  IncidentStatsFilter,
+  IncidentStatus,
+  IncidentStore,
+} from "./incident-store.js"
+export { createSupportTicketStore } from "./support-ticket-store.js"
+export type {
+  SupportTicket,
+  SupportTicketInput,
+  SupportTicketListFilter,
+  SupportTicketStatus,
+  SupportTicketStore,
+} from "./support-ticket-store.js"
 export { DrizzlePiTaskSessionStore } from "./task-session-store.js"
 export { DrizzleButlerSessionStore } from "./butler-session-store.js"
 export {

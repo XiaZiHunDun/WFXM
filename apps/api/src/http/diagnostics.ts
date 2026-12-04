@@ -8,7 +8,13 @@
  * stubs) — those degrade to `status: "ok"` instead of failing.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm"
-import { outbox, runs, steps, type ButlerDb } from "@butler/persistence"
+import {
+  outbox,
+  runs,
+  steps,
+  type ButlerDb,
+  type IncidentStatBucket,
+} from "@butler/persistence"
 import {
   parseTraceConfig,
   parseTraceRetention,
@@ -53,6 +59,13 @@ export interface DiagnosticsChecks {
     readonly total: number
     readonly clusters: FailureSummary["clusters"]
   }
+  /** Phase 3：近 24 小时用户可见问题（incident）的计数与分布。 */
+  readonly incidents: {
+    readonly window_ms: number
+    readonly total: number
+    readonly by_stage: readonly IncidentStatBucket[]
+    readonly top_error_codes: readonly IncidentStatBucket[]
+  }
 }
 
 export interface DiagnosticsReport {
@@ -85,6 +98,12 @@ function emptyChecks(): DiagnosticsChecks {
     },
     traces: { memory: 0, pending_write: 0, dropped: 0, persisted: null },
     failures: { window_ms: DIAGNOSTICS_FAILURE_WINDOW_MS, total: 0, clusters: [] },
+    incidents: {
+      window_ms: DAY_MS,
+      total: 0,
+      by_stage: [],
+      top_error_codes: [],
+    },
   }
 }
 
@@ -128,8 +147,28 @@ async function collectFailures(
   }
 }
 
-function traceBlock(env: Readonly<Record<string, string | undefined>>) {
-  const config = parseTraceConfig(env)
+/**
+ * Phase 3：近 24 小时用户可见失败（incident）聚合。运营关心的不是所有
+ * trace 错误，而是用户实际看到并可能来反馈的问题；两者分开统计。
+ */
+async function collectIncidents(
+  wiring: Wiring,
+  nowMs: number,
+): Promise<DiagnosticsChecks["incidents"]> {
+  const service = wiring.incidentService
+  const empty = { window_ms: DAY_MS, total: 0, by_stage: [], top_error_codes: [] }
+  if (service === null || service === undefined) return empty
+  const stats = await service.stats({ sinceMs: nowMs - DAY_MS, topLimit: 5 })
+  if (stats === null) return empty
+  return {
+    window_ms: DAY_MS,
+    total: stats.total,
+    by_stage: stats.byStage,
+    top_error_codes: stats.byErrorCode,
+  }
+}
+
+function traceBlock(env: Readonly<Record<string, string | undefined>>) {  const config = parseTraceConfig(env)
   const retention = parseTraceRetention(env)
   return {
     enabled: config.enabled,
@@ -162,6 +201,7 @@ export async function collectDiagnostics(
   const persisted = traceStore ? await traceStore.count().catch(() => null) : null
   const trace = traceBlock(env)
   const failures = await collectFailures(wiring, env, nowMs, scope)
+  const incidents = await collectIncidents(wiring, nowMs)
   const evalBaseline = await readEvalBaseline(env, nowMs)
 
   const db = (wiring as { readonly db?: ButlerDb }).db
@@ -170,7 +210,7 @@ export async function collectDiagnostics(
     return {
       status: "ok",
       wiring: "v5",
-      checks: { ...emptyChecks(), failures },
+      checks: { ...emptyChecks(), failures, incidents },
       trace,
       eval_baseline: evalBaseline,
     }
@@ -267,6 +307,7 @@ export async function collectDiagnostics(
     },
     traces: traceCounters(persisted),
     failures,
+    incidents,
   }
 
   return {

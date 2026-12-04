@@ -15,6 +15,8 @@ import {
   createReminderStore,
   createTraceStore,
   createCapabilityStore,
+  createIncidentStore,
+  createSupportTicketStore,
   backfillRuntimeFromEventStore,
 } from "@butler/persistence"
 import { readFile } from "node:fs/promises"
@@ -36,6 +38,7 @@ import { createMcpSupervisor } from "../mcp/supervisor.js"
 import { isBlockedMcpHost } from "../mcp/config.js"
 import { parseProjectRoots } from "../butler/projects.js"
 import { WEIBUTLER_LLM_TOOLS } from "../project/tools.js"
+import { createIncidentService } from "../observability/incident-service.js"
 
 /** Build the ChannelPort registry from env. Empty when no channel is enabled. */
 function buildChannelPorts(env: NodeJS.ProcessEnv): ReadonlyMap<ChannelKind, ChannelPort> {
@@ -75,6 +78,13 @@ export async function createProductionWiring(
   }
   const db = openedDb.value.db
   const traceStore = createTraceStore(db)
+  // Phase 1 手机端异常定位：问题编号 + 脱敏结构化记录。
+  const incidentStore = createIncidentStore(db)
+  // Phase 2：用户反馈编号 FB-XXXXXX（同一 incident 未关闭反馈复用）。
+  const supportTicketStore = createSupportTicketStore(db)
+  const incidentService = createIncidentService(incidentStore, {
+    feedbackStore: supportTicketStore,
+  })
   // Phase 5 P0: dual-write traces (memory ring buffer + batched DB sink).
   // Phase 18: DB 为主写入，OTLP 失败只记录日志，不影响本地 trace。
   const otlpSink = createOtlpTraceSinkFromEnv(env)
@@ -175,6 +185,14 @@ export async function createProductionWiring(
   } catch (err) {
     // eslint-disable-next-line no-console -- operator log when no logger injected
     console.error("[butler-v5] trace retention prune failed on startup:", err)
+  }
+  // incident 与已关闭反馈保留 30 天（2026-12-04 决策）；启动时清理一次。
+  try {
+    await incidentStore.prune({ retentionDays: 30 })
+    await supportTicketStore.pruneClosed({ retentionDays: 30 })
+  } catch (err) {
+    // eslint-disable-next-line no-console -- operator log when no logger injected
+    console.error("[butler-v5] incident retention prune failed on startup:", err)
   }
   // Composition Root: 注入系统时钟；测试可用 fixedClock 注入假时钟做确定性断言。
   const runEngine = new RunEngine(runtimeStore, undefined, systemClock)
@@ -278,6 +296,7 @@ export async function createProductionWiring(
     taskStore,
     reminderStore,
     traceStore,
+    incidentService,
     channels,
     backfillConversation: async (conversationId) => {
       await backfillRuntimeFromEventStore(db, [conversationId])

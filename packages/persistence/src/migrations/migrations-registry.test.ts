@@ -77,4 +77,27 @@ describe("migrations registry", () => {
     expect(sql).toContain("artifacts_subject_created_idx")
     expect(sql).toContain("artifacts_expires_idx")
   })
+
+  it("includes the Phase 1 incidents migration with dedupe indexes", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0024_incidents.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS incidents")
+    expect(sql).toContain("incidents_subject_created_idx")
+    expect(sql).toContain("incidents_conversation_created_idx")
+    expect(sql).toContain("incidents_turn_idx")
+    expect(sql).toContain("incidents_status_created_idx")
+    expect(sql).toContain("incidents_turn_dedupe")
+    expect(sql).toContain("incidents_message_dedupe")
+  })
+
+  it("includes the Phase 2 support_tickets migration", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0025_support_tickets.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS support_tickets")
+    expect(sql).toContain("support_tickets_incident_idx")
+    expect(sql).toContain("support_tickets_subject_created_idx")
+    expect(sql).toContain("support_tickets_status_created_idx")
+  })
 })

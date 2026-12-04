@@ -527,3 +527,66 @@ export const reminders = pgTable(
     subjectStatusIdx: index("reminders_subject_status_idx").on(t.subject, t.status, t.fireAt),
   }),
 )
+
+/**
+ * Phase 1 手机端异常定位：用户可见失败的结构化记录。`incident_id` 是面向
+ * 用户的 `IN-XXXXXX` 编号，`detail` 只保存脱敏后的 allowlist 字段。同一轮
+ * `(turn_id, stage, error_code)` 或通知类 `(message_id, stage, error_code)`
+ * 重复失败只累加 `occurrence_count`，不新增行。
+ */
+export const incidents = pgTable(
+  "incidents",
+  {
+    incidentId: text("incident_id").primaryKey().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+    occurrenceCount: integer("occurrence_count").notNull().default(1),
+    status: text("status").notNull().default("open"),
+    stage: text("stage").notNull(),
+    errorCode: text("error_code").notNull(),
+    turnId: text("turn_id"),
+    messageId: text("message_id"),
+    conversationId: text("conversation_id"),
+    subject: text("subject").notNull().default(""),
+    projectId: text("project_id"),
+    taskId: text("task_id"),
+    runId: text("run_id"),
+    stepId: text("step_id"),
+    toolName: text("tool_name"),
+    summary: text("summary").notNull().default(""),
+    detail: jsonb("detail").notNull(),
+    appVersion: text("app_version"),
+  },
+  (t) => ({
+    subjectCreatedIdx: index("incidents_subject_created_idx").on(t.subject, t.createdAt),
+    conversationCreatedIdx: index("incidents_conversation_created_idx").on(
+      t.conversationId,
+      t.createdAt,
+    ),
+    turnIdx: index("incidents_turn_idx").on(t.turnId),
+    statusCreatedIdx: index("incidents_status_created_idx").on(t.status, t.createdAt),
+  }),
+)
+
+/**
+ * Phase 2 手机端异常定位：用户主动提交的反馈。`ticket_id` 是面向用户的
+ * `FB-XXXXXX` 编号；同一 incident 的未关闭反馈复用同一条，避免刷单。
+ * `note` 只存用户主动输入的补充说明（已脱敏截断），不附带聊天原文。
+ */
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    ticketId: text("ticket_id").primaryKey().notNull(),
+    incidentId: text("incident_id"),
+    subject: text("subject").notNull().default(""),
+    note: text("note").notNull().default(""),
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => ({
+    incidentIdx: index("support_tickets_incident_idx").on(t.incidentId),
+    subjectCreatedIdx: index("support_tickets_subject_created_idx").on(t.subject, t.createdAt),
+    statusCreatedIdx: index("support_tickets_status_created_idx").on(t.status, t.createdAt),
+  }),
+)

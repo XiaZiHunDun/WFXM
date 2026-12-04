@@ -1,6 +1,8 @@
 import type { ButlerLoopResult } from "./inbound-butler.js"
 import { tryWechatChangeCommand } from "./change-commands.js"
 import { tryWechatDetailCommand } from "./detail-command.js"
+import { tryWechatFeedbackCommand } from "./feedback-command.js"
+import { tryWechatIncidentQuery } from "./incident-query.js"
 import { tryWechatMemoryCommand } from "./memory-commands.js"
 import { tryWechatObservabilityCommand } from "./observability-commands.js"
 import { tryWechatProjectCommand } from "./project-surface.js"
@@ -24,6 +26,20 @@ export async function tryWechatInboundCommand(args: {
   readonly mcpBundle?: McpToolBundle
 }): Promise<ButlerLoopResult | null> {
   const handlers = [
+    () =>
+      tryWechatIncidentQuery({
+        wiring: args.wiring,
+        fromUserId: args.fromUserId,
+        content: args.content,
+        ...(args.env === undefined ? {} : { env: args.env }),
+      }),
+    () =>
+      tryWechatFeedbackCommand({
+        wiring: args.wiring,
+        fromUserId: args.fromUserId,
+        content: args.content,
+        ...(args.env === undefined ? {} : { env: args.env }),
+      }),
     () =>
       tryWechatChangeCommand({
         fromUserId: args.fromUserId,

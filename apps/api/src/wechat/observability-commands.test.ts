@@ -8,12 +8,15 @@ import { RunEngine } from "@butler/runtime/run-engine.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import {
   formatDiagnosticsReply,
+  formatIncidentDetailReply,
   formatTraceLogReply,
   isWechatObservabilityOwner,
   parseWechatObservabilityCommand,
   tryWechatObservabilityCommand,
 } from "./observability-commands.js"
 import type { DiagnosticsReport } from "../http/diagnostics.js"
+import type { IncidentService } from "../observability/incident-service.js"
+import type { IncidentRecord } from "@butler/persistence"
 
 function diagnosticsReport(
   overrides: Partial<DiagnosticsReport["checks"]> = {},
@@ -28,6 +31,12 @@ function diagnosticsReport(
       runs: { last_succeeded_at: null },
       traces: { memory: 3, pending_write: 0, dropped: 0, persisted: 42 },
       failures: { window_ms: 7 * 24 * 60 * 60 * 1000, total: 0, clusters: [] },
+      incidents: {
+        window_ms: 24 * 60 * 60 * 1000,
+        total: 0,
+        by_stage: [],
+        top_error_codes: [],
+      },
       ...overrides,
     },
     trace: {
@@ -53,6 +62,18 @@ describe("parseWechatObservabilityCommand", () => {
   it("recognizes /诊断 and its alias", () => {
     expect(parseWechatObservabilityCommand("/诊断")).toEqual({ kind: "diagnostics" })
     expect(parseWechatObservabilityCommand("  /diag ")).toEqual({ kind: "diagnostics" })
+  })
+
+  it("recognizes /诊断 <编号> as an incident lookup", () => {
+    expect(parseWechatObservabilityCommand("/诊断 IN-7K3F9Q")).toEqual({
+      kind: "incident",
+      incidentId: "IN-7K3F9Q",
+    })
+    expect(parseWechatObservabilityCommand("/diag in-7k3f9q")).toEqual({
+      kind: "incident",
+      incidentId: "IN-7K3F9Q",
+    })
+    expect(parseWechatObservabilityCommand("/诊断 IN-123")).toBeNull()
   })
 
   it("defaults /日志 to 10 lines and clamps explicit counts", () => {
@@ -157,6 +178,40 @@ describe("formatTraceLogReply", () => {
   })
 })
 
+describe("formatIncidentDetailReply", () => {
+  const incident: IncidentRecord = {
+    incidentId: "IN-7K3F9Q",
+    createdAt: new Date(Date.UTC(2026, 11, 4, 6, 2)),
+    lastSeenAt: new Date(Date.UTC(2026, 11, 4, 6, 5)),
+    occurrenceCount: 2,
+    status: "open",
+    stage: "tool",
+    errorCode: "E-TOOL-01",
+    turnId: "turn-1",
+    messageId: null,
+    conversationId: "c-1",
+    subject: "owner",
+    projectId: null,
+    taskId: null,
+    runId: null,
+    stepId: null,
+    toolName: "run_command",
+    summary: "工具执行失败",
+    detail: { durationMs: 120 },
+    appVersion: "v1",
+  }
+
+  it("renders stable fields and a trace query hint without raw exceptions", () => {
+    const reply = formatIncidentDetailReply(incident)
+    expect(reply).toContain("【问题 IN-7K3F9Q】")
+    expect(reply).toContain("E-TOOL-01（工具执行失败）")
+    expect(reply).toContain("turn turn-1")
+    expect(reply).toContain("durationMs=120")
+    expect(reply).toContain("/v1/owner/traces?turnId=turn-1")
+    expect(reply).toContain("GET /v1/owner/incidents/IN-7K3F9Q")
+  })
+})
+
 describe("tryWechatObservabilityCommand", () => {
   let db: TestDb
   let wiring: Wiring
@@ -212,6 +267,51 @@ describe("tryWechatObservabilityCommand", () => {
     expect(result).not.toBeNull()
     expect(result?.reply).toContain("【系统诊断】正常")
     expect(result?.traces[0]).toBe("wechat-diag: ok")
+  })
+
+  it("looks up one incident by id", async () => {
+    const record: IncidentRecord = {
+      incidentId: "IN-7K3F9Q",
+      createdAt: new Date(Date.UTC(2026, 11, 4, 6, 2)),
+      lastSeenAt: new Date(Date.UTC(2026, 11, 4, 6, 5)),
+      occurrenceCount: 1,
+      status: "open",
+      stage: "llm",
+      errorCode: "E-LLM-01",
+      turnId: null,
+      messageId: null,
+      conversationId: null,
+      subject: "owner",
+      projectId: null,
+      taskId: null,
+      runId: null,
+      stepId: null,
+      toolName: null,
+      summary: "模型调用失败",
+      detail: {},
+      appVersion: null,
+    }
+    const service = {
+      async findIncident(incidentId: string) {
+        return incidentId === record.incidentId ? record : null
+      },
+    } as unknown as IncidentService
+    const result = await tryWechatObservabilityCommand({
+      wiring: { ...wiring, incidentService: service } as unknown as Wiring,
+      fromUserId: "owner-1",
+      content: "/诊断 IN-7K3F9Q",
+      env,
+    })
+    expect(result?.reply).toContain("【问题 IN-7K3F9Q】")
+    expect(result?.traces[0]).toBe("wechat-diag incident: IN-7K3F9Q")
+
+    const missing = await tryWechatObservabilityCommand({
+      wiring: { ...wiring, incidentService: service } as unknown as Wiring,
+      fromUserId: "owner-1",
+      content: "/诊断 IN-NOTFND",
+      env,
+    })
+    expect(missing?.reply).toContain("没有找到问题编号")
   })
 
   it("lists recent persisted traces for /日志", async () => {

@@ -13,6 +13,7 @@ import { isRemindersEnabled } from "./reminder-config.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
 import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
 import { resolveWechatAllowedToolNames } from "../wechat/tool-allowlist.js"
+import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 function stringifyOutput(output: unknown): string {
@@ -148,6 +149,21 @@ export function createButlerExtraTools(args: {
         userText: input.content,
         env: args.env,
         artifactService: args.wiring.artifactService,
+        // Phase 1：媒体失败时生成问题编号，随可读原因返回。
+        recordIncident: async (payload) => {
+          const recorded = await args.wiring.incidentService?.record({
+            stage: "media",
+            errorCode: "E-TOOL-01",
+            messageId: input.messageId ?? null,
+            conversationId: input.conversationId,
+            subject: resolveOwnerSubject(args.env, input.userId),
+            projectId: input.projectId ?? null,
+            toolName: payload.toolName ?? "send_wechat_file",
+            summary: payload.summary,
+            detail: payload.detail,
+          })
+          return recorded?.incidentId ?? null
+        },
       })
       tools.push({
         spec: SEND_FILE_SPEC,

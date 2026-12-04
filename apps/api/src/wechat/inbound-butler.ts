@@ -5,6 +5,7 @@ import { AgentKernel } from "@butler/runtime/agent-kernel.js"
 import type { ModelDecision } from "@butler/runtime/decision.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import {
+  ERROR_CODES,
   formatFailureEnvelope,
   resolveErrorCode,
 } from "@butler/domain/observability/error-codes.js"
@@ -52,6 +53,7 @@ import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { executeToolWithFatigue } from "../lib/fatigue/execute-tool-with-fatigue.js"
 import { auditFatigueReader } from "../lib/fatigue/audit-reader.js"
 import type { AuditFatigueDetail } from "../lib/fatigue/audit-event.js"
+import type { IncidentService } from "../observability/incident-service.js"
 
 // D69 T1 — D64 reader swap is now shared with owner-routes/audit-fatigue.ts
 // via lib/fatigue/audit-reader.ts (consolidated per SO-002 / D68 pre-scoped #2).
@@ -185,10 +187,15 @@ function findLlmFailureReason(traces: readonly string[]): string | null {
  * result into the same owner-facing envelope and persist a `run/failure`
  * trace so the Owner can correlate the reported turn id with the trace.
  */
-function withLlmFailureEnvelope(
+async function withLlmFailureEnvelope(
   result: ButlerLoopResult,
-  args: { readonly conversationId: string; readonly turnId?: string },
-): ButlerLoopResult {
+  args: {
+    readonly conversationId: string
+    readonly turnId?: string
+    readonly subject?: string
+    readonly incidentService?: IncidentService | null
+  },
+): Promise<ButlerLoopResult> {
   const reason = findLlmFailureReason(result.traces)
   if (reason === null) return result
   const code = "E-LLM-01" as const
@@ -206,12 +213,23 @@ function withLlmFailureEnvelope(
       trace.startsWith("delegate_to_subagent:") ||
       trace.includes("StartChildRun"),
   )
+  // Phase 1 手机端异常定位：用户可见失败同时留一个可抄写的问题编号。
+  const recorded = await args.incidentService?.record({
+    stage: "llm",
+    errorCode: code,
+    turnId: args.turnId ?? null,
+    conversationId: args.conversationId,
+    subject: args.subject,
+    summary: ERROR_CODES[code].title,
+    detail: { delegated, toolCalls: result.toolCalls, reasonCode: code },
+  })
   return {
     ...result,
     // F17: 已委派时不要提示「请重发」，否则会重复派任务。
     reply: formatFailureEnvelope({
       code,
       turnId: args.turnId,
+      incidentId: recorded?.incidentId ?? null,
       delegated,
       toolCalls: result.toolCalls,
     }),
@@ -355,9 +373,11 @@ export async function runButlerLoop(args: {
             : {}),
         }),
     )
-    return withLlmFailureEnvelope(result, {
+    return await withLlmFailureEnvelope(result, {
       conversationId: args.conversationId,
       ...(args.turnId ? { turnId: args.turnId } : {}),
+      subject: resolveOwnerSubject(env, args.fromUserId),
+      incidentService: args.wiring.incidentService,
     })
   } catch (err) {
     if (err instanceof ActiveMainRunConflict) {
@@ -396,8 +416,21 @@ export async function runButlerLoop(args: {
       conversationId: args.conversationId,
       detail: { code, reason: msg },
     })
+    const recorded = await args.wiring.incidentService?.record({
+      stage: "inbound",
+      errorCode: code,
+      turnId: args.turnId ?? null,
+      conversationId: args.conversationId,
+      subject: resolveOwnerSubject(env, args.fromUserId),
+      summary: ERROR_CODES[code].title,
+      detail: { reasonCode: code },
+    })
     return {
-      reply: formatFailureEnvelope({ code, turnId: args.turnId }),
+      reply: formatFailureEnvelope({
+        code,
+        turnId: args.turnId,
+        incidentId: recorded?.incidentId ?? null,
+      }),
       iterations: 0,
       toolCalls: 0,
       finalDecision: "Finish",
@@ -519,6 +552,21 @@ async function runButlerLoopBody(args: {
     projectKnowledgeStore: args.wiring.projectKnowledgeStore,
     reminderStore: args.wiring.reminderStore,
     artifactService: args.wiring.artifactService,
+    // Phase 1：媒体失败的编号在工具内生成，随可读原因返回给用户。
+    recordIncident: async (input) => {
+      const recorded = await args.wiring.incidentService?.record({
+        stage: "media",
+        errorCode: "E-TOOL-01",
+        turnId: args.turnId ?? null,
+        conversationId: args.conversationId,
+        subject: memorySubject,
+        runId: args.runId,
+        toolName: input.toolName ?? "send_wechat_file",
+        summary: input.summary,
+        detail: input.detail,
+      })
+      return recorded?.incidentId ?? null
+    },
     memorySubject,
     projectId: args.projectId,
     // D5-arch-align §20 #5 (opt-in): ButlerToolContext exposes
@@ -892,6 +940,27 @@ async function runButlerLoopBody(args: {
           }
         }
         const outcome = await toolExecutor.execute(def, toolArgs)
+        // 媒体外发工具自己带编号（send-wechat-file 内联记录），这里只兜
+        // 其它工具失败，避免同一轮重复计数。
+        if (!outcome.ok && String(def.name) !== "send_wechat_file") {
+          const toolName = String(def.name)
+          const code = resolveErrorCode(outcome.reason)
+          await args.wiring.incidentService?.record({
+            stage: "tool",
+            errorCode: code,
+            turnId: args.turnId ?? null,
+            conversationId: args.conversationId,
+            subject: memorySubject,
+            runId: args.runId,
+            toolName,
+            summary: ERROR_CODES[code].title,
+            detail: {
+              toolName,
+              parameterKeys: Object.keys(toolArgs),
+              reasonCode: code,
+            },
+          })
+        }
         if (isPendingApprovalOutcome(outcome)) {
           throw new RunPauseForApproval({
             // D59 T3 (audit #3 F-08): drop the stepId UUID from the

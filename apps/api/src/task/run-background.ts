@@ -11,6 +11,7 @@ import {
 } from "../wechat/run-notify.js"
 import { createLlmOutboundSummarizer } from "../butler/outbound-summarizer.js"
 import { createDeliveryLedger } from "../butler/presentation-audit.js"
+import { resolveErrorCode } from "@butler/domain/observability/error-codes.js"
 
 /** Background /运行 when 1 or when run notify is enabled. */
 export function isTaskRunAsyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -74,7 +75,18 @@ export function scheduleBackgroundTaskRun(args: {
       }
       await appendTaskSettledEvent(args.wiring, conversationId, okText)
     } catch (err) {
-      const failedText = await formatTaskRunCompletionNotifyAsync(
+      const code = resolveErrorCode(err)
+      // Phase 1 手机端异常定位：任务失败也留一个可抄写的问题编号。
+      const recorded = await args.wiring.incidentService?.record({
+        stage: "task",
+        errorCode: code,
+        taskId: args.taskId,
+        subject: args.subject,
+        conversationId,
+        summary: "任务执行失败",
+        detail: { reasonCode: code },
+      })
+      const failedBody = await formatTaskRunCompletionNotifyAsync(
         {
           taskId: args.taskId,
           title: args.title,
@@ -91,6 +103,10 @@ export function scheduleBackgroundTaskRun(args: {
         },
         notifyOptions,
       )
+      const failedText =
+        recorded === undefined
+          ? failedBody
+          : `问题编号：${recorded.incidentId}\n${failedBody}`
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,

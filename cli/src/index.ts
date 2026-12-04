@@ -865,6 +865,71 @@ program
     console.log(`v5 verify: healthz ok ${text}`)
   })
 
+program
+  .command("incident:show")
+  .description("Show one incident by id (Owner API loopback)")
+  .requiredOption("--id <incidentId>", "problem id, e.g. IN-7K3F9Q")
+  .option("--api <url>", "API base URL", "http://127.0.0.1:3000")
+  .option("--json", "pretty-print JSON response")
+  .action(async (opts: { id: string; api: string; json?: boolean }) => {
+    const id = opts.id.trim().toUpperCase()
+    const res = await fetch(`${opts.api}/v1/owner/incidents/${encodeURIComponent(id)}`)
+    const text = await res.text()
+    if (opts.json) {
+      try {
+        console.log(JSON.stringify(JSON.parse(text), null, 2))
+      } catch {
+        console.log(text)
+      }
+    } else {
+      console.log(text)
+    }
+    if (!res.ok) process.exit(1)
+  })
+
+program
+  .command("incident:list")
+  .description("List incidents with optional filters (Owner API loopback)")
+  .option("--subject <id>", "owner subject")
+  .option(
+    "--stage <stage>",
+    "inbound | llm | tool | task | media | notification | request | startup",
+  )
+  .option("--status <status>", "open | reported | resolved")
+  .option("--since <window>", "epoch ms, ISO time, or relative like 24h / 7d")
+  .option("--limit <n>", "max rows", "50")
+  .option("--api <url>", "API base URL", "http://127.0.0.1:3000")
+  .option("--json", "pretty-print JSON response")
+  .action(
+    async (opts: {
+      subject?: string
+      stage?: string
+      status?: string
+      since?: string
+      limit: string
+      api: string
+      json?: boolean
+    }) => {
+      const qs = new URLSearchParams({ limit: opts.limit })
+      if (opts.subject) qs.set("subject", opts.subject)
+      if (opts.stage) qs.set("stage", opts.stage)
+      if (opts.status) qs.set("status", opts.status)
+      if (opts.since) qs.set("since", opts.since)
+      const res = await fetch(`${opts.api}/v1/owner/incidents?${qs.toString()}`)
+      const text = await res.text()
+      if (opts.json) {
+        try {
+          console.log(JSON.stringify(JSON.parse(text), null, 2))
+        } catch {
+          console.log(text)
+        }
+      } else {
+        console.log(text)
+      }
+      if (!res.ok) process.exit(1)
+    },
+  )
+
 program.parseAsync(process.argv).catch((err) => {
   console.error(err)
   process.exit(1)

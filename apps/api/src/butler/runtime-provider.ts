@@ -38,6 +38,7 @@ import { resolveWechatProjectAlias } from "../wechat/active-project.js"
 import { tryWechatInboundCommand } from "../wechat/inbound-commands.js"
 import { resolveWechatShortcut } from "../wechat/intake.js"
 import { sendWechatProactiveNotify } from "../wechat/run-notify.js"
+import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 /** Where a conversation's owner lives, used for proactive pushes. */
@@ -291,6 +292,27 @@ export function createButlerRuntimeProvider(
                   ...cacheCleanTools.taskTools(input),
                 ],
                 preTurn,
+                // Phase 1：工具 / 模型失败交给频道层生成问题编号并落库。
+                onIncident: async (input) => {
+                  const recorded = await wiring.incidentService?.record({
+                    stage: input.stage,
+                    errorCode: input.errorCode,
+                    messageId: input.messageId ?? null,
+                    conversationId: input.conversationId,
+                    subject: resolveOwnerSubject(env, input.userId),
+                    projectId: input.projectId ?? null,
+                    ...(input.toolName === undefined ? {} : { toolName: input.toolName }),
+                    summary: input.summary,
+                    detail: {
+                      ...(input.toolName === undefined ? {} : { toolName: input.toolName }),
+                      ...(input.parameterKeys === undefined
+                        ? {}
+                        : { parameterKeys: input.parameterKeys }),
+                      reasonCode: input.errorCode,
+                    },
+                  })
+                  return recorded?.incidentId ?? null
+                },
                 ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),
               }),
         )

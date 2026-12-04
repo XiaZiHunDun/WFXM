@@ -22,6 +22,17 @@ type SendWechatMediaFn = (input: {
   readonly contextToken?: string
 }) => Promise<ILinkResult<{ readonly clientId: string; readonly kind: "image" | "file" }>>
 
+export interface SendWechatIncidentInput {
+  readonly summary: string
+  readonly detail?: Readonly<Record<string, unknown>>
+  readonly toolName?: string
+}
+
+/** 返回 `IN-XXXXXX` 问题编号；返回 null 表示未配置记录能力。 */
+export type SendWechatIncidentRecorder = (
+  input: SendWechatIncidentInput,
+) => Promise<string | null>
+
 export interface SendWechatFileContext {
   readonly workspaceRoot?: string
   readonly wechatUserId?: string
@@ -34,6 +45,8 @@ export interface SendWechatFileContext {
   readonly ownerConfirmed?: boolean
   /** 提供时支持用 artifactId 发送统一产物库里的文件。 */
   readonly artifactService?: ArtifactService | null
+  /** Phase 1：媒体失败时记录问题编号，随可读原因返回给用户。 */
+  readonly recordIncident?: SendWechatIncidentRecorder
 }
 
 // D60 T4.3 (audit #1 F-16/F-28/F-29): upper-bound cap on operator-supplied
@@ -180,9 +193,34 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
         }
         // eslint-disable-next-line no-console -- operator-facing failure log
         console.warn(`[send-wechat-file] send failed after retries: ${lastReason}`)
-        return { ok: false, reason: `发送失败（已重试 1 次）：${lastReason}` }
+        const baseReason = `发送失败（已重试 1 次）：${lastReason}`
+        const incidentId =
+          ctx.recordIncident === undefined
+            ? null
+            : await ctx
+                .recordIncident({
+                  summary: "文件发送失败",
+                  detail: { fileSize: st.size, retryCount: 1 },
+                  toolName: "send_wechat_file",
+                })
+                .catch(() => null)
+        return {
+          ok: false,
+          reason: incidentId ? `问题编号：${incidentId}\n${baseReason}` : baseReason,
+        }
       } catch (err) {
-        return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+        const incidentId =
+          ctx.recordIncident === undefined
+            ? null
+            : await ctx
+                .recordIncident({
+                  summary: "读取或发送文件失败",
+                  detail: { retryCount: 0 },
+                  toolName: "send_wechat_file",
+                })
+                .catch(() => null)
+        const reason = err instanceof Error ? err.message : String(err)
+        return { ok: false, reason: incidentId ? `问题编号：${incidentId}\n${reason}` : reason }
       }
     },
   }

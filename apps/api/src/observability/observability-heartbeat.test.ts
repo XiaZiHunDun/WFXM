@@ -32,6 +32,12 @@ function report(overrides: Partial<DiagnosticsReport["checks"]> = {}): Diagnosti
       },
       traces: { memory: 0, pending_write: 0, dropped: 0, persisted: 0 },
       failures: { window_ms: 604_800_000, total: 0, clusters: [] },
+      incidents: {
+        window_ms: 86_400_000,
+        total: 0,
+        by_stage: [],
+        top_error_codes: [],
+      },
       ...overrides,
     },
     trace: {
@@ -117,6 +123,25 @@ describe("evaluateAlertSignals", () => {
       "failure_rate",
     ])
     expect(signals[3]?.text).toContain("最多：E-1 × x（9）")
+  })
+
+  it("alerts when user-visible incidents exceed the threshold", () => {
+    const signals = evaluateAlertSignals(
+      report({
+        incidents: {
+          window_ms: 86_400_000,
+          total: 6,
+          by_stage: [{ key: "tool", count: 6 }],
+          top_error_codes: [{ key: "E-TOOL-01", count: 5 }],
+        },
+      }),
+      20,
+      30 * 60_000,
+      5,
+    )
+    expect(signals.map((signal) => signal.key)).toEqual(["incident_rate"])
+    expect(signals[0]?.text).toContain("近 24 小时用户可见问题 6 次")
+    expect(signals[0]?.text).toContain("E-TOOL-01（5）")
   })
 
   it("only alerts on baseline staleness when recordings exist", () => {

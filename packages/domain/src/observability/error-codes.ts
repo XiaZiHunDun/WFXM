@@ -190,7 +190,20 @@ export function formatFailureEnvelope(input: {
   readonly delegated?: boolean
   /** 本轮已执行的工具调用次数（可能部分生效）。 */
   readonly toolCalls?: number
+  /** 面向用户的问题编号（`IN-XXXXXX`）；提供时不再展示内部 turn id。 */
+  readonly incidentId?: string | null
 }): string {
+  const incidentId = input.incidentId?.trim() ?? ""
+  if (incidentId !== "") {
+    const prefix = `问题编号：${incidentId}（${input.code}）`
+    if (input.delegated === true) {
+      return `${prefix}\n任务已交给后台执行，可能仍在运行；请稍等，完成后会自动汇报。\n（若长时间无结果，发「进度」查询即可；不要原样重发，以免重复执行。）`
+    }
+    if (typeof input.toolCalls === "number" && input.toolCalls > 0) {
+      return `${prefix}\n处理中断，已记录；本轮已有 ${input.toolCalls} 次操作，可能部分生效。\n请先确认结果再决定是否重发；发「上次怎么了」可查看详情。`
+    }
+    return `${prefix}\n这一步没成功，已记录。请稍后再发一次；发「上次怎么了」查看，或把这条信息发给管理员。`
+  }
   const short = turnIdShort(input.turnId)
   const prefix = short === "" ? `[${input.code}]` : `[${input.code} · ${short}]`
   if (input.delegated === true) {

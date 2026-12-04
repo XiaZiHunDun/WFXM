@@ -10,8 +10,13 @@
  * so the system diagnostics command intentionally uses a distinct name.
  */
 import type { TraceEvent } from "@butler/domain/observability/local-trace.js"
-import { turnIdShort } from "@butler/domain/observability/error-codes.js"
+import {
+  ERROR_CODES,
+  turnIdShort,
+  type TraceErrorCode,
+} from "@butler/domain/observability/error-codes.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
+import type { IncidentRecord } from "@butler/persistence"
 import { collectDiagnostics, type DiagnosticsReport } from "../http/diagnostics.js"
 import { parseCsvIds } from "./ilink-config.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
@@ -25,7 +30,9 @@ export const DEFAULT_LOG_LINES = 10
 export const MAX_LOG_LINES = 50
 
 export type WechatObservabilityCommand =
-  { readonly kind: "diagnostics" } | { readonly kind: "logs"; readonly limit: number }
+  | { readonly kind: "diagnostics" }
+  | { readonly kind: "logs"; readonly limit: number }
+  | { readonly kind: "incident"; readonly incidentId: string }
 
 function pad(n: number): string {
   return n.toString().padStart(2, "0")
@@ -58,6 +65,12 @@ export function parseWechatObservabilityCommand(
 ): WechatObservabilityCommand | null {
   const trimmed = content.trim()
   if (trimmed === "/诊断" || trimmed === "/diag") return { kind: "diagnostics" }
+  // Phase 2：`/诊断 <编号>` 反查单条问题的脱敏详情。
+  const incident = /^\/(?:诊断|diag)\s+(IN-[0-9A-Z]{6})$/i.exec(trimmed)
+  const incidentId = incident?.[1]
+  if (incidentId !== undefined) {
+    return { kind: "incident", incidentId: incidentId.toUpperCase() }
+  }
   const match = /^\/(?:日志|logs)(?:\s+(\S+))?$/.exec(trimmed)
   if (!match) return null
   const raw = match[1]
@@ -115,9 +128,74 @@ export function formatDiagnosticsReply(report: DiagnosticsReport): string {
   } else {
     lines.push("失败（近 7 天）：0 次")
   }
+  lines.push(formatIncidentSummaryLine(checks.incidents))
   lines.push(formatBaselineLine(report.eval_baseline))
   lines.push(`保留：${report.trace.retention_days} 天 / ${report.trace.max_rows} 条`)
   if (!report.trace.enabled) lines.push("轨迹总开关：已关闭")
+  return lines.join("\n")
+}
+
+/** Phase 3：`/诊断` 展示近 24 小时用户可见问题与 Top 错误码。 */
+function formatIncidentSummaryLine(incidents: DiagnosticsReport["checks"]["incidents"]): string {
+  if (incidents.total === 0) return "问题（近 24 小时）：0 次"
+  const stages = incidents.by_stage
+    .map((bucket) => `${bucket.key}（${bucket.count}）`)
+    .join("、")
+  const lines = [`问题（近 24 小时）：${incidents.total} 次${stages === "" ? "" : ` · ${stages}`}`]
+  if (incidents.top_error_codes.length > 0) {
+    lines.push(
+      `Top 错误码：${incidents.top_error_codes
+        .map((bucket) => `${bucket.key}（${bucket.count}）`)
+        .join("、")}`,
+    )
+  }
+  return lines.join("\n")
+}
+
+function errorTitle(code: string): string {
+  return ERROR_CODES[code as TraceErrorCode]?.title ?? "内部错误"
+}
+
+function formatDetailValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(",")
+  return String(value)
+}
+
+/** Phase 2：`/诊断 <编号>` 的脱敏详情；不展示堆栈、路径或原始异常。 */
+export function formatIncidentDetailReply(record: IncidentRecord): string {
+  const lines = [
+    `【问题 ${record.incidentId}】`,
+    `错误码：${record.errorCode}（${errorTitle(record.errorCode)}）`,
+    `阶段：${record.stage} · 状态：${record.status}`,
+    `发生：${formatClock(record.createdAt.getTime())} · 最近：${formatClock(
+      record.lastSeenAt.getTime(),
+    )} · ${record.occurrenceCount} 次`,
+  ]
+  if (record.summary !== "") lines.push(`摘要：${record.summary}`)
+  if (record.toolName !== null) lines.push(`工具：${record.toolName}`)
+
+  const refs: string[] = []
+  if (record.turnId !== null) refs.push(`turn ${record.turnId}`)
+  if (record.runId !== null) refs.push(`run ${record.runId}`)
+  if (refs.length > 0) lines.push(`关联：${refs.join(" · ")}`)
+
+  const detailKeys = Object.keys(record.detail).slice(0, 8)
+  if (detailKeys.length > 0) {
+    lines.push(
+      `上下文：${detailKeys
+        .map((key) => `${key}=${formatDetailValue(record.detail[key])}`)
+        .join(" · ")}`,
+    )
+  }
+
+  if (record.turnId !== null) {
+    lines.push(`轨迹：GET /v1/owner/traces?turnId=${record.turnId}`)
+  } else if (record.runId !== null) {
+    lines.push(`轨迹：GET /v1/owner/traces?runId=${record.runId}`)
+  } else {
+    lines.push("轨迹：/日志")
+  }
+  lines.push(`接口：GET /v1/owner/incidents/${record.incidentId}`)
   return lines.join("\n")
 }
 
@@ -188,6 +266,16 @@ export async function tryWechatObservabilityCommand(args: {
   if (command.kind === "diagnostics") {
     const report = await collectDiagnostics(args.wiring, env)
     return done(formatDiagnosticsReply(report), [`wechat-diag: ${report.status}`])
+  }
+
+  if (command.kind === "incident") {
+    const record = await args.wiring.incidentService?.findIncident(command.incidentId)
+    if (record === null || record === undefined) {
+      return done(`没有找到问题编号 ${command.incidentId}。`, [
+        `wechat-diag incident: ${command.incidentId}`,
+      ])
+    }
+    return done(formatIncidentDetailReply(record), [`wechat-diag incident: ${record.incidentId}`])
   }
 
   const { events, source } = await readRecentTraces(args.wiring, command.limit)
