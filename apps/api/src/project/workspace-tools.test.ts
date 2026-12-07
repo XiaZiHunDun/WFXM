@@ -4,6 +4,7 @@
 import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { spawnSync } from "node:child_process"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { runTool } from "@butler/runtime/tool-runtime.js"
 import type { CredentialProvider } from "@butler/ports/core/credential-provider.js"
@@ -286,8 +287,11 @@ describe("makeRunCommandTool", () => {
     )
     expect(grep.ok).toBe(true)
     if (grep.ok) expect(String(grep.output)).toContain("find-me-butler")
-    const rg = await runTool(tool, { argv: ["rg", "--version"] }, { timeoutMs: 2000 })
-    expect(rg.ok).toBe(true)
+    // rg 是可选搜索工具，并非所有 CI/最小主机都预装；存在时才验证。
+    if (spawnSync("rg", ["--version"]).status === 0) {
+      const rg = await runTool(tool, { argv: ["rg", "--version"] }, { timeoutMs: 2000 })
+      expect(rg.ok).toBe(true)
+    }
   })
 
   it("still rejects banned programs after the named expand", async () => {
