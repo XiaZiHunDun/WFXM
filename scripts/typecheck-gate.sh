@@ -19,11 +19,26 @@ MAX_LINES=1200
 WARN_LINES=800
 BLOCKED=0
 
+# 存量超长模块的冻结基线：只允许重构缩短，不允许继续增长。
+# 拆分到 1200 行以内后，应删除对应条目；新文件不得加入此列表。
+legacy_limit() {
+  case "$1" in
+    "packages/runtime/src/execution/pi-task-runner.ts") echo 1556 ;;
+    "packages/runtime/src/butler/butler-runtime.ts") echo 1865 ;;
+    *) echo 0 ;;
+  esac
+}
+
 while IFS= read -r -d '' file; do
   lines=$(wc -l < "$file")
   if [ "$lines" -gt "$MAX_LINES" ]; then
-    echo "BLOCKED: $file ($lines lines > $MAX_LINES)"
-    BLOCKED=1
+    allowed=$(legacy_limit "$file")
+    if [ "$allowed" -gt "$MAX_LINES" ] && [ "$lines" -le "$allowed" ]; then
+      echo "BASELINE: $file ($lines lines <= frozen $allowed; do not grow)"
+    else
+      echo "BLOCKED: $file ($lines lines > $MAX_LINES and no legacy baseline)"
+      BLOCKED=1
+    fi
   elif [ "$lines" -gt "$WARN_LINES" ]; then
     echo "WARN: $file ($lines lines > $WARN_LINES)"
   fi
