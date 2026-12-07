@@ -42,7 +42,18 @@ docker compose up -d butler
 curl http://127.0.0.1:3000/health
 ```
 
-数据保存在 `butler-data` 卷的 `/app/data/pglite`，不需要 Postgres 容器。
+数据（PGlite 与本地记忆）保存在 `butler-data` 卷的 `/app/data`，不需要 Postgres 容器。
+
+从源码构建镜像：
+
+```bash
+docker build -t wfxm:local .
+docker run -d --name butler \
+  -p 127.0.0.1:3000:3000 \
+  --env-file .env \
+  -v butler-data:/app/data \
+  wfxm:local
+```
 
 ### 0.3 Postgres（可选，多实例 / 大历史）
 
@@ -132,7 +143,7 @@ docker compose ps
 
 # 2. /health endpoint
 curl -fsS http://127.0.0.1:3000/health
-# 期望：{"status":"ready",...}
+# 期望：{"status":"ok",...}；liveness 可用 /health/live
 
 # 3. 数据库连通性（仅 Postgres profile）
 docker compose exec postgres pg_isready -U butler -d butler_v5
@@ -225,10 +236,13 @@ postgres 容器未限制（建议手动加）。
 
 ```bash
 curl http://127.0.0.1:3000/health
-# {"status":"ready","uptimeSec":1234,"db":"ok","llm":"ok"}
+# {"status":"ok","version":"5.0.1","uptime_seconds":1234,"checks":{"db":{"status":"up",...}}}
+curl http://127.0.0.1:3000/health/live
+# {"status":"ok","timestamp":"..."}  # 不检查依赖，供 liveness 使用
 ```
 
-支持 liveness（200 if alive）和 readiness（200 if db+llm 都 ok）。
+`/health` 是 readiness：包含数据库检查，数据库不可用时返回 503。
+`/health/live` 是 liveness：不检查依赖，适合 K8s / 负载均衡。
 
 ### 5.2 日志
 
@@ -274,7 +288,7 @@ docker compose exec postgres psql -U butler -d butler_v5 -c "
 ```bash
 docker compose stop butler
 docker run --rm -v butler-data:/from -v "$(pwd)":/to alpine \
-  tar czf /to/butler-pglite-$(date +%Y%m%d).tar.gz -C /from pglite
+  tar czf /to/butler-pglite-$(date +%Y%m%d).tar.gz -C /from .
 docker compose start butler
 ```
 

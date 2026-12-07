@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const MIGRATION_FILES = [
@@ -37,7 +38,13 @@ export function listMigrationFiles(): readonly MigrationFileName[] {
 }
 
 function readMigration(name: MigrationFileName): string {
-  return readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), "utf8")
+  // 源码运行：SQL 与本文件同目录；打包运行：构建脚本把 SQL 复制到 dist/migrations。
+  const here = dirname(fileURLToPath(import.meta.url))
+  const candidates = [join(here, name), join(here, "migrations", name)]
+  for (const path of candidates) {
+    if (existsSync(path)) return readFileSync(path, "utf8")
+  }
+  throw new Error(`migration file not found: ${name} (looked in ${candidates.join(", ")})`)
 }
 
 /** Ordered SQL migrations applied to fresh and existing databases. */

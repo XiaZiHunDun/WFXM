@@ -22,7 +22,7 @@ interface HealthcheckDb {
 }
 
 const startTime = Date.now()
-const VERSION = process.env["npm_package_version"] ?? "unknown"
+const VERSION = process.env["BUTLER_VERSION"] ?? process.env["npm_package_version"] ?? "unknown"
 
 /**
  * Resolve the DB client used for the readiness probe.

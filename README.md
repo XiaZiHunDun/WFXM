@@ -121,7 +121,8 @@ bash scripts/typecheck-gate.sh
 
 ## 当前操作面
 
-- `GET /healthz`：服务健康；
+- `GET /health`：readiness（包含数据库检查，返回版本与运行时长）；
+- `GET /health/live`：liveness（不检查依赖）；
 - `POST /v1/wechat/inbound`：微信/测试入站；
 - `POST /v1/ws/subscribe` + WebSocket：异步子代理结果；
 - `butler start`：启动 API、WS、worker 与可选 iLink poller；

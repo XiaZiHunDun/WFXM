@@ -64,6 +64,7 @@ services:
       BUTLER_V5_PGLITE_DATA_DIR: ${BUTLER_V5_PGLITE_DATA_DIR:-/app/data/pglite}
       DATABASE_URL: ${DATABASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      BUTLER_VERSION: ${TAG:-dev}
       PORT: "3000"
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:

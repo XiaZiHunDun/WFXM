@@ -121,6 +121,26 @@ jobs:
           path: test-output.txt
           if-no-files-found: warn
 
+  docker-image-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: butler-ci:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run image smoke
+        run: bash scripts/cutover/smoke-docker-image.sh butler-ci:smoke
+
   demo-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -33,9 +33,16 @@ export BUTLER_V5_MCP_ENABLED=0
 export BUTLER_V5_RUN_NOTIFY_ENABLED=0
 export BUTLER_V5_INBOUND_SHARED_SECRET="pglite-startup-smoke"
 
+# 默认跑源码；设置 BUTLER_SMOKE_START_CMD 可验证构建产物。
+if [[ -n "${BUTLER_SMOKE_START_CMD:-}" ]]; then
+  read -r -a START_CMD <<< "$BUTLER_SMOKE_START_CMD"
+else
+  START_CMD=(pnpm exec tsx cli/src/index.ts start)
+fi
+
 start_api() {
   : > "$LOG"
-  pnpm exec tsx cli/src/index.ts start >"$LOG" 2>&1 &
+  "${START_CMD[@]}" >"$LOG" 2>&1 &
   PID=$!
   for _ in $(seq 1 45); do
     if curl -sf "$API/health" >/dev/null 2>&1; then

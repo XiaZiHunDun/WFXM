@@ -163,20 +163,37 @@ jobs:
       # L5 真机冒烟依赖运行中的服务与真实微信通道，保留为发布前人工确认：
       # 在目标机执行 `npx tsx scripts/l4-smoke.ts`，失败则停止发布。
 
-  build:
-    needs: [validate, eval-gate]
+  # 推送前镜像冒烟：先构建 amd64 镜像并实际启动，失败则不进入 push。
+  image-build-smoke:
+    needs: [validate]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build smoke image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: butler-release-ci:smoke
+          build-args: |
+            BUTLER_VERSION=${{ needs.validate.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run image smoke
+        run: bash scripts/cutover/smoke-docker-image.sh butler-release-ci:smoke
+
+  build:
+    needs: [validate, eval-gate, image-build-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       packages: write
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - linux/amd64
-          - linux/arm64
     steps:
       - uses: actions/checkout@v4
       - name: Set up QEMU
@@ -197,17 +214,19 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ !contains(needs.validate.outputs.tag, '-') }}
             type=sha,prefix=sha-,format=short
       - name: Build and push
         id: digest
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: ${{ matrix.platform }}
+          platforms: linux/amd64,linux/arm64
           push: ${{ !inputs.dry_run }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BUTLER_VERSION=${{ needs.validate.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
@@ -218,13 +237,13 @@ jobs:
         with:
           image: ghcr.io/xiazihundun/wfxm:${{ needs.validate.outputs.tag }}
           format: cyclonedx-json
-          artifact-name: sbom-cyclonedx-${{ matrix.platform }}
+          artifact-name: sbom-cyclonedx
       - name: Upload SBOM artifact
         if: ${{ !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
-          name: sbom-${{ matrix.platform }}
-          path: sbom-cyclonedx-${{ matrix.platform }}.json
+          name: sbom
+          path: sbom-cyclonedx.json
           retention-days: 90
       - name: Cosign keyless sign
         if: ${{ !inputs.dry_run }}
