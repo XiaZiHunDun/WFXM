@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ---------- Stage 1: build (install + bundle) ----------
-FROM node:20-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /repo
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm build
 
 # ---------- Stage 2: runtime (single bundled entrypoint) ----------
-FROM node:20-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 WORKDIR /app
 
 # Runtime system deps (tini for signal handling; no Postgres client required)
