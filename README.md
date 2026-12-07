@@ -76,7 +76,18 @@ Owner ──→ 微信 iLink / CLI / HTTP / WebSocket
 
 ## 快速开始
 
-### 1. 安装
+已有 Node.js 20+ 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `wfxm.tgz`，无需克隆仓库或安装 pnpm：
+
+```bash
+npm install -g ./wfxm.tgz
+wfxm init             # 生成 .env，填写至少一个 LLM API key
+wfxm doctor
+wfxm start
+```
+
+### 从源码开发
+
+#### 1. 安装
 
 ```bash
 git clone https://github.com/XiaZiHunDun/WFXM.git
@@ -84,7 +95,7 @@ cd WFXM
 pnpm install
 ```
 
-### 2. 配置
+#### 2. 配置
 
 ```bash
 cp .env.example .env
@@ -94,20 +105,26 @@ cp .env.example .env
 
 示例：[.env.example](.env.example)
 
-### 3. 运行
+#### 3. 运行
 
 ```bash
-# 开发运行
-pnpm --filter @butler/cli exec tsx src/index.ts start
+# 开发运行（自动读取 .env 或 ~/.config/butler-v5/env）
+pnpm start
+
+# 生产构建运行
+pnpm build && pnpm start:dist
+
+# 环境自检 / 备份 / 恢复
+node cli/dist/index.js doctor
+node cli/dist/index.js backup --output ./backups/manual
 
 # 微信 QR 登录
-pnpm --filter @butler/cli exec tsx src/index.ts wechat-login
-
-# 生产
-systemctl --user status butler-v5-gateway.service
+node cli/dist/index.js wechat-login
 ```
 
-### 4. 验证
+npm 全局安装、Docker、systemd/launchd 与一键安装见 [部署方式选择](docs/deployment/DEPLOYMENT.md)。
+
+#### 4. 验证
 
 ```bash
 pnpm format:check

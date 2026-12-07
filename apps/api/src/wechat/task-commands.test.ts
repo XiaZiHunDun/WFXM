@@ -75,9 +75,12 @@ describe("tryWechatTaskCommand", () => {
       BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE: join(storeDir, "active.json"),
       BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH: join(
         process.cwd(),
-        "config/wechat-tool-allowlist.json",
+        "tests/fixtures/wechat/tool-allowlist.json",
       ),
-      BUTLER_V5_WECHAT_PROJECT_PATHS: join(process.cwd(), "config/wechat-project-paths.json"),
+      BUTLER_V5_WECHAT_PROJECT_PATHS: join(
+        process.cwd(),
+        "tests/fixtures/wechat/project-paths.json",
+      ),
       BUTLER_V5_WORKSPACE_ROOT: join(process.cwd(), ".."),
       BUTLER_V5_TASK_RUN_ASYNC: "0",
       BUTLER_V5_RUN_NOTIFY_ENABLED: "0",

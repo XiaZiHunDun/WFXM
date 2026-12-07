@@ -29,8 +29,11 @@ describe("wechat project surface", () => {
     return {
       BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE: join(storeDir, "active.json"),
       BUTLER_V5_PROJECT_KNOWLEDGE_INBOUND_MAP: "wechat:WFXM,LingWen1:LingWen,灵文1号:LingWen",
-      BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH: "config/wechat-tool-allowlist.json",
-      BUTLER_V5_WECHAT_PROJECT_PATHS: join(process.cwd(), "config/wechat-project-paths.json"),
+      BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH: "tests/fixtures/wechat/tool-allowlist.json",
+      BUTLER_V5_WECHAT_PROJECT_PATHS: join(
+        process.cwd(),
+        "tests/fixtures/wechat/project-paths.json",
+      ),
       BUTLER_V5_WORKSPACE_ROOT: process.cwd(),
       ...extra,
     }
@@ -38,14 +41,17 @@ describe("wechat project surface", () => {
 
   it("loads project paths config", () => {
     const cfg = loadWechatProjectPathsConfig({
-      BUTLER_V5_WECHAT_PROJECT_PATHS: join(process.cwd(), "config/wechat-project-paths.json"),
+      BUTLER_V5_WECHAT_PROJECT_PATHS: join(
+        process.cwd(),
+        "tests/fixtures/wechat/project-paths.json",
+      ),
     })
     expect(cfg?.projects?.["LingWen1"]?.readmePath).toContain("LingWen1")
   })
 
   it("summarizes per-project MCP profiles", () => {
     const e = env()
-    const allowlistPath = join(process.cwd(), "config/wechat-tool-allowlist.json")
+    const allowlistPath = join(process.cwd(), "tests/fixtures/wechat/tool-allowlist.json")
     expect(
       loadWechatToolAllowlistFromPath(allowlistPath)?.projects?.["灵文1号"]?.mcpTools,
     ).toHaveLength(2)
@@ -111,9 +117,12 @@ describe("tryWechatProjectCommand integration", () => {
       BUTLER_V5_PROJECT_KNOWLEDGE_INBOUND_MAP: "wechat:WFXM,LingWen1:LingWen",
       BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH: join(
         process.cwd(),
-        "config/wechat-tool-allowlist.json",
+        "tests/fixtures/wechat/tool-allowlist.json",
       ),
-      BUTLER_V5_WECHAT_PROJECT_PATHS: join(process.cwd(), "config/wechat-project-paths.json"),
+      BUTLER_V5_WECHAT_PROJECT_PATHS: join(
+        process.cwd(),
+        "tests/fixtures/wechat/project-paths.json",
+      ),
       BUTLER_V5_WORKSPACE_ROOT: process.cwd(),
     }
   })

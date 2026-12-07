@@ -1,6 +1,6 @@
 # Butler v5 部署路线图
 
-> **状态**：P0 已实施（2026-12-07）；P1/P2 规划中
+> **状态**：P0、P1 已实施；P2-1 安装包与 npx 入口已实施，通过 GitHub Release 分发（2026-12-07）；其余 P2 规划中
 > **范围**：对外开源自托管部署方式、可用性修复与分发渠道
 > **关联**：[SELF-HOSTING.md](SELF-HOSTING.md) · [production-hardening.md](production-hardening.md) · [Dockerfile](../../Dockerfile) · [docker-compose.yml](../../docker-compose.yml) · [release.yml](../../.github/workflows/release.yml)
 
@@ -101,6 +101,15 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 - 文档统一返回示例与状态码；发布说明中记录版本号来源。
 - **验收**：Docker/K8s 探针文档与实现一致；`/health` 能返回真实版本。
 
+> **P1 实施记录（2026-12-07）**
+>
+> - 新增 `butler init` / `doctor` / `backup` / `restore`，含 env 合并、端口/数据目录/LLM key/API 检查。
+> - 新增 `scripts/install.sh` 与 systemd/launchd 通用模板，支持可选安装为用户服务。
+> - Release 附加 `docker-compose.yml`、`.env.example`、`install.sh`，无需克隆仓库即可部署。
+> - Compose 改为可选 `env_file: .env`，修复模型 key 与大部分 `BUTLER_V5_*` 配置未注入容器的问题。
+> - 容器内 memory/attachments 统一写入 `/app/data`，随 `butler-data` 卷持久化。
+> - 新增 [DEPLOYMENT.md](DEPLOYMENT.md)：选型矩阵、Linux/macOS/Windows 路径、配置优先级、升级回滚与后端迁移限制。
+
 ### P1：降低安装与运维门槛
 
 #### P1-1 一条命令启动
@@ -138,11 +147,14 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 
 ### P2：扩大分发面
 
-#### P2-1 npm / npx
+#### P2-1 npm 安装包 / npx（已实施，GitHub Release 分发）
 
-- 将 CLI 发布为公共包，提供 `npx <pkg> start`。
-- 处理包名、scope、发布权限和版本策略。
-- **验收**：干净 Node 环境执行 `npx` 可启动。
+- [x] 包名 `wfxm`，同时提供 `wfxm` / `butler` bin；`@butler/cli` 保持 private，避免发布 workspace 依赖。
+- [x] `pnpm build` 生成独立的 `cli/dist/package.json`，无 `workspace:*` 依赖；包含 migrations 与 PGlite WASM 资源。
+- [x] `pnpm pack:npm` 打包；`pnpm smoke:npm-package` 在临时目录干净安装 tarball，验证 `wfxm start`、`/health`、重启持久化和 `npx` 入口。
+- [x] **不发布到 npm registry**；Release 上传 `wfxm-<version>.tgz`、固定名 `wfxm.tgz` 与 `SHA256SUMS`，用户从 GitHub 下载后 `npm install -g ./wfxm.tgz` 或 `npx --package ./wfxm.tgz wfxm`。
+- [x] 仓库卫生：删除已合入的旧开发分支与 v1 tags；`.butler/`、真实本机 `config/*.json` 停止跟踪，仅保留可移植 `*.example.json`；不重写历史。
+- **验收**：干净 Node 环境从 Release 下载并安装 tarball 后可启动；CI 已完成本地 tarball 等价验证，首个 v5 Release 发布后复核下载与校验命令。
 
 #### P2-2 Helm / k8s
 
@@ -170,7 +182,7 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 ## 6. 待决策项
 
 1. 生产运行采用「打包 JS」还是「运行时 `tsx`」；**已选择 esbuild 单文件打包**（P0 实施）。
-2. npm 包名与 scope（是否使用 `@butler/*`，还是独立包名）。
+2. ~~npm 包名与 scope~~ **已决定：包内名为 `wfxm`，保留 `butler` 作为第二 bin 名；不发布 npm registry，仅通过 GitHub Release 分发 tarball。**
 3. `latest` 是否继续作为默认标签，还是只使用 semver + digest。
 4. 官方支持平台清单（Linux amd64/arm64、macOS arm64 是否都承诺）。
 5. 非 loopback 部署是否提供内置鉴权，还是只依赖反向代理/VPN。

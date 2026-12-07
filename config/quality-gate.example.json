@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "projects": {
+    "my-project": {
+      "cwd": ".",
+      "commands": [
+        {
+          "name": "test",
+          "argv": ["npm", "test"],
+          "timeoutMs": 300000
+        }
+      ]
+    }
+  }
+}

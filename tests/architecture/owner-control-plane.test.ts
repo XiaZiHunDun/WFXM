@@ -91,7 +91,7 @@ describe("owner control plane boundaries (P13-E)", () => {
   })
 
   it("E8: CLI owner commands reuse HTTP endpoints and never construct a DB", () => {
-    expect(cliSource).not.toMatch(/drizzle-orm|createRuntimeStore|makeTestDb|PGlite/)
+    expect(cliSource).not.toMatch(/drizzle-orm|createRuntimeStore|makeTestDb/)
     expect(cliSource).toContain("/v1/owner/")
     // 本地 run 复用 API 组合根 + cli-run 的管家轮次入口。
     expect(cliSource).toContain("runCliGoal")

@@ -30,6 +30,7 @@ ENV NODE_ENV=production \
     BUTLER_V5_DB=pglite \
     BUTLER_V5_PGLITE_DATA_DIR=/app/data/pglite \
     BUTLER_V5_MEMORY_PATH=/app/data/memory/memory.json \
+    BUTLER_V5_ATTACHMENTS_DIR=/app/data/attachments \
     BUTLER_VERSION=${BUTLER_VERSION} \
     HOST=0.0.0.0
 

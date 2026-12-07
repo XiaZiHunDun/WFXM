@@ -20,7 +20,9 @@ type ManifestServer = {
 
 describe("MCP production hardening configs", () => {
   it("limits github manifest to read-only tool names", () => {
-    const manifest = loadJson<{ servers: readonly ManifestServer[] }>("config/mcp-manifest.json")
+    const manifest = loadJson<{ servers: readonly ManifestServer[] }>(
+      "config/mcp-manifest.example.json",
+    )
     const github = manifest.servers.find((s) => s.id === "github")
     expect(github).toBeDefined()
     const names = (github?.tools ?? []).map((t) => t.name)
@@ -33,7 +35,9 @@ describe("MCP production hardening configs", () => {
   })
 
   it("wechat allowlist mcpTools are subset of manifest capabilities", () => {
-    const manifest = loadJson<{ servers: readonly ManifestServer[] }>("config/mcp-manifest.json")
+    const manifest = loadJson<{ servers: readonly ManifestServer[] }>(
+      "config/mcp-manifest.example.json",
+    )
     const manifestCaps = new Set<string>()
     for (const server of manifest.servers) {
       for (const tool of server.tools ?? []) {
@@ -42,7 +46,7 @@ describe("MCP production hardening configs", () => {
       }
     }
     const allowlist = parseWechatToolAllowlistJson(
-      readFileSync(join(repoRoot, "config/wechat-tool-allowlist.json"), "utf8"),
+      readFileSync(join(repoRoot, "config/wechat-tool-allowlist.example.json"), "utf8"),
     )
     expect(allowlist).not.toBeNull()
     if (!allowlist) return

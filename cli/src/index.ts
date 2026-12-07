@@ -5,15 +5,39 @@ import { join } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
 import { runWechatLogin } from "./wechat-login.js"
+import { loadProjectEnv, runBackup, runDoctor, runInit, runRestore } from "./deploy-ops.js"
+
+declare const __BUTLER_NPM_VERSION__: string | undefined
 
 const program = new Command()
 
-program.name("butler").description("Butler v5 CLI").version("0.0.1")
+function prepareEnv(env?: string): void {
+  if (env) process.env["BUTLER_ENV_FILE"] = env
+  loadProjectEnv(process.env, process.cwd())
+}
+
+// 所有子命令（含 wechat-login / memory / task）统一加载 env。
+const envFlagIndex = process.argv.indexOf("--env")
+if (envFlagIndex >= 0 && process.argv[envFlagIndex + 1]) {
+  process.env["BUTLER_ENV_FILE"] = process.argv[envFlagIndex + 1]
+}
+loadProjectEnv(process.env, process.cwd())
+
+const CLI_VERSION =
+  process.env["BUTLER_VERSION"] ??
+  (typeof __BUTLER_NPM_VERSION__ !== "undefined"
+    ? __BUTLER_NPM_VERSION__
+    : (process.env["npm_package_version"] ?? "0.0.0-dev"))
+if (!process.env["BUTLER_VERSION"]) process.env["BUTLER_VERSION"] = CLI_VERSION
+
+program.name("butler").description("Butler v5 CLI").version(CLI_VERSION)
 
 program
   .command("start")
   .description("Start the v5 wiring (server)")
-  .action(async () => {
+  .option("--env <path>", "load env file (default: .env, then ~/.config/butler-v5/env)")
+  .action(async (opts: { env?: string }) => {
+    prepareEnv(opts.env)
     const { default: app, startIlinkPollerIfEnabled, __wiring__ } = await import("@butler/api")
     const { startWsServer } = await import("@butler/api/ws-routes.js")
     const port = Number(process.env["PORT"] ?? 3000)
@@ -57,6 +81,99 @@ program
     }
     process.on("SIGINT", shutdown)
     process.on("SIGTERM", shutdown)
+  })
+
+program
+  .command("init")
+  .description("Create a minimal env file and PGlite data directory")
+  .option("--env <path>", "target env file")
+  .option("--force", "overwrite an existing env file")
+  .action((opts: { env?: string; force?: boolean }) => {
+    prepareEnv(opts.env)
+    const result = runInit({
+      cwd: process.cwd(),
+      env: process.env,
+      ...(opts.env ? { envPath: opts.env } : {}),
+      ...(opts.force ? { force: true } : {}),
+    })
+    if (result.created) {
+      console.log(`created ${result.envPath}`)
+      console.log(`data dir: ${result.dataDir}`)
+      console.log("next: edit the env file and set one LLM API key, then run: butler start")
+    } else {
+      console.log(`env file already exists: ${result.envPath}`)
+      console.log("use --force to replace it (existing keys will be lost)")
+    }
+  })
+
+program
+  .command("doctor")
+  .description("Check local deployment prerequisites and optional API health")
+  .option("--env <path>", "env file to load")
+  .option("--api <url>", "also check a running API (default current PORT)")
+  .option("--no-api", "skip the running API check")
+  .option("--json", "print JSON")
+  .action(async (opts: { env?: string; api?: string | boolean; json?: boolean }) => {
+    prepareEnv(opts.env)
+    const apiUrl =
+      opts.api === false
+        ? undefined
+        : typeof opts.api === "string"
+          ? opts.api
+          : `http://127.0.0.1:${process.env["PORT"] ?? "3000"}`
+    const result = await runDoctor({
+      cwd: process.cwd(),
+      env: process.env,
+      ...(apiUrl ? { apiUrl } : {}),
+    })
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2))
+    } else {
+      for (const check of result.checks) {
+        console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
+      }
+      console.log(result.ok ? "doctor: OK" : "doctor: FAILED")
+    }
+    if (!result.ok) process.exit(1)
+  })
+
+program
+  .command("backup")
+  .description("Back up database + local memory/attachments; stop Butler first")
+  .option("--output <dir>", "backup directory (default ./backups/<timestamp>)")
+  .option("--api <url>", "API base URL used for running-state check")
+  .option("--force", "skip the running API check (not recommended)")
+  .option("--env <path>", "env file to load")
+  .action(async (opts: { output?: string; api?: string; force?: boolean; env?: string }) => {
+    prepareEnv(opts.env)
+    const result = await runBackup({
+      cwd: process.cwd(),
+      env: process.env,
+      ...(opts.output ? { output: opts.output } : {}),
+      ...(opts.api ? { apiUrl: opts.api } : {}),
+      ...(opts.force ? { force: true } : {}),
+    })
+    console.log(`backup complete: ${result.backupDir}`)
+  })
+
+program
+  .command("restore")
+  .description("Restore a backup; stop Butler first")
+  .argument("<dir>", "backup directory containing manifest.json")
+  .option("--api <url>", "API base URL used for running-state check")
+  .option("--force", "skip the running API check (not recommended)")
+  .option("--env <path>", "env file to load")
+  .action(async (dir: string, opts: { api?: string; force?: boolean; env?: string }) => {
+    prepareEnv(opts.env)
+    const result = await runRestore({
+      backupDir: dir,
+      cwd: process.cwd(),
+      env: process.env,
+      ...(opts.api ? { apiUrl: opts.api } : {}),
+      ...(opts.force ? { force: true } : {}),
+    })
+    console.log(`restore complete: ${result.restoredFrom}`)
+    if (result.previousPath) console.log(`previous data kept at: ${result.previousPath}`)
   })
 
 program
@@ -279,7 +396,7 @@ program
     "Verify network-deny blocks and network-allow reaches probe URL (Grant elevateNetwork path)",
   )
   .option("--workspace <path>", "workspace root for bwrap bind")
-  .option("--probe-url <url>", "HTTP URL to fetch inside sandbox", "http://127.0.0.1:3000/healthz")
+  .option("--probe-url <url>", "HTTP URL to fetch inside sandbox", "http://127.0.0.1:3000/health")
   .action(async (opts: { workspace?: string; probeUrl: string }) => {
     const { createDefaultProcessRunner, probeSandboxNetworkIsolation } =
       await import("@butler/adapters/sandbox/sandbox-probe.js")
@@ -836,7 +953,7 @@ program
 program
   .command("verify")
   .description("Verify v5 migrations registry and optional Owner API health")
-  .option("--api <url>", "API base URL to ping /healthz", "")
+  .option("--api <url>", "API base URL to ping /health", "")
   .action(async (opts: { api: string }) => {
     const { listMigrationFiles } = await import("@butler/persistence")
     const files = listMigrationFiles()
@@ -856,13 +973,13 @@ program
 
     const api = opts.api.trim()
     if (!api) return
-    const res = await fetch(`${api.replace(/\/$/, "")}/healthz`)
+    const res = await fetch(`${api.replace(/\/$/, "")}/health`)
     const text = await res.text()
     if (!res.ok) {
-      console.error(`verify failed: /healthz ${res.status} ${text}`)
+      console.error(`verify failed: /health ${res.status} ${text}`)
       process.exit(1)
     }
-    console.log(`v5 verify: healthz ok ${text}`)
+    console.log(`v5 verify: health ok ${text}`)
   })
 
 program

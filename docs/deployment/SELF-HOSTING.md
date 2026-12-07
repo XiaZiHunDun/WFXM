@@ -5,6 +5,8 @@
 
 本指南覆盖从 0 到 production-ready 的完整 self-host 路径。先看 §0 一键启动，30 秒跑起来；再按需深入 §1-§10。
 
+> **首次部署先读**：[部署方式选择与平台步骤](DEPLOYMENT.md)（原生安装 / Docker / 源码、升级回滚、配置优先级）。
+
 ---
 
 ## §0 Quick start（30 秒）
@@ -82,7 +84,7 @@ docker compose --profile postgres up -d
 | Node.js | 20+ | 22 | 本机轻量启动必需 |
 | pnpm | 9.15 | 9.15 | 与 `packageManager` 一致 |
 | Docker | 24.0+ | 26.0+ | 可选，仅容器部署需要 |
-| Docker Compose | v2.20+ | v2.27+ | 可选；Postgres profile 需要 v2.20+ |
+| Docker Compose | v2.24+ | v2.27+ | 可选；`env_file.required:false` 需要 v2.24+ |
 | CPU | 1 核 | 2 核 | PGlite 模式；Postgres 另计 |
 | 磁盘 | 2 GB | 10 GB | PGlite 数据 + 日志；Postgres 另计 |
 | 内存 | 512 MB | 1 GB | PGlite 模式；Postgres 另计 |
@@ -166,10 +168,14 @@ docker compose exec postgres pg_isready -U butler -d butler_v5
 | 模型 API key（如 `DEEPSEEK_API_KEY`） | ✅ | — | LLM 调用 |
 | `LOG_LEVEL` | — | `info` | `debug` / `info` / `warn` / `error` |
 | `PORT` | — | `3000` | butler HTTP 监听端口 |
-| `TAG` | — | `latest` | butler 镜像 tag（D77 release.yml 自动签） |
-| `BUTLER_LLM_PROVIDER` | — | `anthropic` | LLM provider（仅 `anthropic`） |
-| `BUTLER_LLM_MODEL` | — | `claude-haiku-4-5` | 默认模型（推荐 Haiku 4.5：成本/速度平衡） |
-| `INTAKE_ENABLED` | — | `1` | 微信入站开关（`0` = 仅 CLI / HTTP） |
+| `TAG` | — | `latest` | butler 镜像 tag；生产建议固定版本 |
+| `BUTLER_VERSION` | — | 镜像构建版本 | `/health` 返回的版本号 |
+| `BUTLER_ENV_FILE` | — | `.env`，回退 `~/.config/butler-v5/env` | CLI 读取的 env 文件 |
+| `BUTLER_V5_MEMORY_PATH` | — | `~/.butler/memory/memory.json`；容器内 `/app/data/memory/memory.json` | 本地记忆文件 |
+| `BUTLER_V5_ATTACHMENTS_DIR` | — | `./.butler/attachments`；容器内 `/app/data/attachments` | 附件目录 |
+| `BUTLER_V5_INTAKE_ENABLED` | — | `1` | 微信入站开关（`0` = 仅 CLI / HTTP） |
+
+完整变量以 [`../ENV.md`](../ENV.md) 和 [`.env.example`](../../.env.example) 为准。
 
 **多 key 轮换**：暂不支持。改 key 后需重启 butler 容器：
 
@@ -281,7 +287,21 @@ docker compose exec postgres psql -U butler -d butler_v5 -c "
 
 ## §6 Backup & restore
 
-### 6.1 备份策略
+### 6.1 推荐：butler backup / restore
+
+原生安装或源码运行时，先停止服务，再执行：
+
+```bash
+butler backup --output ./backups/manual-$(date +%Y%m%d-%H%M%S)
+butler restore ./backups/<目录名>
+```
+
+备份包含数据库、本地 memory 与 attachments；恢复前现有数据会改名为 `*.pre-restore-<时间戳>`。
+Postgres 模式需要 `pg_dump` / `pg_restore`，且不支持直接恢复到 PGlite。
+
+容器部署也可以在停止 butler 后，用一次性容器执行下面的卷备份。
+
+### 6.2 PGlite 卷备份（Docker）
 
 **PGlite（默认）**：停服务后复制数据目录，再启动：
 
@@ -314,10 +334,10 @@ find "$BACKUP_DIR" -name "butler_*.sql.gz" -mtime +7 -delete
 3 3 * * * /opt/butler-backup.sh >> /var/log/butler-backup.log 2>&1
 ```
 
-### 6.2 恢复
+### 6.3 恢复 Postgres 逻辑备份
 
 ```bash
-# 1. 停但ler（避免连接）
+# 1. 停 butler（避免连接）
 docker compose stop butler
 
 # 2. 恢复数据
@@ -331,7 +351,7 @@ docker compose start butler
 curl http://127.0.0.1:3000/health
 ```
 
-### 6.3 数据卷备份
+### 6.4 Postgres 数据卷物理备份
 
 pg_dump 是逻辑备份（推荐）。如需物理备份：
 
@@ -441,7 +461,7 @@ docker compose logs butler | grep -i migration
 
 **Q: 数据存在哪？**
 A: 默认 PGlite，数据在 `butler-data` 卷的 `/app/data/pglite`（本机启动时是 `~/.butler/v5-data`）；
-启用 Postgres profile 后数据在 `pgdata` 卷。
+本地 memory 与 attachments 也在同一数据卷 `/app/data` 下。启用 Postgres profile 后数据库在 `pgdata` 卷。
 
 **Q: 怎么改端口？**
 A: 编辑 `compose.yml` `services.butler.ports`（启用 Postgres 时再加 `services.postgres.ports`），然后 `up -d`。

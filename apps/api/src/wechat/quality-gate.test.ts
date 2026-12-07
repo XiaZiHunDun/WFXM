@@ -52,12 +52,10 @@ describe("tryWechatQualityGateCommand (D58 T5 owner-facing label)", () => {
   })
 })
 
-// Phase 6 T3: the repo flattened `butler-v5/` in Phase 1, but the checked-in
-// config still pointed `wechat.cwd` at it, so `/验` could only ever spawn
-// into a missing directory. Guard the real config against that rot.
-describe("config/quality-gate.json", () => {
+// 测试夹具中的 cwd 必须真实存在，避免测试通过 /验 启动无效目录。
+describe("tests/fixtures/wechat/quality-gate.json", () => {
   it("every project cwd exists under the workspace root", () => {
-    const cfgPath = resolve(process.cwd(), "config/quality-gate.json")
+    const cfgPath = resolve(process.cwd(), "tests/fixtures/wechat/quality-gate.json")
     const parsed = JSON.parse(readFileSync(cfgPath, "utf8")) as {
       projects?: Record<string, { cwd?: string }>
     }

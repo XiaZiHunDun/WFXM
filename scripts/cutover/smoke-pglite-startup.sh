@@ -23,6 +23,8 @@ cleanup() {
 trap cleanup EXIT
 
 export NODE_ENV=production
+# 不读取开发者仓库 .env；冒烟只使用下面显式导出的隔离配置。
+export BUTLER_ENV_FILE=/dev/null
 # 关键：不提供任何 Postgres 配置，验证默认 PGlite。
 unset DATABASE_URL BUTLER_V5_DB BUTLER_V5_TEST_DATABASE_URL
 # 避免本地 shell 里已有的真实微信配置影响冒烟。

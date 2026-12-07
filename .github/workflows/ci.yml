@@ -109,6 +109,12 @@ jobs:
         working-directory: .
         run: bash scripts/cutover/smoke-pglite-startup.sh
 
+      - name: Service template smoke
+        run: bash scripts/cutover/smoke-service-templates.sh
+
+      - name: npm package install/start smoke
+        run: bash scripts/cutover/smoke-npm-package.sh
+
       - name: Loopback smoke regression (quick, no iLink)
         working-directory: .
         run: bash scripts/cutover/ci-smoke-regression.sh

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "projects": {
+    "my-project": {
+      "label": "我的项目",
+      "readmePath": "README.md",
+      "manifestPath": "package.json"
+    }
+  }
+}

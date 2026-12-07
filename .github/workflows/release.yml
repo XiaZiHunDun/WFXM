@@ -254,8 +254,39 @@ jobs:
           echo "Signing $IMAGE"
           cosign sign --yes "$IMAGE"
 
+  npm-pack:
+    needs: [validate, eval-gate, image-build-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - run: pnpm install --frozen-lockfile
+      - name: Set package version from tag
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${{ needs.validate.outputs.version }}';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+      - name: Build, install and start package smoke
+        run: pnpm smoke:npm-package
+      - name: Pack GitHub Release asset
+        run: |
+          mkdir -p release-assets
+          cd cli/dist
+          npm pack --silent --pack-destination ../../release-assets
+          cd ../../release-assets
+          cp "wfxm-${{ needs.validate.outputs.version }}.tgz" wfxm.tgz
+          sha256sum "wfxm-${{ needs.validate.outputs.version }}.tgz" wfxm.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-release-assets
+          path: release-assets/*
+          retention-days: 90
+
   release:
-    needs: [validate, build]
+    needs: [validate, build, npm-pack]
     runs-on: ubuntu-latest
     if: ${{ !inputs.dry_run }}
     permissions:
@@ -270,6 +301,11 @@ jobs:
         with:
           path: sbom
           merge-multiple: true
+      - name: Download npm release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-release-assets
+          path: release-assets
       - name: Generate release notes
         run: |
           PREV_TAG=$(git tag --sort=-creatordate | sed -n '2p')
@@ -296,6 +332,11 @@ jobs:
           body_path: RELEASE_NOTES.md
           files: |
             sbom/*.json
+            release-assets/*.tgz
+            release-assets/SHA256SUMS
+            docker-compose.yml
+            .env.example
+            scripts/install.sh
           fail_on_unmatched_files: false
           draft: false
           prerelease: ${{ contains(needs.validate.outputs.tag, '-') }}

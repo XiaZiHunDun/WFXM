@@ -4,7 +4,8 @@
 
 ## 文档列表
 
-- **[SELF-HOSTING.md](SELF-HOSTING.md)** — 自托管指南（本机轻量启动 / Docker / Postgres）
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** — 部署方式选择、原生安装 / Docker / 源码、备份升级
+- **[SELF-HOSTING.md](SELF-HOSTING.md)** — 完整自托管指南（配置、监控、故障排查）
 - **[DEPLOYMENT-ROADMAP.md](DEPLOYMENT-ROADMAP.md)** — 部署方式矩阵、可用性修复与分发路线图
 - **[production-hardening.md](production-hardening.md)** — 生产加固指南（secrets + 容器 + 网络）
 

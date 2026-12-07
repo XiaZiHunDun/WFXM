@@ -56,12 +56,15 @@ services:
         condition: service_healthy
         required: false
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       # 默认 PGlite（无 Docker / Postgres 依赖）；切 Postgres 时在 .env 设置
       # BUTLER_V5_DB=postgres 与 DATABASE_URL=postgres://...@postgres:5432/butler_v5
       BUTLER_V5_DB: ${BUTLER_V5_DB:-pglite}
       BUTLER_V5_PGLITE_DATA_DIR: ${BUTLER_V5_PGLITE_DATA_DIR:-/app/data/pglite}
+      BUTLER_V5_MEMORY_PATH: ${BUTLER_V5_MEMORY_PATH:-/app/data/memory/memory.json}
+      BUTLER_V5_ATTACHMENTS_DIR: ${BUTLER_V5_ATTACHMENTS_DIR:-/app/data/attachments}
       DATABASE_URL: ${DATABASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       BUTLER_VERSION: ${TAG:-dev}

@@ -27,6 +27,12 @@ build
 .env
 .env.*
 !.env.example
+# 真实本机配置可能含个人路径；仅排除这五份，保留共享示例和通用配置
+config/mcp-manifest.json
+config/wechat-tool-allowlist.json
+config/wechat-project-paths.json
+config/quality-gate.json
+config/project-knowledge-sources.json
 __pycache__
 *.pyc
 .DS_Store

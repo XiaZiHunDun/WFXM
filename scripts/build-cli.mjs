@@ -7,13 +7,14 @@
  * - 运行：node cli/dist/index.js start
  */
 import { build } from "esbuild"
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const outDir = join(root, "cli/dist")
+const rootPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const migrationsSrc = join(root, "packages/persistence/src/migrations")
 const migrationsOut = join(outDir, "migrations")
 
@@ -27,6 +28,9 @@ await build({
   platform: "node",
   format: "esm",
   target: "node20",
+  define: {
+    __BUTLER_NPM_VERSION__: JSON.stringify(rootPackage.version),
+  },
   // 第三方 CJS 依赖在 ESM 产物里可能调用 require()。
   banner: {
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
@@ -34,7 +38,25 @@ await build({
   logLevel: "info",
 })
 
-writeFileSync(join(outDir, "package.json"), JSON.stringify({ type: "module" }, null, 2) + "\n")
+// dist 自身是 ESM 包；同时作为 npm 发布目录，避免把 workspace:* 依赖带给用户。
+const npmPackage = {
+  name: "wfxm",
+  version: rootPackage.version,
+  description: "Butler v5 — self-hosted personal AI assistant with WeChat, tools and durable runs",
+  license: "MIT",
+  type: "module",
+  bin: { wfxm: "index.js", butler: "index.js" },
+  engines: { node: ">=20" },
+  files: ["index.js", "migrations/", "postgres.data", "postgres.wasm", "README.md", "LICENSE"],
+  repository: { type: "git", url: "git+https://github.com/XiaZiHunDun/WFXM.git" },
+  homepage: "https://github.com/XiaZiHunDun/WFXM#readme",
+  bugs: { url: "https://github.com/XiaZiHunDun/WFXM/issues" },
+  keywords: ["ai-assistant", "wechat", "self-hosted", "agent", "pglite"],
+}
+writeFileSync(join(outDir, "package.json"), JSON.stringify(npmPackage, null, 2) + "\n")
+for (const file of ["README.md", "LICENSE"]) {
+  copyFileSync(join(root, file), join(outDir, file))
+}
 
 for (const name of readdirSync(migrationsSrc)) {
   if (name.endsWith(".sql")) {

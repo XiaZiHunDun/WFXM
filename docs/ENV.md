@@ -22,7 +22,7 @@
 
 ## §1 Server / Working Set
 
-> DESIGN §16（单机自托管模块化单体）。DB = Postgres 生产 / PGlite demo。
+> DESIGN §16（单机自托管模块化单体）。DB 默认 PGlite；Postgres 为可选后端。
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
@@ -35,7 +35,7 @@
 | `BUTLER_V5_WORKING_SET_MAX_MESSAGES` | int | 50 | working set 消息条数上限 | `working-set.ts` | 🟡 |
 | `BUTLER_V5_DEV_WORKING_SET_MAX_CHARS` | int | 同上 | dev role 专属 working set 上限 | `working-set.ts` | 🟡 |
 | `BUTLER_V5_DEV_WORKING_SET_MAX_MESSAGES` | int | 同上 | dev role 专属 | `working-set.ts` | 🟡 |
-| `NODE_ENV` | enum | `development` | `production` 强制 Postgres + 严格路径 | `Dockerfile` (D77 T1) | ✅ (prod) |
+| `NODE_ENV` | enum | `development` | `production` 且无 `DATABASE_URL` 时默认 PGlite；显式 `BUTLER_V5_DB` 优先 | [`packages/persistence/src/db-kind.ts`](../packages/persistence/src/db-kind.ts) | ✅ (prod) |
 
 ## §2 Inbound / Channel API
 

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "projects": {
+    "my-project": {
+      "globs": ["README.md", "docs/**/*.md"],
+      "markitdownGlobs": ["docs/**/*.pdf"]
+    }
+  }
+}

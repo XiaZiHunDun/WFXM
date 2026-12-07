@@ -81,7 +81,7 @@ describe("P3 MCP contract (architecture)", () => {
   })
 
   it("production manifest declares provider metadata skeleton per server", () => {
-    const raw = readFileSync(join(process.cwd(), "config/mcp-manifest.json"), "utf8")
+    const raw = readFileSync(join(process.cwd(), "config/mcp-manifest.example.json"), "utf8")
     const parsed = parseMcpManifest(JSON.parse(raw))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return

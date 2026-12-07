@@ -41,7 +41,7 @@ describe("dev-quality-gate", () => {
   it("resolveDevVerifyCwd uses quality gate project cwd", () => {
     const cwd = resolveDevVerifyCwd("wechat", {
       BUTLER_V5_WORKSPACE_ROOT: process.cwd(),
-      BUTLER_V5_QUALITY_GATE_CONFIG: `${process.cwd()}/config/quality-gate.json`,
+      BUTLER_V5_QUALITY_GATE_CONFIG: `${process.cwd()}/tests/fixtures/wechat/quality-gate.json`,
     })
     expect(cwd).toBe(process.cwd())
   })
@@ -49,7 +49,7 @@ describe("dev-quality-gate", () => {
   it("resolveDevVerifyCwd falls back to the workspace root for unknown projects", () => {
     const cwd = resolveDevVerifyCwd("no-such-project", {
       BUTLER_V5_WORKSPACE_ROOT: process.cwd(),
-      BUTLER_V5_QUALITY_GATE_CONFIG: `${process.cwd()}/config/quality-gate.json`,
+      BUTLER_V5_QUALITY_GATE_CONFIG: `${process.cwd()}/tests/fixtures/wechat/quality-gate.json`,
     })
     expect(cwd).toBe(process.cwd())
   })
