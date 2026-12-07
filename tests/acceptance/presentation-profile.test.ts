@@ -5,12 +5,7 @@
  * 默认（微信）则清掉 Markdown 标记。
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import {
-  makeAcceptanceApp,
-  sendWechatMessage,
-  textEntry,
-  type AcceptanceApp,
-} from "./harness.js"
+import { makeAcceptanceApp, sendWechatMessage, textEntry, type AcceptanceApp } from "./harness.js"
 
 describe("acceptance/presentation-profile (P3)", () => {
   let app: AcceptanceApp

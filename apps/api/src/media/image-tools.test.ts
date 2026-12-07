@@ -184,9 +184,9 @@ describe("createImageTools", () => {
     const tool = toolAt(tools.taskTools({ cwd, taskId: "t1" }), 0)
 
     expect(textOf(await tool.execute("c", {}))).toContain("[error]")
-    expect(
-      textOf(await tool.execute("c", { path: "a.png", attachmentId: "att-1" })),
-    ).toContain("[error]")
+    expect(textOf(await tool.execute("c", { path: "a.png", attachmentId: "att-1" }))).toContain(
+      "[error]",
+    )
   })
 
   it("生成图片写入 outputs/images 并返回相对路径", async () => {

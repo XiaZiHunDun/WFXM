@@ -92,7 +92,10 @@ function resolveConfig(env: NodeJS.ProcessEnv): VideoConfig {
       envTrim(env, "MINIMAX_VIDEO_POLL_INTERVAL_MS"),
       DEFAULT_POLL_INTERVAL_MS,
     ),
-    waitTimeoutMs: parsePositiveInt(envTrim(env, "MINIMAX_VIDEO_TIMEOUT_MS"), DEFAULT_WAIT_TIMEOUT_MS),
+    waitTimeoutMs: parsePositiveInt(
+      envTrim(env, "MINIMAX_VIDEO_TIMEOUT_MS"),
+      DEFAULT_WAIT_TIMEOUT_MS,
+    ),
     maxDownloadBytes: parsePositiveInt(
       envTrim(env, "MINIMAX_VIDEO_MAX_BYTES"),
       DEFAULT_MAX_DOWNLOAD_BYTES,

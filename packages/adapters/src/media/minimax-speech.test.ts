@@ -71,7 +71,9 @@ describe("createSpeechAdapters", () => {
       base_resp: { status_code: 1004, status_msg: "invalid api key" },
     })
     const adapters = createSpeechAdapters({ env: ENV, fetch: fetchImpl, maxRetries: 0 })
-    await expect(adapters.synthesis?.synthesize({ text: "你好" })).rejects.toThrow("invalid api key")
+    await expect(adapters.synthesis?.synthesize({ text: "你好" })).rejects.toThrow(
+      "invalid api key",
+    )
   })
 
   it("TTS 非法 hex 音频报错", async () => {

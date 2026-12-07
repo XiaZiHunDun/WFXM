@@ -197,7 +197,9 @@ export interface ButlerRuntimeOptions {
   readonly clock?: () => string
   readonly logger?: { warn(message: string, extra?: unknown): void }
   /** Phase 1：失败时上报，由频道层生成问题编号并落库；返回编号用于回复。 */
-  readonly onIncident?: (input: ButlerIncident) => string | null | void | Promise<string | null | void>
+  readonly onIncident?: (
+    input: ButlerIncident,
+  ) => string | null | void | Promise<string | null | void>
 }
 
 export interface ButlerSummarizeOptions {
@@ -234,14 +236,13 @@ export class ButlerRuntime {
     let session = this.compactSession(loaded, now)
     // 渠道拥有项目时（微信 active project），每轮以渠道值为准；会话里可能
     // 残留上一次切换前的项目（conversationId 随项目变化，旧会话会被复用）。
-    const channelOwnsProject =
-      input.projectAuthoritative === true && input.projectId !== undefined
+    const channelOwnsProject = input.projectAuthoritative === true && input.projectId !== undefined
     if (channelOwnsProject && session.projectId !== input.projectId) {
       session = { ...session, projectId: input.projectId }
     }
     const effectiveProjectId = channelOwnsProject
       ? input.projectId
-      : session.projectId ?? input.projectId
+      : (session.projectId ?? input.projectId)
     const traces: string[] = []
     const userMessage: ButlerMessage = { role: "user", content: input.content }
     const pre = await this.options.preTurn?.(input).catch((error: unknown) => {

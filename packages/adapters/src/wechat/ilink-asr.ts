@@ -109,7 +109,8 @@ async function transcribeMinimaxFile(
   if (recognition === undefined) return { ok: false, reason: "minimax speech not configured" }
   const dot = path.lastIndexOf(".")
   const mimeType = dot < 0 ? undefined : MINIMAX_EXT_MIME[path.slice(dot).toLowerCase()]
-  if (mimeType === undefined) return { ok: false, reason: "minimax asr does not support this format" }
+  if (mimeType === undefined)
+    return { ok: false, reason: "minimax asr does not support this format" }
   let bytes: Uint8Array
   try {
     bytes = new Uint8Array(readFileSync(path))

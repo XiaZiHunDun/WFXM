@@ -171,7 +171,9 @@ export function sanitizeForWechat(text: string): string {
  * same vocabulary/path redactions still apply so no internal detail leaks.
  */
 export function sanitizeForDemo(text: string): string {
-  return sanitizeRedactions(text).replace(/\n{3,}/g, "\n\n").trim()
+  return sanitizeRedactions(text)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
 }
 
 /**

@@ -155,9 +155,7 @@ function renderChat(raw: RawOutbound): string {
 function renderNotice(raw: RawOutbound): string {
   const heading = raw.title ?? raw.facts?.taskTitle ?? ""
   if (raw.facts === undefined) {
-    return [heading, raw.body.trim()]
-      .filter((line) => line.trim().length > 0)
-      .join("\n")
+    return [heading, raw.body.trim()].filter((line) => line.trim().length > 0).join("\n")
   }
   return [heading, introLine(raw.body), ...renderFactLines(raw.facts)]
     .filter((line) => line.trim().length > 0)
@@ -184,9 +182,7 @@ function renderProgress(raw: RawOutbound): string {
 
 /** 确认：标题 + 问题/选项，选项一行不丢；永不压缩。 */
 function renderConfirm(raw: RawOutbound): string {
-  return [raw.title?.trim() ?? "", raw.body.trim()]
-    .filter((line) => line.length > 0)
-    .join("\n")
+  return [raw.title?.trim() ?? "", raw.body.trim()].filter((line) => line.length > 0).join("\n")
 }
 
 /**
@@ -202,10 +198,7 @@ function renderReminder(raw: RawOutbound): string {
     .filter((line) => line.length > 0)
   const first = lines[0]
   if (first === undefined) return heading
-  return [
-    heading.length > 0 ? `${heading}${first}` : first,
-    ...lines.slice(1),
-  ].join("\n")
+  return [heading.length > 0 ? `${heading}${first}` : first, ...lines.slice(1)].join("\n")
 }
 
 const TEMPLATES: Readonly<Record<MessageKind, (raw: RawOutbound) => string>> = {
@@ -251,9 +244,7 @@ function fitSummary(summary: string, maxChars: number, detailRef?: string): stri
   const available = budget - hint.length - 1
   if (available <= 0) return clipToChars(summary, budget)
   const body =
-    summary.length <= available
-      ? summary
-      : `${clipToChars(summary, Math.max(1, available - 1))}`
+    summary.length <= available ? summary : `${clipToChars(summary, Math.max(1, available - 1))}`
   return `${body}\n${hint}`
 }
 
@@ -410,11 +401,7 @@ export async function presentAsync(
   const profile = options.profile ?? WECHAT_PROFILE
   const budget = profile.id === "wechat" ? KIND_BUDGET_CHARS[raw.kind] : undefined
   const summarizer = options.summarizer
-  if (
-    summarizer === undefined ||
-    budget === undefined ||
-    !SUMMARIZABLE_KINDS.includes(raw.kind)
-  ) {
+  if (summarizer === undefined || budget === undefined || !SUMMARIZABLE_KINDS.includes(raw.kind)) {
     return presentInternal(raw, options, startedAt)
   }
   const clean = renderClean(raw, profile)

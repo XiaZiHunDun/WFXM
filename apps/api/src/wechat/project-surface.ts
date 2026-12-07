@@ -387,7 +387,12 @@ export async function tryWechatProjectCommand(args: {
     return doneResult(await buildOverviewReply(resolvedArgs), ["project-surface: overview"])
   }
 
-  if (normalized === "/项目 体检" || normalized === "/体检" || normalized === "项目体检" || normalized === "体检") {
+  if (
+    normalized === "/项目 体检" ||
+    normalized === "/体检" ||
+    normalized === "项目体检" ||
+    normalized === "体检"
+  ) {
     return doneResult(await buildHealthReply(resolvedArgs), ["project-surface: health"])
   }
 
@@ -395,9 +400,10 @@ export async function tryWechatProjectCommand(args: {
     const sep = normalized.startsWith("/切换") ? "/切换" : "/switch"
     const name = normalized.slice(sep.length).trim()
     if (!name) {
-      return doneResult(`用法：说「切到 <项目名>」。\n\n${await buildProjectListReply(resolvedArgs)}`, [
-        "project-switch: missing name",
-      ])
+      return doneResult(
+        `用法：说「切到 <项目名>」。\n\n${await buildProjectListReply(resolvedArgs)}`,
+        ["project-switch: missing name"],
+      )
     }
     const projectId = resolveWechatProjectAlias(name, env)
     if (!projectId) {

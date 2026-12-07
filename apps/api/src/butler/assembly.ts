@@ -26,7 +26,11 @@ import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import { ButlerRuntime, type ButlerRuntimeOptions } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerModelPort, ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
-import { computeCostUsd, parseLlmPricing, resolveCurrentLlmModel } from "../observability/llm-pricing.js"
+import {
+  computeCostUsd,
+  parseLlmPricing,
+  resolveCurrentLlmModel,
+} from "../observability/llm-pricing.js"
 import {
   createPiTaskPortAdapter,
   type PiTaskPortAdapter,

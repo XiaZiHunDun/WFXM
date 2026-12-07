@@ -126,9 +126,7 @@ describe("PiTaskRunner", () => {
     expect(bashNeedsApproval("grep -rn needle . 2>/dev/null")).toBe(false)
   })
   it("把只有英文计划、没有工具调用的回合视为失败", async () => {
-    const run = runner(
-      scriptedStream([{ text: "I'll start by exploring the project structure." }]),
-    )
+    const run = runner(scriptedStream([{ text: "I'll start by exploring the project structure." }]))
     await openTask(run)
     const result = await run.start("t1", "收拾下首页")
     expect(result.status).toBe("failed")

@@ -160,9 +160,7 @@ export function createOtlpTraceSink(options: OtlpTraceSinkOptions): OtlpTraceSin
  * - `BUTLER_V5_OTEL_EXPORTER=http|otlp` 且 `BUTLER_V5_OTEL_ENDPOINT` 非空时启用；
  * - 其他取值（含缺省）返回 null，保持原有 DB/stdout 行为。
  */
-export function createOtlpTraceSinkFromEnv(
-  env: NodeJS.ProcessEnv,
-): OtlpTraceSink | null {
+export function createOtlpTraceSinkFromEnv(env: NodeJS.ProcessEnv): OtlpTraceSink | null {
   const exporter = envTrim(env, "BUTLER_V5_OTEL_EXPORTER").toLowerCase()
   if (exporter !== "http" && exporter !== "otlp") return null
   const endpoint = envTrim(env, "BUTLER_V5_OTEL_ENDPOINT")

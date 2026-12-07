@@ -49,10 +49,7 @@ function envCommands(env: NodeJS.ProcessEnv): readonly string[] {
 }
 
 /** 解析验证配置；关闭、无命令或非法时返回 null。 */
-export function resolveVerifyConfig(
-  cwd: string,
-  env: NodeJS.ProcessEnv = {},
-): VerifyConfig | null {
+export function resolveVerifyConfig(cwd: string, env: NodeJS.ProcessEnv = {}): VerifyConfig | null {
   const gate = (env["BUTLER_V5_TASK_VERIFY"] ?? "").trim().toLowerCase()
   if (gate === "0" || gate === "false" || gate === "off" || gate === "no") return null
   const fromEnv = envCommands(env)

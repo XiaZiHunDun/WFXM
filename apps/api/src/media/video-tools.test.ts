@@ -23,10 +23,12 @@ afterEach(async () => {
   tempRoot = ""
 })
 
-function makeVideo(input: {
-  captured?: { submit?: VideoGenerationInput }
-  failWait?: string
-} = {}): VideoGenerationPort {
+function makeVideo(
+  input: {
+    captured?: { submit?: VideoGenerationInput }
+    failWait?: string
+  } = {},
+): VideoGenerationPort {
   return {
     model: "test-video",
     async submit(payload) {

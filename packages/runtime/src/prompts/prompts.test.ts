@@ -2,12 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import {
-  DEFAULT_PROMPTS,
-  loadPrompt,
-  readPromptOverride,
-  type PromptName,
-} from "./index.js"
+import { DEFAULT_PROMPTS, loadPrompt, readPromptOverride, type PromptName } from "./index.js"
 
 const tempDirs: string[] = []
 

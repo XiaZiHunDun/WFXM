@@ -78,7 +78,10 @@ function parseIpv4(host: string): readonly [number, number] | null {
 
 /** 拒绝回环、内网、链路本地、CGNAT、组播与保留地址。 */
 export function isBlockedHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "")
+  const host = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
   if (host.length === 0) return true
   if (
     host === "localhost" ||
@@ -103,7 +106,8 @@ export function isBlockedHost(hostname: string): boolean {
   return false
 }
 
-export type UrlCheck = { readonly ok: true; readonly url: URL } | { readonly ok: false; readonly reason: string }
+export type UrlCheck =
+  { readonly ok: true; readonly url: URL } | { readonly ok: false; readonly reason: string }
 
 function allowsHost(hostname: string, allowlist: readonly string[]): boolean {
   if (allowlist.length === 0) return true
@@ -187,7 +191,11 @@ async function fetchFollowingRedirects(
   throw new Error("too many redirects")
 }
 
-function makeSearchTool(config: WebToolsConfig, fetchImpl: WebFetchImpl, env: NodeJS.ProcessEnv): AgentTool {
+function makeSearchTool(
+  config: WebToolsConfig,
+  fetchImpl: WebFetchImpl,
+  env: NodeJS.ProcessEnv,
+): AgentTool {
   return {
     name: "web_search",
     label: "web_search",
@@ -196,16 +204,24 @@ function makeSearchTool(config: WebToolsConfig, fetchImpl: WebFetchImpl, env: No
       type: "object",
       properties: {
         query: { type: "string", description: "Search query" },
-        maxResults: { type: "number", description: `1-${MAX_SEARCH_RESULTS}, default ${DEFAULT_SEARCH_MAX_RESULTS}` },
+        maxResults: {
+          type: "number",
+          description: `1-${MAX_SEARCH_RESULTS}, default ${DEFAULT_SEARCH_MAX_RESULTS}`,
+        },
       },
       required: ["query"],
     },
     execute: async (_id, raw) => {
       const params = raw as { query?: unknown; maxResults?: unknown }
       const query = typeof params.query === "string" ? params.query.trim() : ""
-      if (query.length === 0) return textResult("[error] query is required", { tool: "web_search" }, true)
+      if (query.length === 0)
+        return textResult("[error] query is required", { tool: "web_search" }, true)
       if (query.length > MAX_QUERY_CHARS) {
-        return textResult(`[error] query exceeds ${MAX_QUERY_CHARS} chars`, { tool: "web_search" }, true)
+        return textResult(
+          `[error] query exceeds ${MAX_QUERY_CHARS} chars`,
+          { tool: "web_search" },
+          true,
+        )
       }
       const apiKey = config.searchApiKey
       if (apiKey === undefined) {
@@ -228,7 +244,11 @@ function makeSearchTool(config: WebToolsConfig, fetchImpl: WebFetchImpl, env: No
           signal,
         })
         if (!response.ok) {
-          return textResult(`[error] web_search failed: HTTP ${response.status}`, { tool: "web_search" }, true)
+          return textResult(
+            `[error] web_search failed: HTTP ${response.status}`,
+            { tool: "web_search" },
+            true,
+          )
         }
         const payload = (await response.json()) as { results?: unknown }
         const results = Array.isArray(payload.results) ? payload.results : []
@@ -236,7 +256,8 @@ function makeSearchTool(config: WebToolsConfig, fetchImpl: WebFetchImpl, env: No
           const item = (entry ?? {}) as { title?: unknown; url?: unknown; content?: unknown }
           const title = typeof item.title === "string" ? item.title : "(untitled)"
           const url = typeof item.url === "string" ? item.url : ""
-          const summary = typeof item.content === "string" ? clip(item.content, SEARCH_SUMMARY_MAX_CHARS) : ""
+          const summary =
+            typeof item.content === "string" ? clip(item.content, SEARCH_SUMMARY_MAX_CHARS) : ""
           return `${index + 1}. ${title}\n   ${url}\n   ${summary}`
         })
         if (lines.length === 0) return textResult("No results.", { tool: "web_search", results: 0 })
@@ -296,7 +317,11 @@ function makeFetchTool(
           fetchImpl,
         )
         if (!response.ok) {
-          return textResult(`[error] web_fetch failed: HTTP ${response.status}`, { tool: "web_fetch" }, true)
+          return textResult(
+            `[error] web_fetch failed: HTTP ${response.status}`,
+            { tool: "web_fetch" },
+            true,
+          )
         }
         const contentType = response.headers.get("content-type") ?? ""
         const rawText = await response.text()

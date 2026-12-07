@@ -28,9 +28,14 @@ describe("createOtlpTraceSink", () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(1)
     const body = bodies[0] as {
-      resourceSpans: { resource: { attributes: { key: string; value: { stringValue: string } }[] }; scopeSpans: { spans: { name: string }[] }[] }[]
+      resourceSpans: {
+        resource: { attributes: { key: string; value: { stringValue: string } }[] }
+        scopeSpans: { spans: { name: string }[] }[]
+      }[]
     }
-    const spans = body.resourceSpans.flatMap((item) => item.scopeSpans.flatMap((scope) => scope.spans))
+    const spans = body.resourceSpans.flatMap((item) =>
+      item.scopeSpans.flatMap((scope) => scope.spans),
+    )
     expect(spans.map((span) => span.name)).toEqual(["step:a", "step:b"])
     expect(body.resourceSpans[0]?.resource.attributes[0]?.value.stringValue).toBe("test-svc")
   })
@@ -72,9 +77,7 @@ describe("createOtlpTraceSink", () => {
 
   it("只有显式 http/otlp 且配置 endpoint 时启用", () => {
     expect(createOtlpTraceSinkFromEnv({})).toBeNull()
-    expect(
-      createOtlpTraceSinkFromEnv({ BUTLER_V5_OTEL_EXPORTER: "stdout" }),
-    ).toBeNull()
+    expect(createOtlpTraceSinkFromEnv({ BUTLER_V5_OTEL_EXPORTER: "stdout" })).toBeNull()
     expect(
       createOtlpTraceSinkFromEnv({
         BUTLER_V5_OTEL_EXPORTER: "http",

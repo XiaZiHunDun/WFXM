@@ -599,9 +599,7 @@ async function runNativeConversationLoop(
           typeof input.maxDelegationsPerTurn === "number" &&
           delegations >= input.maxDelegationsPerTurn
         ) {
-          traces.push(
-            `delegation-cap: refused ${tc.name} (max=${input.maxDelegationsPerTurn})`,
-          )
+          traces.push(`delegation-cap: refused ${tc.name} (max=${input.maxDelegationsPerTurn})`)
           toolResultMessages.push({
             role: "tool",
             content: `[system] 本轮已派发 ${delegations} 个子任务（上限 ${input.maxDelegationsPerTurn}），不再启动新的子任务。请直接向 owner 汇报当前进展并结束本轮。`,
@@ -816,7 +814,9 @@ async function runNativeConversationLoop(
           typeof input.maxDelegationsPerTurn === "number" &&
           delegations >= input.maxDelegationsPerTurn
         ) {
-          traces.push(`delegation-cap: refused delegate_to_subagent (max=${input.maxDelegationsPerTurn})`)
+          traces.push(
+            `delegation-cap: refused delegate_to_subagent (max=${input.maxDelegationsPerTurn})`,
+          )
           messages.push({
             role: "user",
             content: `[system] 本轮已派发 ${delegations} 个子任务（上限 ${input.maxDelegationsPerTurn}），不再启动新的子任务。请直接向 owner 汇报当前进展并结束本轮（Respond）。`,

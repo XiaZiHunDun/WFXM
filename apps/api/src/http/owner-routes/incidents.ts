@@ -26,14 +26,16 @@ const STAGES: ReadonlySet<IncidentStage> = new Set([
 const STATUSES: ReadonlySet<IncidentStatus> = new Set(["open", "reported", "resolved"])
 
 export type SinceParseResult =
-  | { readonly ok: true; readonly sinceMs: number | undefined }
-  | { readonly ok: false }
+  { readonly ok: true; readonly sinceMs: number | undefined } | { readonly ok: false }
 
 /**
  * `since` 接受 epoch 毫秒、ISO 时间或相对时长（如 `24h`、`30m`、`7d`）。
  * 非法值返回 `ok: false`，避免静默回退到"全部时间"。
  */
-export function parseSinceQuery(raw: string | undefined, nowMs: number = Date.now()): SinceParseResult {
+export function parseSinceQuery(
+  raw: string | undefined,
+  nowMs: number = Date.now(),
+): SinceParseResult {
   if (raw === undefined || raw.trim() === "") return { ok: true, sinceMs: undefined }
   const trimmed = raw.trim()
   if (/^\d+$/.test(trimmed)) {

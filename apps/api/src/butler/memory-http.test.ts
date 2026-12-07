@@ -83,7 +83,9 @@ describe("HTTP memory bootstrap", () => {
     const client = makeClient({ resolve: async () => ({ projectId: "prj_default" }) })
     client.resolveProject = async (locator) => {
       const path = locator.localPath ?? ""
-      return { projectId: path.endsWith("/a") ? "prj_a" : path.endsWith("/b") ? "prj_b" : "prj_default" }
+      return {
+        projectId: path.endsWith("/a") ? "prj_a" : path.endsWith("/b") ? "prj_b" : "prj_default",
+      }
     }
     const boot = await createButlerMemoryFromEnv(
       {

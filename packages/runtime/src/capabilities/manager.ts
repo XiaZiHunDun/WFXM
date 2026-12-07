@@ -37,10 +37,7 @@ import { createSkillRegistry, type SkillRegistry } from "../skills/skill-registr
 import { computeCapabilityExposure, type CapabilityExposureResult } from "./exposure.js"
 import { removeManagedSkill, readManagedSkill, writeManagedSkill } from "./installers/skill.js"
 import { validateToolPackManifest } from "./installers/tool-pack.js"
-import {
-  validateDeclarativePlugin,
-  type CapabilityDependencyRecord,
-} from "./installers/plugin.js"
+import { validateDeclarativePlugin, type CapabilityDependencyRecord } from "./installers/plugin.js"
 
 const DEFAULT_APPROVAL_TTL_MS = 30 * 60_000
 
@@ -98,9 +95,16 @@ export interface CapabilityManager {
   }): readonly CapabilityRecord[]
   get(id: string): CapabilityRecord | null
   listRequests(): Promise<readonly CapabilityInstallRequestRecord[]>
-  requestInstall(input: CapabilityInstallInput, actor: CapabilityActor): Promise<CapabilityRequestOutcome>
+  requestInstall(
+    input: CapabilityInstallInput,
+    actor: CapabilityActor,
+  ): Promise<CapabilityRequestOutcome>
   /** 同 id 重新安装新版本；保留一份上一版快照用于回滚。 */
-  upgrade(id: string, input: CapabilityInstallInput, actor: CapabilityActor): Promise<CapabilityRequestOutcome>
+  upgrade(
+    id: string,
+    input: CapabilityInstallInput,
+    actor: CapabilityActor,
+  ): Promise<CapabilityRequestOutcome>
   /** 恢复到上一版快照（只能回滚一步）。 */
   rollback(id: string, actor: CapabilityActor): Promise<CapabilityRequestOutcome>
   approve(requestId: string, actor: CapabilityActor): Promise<CapabilityRequestOutcome>
@@ -202,7 +206,8 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
     actor: CapabilityActor,
   ): CapabilityScope | string {
     const scope =
-      input.scope ?? (actor.projectId ? { kind: "project" as const, projectId: actor.projectId } : null)
+      input.scope ??
+      (actor.projectId ? { kind: "project" as const, projectId: actor.projectId } : null)
     if (scope === null) return "未指定项目；请先绑定项目或显式指定全局范围"
     if (scope.kind === "project") {
       if (!options.projects[scope.projectId]) return `未知项目 "${scope.projectId}"`
@@ -320,7 +325,9 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
       const parsed = parseSkillFile(read.content)
       if (!parsed.ok) return { reason: `Skill 解析失败：${parsed.reason}` }
       if (input.name !== undefined && input.name !== parsed.skill.name) {
-        return { reason: `Skill 名称不一致：manifest/name="${input.name}"，文件内为 "${parsed.skill.name}"` }
+        return {
+          reason: `Skill 名称不一致：manifest/name="${input.name}"，文件内为 "${parsed.skill.name}"`,
+        }
       }
       manifest = {
         schemaVersion: 1,
@@ -360,7 +367,8 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
       }
     }
 
-    if (!CAPABILITY_NAME_RE.test(manifest.name)) return { reason: `非法能力名称 "${manifest.name}"` }
+    if (!CAPABILITY_NAME_RE.test(manifest.name))
+      return { reason: `非法能力名称 "${manifest.name}"` }
     const kindSpecific = validateKindSpecific(manifest, scope)
     if (kindSpecific) return { reason: kindSpecific }
 
@@ -815,7 +823,8 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
       return runSerial(async () => {
         const request = await options.store.getRequest(requestId)
         if (!request) return { ok: false, reason: `请求 ${requestId} 不存在` }
-        if (request.status !== "pending") return { ok: false, reason: `请求状态为 ${request.status}` }
+        if (request.status !== "pending")
+          return { ok: false, reason: `请求状态为 ${request.status}` }
         const current = now()
         if (current.getTime() > Date.parse(request.expiresAt)) {
           await options.store.decideRequest({
@@ -831,7 +840,8 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
 
         if (request.action === "install" || request.action === "upgrade") {
           const payload = request.payload as InstallPayload
-          const target = request.action === "upgrade" ? (records.get(request.capabilityId) ?? null) : null
+          const target =
+            request.action === "upgrade" ? (records.get(request.capabilityId) ?? null) : null
           if (request.action === "upgrade" && target === null) {
             await options.store.decideRequest({
               requestId,
@@ -874,7 +884,9 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
             now: current,
           })
           await emit(
-            request.action === "upgrade" ? "capability.upgrade_approved" : "capability.install_approved",
+            request.action === "upgrade"
+              ? "capability.upgrade_approved"
+              : "capability.install_approved",
             { requestId, id: request.capabilityId },
           )
           return outcome

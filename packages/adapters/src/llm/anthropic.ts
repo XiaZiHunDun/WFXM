@@ -128,7 +128,8 @@ function toAnthropicTools(tools: readonly LLMTool[]): readonly AnthropicTool[] {
       readonly required?: readonly string[]
     } = { type: "object", properties: t.parameters.properties ?? {} }
     // 只给最后一个工具加 cache_control：缓存断点覆盖“system + 全部工具”前缀。
-    const cache = index === tools.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}
+    const cache =
+      index === tools.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}
     if (t.parameters.required) {
       return {
         name: t.name,

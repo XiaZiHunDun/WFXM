@@ -44,8 +44,7 @@ export interface FetchRegistryOptions {
 }
 
 export type FetchRegistryResult =
-  | ({ readonly ok: true } & RegistryVerification)
-  | { readonly ok: false; readonly reason: string }
+  ({ readonly ok: true } & RegistryVerification) | { readonly ok: false; readonly reason: string }
 
 const DEFAULT_TIMEOUT_MS = 10_000
 const DEFAULT_MAX_BYTES = 1024 * 1024
@@ -128,9 +127,10 @@ export async function fetchRegistryIndex(
     if (root?.["version"] !== 1) return { ok: false, reason: "registry 索引 version 必须为 1" }
     return { ok: true, ...verifyRegistryIndex(raw) }
   } catch (error) {
-    const message = error instanceof Error && error.name === "AbortError"
-      ? "registry 请求超时"
-      : `registry 请求失败：${error instanceof Error ? error.message : String(error)}`
+    const message =
+      error instanceof Error && error.name === "AbortError"
+        ? "registry 请求超时"
+        : `registry 请求失败：${error instanceof Error ? error.message : String(error)}`
     return { ok: false, reason: message }
   } finally {
     clearTimeout(timer)

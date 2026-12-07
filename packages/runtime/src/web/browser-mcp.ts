@@ -144,7 +144,9 @@ export function createBrowserMcpSession(options: BrowserMcpSessionOptions): Brow
         options.logger?.warn(`[browser-mcp] ${text.slice(0, MAX_STDERR_CHARS)}`)
       }
     })
-    proc.on("error", (error) => rejectAll(error instanceof Error ? error : new Error(String(error))))
+    proc.on("error", (error) =>
+      rejectAll(error instanceof Error ? error : new Error(String(error))),
+    )
     proc.on("exit", (code, signal) => {
       if (closed) return
       rejectAll(new Error(`browser MCP exited (${code ?? signal ?? "unknown"})`))

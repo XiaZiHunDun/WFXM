@@ -13,11 +13,7 @@ import {
   type ArtifactRecord,
   type ArtifactSource,
 } from "@butler/domain"
-import type {
-  ArtifactListInput,
-  ArtifactSourceStat,
-  ArtifactStore,
-} from "@butler/persistence"
+import type { ArtifactListInput, ArtifactSourceStat, ArtifactStore } from "@butler/persistence"
 
 const SOURCES: ReadonlySet<string> = new Set(["upload", "generated", "cache"])
 
@@ -171,10 +167,7 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
         if (maxFiles > 0 && summary.totalCount + 1 > maxFiles) {
           return { ok: false, reason: `产物数量超过上限（${maxFiles}）` }
         }
-        if (
-          maxTotalBytes > 0 &&
-          summary.totalBytes + input.bytes.byteLength > maxTotalBytes
-        ) {
+        if (maxTotalBytes > 0 && summary.totalBytes + input.bytes.byteLength > maxTotalBytes) {
           return { ok: false, reason: `产物总大小超过上限（${maxTotalBytes} 字节）` }
         }
       }

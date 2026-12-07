@@ -28,7 +28,11 @@ import { parseTraceRetention } from "@butler/domain/observability/local-trace.js
 import { resetSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import { systemClock } from "@butler/ports/core/clock.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
-import { createWechatChannelPort, createOtlpTraceSinkFromEnv, createMediaAdapters } from "@butler/adapters"
+import {
+  createWechatChannelPort,
+  createOtlpTraceSinkFromEnv,
+  createMediaAdapters,
+} from "@butler/adapters"
 import { makeWiring, type Wiring } from "./wiring.js"
 import { createAttachmentService, resolveAttachmentRootDir } from "../wechat/attachment-service.js"
 import { createArtifactService, resolveArtifactRootDir } from "../artifacts/artifact-service.js"

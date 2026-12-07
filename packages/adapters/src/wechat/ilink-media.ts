@@ -190,7 +190,11 @@ export async function downloadAndCacheIlinkMedia(
   ref: IlinkMediaRef,
   config: IlinkMediaDownloadConfig,
 ): Promise<
-  ILinkResult<{ readonly path: string; readonly kind: IlinkMediaKind; readonly parsedText?: string }>
+  ILinkResult<{
+    readonly path: string
+    readonly kind: IlinkMediaKind
+    readonly parsedText?: string
+  }>
 > {
   let url: string
   if (ref.encryptQueryParam) {

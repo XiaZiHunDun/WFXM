@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { CapabilityManifest } from "@butler/domain/capability.js"
-import {
-  validateDeclarativePlugin,
-  type CapabilityDependencyRecord,
-} from "./plugin.js"
+import { validateDeclarativePlugin, type CapabilityDependencyRecord } from "./plugin.js"
 
-function plugin(name: string, composes: { kind: "plugin" | "skill"; name: string }[]): CapabilityManifest {
+function plugin(
+  name: string,
+  composes: { kind: "plugin" | "skill"; name: string }[],
+): CapabilityManifest {
   return {
     schemaVersion: 1,
     kind: "plugin",
@@ -40,7 +40,9 @@ function mapOf(...records: CapabilityDependencyRecord[]) {
 describe("validateDeclarativePlugin", () => {
   it("accepts enabled dependencies", () => {
     const records = mapOf(record(skill("review")))
-    expect(validateDeclarativePlugin(plugin("combo", [{ kind: "skill", name: "review" }]), records)).toBeNull()
+    expect(
+      validateDeclarativePlugin(plugin("combo", [{ kind: "skill", name: "review" }]), records),
+    ).toBeNull()
   })
 
   it("rejects missing and disabled dependencies", () => {

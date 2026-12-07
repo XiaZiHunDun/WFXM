@@ -1,7 +1,4 @@
-import {
-  ERROR_CODES,
-  type TraceErrorCode,
-} from "@butler/domain/observability/error-codes.js"
+import { ERROR_CODES, type TraceErrorCode } from "@butler/domain/observability/error-codes.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"

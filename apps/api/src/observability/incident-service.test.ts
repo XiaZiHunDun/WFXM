@@ -289,8 +289,6 @@ describe("createIncidentService", () => {
       logger: silentLogger(),
     })
     expect(await service.createFeedback({ subject: "someone-else" })).toBeNull()
-    expect(
-      await service.createFeedback({ subject: "owner", incidentId: "IN-NOTFND" }),
-    ).toBeNull()
+    expect(await service.createFeedback({ subject: "owner", incidentId: "IN-NOTFND" })).toBeNull()
   })
 })

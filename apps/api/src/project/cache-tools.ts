@@ -9,14 +9,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { AgentTool, AgentToolResult } from "@butler/pi-agent"
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 
-const CACHE_MARKERS = new Set([
-  ".cache",
-  "cache",
-  ".turbo",
-  ".next",
-  ".vite",
-  ".parcel-cache",
-])
+const CACHE_MARKERS = new Set([".cache", "cache", ".turbo", ".next", ".vite", ".parcel-cache"])
 
 const ENV_KEY = "BUTLER_V5_CACHE_CLEAN_PATHS"
 
@@ -50,7 +43,10 @@ export interface CacheCleanOptions {
 function defaultPaths(env: NodeJS.ProcessEnv): string[] {
   const raw = (env[ENV_KEY] ?? "").trim()
   if (raw !== "") {
-    return raw.split(",").map((item) => item.trim()).filter((item) => item !== "")
+    return raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "")
   }
   return [".cache", "node_modules/.cache", ".turbo", ".next/cache", ".vite", ".parcel-cache"]
 }

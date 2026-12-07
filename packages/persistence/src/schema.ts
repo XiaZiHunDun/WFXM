@@ -412,7 +412,8 @@ export const capabilityRequests = pgTable(
   }),
 )
 
-export const projectKnowledgeItems = pgTable(  "project_knowledge_items",
+export const projectKnowledgeItems = pgTable(
+  "project_knowledge_items",
   {
     itemId: uuid("item_id").primaryKey().notNull(),
     projectId: text("project_id").notNull(),

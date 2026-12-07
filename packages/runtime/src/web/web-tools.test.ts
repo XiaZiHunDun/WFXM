@@ -120,16 +120,23 @@ describe("web_fetch", () => {
     }
     const tools = createWebTools({ env: {}, fetchImpl })
     const fetchTool = tools.find((tool) => tool.name === "web_fetch")
-    const result = await fetchTool?.execute("call-1", { url: "http://169.254.169.254/latest" }, undefined)
+    const result = await fetchTool?.execute(
+      "call-1",
+      { url: "http://169.254.169.254/latest" },
+      undefined,
+    )
     expect(result?.isError).toBe(true)
     expect(calls).toBe(0)
   })
 
   it("returns readable text with an external-content label", async () => {
     const fetchImpl: WebFetchImpl = async () =>
-      fakeResponse("<html><body><h1>Hi</h1><p>Hello &amp; welcome</p><script>bad()</script></body></html>", {
-        headers: { "content-type": "text/html; charset=utf-8" },
-      })
+      fakeResponse(
+        "<html><body><h1>Hi</h1><p>Hello &amp; welcome</p><script>bad()</script></body></html>",
+        {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        },
+      )
     const tools = createWebTools({ env: {}, fetchImpl })
     const fetchTool = tools.find((tool) => tool.name === "web_fetch")
     const result = await fetchTool?.execute("call-1", { url: "https://example.com/a" }, undefined)
@@ -153,7 +160,10 @@ describe("web_fetch", () => {
 })
 
 function fakeBrowserSession(
-  handler?: (name: string, args: Readonly<Record<string, unknown>>) => {
+  handler?: (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ) => {
     readonly ok: boolean
     readonly output?: unknown
     readonly reason?: string

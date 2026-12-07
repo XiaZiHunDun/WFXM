@@ -40,10 +40,18 @@ describe("fetchRegistryIndex", () => {
   it("拒绝非 https 与未授权 host", async () => {
     const fetchImpl = vi.fn()
     await expect(
-      fetchRegistryIndex({ url: "http://registry.test/index.json", allowHosts: ["registry.test"], fetchImpl }),
+      fetchRegistryIndex({
+        url: "http://registry.test/index.json",
+        allowHosts: ["registry.test"],
+        fetchImpl,
+      }),
     ).resolves.toMatchObject({ ok: false })
     await expect(
-      fetchRegistryIndex({ url: "https://evil.test/index.json", allowHosts: ["registry.test"], fetchImpl }),
+      fetchRegistryIndex({
+        url: "https://evil.test/index.json",
+        allowHosts: ["registry.test"],
+        fetchImpl,
+      }),
     ).resolves.toMatchObject({ ok: false })
     expect(fetchImpl).not.toHaveBeenCalled()
   })

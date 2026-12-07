@@ -1184,7 +1184,10 @@ export class PiTaskRunner {
     const withExtras =
       this.options.extraTools === undefined
         ? withSkills
-        : [...withSkills, ...this.options.extraTools({ cwd, taskId: record.taskId, projectId: record.projectId })]
+        : [
+            ...withSkills,
+            ...this.options.extraTools({ cwd, taskId: record.taskId, projectId: record.projectId }),
+          ]
     if (this.delegationHandler === null || record.snapshot.parentTaskId !== undefined) {
       return withExtras
     }

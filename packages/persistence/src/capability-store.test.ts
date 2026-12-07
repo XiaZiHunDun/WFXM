@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import type {
-  CapabilityInstallRequestRecord,
-  CapabilityRecord,
-} from "@butler/domain/capability.js"
+import type { CapabilityInstallRequestRecord, CapabilityRecord } from "@butler/domain/capability.js"
 import { createCapabilityStore } from "./capability-store.js"
 import { makeTestDb, type TestDb } from "./testing.js"
 
@@ -46,7 +43,9 @@ function record(overrides: Partial<CapabilityRecord> = {}): CapabilityRecord {
   }
 }
 
-function request(overrides: Partial<CapabilityInstallRequestRecord> = {}): CapabilityInstallRequestRecord {
+function request(
+  overrides: Partial<CapabilityInstallRequestRecord> = {},
+): CapabilityInstallRequestRecord {
   return {
     requestId: "req-1",
     action: "install",

@@ -124,7 +124,9 @@ function resolveMaxInputBytes(env: NodeJS.ProcessEnv): number {
 async function safeWorkspacePath(
   root: string,
   relativePath: string,
-): Promise<{ readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }> {
+): Promise<
+  { readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }
+> {
   if (isAbsolute(relativePath)) return { ok: false, reason: "path 必须是工作区相对路径" }
   const realRoot = await realpath(root).catch(() => resolve(root))
   const abs = resolve(realRoot, relativePath)
@@ -224,7 +226,11 @@ function toPosixRelative(cwd: string, abs: string): string {
   return rel.split(sep).join("/")
 }
 
-async function runUnderstand(deps: ToolDeps, cwd: string, raw: Record<string, unknown>): Promise<string> {
+async function runUnderstand(
+  deps: ToolDeps,
+  cwd: string,
+  raw: Record<string, unknown>,
+): Promise<string> {
   const vision = deps.media.vision
   if (vision === undefined) return "[error] 图片理解未配置"
   const source = await readSourceImage(deps, cwd, raw)
@@ -399,10 +405,7 @@ function makeAgentTool(
         const text = await run(raw)
         return textResult(text, text.startsWith("[error]"))
       } catch (error) {
-        return textResult(
-          `[error] ${error instanceof Error ? error.message : String(error)}`,
-          true,
-        )
+        return textResult(`[error] ${error instanceof Error ? error.message : String(error)}`, true)
       }
     },
   }

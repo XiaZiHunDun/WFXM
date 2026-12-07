@@ -103,84 +103,80 @@ function agentEvalRoot(): string | undefined {
     process.env["AGENT_EVAL_ROOT"],
     join(ROOT, "agent-eval"),
     resolve(ROOT, "../agent-eval"),
-  ].filter((candidate): candidate is string => typeof candidate === "string" && candidate.length > 0)
+  ].filter(
+    (candidate): candidate is string => typeof candidate === "string" && candidate.length > 0,
+  )
   return candidates.find((candidate) =>
     existsSync(join(candidate, "schema", "run-result.schema.json")),
   )
 }
 
 describe("WFXM eval 驱动契约", () => {
-  it(
-    "run-task 返回 agent-eval 可消费的观测字段",
-    async () => {
-      const { result } = await runDriver({
-        id: "contract-echo",
-        turns: ["按 fixture 回答"],
-        runtimeHints: {
-          wfxm: {
-            scenarioId: "contract-echo",
-            fixtures: {
-              plan: [
-                { content: "契约测试回放。", toolCalls: [], stopReason: "end_turn" },
-              ],
-            },
+  it("run-task 返回 agent-eval 可消费的观测字段", async () => {
+    const { result } = await runDriver({
+      id: "contract-echo",
+      turns: ["按 fixture 回答"],
+      runtimeHints: {
+        wfxm: {
+          scenarioId: "contract-echo",
+          fixtures: {
+            plan: [{ content: "契约测试回放。", toolCalls: [], stopReason: "end_turn" }],
           },
         },
-      })
+      },
+    })
 
-      expect(result["error"]).toBeUndefined()
-      for (const key of Object.keys(result)) {
-        expect(ALLOWED_OBSERVATION_KEYS.has(key), `未登记的观测字段：${key}`).toBe(true)
-      }
+    expect(result["error"]).toBeUndefined()
+    for (const key of Object.keys(result)) {
+      expect(ALLOWED_OBSERVATION_KEYS.has(key), `未登记的观测字段：${key}`).toBe(true)
+    }
 
-      expect(typeof result["reply"]).toBe("string")
-      expect(Array.isArray(result["replies"])).toBe(true)
-      expect(Number.isInteger(result["steps"])).toBe(true)
-      expect(Number.isInteger(result["turns"])).toBe(true)
-      expect(Array.isArray(result["toolNames"])).toBe(true)
-      expect(Array.isArray(result["toolCalls"])).toBe(true)
-      expect(Array.isArray(result["workspaceChanges"])).toBe(true)
-      expect(typeof result["durationMs"]).toBe("number")
-      expect(result["durationMs"]).toBeGreaterThanOrEqual(0)
+    expect(typeof result["reply"]).toBe("string")
+    expect(Array.isArray(result["replies"])).toBe(true)
+    expect(Number.isInteger(result["steps"])).toBe(true)
+    expect(Number.isInteger(result["turns"])).toBe(true)
+    expect(Array.isArray(result["toolNames"])).toBe(true)
+    expect(Array.isArray(result["toolCalls"])).toBe(true)
+    expect(Array.isArray(result["workspaceChanges"])).toBe(true)
+    expect(typeof result["durationMs"]).toBe("number")
+    expect(result["durationMs"]).toBeGreaterThanOrEqual(0)
 
-      const trace = result["trace"]
-      expect(Array.isArray(trace)).toBe(true)
-      expect((trace as unknown[]).length).toBeGreaterThan(0)
-      for (const event of trace as Record<string, unknown>[]) {
-        expect(event["schema"]).toBe("wfxm.trace/0")
-        expect(typeof event["type"]).toBe("string")
-      }
+    const trace = result["trace"]
+    expect(Array.isArray(trace)).toBe(true)
+    expect((trace as unknown[]).length).toBeGreaterThan(0)
+    for (const event of trace as Record<string, unknown>[]) {
+      expect(event["schema"]).toBe("wfxm.trace/0")
+      expect(typeof event["type"]).toBe("string")
+    }
 
-      const schemaRoot = agentEvalRoot()
-      if (schemaRoot === undefined) return
-      const schema = JSON.parse(
-        readFileSync(join(schemaRoot, "schema", "run-result.schema.json"), "utf8"),
-      ) as {
-        required: string[]
-        properties: {
-          runtime: { enum?: string[] }
-          steps: { type?: string }
-          durationMs: { type?: string }
-        }
+    const schemaRoot = agentEvalRoot()
+    if (schemaRoot === undefined) return
+    const schema = JSON.parse(
+      readFileSync(join(schemaRoot, "schema", "run-result.schema.json"), "utf8"),
+    ) as {
+      required: string[]
+      properties: {
+        runtime: { enum?: string[] }
+        steps: { type?: string }
+        durationMs: { type?: string }
       }
-      // agent-eval 的 runner 用这些观测字段组装 RunResult；只需保证喂入部分满足 schema。
-      const projection: Record<string, unknown> = {
-        taskId: "contract-echo",
-        runtime: "wfxm",
-        passed: false,
-        score: 0,
-        steps: result["steps"],
-        durationMs: result["durationMs"],
-        failures: [],
-        tracePath: "trace.jsonl",
-      }
-      for (const key of schema.required) expect(projection).toHaveProperty(key)
-      expect(schema.properties.runtime.enum).toContain("wfxm")
-      expect(schema.properties.steps.type).toBe("integer")
-      expect(Number.isInteger(result["steps"])).toBe(true)
-      expect(schema.properties.durationMs.type).toBe("integer")
-      expect(Number.isInteger(result["durationMs"])).toBe(true)
-    },
-    180_000,
-  )
+    }
+    // agent-eval 的 runner 用这些观测字段组装 RunResult；只需保证喂入部分满足 schema。
+    const projection: Record<string, unknown> = {
+      taskId: "contract-echo",
+      runtime: "wfxm",
+      passed: false,
+      score: 0,
+      steps: result["steps"],
+      durationMs: result["durationMs"],
+      failures: [],
+      tracePath: "trace.jsonl",
+    }
+    for (const key of schema.required) expect(projection).toHaveProperty(key)
+    expect(schema.properties.runtime.enum).toContain("wfxm")
+    expect(schema.properties.steps.type).toBe("integer")
+    expect(Number.isInteger(result["steps"])).toBe(true)
+    expect(schema.properties.durationMs.type).toBe("integer")
+    expect(Number.isInteger(result["durationMs"])).toBe(true)
+  }, 180_000)
 })

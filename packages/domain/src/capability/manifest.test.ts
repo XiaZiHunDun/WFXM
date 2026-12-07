@@ -92,4 +92,3 @@ describe("parseCapabilityManifest", () => {
     expect(parseCapabilityManifest({ ...skillManifest, name: "x" }).ok).toBe(false)
   })
 })
-

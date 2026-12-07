@@ -21,8 +21,7 @@ export type CapabilitySource =
   | { readonly kind: "registry"; readonly url: string; readonly digest: string }
 
 export type CapabilityScope =
-  | { readonly kind: "global" }
-  | { readonly kind: "project"; readonly projectId: string }
+  { readonly kind: "global" } | { readonly kind: "project"; readonly projectId: string }
 
 export interface CapabilityRecord {
   readonly id: string
@@ -77,12 +76,7 @@ export interface CapabilityInstallInput {
 }
 
 export type CapabilityRequestAction =
-  | "install"
-  | "upgrade"
-  | "rollback"
-  | "enable"
-  | "disable"
-  | "uninstall"
+  "install" | "upgrade" | "rollback" | "enable" | "disable" | "uninstall"
 
 export type CapabilityRequestStatus = "pending" | "approved" | "rejected" | "expired"
 

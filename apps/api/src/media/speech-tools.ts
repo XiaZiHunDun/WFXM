@@ -125,7 +125,9 @@ function extensionForMime(mimeType: string): string {
 async function safeWorkspacePath(
   root: string,
   relativePath: string,
-): Promise<{ readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }> {
+): Promise<
+  { readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }
+> {
   if (isAbsolute(relativePath)) return { ok: false, reason: "path 必须是工作区相对路径" }
   const realRoot = await realpath(root).catch(() => resolve(root))
   const abs = resolve(realRoot, relativePath)
@@ -252,7 +254,11 @@ async function runSynthesize(
           mimeType,
           bytes: result.audio.bytes,
           projectId: scope.projectId ?? null,
-          metadata: { voice: voice || "default", textPreview: text.slice(0, 200), workspacePath: relative },
+          metadata: {
+            voice: voice || "default",
+            textPreview: text.slice(0, 200),
+            workspacePath: relative,
+          },
         })
         if (saved.ok) {
           line += `（artifactId=${saved.record.id}）`
@@ -351,10 +357,7 @@ function makeAgentTool(
         const text = await run(raw)
         return textResult(text, text.startsWith("[error]"))
       } catch (error) {
-        return textResult(
-          `[error] ${error instanceof Error ? error.message : String(error)}`,
-          true,
-        )
+        return textResult(`[error] ${error instanceof Error ? error.message : String(error)}`, true)
       }
     },
   }

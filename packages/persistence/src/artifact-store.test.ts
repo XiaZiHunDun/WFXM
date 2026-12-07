@@ -49,12 +49,8 @@ describe("artifactStore", () => {
       expect(await store.get("ffffffff-ffff-ffff-ffff-ffffffffffff")).toBeNull()
 
       expect((await store.list()).map((item) => item.id)).toEqual([later.id, first.id])
-      expect(
-        (await store.list({ subject: "owner" })).map((item) => item.id),
-      ).toEqual([first.id])
-      expect(
-        (await store.list({ source: "generated" })).map((item) => item.id),
-      ).toEqual([later.id])
+      expect((await store.list({ subject: "owner" })).map((item) => item.id)).toEqual([first.id])
+      expect((await store.list({ source: "generated" })).map((item) => item.id)).toEqual([later.id])
       expect((await store.list({ limit: 1 })).map((item) => item.id)).toEqual([later.id])
 
       expect(await store.delete("ffffffff-ffff-ffff-ffff-ffffffffffff")).toBe(false)

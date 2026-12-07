@@ -204,7 +204,8 @@ function parsePluginPayload(
   const composesRaw = record["composes"]
   const composes: { kind: CapabilityKind; name: string }[] = []
   if (composesRaw !== undefined) {
-    if (!Array.isArray(composesRaw)) return { ok: false, reason: "plugin.composes must be an array" }
+    if (!Array.isArray(composesRaw))
+      return { ok: false, reason: "plugin.composes must be an array" }
     for (const entryRaw of composesRaw) {
       const item = asRecord(entryRaw)
       if (!item) return { ok: false, reason: "plugin.composes[] must be an object" }
@@ -266,7 +267,10 @@ export function parseCapabilityManifest(
     }
     const filesystem = permissionsRaw["filesystem"]
     if (filesystem !== undefined && !FILESYSTEM_MODES.has(String(filesystem))) {
-      return { ok: false, reason: "permissions.filesystem must be none|workspace-read|workspace-write" }
+      return {
+        ok: false,
+        reason: "permissions.filesystem must be none|workspace-read|workspace-write",
+      }
     }
     permissions = {
       ...(network === undefined || network === null ? {} : { network }),

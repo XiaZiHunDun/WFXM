@@ -134,7 +134,11 @@ export function matchButlerRule(input: ButlerRuleInput): ButlerRuleAction | null
   if (goal) return { kind: "start_task", name: "new", goal }
 
   if (lower === "/new" || text === "新任务" || text === "新建任务") {
-    return { kind: "reply", name: "new-usage", reply: "直接说「新建任务：<目标>」，例如「新建任务：修复登录超时」。" }
+    return {
+      kind: "reply",
+      name: "new-usage",
+      reply: "直接说「新建任务：<目标>」，例如「新建任务：修复登录超时」。",
+    }
   }
 
   const continueMatch = /^\/(?:continue|继续)(?:\s+([\s\S]+))?$/i.exec(text)

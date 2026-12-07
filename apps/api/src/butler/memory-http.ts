@@ -328,9 +328,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
         target = routedId === undefined ? { project: locator } : { projectId: routedId }
       } else {
         if (options.projectLocators !== undefined) {
-          logMemoryIssue(
-            `unknown projectId "${event.projectId}", falling back to default project`,
-          )
+          logMemoryIssue(`unknown projectId "${event.projectId}", falling back to default project`)
         }
         const projectId = await currentProjectId()
         target =

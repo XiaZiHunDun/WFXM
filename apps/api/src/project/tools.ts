@@ -14,7 +14,10 @@ import {
 } from "@butler/adapters/embeddings/dashscope.js"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import { safeOwnerErrorString } from "../http/owner-jargon.js"
-import { makeSendWechatFileTool, type SendWechatIncidentRecorder } from "../wechat/send-wechat-file.js"
+import {
+  makeSendWechatFileTool,
+  type SendWechatIncidentRecorder,
+} from "../wechat/send-wechat-file.js"
 import type { ArtifactService } from "../artifacts/artifact-service.js"
 import {
   makeReadFileTool,
@@ -509,7 +512,8 @@ export const WEIBUTLER_LLM_TOOLS: readonly LLMTool[] = [
         path: { type: "string", description: "File path relative to the workspace root." },
         artifactId: {
           type: "string",
-          description: "Artifact id from the unified artifact store (mutually exclusive with path).",
+          description:
+            "Artifact id from the unified artifact store (mutually exclusive with path).",
         },
         caption: {
           type: "string",

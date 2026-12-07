@@ -75,7 +75,10 @@ export function parseSkillFile(
   if (description === undefined || description.length === 0) {
     return { ok: false, reason: "frontmatter requires description" }
   }
-  const body = lines.slice(closing + 1).join("\n").trim()
+  const body = lines
+    .slice(closing + 1)
+    .join("\n")
+    .trim()
   if (body.length === 0) return { ok: false, reason: "skill body is empty" }
   const whenToUse = data.get("when-to-use") ?? data.get("whenToUse")
   return {

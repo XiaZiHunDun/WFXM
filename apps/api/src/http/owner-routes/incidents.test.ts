@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Hono } from "hono"
-import type {
-  IncidentListFilter,
-  IncidentRecord,
-  IncidentStatsFilter,
-} from "@butler/persistence"
+import type { IncidentListFilter, IncidentRecord, IncidentStatsFilter } from "@butler/persistence"
 import type { Wiring } from "../../bootstrap/wiring.js"
 import type { IncidentService } from "../../observability/incident-service.js"
 import { parseSinceQuery, registerIncidentRoutes } from "./incidents.js"

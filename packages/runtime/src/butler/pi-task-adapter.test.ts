@@ -3,10 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { StreamFn } from "@butler/pi-agent"
-import type {
-  PiTaskSessionRecord,
-  PiTaskSessionStore,
-} from "@butler/ports/core/pi-task-session.js"
+import type { PiTaskSessionRecord, PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import {
   createAssistantMessageEventStream,
@@ -195,7 +192,9 @@ describe("createPiTaskPortAdapter", () => {
   })
 
   it("continues an existing task and keeps its constraints", async () => {
-    const { adapter, runner } = setup(scriptedStream([{ text: "第一次完成" }, { text: "第二次完成" }]))
+    const { adapter, runner } = setup(
+      scriptedStream([{ text: "第一次完成" }, { text: "第二次完成" }]),
+    )
     const first = await adapter.start({
       projectId: "p1",
       goal: "改登录",
@@ -592,9 +591,7 @@ describe("pi-task-adapter M2: 稳定 taskId 复用", () => {
   })
 
   it("已关闭会话不再启动新轮", async () => {
-    const records = new Map<string, PiTaskSessionRecord>([
-      ["task-1", record({ status: "closed" })],
-    ])
+    const records = new Map<string, PiTaskSessionRecord>([["task-1", record({ status: "closed" })]])
     const { runner, calls } = fakeRunner(records)
     const ref = await adapterFor(runner).start({
       projectId: "task",
@@ -637,9 +634,7 @@ describe("pi-task-adapter Phase 11: 按项目准入与改动文件", () => {
     const first = await adapter.start({ projectId: "p1", goal: "第一个任务" })
     expect(first.status).toBe("running")
 
-    await expect(
-      adapter.start({ projectId: "p1", goal: "第二个任务" }),
-    ).rejects.toMatchObject({
+    await expect(adapter.start({ projectId: "p1", goal: "第二个任务" })).rejects.toMatchObject({
       reason: "project-busy",
       projectId: "p1",
       runningTaskId: first.taskId,

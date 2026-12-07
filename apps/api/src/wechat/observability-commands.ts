@@ -138,9 +138,7 @@ export function formatDiagnosticsReply(report: DiagnosticsReport): string {
 /** Phase 3：`/诊断` 展示近 24 小时用户可见问题与 Top 错误码。 */
 function formatIncidentSummaryLine(incidents: DiagnosticsReport["checks"]["incidents"]): string {
   if (incidents.total === 0) return "问题（近 24 小时）：0 次"
-  const stages = incidents.by_stage
-    .map((bucket) => `${bucket.key}（${bucket.count}）`)
-    .join("、")
+  const stages = incidents.by_stage.map((bucket) => `${bucket.key}（${bucket.count}）`).join("、")
   const lines = [`问题（近 24 小时）：${incidents.total} 次${stages === "" ? "" : ` · ${stages}`}`]
   if (incidents.top_error_codes.length > 0) {
     lines.push(

@@ -118,10 +118,9 @@ export function tryWechatChangeCommand(args: {
         "wechat-change: reverted",
       ])
     } catch (error) {
-      return reply(
-        `撤回失败：${error instanceof Error ? error.message : String(error)}`,
-        ["wechat-change: revert failed"],
-      )
+      return reply(`撤回失败：${error instanceof Error ? error.message : String(error)}`, [
+        "wechat-change: revert failed",
+      ])
     }
   }
 
@@ -135,10 +134,9 @@ export function tryWechatChangeCommand(args: {
       if (tracked.length > 0) pendingReverts.set(key, { root, files: tracked })
       return reply(plan, ["wechat-change: revert plan"])
     } catch (error) {
-      return reply(
-        `读不到 git 改动：${error instanceof Error ? error.message : String(error)}`,
-        ["wechat-change: revert read failed"],
-      )
+      return reply(`读不到 git 改动：${error instanceof Error ? error.message : String(error)}`, [
+        "wechat-change: revert read failed",
+      ])
     }
   }
 
@@ -146,10 +144,9 @@ export function tryWechatChangeCommand(args: {
     try {
       return reply(summarize(root, projectId, env), ["wechat-change: summary"])
     } catch (error) {
-      return reply(
-        `读不到 git 改动：${error instanceof Error ? error.message : String(error)}`,
-        ["wechat-change: summary failed"],
-      )
+      return reply(`读不到 git 改动：${error instanceof Error ? error.message : String(error)}`, [
+        "wechat-change: summary failed",
+      ])
     }
   }
 

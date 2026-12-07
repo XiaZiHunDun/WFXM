@@ -64,7 +64,10 @@ export function buildIdempotencyKey(input: {
 }): string | undefined {
   const message = input.messageId?.trim() || input.turnId?.trim()
   if (!message) return undefined
-  return createHash("sha256").update(`${input.conversationId}:${message}`).digest("hex").slice(0, 32)
+  return createHash("sha256")
+    .update(`${input.conversationId}:${message}`)
+    .digest("hex")
+    .slice(0, 32)
 }
 
 function nonEmpty(value: unknown): string | undefined {
@@ -73,7 +76,9 @@ function nonEmpty(value: unknown): string | undefined {
 
 function stringList(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined
-  const items = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+  const items = value.filter(
+    (item): item is string => typeof item === "string" && item.trim().length > 0,
+  )
   return items.length === 0 ? undefined : items.map((item) => item.trim())
 }
 
@@ -89,10 +94,16 @@ export function resolveButlerDecision(
   if (!isButlerRoutingTool(name)) return null
 
   if (name === "reply") {
-    return { kind: "reply", reply: nonEmpty(call.args["reply"]) ?? nonEmpty(call.args["content"]) ?? "" }
+    return {
+      kind: "reply",
+      reply: nonEmpty(call.args["reply"]) ?? nonEmpty(call.args["content"]) ?? "",
+    }
   }
   if (name === "clarify") {
-    return { kind: "clarify", question: nonEmpty(call.args["question"]) ?? nonEmpty(call.args["content"]) ?? "" }
+    return {
+      kind: "clarify",
+      question: nonEmpty(call.args["question"]) ?? nonEmpty(call.args["content"]) ?? "",
+    }
   }
   if (name === "list_tasks") {
     return { kind: "task_status" }
@@ -105,9 +116,7 @@ export function resolveButlerDecision(
       kind: "continue_task",
       goal,
       ...(taskId === undefined ? {} : { taskId }),
-      ...(context.idempotencyKey === undefined
-        ? {}
-        : { idempotencyKey: context.idempotencyKey }),
+      ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey }),
       ...(constraints === undefined ? {} : { constraints }),
       sourceRef: context.sourceRef,
     }
@@ -129,9 +138,7 @@ export function resolveButlerDecision(
     kind: "start_task",
     goal,
     projectId: context.projectId,
-    ...(context.idempotencyKey === undefined
-      ? {}
-      : { idempotencyKey: context.idempotencyKey }),
+    ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey }),
     ...(constraints === undefined ? {} : { constraints }),
     sourceRef: context.sourceRef,
   }

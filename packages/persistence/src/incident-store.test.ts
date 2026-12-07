@@ -25,9 +25,7 @@ describe("incidentStore", () => {
     try {
       const store = createIncidentStore(db.db)
       const first = await store.record(input())
-      const second = await store.record(
-        input({ incidentId: "IN-OTHER1", summary: "again" }),
-      )
+      const second = await store.record(input({ incidentId: "IN-OTHER1", summary: "again" }))
       expect(second.incidentId).toBe(first.incidentId)
       expect(second.occurrenceCount).toBe(2)
       expect(await store.getById("IN-7K3F9Q")).toMatchObject({
@@ -48,9 +46,7 @@ describe("incidentStore", () => {
       const store = createIncidentStore(db.db)
       await store.record(input())
       const otherStage = await store.record(input({ incidentId: "IN-STAGE1", stage: "tool" }))
-      const otherTurn = await store.record(
-        input({ incidentId: "IN-TURN01", turnId: "turn-other" }),
-      )
+      const otherTurn = await store.record(input({ incidentId: "IN-TURN01", turnId: "turn-other" }))
       expect(otherStage.incidentId).toBe("IN-STAGE1")
       expect(otherTurn.incidentId).toBe("IN-TURN01")
       expect(await store.list({ subject: "owner" })).toHaveLength(3)
@@ -132,12 +128,8 @@ describe("incidentStore", () => {
     try {
       const store = createIncidentStore(db.db)
       // 同一轮同类失败累加 occurrence_count。
-      await store.record(
-        input({ incidentId: "IN-STAT01", turnId: "turn-stat", appVersion: "v1" }),
-      )
-      await store.record(
-        input({ incidentId: "IN-STAT01", turnId: "turn-stat", appVersion: "v1" }),
-      )
+      await store.record(input({ incidentId: "IN-STAT01", turnId: "turn-stat", appVersion: "v1" }))
+      await store.record(input({ incidentId: "IN-STAT01", turnId: "turn-stat", appVersion: "v1" }))
       await store.record(
         input({
           incidentId: "IN-STAT02",

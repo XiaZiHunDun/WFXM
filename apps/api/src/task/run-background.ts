@@ -104,9 +104,7 @@ export function scheduleBackgroundTaskRun(args: {
         notifyOptions,
       )
       const failedText =
-        recorded === undefined
-          ? failedBody
-          : `问题编号：${recorded.incidentId}\n${failedBody}`
+        recorded === undefined ? failedBody : `问题编号：${recorded.incidentId}\n${failedBody}`
       if (isRunNotifyEnabled(env)) {
         await sendWechatProactiveNotify({
           to: args.subject,

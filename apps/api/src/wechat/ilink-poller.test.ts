@@ -179,9 +179,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "在的" }),
         sendMessage: async () => {
           attempts += 1
-          return attempts < 3
-            ? { ok: false, reason: "HTTP 503" }
-            : { ok: true, value: {} }
+          return attempts < 3 ? { ok: false, reason: "HTTP 503" } : { ok: true, value: {} }
         },
         accountId: "bot-self",
         emptyPollDelayMs: 0,

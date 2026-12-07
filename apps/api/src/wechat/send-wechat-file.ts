@@ -29,9 +29,7 @@ export interface SendWechatIncidentInput {
 }
 
 /** 返回 `IN-XXXXXX` 问题编号；返回 null 表示未配置记录能力。 */
-export type SendWechatIncidentRecorder = (
-  input: SendWechatIncidentInput,
-) => Promise<string | null>
+export type SendWechatIncidentRecorder = (input: SendWechatIncidentInput) => Promise<string | null>
 
 export interface SendWechatFileContext {
   readonly workspaceRoot?: string
@@ -157,8 +155,7 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
           }
         }
         if (confirmRequired(env)) {
-          const confirmed =
-            ctx.ownerConfirmed === true || isSendConfirmationUtterance(ctx.userText)
+          const confirmed = ctx.ownerConfirmed === true || isSendConfirmationUtterance(ctx.userText)
           if (!confirmed) {
             return {
               ok: false,
@@ -186,9 +183,7 @@ export function makeSendWechatFileTool(ctx: SendWechatFileContext = {}): ToolDef
           lastReason = sent.reason
           // 运维可见：媒体发送失败不再只表现为“没卡片”，每次尝试都留痕。
           // eslint-disable-next-line no-console -- operator-facing retry log
-          console.warn(
-            `[send-wechat-file] send failed (attempt ${attempt}/2): ${lastReason}`,
-          )
+          console.warn(`[send-wechat-file] send failed (attempt ${attempt}/2): ${lastReason}`)
           if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 300))
         }
         // eslint-disable-next-line no-console -- operator-facing failure log

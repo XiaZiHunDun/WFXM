@@ -58,7 +58,11 @@ describe("makeTranscribeVoiceWithFallback", () => {
       async () => new Response(JSON.stringify({ text: "MiniMax 转写" }), { status: 200 }),
     )
     const transcribe = makeTranscribeVoiceWithFallback(
-      { MINIMAX_API_KEY: "test-key", MINIMAX_BASE_URL: "https://api.test", DASHSCOPE_API_KEY: "ds" },
+      {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        DASHSCOPE_API_KEY: "ds",
+      },
       fetchMock as unknown as typeof fetch,
     )
 
@@ -80,7 +84,11 @@ describe("makeTranscribeVoiceWithFallback", () => {
       return new Response(JSON.stringify({ output: { text: "DashScope 转写" } }), { status: 200 })
     })
     const transcribe = makeTranscribeVoiceWithFallback(
-      { MINIMAX_API_KEY: "test-key", MINIMAX_BASE_URL: "https://api.test", DASHSCOPE_API_KEY: "ds" },
+      {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        DASHSCOPE_API_KEY: "ds",
+      },
       fetchMock as unknown as typeof fetch,
     )
 

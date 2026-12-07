@@ -15,10 +15,7 @@
  */
 const enabled = (process.env["BUTLER_V5_MOCK_CDN"] ?? "").trim() === "1"
 const mockPort = (process.env["MOCK_CDN_PORT"] ?? "9999").trim()
-const MOCK_HOSTS = new Set([
-  "novac2c.cdn.weixin.qq.com",
-  "novac2c.cdn.wechat.qq.com",
-])
+const MOCK_HOSTS = new Set(["novac2c.cdn.weixin.qq.com", "novac2c.cdn.wechat.qq.com"])
 
 if (enabled && typeof globalThis.fetch === "function") {
   const originalFetch = globalThis.fetch

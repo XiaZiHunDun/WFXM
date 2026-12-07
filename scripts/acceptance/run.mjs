@@ -62,9 +62,13 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const cli = parseArgs(process.argv.slice(2))
 const MOCK = (process.env["MOCK_URL"] ?? "http://127.0.0.1:9999").replace(/\/$/, "")
 const API = (process.env["API_URL"] ?? "http://127.0.0.1:3300").replace(/\/$/, "")
-const WORK_ROOT = (process.env["ACCEPT_WORK_ROOT"] ?? "/tmp/butler-accept-20261203").replace(/\/$/, "")
+const WORK_ROOT = (process.env["ACCEPT_WORK_ROOT"] ?? "/tmp/butler-accept-20261203").replace(
+  /\/$/,
+  "",
+)
 const PROJECT_STORE =
-  process.env["BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE"] ?? path.join(WORK_ROOT, "active-project.json")
+  process.env["BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE"] ??
+  path.join(WORK_ROOT, "active-project.json")
 const FROM_USER = process.env["MOCK_FROM_USER"] ?? "wechat-mock-user"
 const API_CWD = process.env["ACCEPT_API_CWD"] ?? REPO_ROOT
 const API_LOG = process.env["ACCEPT_API_LOG"] ?? path.join(WORK_ROOT, "api.log")
@@ -75,7 +79,10 @@ const SCENARIOS_PATH =
   path.join(REPO_ROOT, "docs/plans/active/ilink-console-acceptance-2026-12-03/scenarios.json")
 const OUT_DIR =
   cli["out"] ?? path.join(REPO_ROOT, "docs/plans/active/ilink-console-acceptance-2026-12-03")
-const ONLY = (cli["only"] ?? "").split(",").map((s) => s.trim()).filter(Boolean)
+const ONLY = (cli["only"] ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean)
 const HEADFUL = cli["headful"] === "true" || cli["headful"] === true
 const SKIP_API = cli["skip-api"] === "true" || cli["skip-api"] === true
 
@@ -297,7 +304,8 @@ async function runStep(step, ctx) {
       actual = getByPath(res.body, spec.jsonPath)
       if (spec.exists === true ? actual !== undefined && actual !== null : Boolean(actual)) return
       if (spec.gte !== undefined && Number(actual) >= Number(spec.gte)) return
-      if (spec.equals !== undefined && JSON.stringify(actual) === JSON.stringify(spec.equals)) return
+      if (spec.equals !== undefined && JSON.stringify(actual) === JSON.stringify(spec.equals))
+        return
       if (!resent && spec.resend && Date.now() > deadline - Number(spec.timeoutMs ?? 180_000) / 2) {
         resent = true
         const out = await sendAndWait(subst(spec.resend), { timeoutMs: 120_000 })
@@ -307,7 +315,9 @@ async function runStep(step, ctx) {
       }
       await sleep(2000)
     }
-    throw new Error(`等待 API 条件超时：${spec.path} ${spec.jsonPath}（实际 ${JSON.stringify(actual)}）`)
+    throw new Error(
+      `等待 API 条件超时：${spec.path} ${spec.jsonPath}（实际 ${JSON.stringify(actual)}）`,
+    )
   }
   if (step.awaitTimelineRegex && typeof step.awaitTimelineRegex === "object") {
     const spec = step.awaitTimelineRegex
@@ -482,9 +492,7 @@ async function approveUntilFile(spec, ctx) {
     const assistant = data.messages.filter((m) => m.role === "assistant")
     // 审批提示可能早于最近一次项目切换（切换本身也会产生 assistant 消息），
     // 因此要在整段可见时间线里找提示，而不是只看最后一条。
-    const timelineText = assistant
-      .map((m) => (typeof m.text === "string" ? m.text : ""))
-      .join("\n")
+    const timelineText = assistant.map((m) => (typeof m.text === "string" ? m.text : "")).join("\n")
     // 多个任务同时待确认时，运行时给出「确认 序号」列表；默认选第 1 个，
     // 处理完后再选下一个（剩余任务会重新编号为 1）。
     const numberedVisible = timelineText.includes("确认 序号")
@@ -514,15 +522,25 @@ async function runAssertion(assert, ctx) {
   try {
     switch (type) {
       case "reply-contains":
-        return check(type, ctx.replyText.includes(subst(assert.value)), `reply 不含「${assert.value}」`, {
-          expected: assert.value,
-          actual: truncate(ctx.replyText, 500),
-        })
+        return check(
+          type,
+          ctx.replyText.includes(subst(assert.value)),
+          `reply 不含「${assert.value}」`,
+          {
+            expected: assert.value,
+            actual: truncate(ctx.replyText, 500),
+          },
+        )
       case "reply-not-contains":
-        return check(type, !ctx.replyText.includes(subst(assert.value)), `reply 不应包含「${assert.value}」`, {
-          expected: `not ${assert.value}`,
-          actual: truncate(ctx.replyText, 500),
-        })
+        return check(
+          type,
+          !ctx.replyText.includes(subst(assert.value)),
+          `reply 不应包含「${assert.value}」`,
+          {
+            expected: `not ${assert.value}`,
+            actual: truncate(ctx.replyText, 500),
+          },
+        )
       case "reply-matches": {
         const re = new RegExp(assert.value, assert.flags ?? "")
         return check(type, re.test(ctx.replyText), `reply 不匹配 /${assert.value}/`, {
@@ -534,10 +552,15 @@ async function runAssertion(assert, ctx) {
         const needle = subst(assert.value)
         const count = ctx.replyText.split(needle).length - 1
         const expected = Number(assert.expected ?? 1)
-        return check(type, count === expected, `reply 中「${needle}」出现 ${count} 次，预期 ${expected}`, {
-          expected,
-          actual: count,
-        })
+        return check(
+          type,
+          count === expected,
+          `reply 中「${needle}」出现 ${count} 次，预期 ${expected}`,
+          {
+            expected,
+            actual: count,
+          },
+        )
       }
       case "reply-index-contains": {
         const reply = ctx.replies[Number(assert.index ?? 0)]
@@ -592,7 +615,10 @@ async function runAssertion(assert, ctx) {
       case "file-absent": {
         const target = subst(assert.path)
         const ok = !fs.existsSync(target)
-        return check(type, ok, `文件不应存在：${target}`, { expected: `absent ${target}`, actual: ok })
+        return check(type, ok, `文件不应存在：${target}`, {
+          expected: `absent ${target}`,
+          actual: ok,
+        })
       }
       case "file-content": {
         const target = subst(assert.path)
@@ -705,9 +731,11 @@ async function runAssertion(assert, ctx) {
         const res = await callApi("GET", subst(assert.path))
         const actual = getByPath(res.body, assert.jsonPath)
         let ok = false
-        if (assert.equals !== undefined) ok = JSON.stringify(actual) === JSON.stringify(assert.equals)
+        if (assert.equals !== undefined)
+          ok = JSON.stringify(actual) === JSON.stringify(assert.equals)
         else if (assert.gte !== undefined) ok = Number(actual) >= Number(assert.gte)
-        else if (assert.length !== undefined) ok = Array.isArray(actual) && actual.length === assert.length
+        else if (assert.length !== undefined)
+          ok = Array.isArray(actual) && actual.length === assert.length
         else ok = Boolean(actual)
         return check(type, ok, `API ${assert.path} ${assert.jsonPath} 不符合预期`, {
           expected: assert.equals ?? `gte ${assert.gte} / length ${assert.length}`,
@@ -1021,7 +1049,11 @@ async function postJson(url, body) {
   } catch {
     /* 保留文本 */
   }
-  return { ok: res.ok, status: res.status, ...(typeof parsed === "object" ? parsed : { text: parsed }) }
+  return {
+    ok: res.ok,
+    status: res.status,
+    ...(typeof parsed === "object" ? parsed : { text: parsed }),
+  }
 }
 
 function readActiveProject() {
@@ -1159,5 +1191,7 @@ function writeReport(results) {
 }
 
 function escapeCell(value) {
-  return String(value ?? "").replaceAll("|", "\\|").replaceAll("\n", " ")
+  return String(value ?? "")
+    .replaceAll("|", "\\|")
+    .replaceAll("\n", " ")
 }

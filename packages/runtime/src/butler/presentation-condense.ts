@@ -71,7 +71,9 @@ export function renderFactLines(facts: OutboundFacts): string[] {
     const names = files.map((file) => file.split(/[\\/]/).filter(Boolean).pop() ?? file)
     const shown = names.slice(0, 3).join("、")
     lines.push(
-      names.length > 3 ? `改了 ${names.length} 个文件（${shown} 等）` : `改了 ${names.length} 个文件（${shown}）`,
+      names.length > 3
+        ? `改了 ${names.length} 个文件（${shown} 等）`
+        : `改了 ${names.length} 个文件（${shown}）`,
     )
   }
   if (facts.tests) lines.push(`测试 ${facts.tests.passed} 通过 / ${facts.tests.failed} 失败`)
@@ -109,7 +111,8 @@ export function condenseNotification(input: CondenseInput): CondenseOutcome {
   const tail = rest.length > 1 ? (rest[rest.length - 1] ?? "") : ""
   const middle = rest.slice(0, rest.length > 1 ? rest.length - 1 : rest.length)
   const introCandidate = middle[0] ?? ""
-  const intro = introCandidate.length > 0 && !POINT_PATTERN.test(introCandidate) ? introCandidate : ""
+  const intro =
+    introCandidate.length > 0 && !POINT_PATTERN.test(introCandidate) ? introCandidate : ""
   const pointPool = intro.length > 0 ? middle.slice(1) : middle
   const preferred = pointPool.filter((line) => POINT_PATTERN.test(line))
   const points = (preferred.length > 0 ? preferred : pointPool).slice(0, MAX_POINTS)
@@ -139,7 +142,8 @@ export function condenseNotification(input: CondenseInput): CondenseOutcome {
   // 预算不够时按「先引言、再末段尾巴、最后标题」的顺序退让，
   // 保证失败消息的末尾错误段优先于装饰性内容。
   if (candidate.length > maxChars && introText.length > 0) {
-    const reserved = headingText.length + (tailText.length > 0 ? tailText.length + 1 : 0) + hint.length + 2
+    const reserved =
+      headingText.length + (tailText.length > 0 ? tailText.length + 1 : 0) + hint.length + 2
     introText = clipToChars(introText, maxChars - reserved)
     candidate = build(headingText, introText, selected, tailText)
   }

@@ -90,7 +90,9 @@ function toPosixRelative(cwd: string, abs: string): string {
 async function safeWorkspacePath(
   root: string,
   relativePath: string,
-): Promise<{ readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }> {
+): Promise<
+  { readonly ok: true; readonly abs: string } | { readonly ok: false; readonly reason: string }
+> {
   if (isAbsolute(relativePath)) return { ok: false, reason: "path 必须是工作区相对路径" }
   const realRoot = await realpath(root).catch(() => resolve(root))
   const abs = resolve(realRoot, relativePath)
@@ -248,7 +250,10 @@ async function runGenerate(
       conversationId: scope.conversationId ?? null,
       taskId: scope.taskId ?? null,
     })
-    const done = await deps.video.wait({ taskId: job.taskId, ...(signal === undefined ? {} : { signal }) })
+    const done = await deps.video.wait({
+      taskId: job.taskId,
+      ...(signal === undefined ? {} : { signal }),
+    })
     const video = await deps.video.download(done.fileId)
     if (signal?.aborted === true) return "[error] 视频生成已取消"
 
@@ -311,7 +316,10 @@ const GENERATE_SPEC: ButlerToolSpec = {
 }
 
 /** 开关：显式 0/false/off/no 关闭；默认存在视频端口即开启。 */
-export function isVideoToolsEnabled(env: NodeJS.ProcessEnv, video: VideoGenerationPort | undefined): boolean {
+export function isVideoToolsEnabled(
+  env: NodeJS.ProcessEnv,
+  video: VideoGenerationPort | undefined,
+): boolean {
   const raw = envTrim(env, "BUTLER_V5_VIDEO_ENABLED").toLowerCase()
   if (raw === "0" || raw === "false" || raw === "off" || raw === "no") return false
   return video !== undefined
@@ -331,11 +339,17 @@ export function createVideoTools(options: VideoToolsOptions): VideoToolsBundle {
         async execute(_toolCallId, params, signal) {
           const raw = (params ?? {}) as Record<string, unknown>
           try {
-            const text = await runGenerate(options, input.cwd, raw, {
-              scopeId: input.taskId,
-              taskId: input.taskId,
-              projectId: input.projectId,
-            }, signal)
+            const text = await runGenerate(
+              options,
+              input.cwd,
+              raw,
+              {
+                scopeId: input.taskId,
+                taskId: input.taskId,
+                projectId: input.projectId,
+              },
+              signal,
+            )
             return textResult(text, text.startsWith("[error]"))
           } catch (error) {
             return textResult(

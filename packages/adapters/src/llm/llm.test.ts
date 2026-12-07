@@ -444,9 +444,7 @@ describe("LLM adapters", () => {
       contextWindowTokens: 2000,
       fetch: fetchMock as unknown as typeof fetch,
     })
-    await Effect.runPromise(
-      adapter.complete([{ role: "user", content: "x".repeat(4000) }]),
-    )
+    await Effect.runPromise(adapter.complete([{ role: "user", content: "x".repeat(4000) }]))
     const call = fetchMock.mock.calls[0]
     const body = JSON.parse((call?.[1] as { body: string }).body) as Record<string, unknown>
     expect(body["max_tokens"]).toBe(512)

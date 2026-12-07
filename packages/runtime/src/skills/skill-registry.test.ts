@@ -31,7 +31,9 @@ describe("SkillRegistry", () => {
   it("always exposes the three builtin skills", () => {
     const registry = createSkillRegistry({ cwd: tempDir(), homeDir: tempDir() })
     const names = registry.list().map((skill) => skill.name)
-    expect(names).toEqual(expect.arrayContaining(["code-review", "release-check", "incident-triage"]))
+    expect(names).toEqual(
+      expect.arrayContaining(["code-review", "release-check", "incident-triage"]),
+    )
     const review = registry.get("code-review")
     expect(review?.source).toBe("bundled")
     expect(review?.content).toContain("What it does")

@@ -98,24 +98,14 @@ export interface CreateFeedbackResult {
 export interface IncidentService {
   readonly record: (input: RecordIncidentInput) => Promise<RecordIncidentResult>
   /** 最近 24 小时（可覆盖）该 owner 最近一条 open incident。 */
-  readonly findLastIncident: (
-    subject: string,
-    withinMs?: number,
-  ) => Promise<IncidentRecord | null>
-  readonly findIncident: (
-    incidentId: string,
-    subject?: string,
-  ) => Promise<IncidentRecord | null>
+  readonly findLastIncident: (subject: string, withinMs?: number) => Promise<IncidentRecord | null>
+  readonly findIncident: (incidentId: string, subject?: string) => Promise<IncidentRecord | null>
   /** 运营列表：按 subject/stage/status/时间窗过滤。 */
-  readonly listIncidents: (
-    filter?: IncidentListFilter,
-  ) => Promise<readonly IncidentRecord[]>
+  readonly listIncidents: (filter?: IncidentListFilter) => Promise<readonly IncidentRecord[]>
   /** 运营聚合：按错误码 / 阶段 / 版本计数；未配置存储时返回 null。 */
   readonly stats: (filter?: IncidentStatsFilter) => Promise<IncidentStats | null>
   /** 用户反馈；找不到可归属的 incident 或跨 owner 时返回 null。 */
-  readonly createFeedback: (
-    input: CreateFeedbackInput,
-  ) => Promise<CreateFeedbackResult | null>
+  readonly createFeedback: (input: CreateFeedbackInput) => Promise<CreateFeedbackResult | null>
 }
 
 export interface IncidentLogger {
@@ -183,8 +173,7 @@ export function redactIncidentDetail(
   for (const [key, value] of Object.entries(detail)) {
     if (!DETAIL_ALLOWLIST.has(key)) continue
     if (typeof value === "string") {
-      out[key] =
-        value.length > MAX_SUMMARY_CHARS ? `${value.slice(0, MAX_SUMMARY_CHARS)}…` : value
+      out[key] = value.length > MAX_SUMMARY_CHARS ? `${value.slice(0, MAX_SUMMARY_CHARS)}…` : value
     } else if (typeof value === "number" && Number.isFinite(value)) {
       out[key] = value
     } else if (typeof value === "boolean") {
@@ -226,10 +215,7 @@ export function createIncidentService(
   const logger = options.logger ?? defaultLogger
   const feedbackStore = options.feedbackStore ?? null
   const appVersion =
-    options.appVersion ??
-    process.env["BUTLER_APP_VERSION"] ??
-    process.env["GIT_COMMIT"] ??
-    null
+    options.appVersion ?? process.env["BUTLER_APP_VERSION"] ?? process.env["GIT_COMMIT"] ?? null
 
   async function reserveId(turnId: string | null | undefined): Promise<string> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -391,9 +377,7 @@ export function createIncidentService(
           note,
           createdAt: new Date(now()),
         })
-        logger.info(
-          `[feedback] recorded ticket=${stored.ticketId} incident=${incident.incidentId}`,
-        )
+        logger.info(`[feedback] recorded ticket=${stored.ticketId} incident=${incident.incidentId}`)
         return {
           ticketId: stored.ticketId,
           incidentId: incident.incidentId,

@@ -4,14 +4,7 @@ import { incidents } from "./schema.js"
 
 /** 用户可见失败发生的阶段。 */
 export type IncidentStage =
-  | "inbound"
-  | "llm"
-  | "tool"
-  | "task"
-  | "media"
-  | "notification"
-  | "request"
-  | "startup"
+  "inbound" | "llm" | "tool" | "task" | "media" | "notification" | "request" | "startup"
 
 export type IncidentStatus = "open" | "reported" | "resolved"
 

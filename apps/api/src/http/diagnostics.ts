@@ -8,13 +8,7 @@
  * stubs) — those degrade to `status: "ok"` instead of failing.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm"
-import {
-  outbox,
-  runs,
-  steps,
-  type ButlerDb,
-  type IncidentStatBucket,
-} from "@butler/persistence"
+import { outbox, runs, steps, type ButlerDb, type IncidentStatBucket } from "@butler/persistence"
 import {
   parseTraceConfig,
   parseTraceRetention,
@@ -168,7 +162,8 @@ async function collectIncidents(
   }
 }
 
-function traceBlock(env: Readonly<Record<string, string | undefined>>) {  const config = parseTraceConfig(env)
+function traceBlock(env: Readonly<Record<string, string | undefined>>) {
+  const config = parseTraceConfig(env)
   const retention = parseTraceRetention(env)
   return {
     enabled: config.enabled,

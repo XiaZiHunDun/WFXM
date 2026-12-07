@@ -58,15 +58,22 @@ describe("butler decision", () => {
   })
 
   it("allows only routing tools", () => {
-    for (const name of ["start_task", "continue_task", "list_tasks", "task_status", "reply", "clarify"]) {
+    for (const name of [
+      "start_task",
+      "continue_task",
+      "list_tasks",
+      "task_status",
+      "reply",
+      "clarify",
+    ]) {
       expect(isButlerRoutingTool(name)).toBe(true)
     }
   })
 
   it("builds a stable key only when a message id exists", () => {
-    expect(
+    expect(buildIdempotencyKey({ conversationId: "c1", messageId: "m1" })).toBe(
       buildIdempotencyKey({ conversationId: "c1", messageId: "m1" }),
-    ).toBe(buildIdempotencyKey({ conversationId: "c1", messageId: "m1" }))
+    )
     expect(buildIdempotencyKey({ conversationId: "c1", messageId: "m2" })).not.toBe(
       buildIdempotencyKey({ conversationId: "c1", messageId: "m1" }),
     )

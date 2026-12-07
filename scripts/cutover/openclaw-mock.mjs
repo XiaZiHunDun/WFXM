@@ -159,7 +159,10 @@ function decryptMedia(ciphertext, aesKeyB64) {
 }
 
 function mediaContentType(kind, fileName) {
-  const ext = String(fileName || "").toLowerCase().split(".").pop()
+  const ext = String(fileName || "")
+    .toLowerCase()
+    .split(".")
+    .pop()
   if (kind === "image") {
     if (ext === "jpg" || ext === "jpeg") return "image/jpeg"
     if (ext === "gif") return "image/gif"
@@ -614,7 +617,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       const described = describeSendItems(msg)
-      const text = described.filter((it) => it.kind === "text").map((it) => it.text).join("\n")
+      const text = described
+        .filter((it) => it.kind === "text")
+        .map((it) => it.text)
+        .join("\n")
       const mediaItems = described.filter((it) => it.kind !== "text")
 
       // Log to outbox for owner to inspect

@@ -74,10 +74,7 @@ describe("parseAttachment", () => {
 
   it("parses pptx slide text", async () => {
     const zip = new JSZip()
-    zip.file(
-      "ppt/slides/slide1.xml",
-      '<p:sld><a:t>Hello</a:t><a:t>World</a:t></p:sld>',
-    )
+    zip.file("ppt/slides/slide1.xml", "<p:sld><a:t>Hello</a:t><a:t>World</a:t></p:sld>")
     const bytes = await zip.generateAsync({ type: "uint8array" })
     const result = await parseAttachment({
       filename: "deck.pptx",

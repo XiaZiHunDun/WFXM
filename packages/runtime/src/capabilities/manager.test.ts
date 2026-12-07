@@ -19,7 +19,11 @@ function memoryStore(): CapabilityStore {
       return [...records.values()].filter((record) => {
         if (filter.kind && record.kind !== filter.kind) return false
         if (filter.status && record.status !== filter.status) return false
-        if (filter.projectId && record.scope.kind === "project" && record.scope.projectId !== filter.projectId) {
+        if (
+          filter.projectId &&
+          record.scope.kind === "project" &&
+          record.scope.projectId !== filter.projectId
+        ) {
           return false
         }
         return true
@@ -186,9 +190,14 @@ describe("CapabilityManager", () => {
     expect(approved.ok).toBe(true)
     if (!approved.ok) return
     expect(approved.record?.id).toBe("skill:demo")
-    expect(existsSync(join(projectRoot, ".butler", "capabilities", "skills", "demo", "SKILL.md"))).toBe(true)
+    expect(
+      existsSync(join(projectRoot, ".butler", "capabilities", "skills", "demo", "SKILL.md")),
+    ).toBe(true)
 
-    const names = manager.skillRegistryFor(projectRoot).list().map((skill) => skill.name)
+    const names = manager
+      .skillRegistryFor(projectRoot)
+      .list()
+      .map((skill) => skill.name)
     expect(names).toContain("demo")
     expect(manager.get("skill:demo")?.status).toBe("enabled")
   })
@@ -402,7 +411,12 @@ describe("CapabilityManager", () => {
     })
     await manager.reload()
 
-    const install = async (name: string, projectId: string, include: string[], delegatable?: boolean) => {
+    const install = async (
+      name: string,
+      projectId: string,
+      include: string[],
+      delegatable?: boolean,
+    ) => {
       const requested = await manager.requestInstall(
         {
           kind: "tool",
@@ -431,12 +445,12 @@ describe("CapabilityManager", () => {
 
     expect(manager.exposure({ layer: "task", projectId: "A" }).toolNames).toEqual(["read"])
     expect(manager.exposure({ layer: "task", projectId: "B" }).toolNames).toEqual(["write"])
-    expect(
-      manager.exposure({ layer: "task", projectId: "A", subagent: true }).toolNames,
-    ).toEqual([])
-    expect(
-      manager.exposure({ layer: "task", projectId: "B", subagent: true }).toolNames,
-    ).toEqual(["write"])
+    expect(manager.exposure({ layer: "task", projectId: "A", subagent: true }).toolNames).toEqual(
+      [],
+    )
+    expect(manager.exposure({ layer: "task", projectId: "B", subagent: true }).toolNames).toEqual([
+      "write",
+    ])
   })
 
   it("rejects tool packs that reference unknown tools", async () => {

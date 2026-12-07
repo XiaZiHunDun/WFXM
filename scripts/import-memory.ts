@@ -61,9 +61,7 @@ function parseArgs(argv: readonly string[]): Options {
 
 function hashRecord(record: LocalRecord): string {
   return createHash("sha256")
-    .update(
-      [record.ownerId, record.scope, record.kind, record.title, record.text].join("\u0000"),
-    )
+    .update([record.ownerId, record.scope, record.kind, record.title, record.text].join("\u0000"))
     .digest("hex")
 }
 
@@ -102,13 +100,17 @@ async function main(): Promise<void> {
   try {
     parsed = JSON.parse(await readFile(source, "utf8"))
   } catch (error) {
-    console.error(`[memory-import] 无法读取源文件 ${source}: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(
+      `[memory-import] 无法读取源文件 ${source}: ${error instanceof Error ? error.message : String(error)}`,
+    )
     process.exitCode = 1
     return
   }
   const rawRecords =
-    parsed !== null && typeof parsed === "object" && Array.isArray((parsed as { records?: unknown }).records)
-      ? ((parsed as { records: unknown[] }).records)
+    parsed !== null &&
+    typeof parsed === "object" &&
+    Array.isArray((parsed as { records?: unknown }).records)
+      ? (parsed as { records: unknown[] }).records
       : []
   const records = rawRecords.filter(isRecord)
   const badCount = rawRecords.length - records.length
@@ -136,9 +138,7 @@ async function main(): Promise<void> {
     baseUrl,
     ownerId,
     clientName: "wfxm-import",
-    ...(env("BUTLER_V5_MEMORY_TOKEN") === ""
-      ? {}
-      : { token: env("BUTLER_V5_MEMORY_TOKEN") }),
+    ...(env("BUTLER_V5_MEMORY_TOKEN") === "" ? {} : { token: env("BUTLER_V5_MEMORY_TOKEN") }),
   })
   if (client === null) {
     console.error("[memory-import] 无法加载 @agent-rag/client")
@@ -147,7 +147,8 @@ async function main(): Promise<void> {
   }
 
   const projectPath =
-    options.projectPath || (options.projectId === undefined ? env("BUTLER_V5_MEMORY_PROJECT_PATH") : "")
+    options.projectPath ||
+    (options.projectId === undefined ? env("BUTLER_V5_MEMORY_PROJECT_PATH") : "")
   let defaultProjectId: string | undefined = options.projectId
   if (defaultProjectId === undefined && projectPath !== "") {
     try {

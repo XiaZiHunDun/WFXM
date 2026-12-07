@@ -269,9 +269,7 @@ function createImagePort(
         body["height"] = input.height
       }
       if (input.reference !== undefined) {
-        body["subject_reference"] = [
-          { type: "character", image_file: toDataUrl(input.reference) },
-        ]
+        body["subject_reference"] = [{ type: "character", image_file: toDataUrl(input.reference) }]
       }
       const res = await postJsonWithRetry({
         provider: "minimax-media",

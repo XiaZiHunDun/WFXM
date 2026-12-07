@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { IncidentService } from "../observability/incident-service.js"
 import type { Wiring } from "../bootstrap/wiring.js"
-import {
-  parseWechatFeedbackCommand,
-  tryWechatFeedbackCommand,
-} from "./feedback-command.js"
+import { parseWechatFeedbackCommand, tryWechatFeedbackCommand } from "./feedback-command.js"
 
 const env = { BUTLER_OWNER_WECHAT_ID: "owner-1" } as NodeJS.ProcessEnv
 

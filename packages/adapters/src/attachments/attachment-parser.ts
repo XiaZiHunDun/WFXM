@@ -17,11 +17,9 @@ export type ParseAttachmentResult =
   | { readonly ok: true; readonly text: string; readonly status: "parsed" | "metadata_only" }
   | { readonly ok: false; readonly status: "unsupported" | "failed"; readonly reason: string }
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-const PPTX_MIME =
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 function normalizeMime(mimeType: string): string {
   return mimeType.split(";")[0]?.trim().toLowerCase() ?? ""
@@ -108,7 +106,10 @@ async function parseXlsx(bytes: Uint8Array): Promise<string> {
       xlsx: { load: (input: Buffer) => Promise<unknown> }
       worksheets: readonly {
         name: string
-        eachRow: (options: { includeEmpty: boolean }, cb: (row: { values: unknown[] }) => void) => void
+        eachRow: (
+          options: { includeEmpty: boolean },
+          cb: (row: { values: unknown[] }) => void,
+        ) => void
       }[]
     }
   }

@@ -139,7 +139,8 @@ export function normalizeCapabilityPolicy(
         warnings.push("install.requireApproval must be boolean; keeping default")
       }
       const maxInstalled = obj["maxInstalled"]
-      const parsedMax = maxInstalled === undefined ? install.maxInstalled : positiveInt(maxInstalled)
+      const parsedMax =
+        maxInstalled === undefined ? install.maxInstalled : positiveInt(maxInstalled)
       if (parsedMax === null) warnings.push("install.maxInstalled must be a positive integer")
       install = {
         allowSources: parsedSources ?? install.allowSources,
@@ -268,12 +269,16 @@ export function applyCapabilityPolicyEnv(
 
   const allowStdio = (env["BUTLER_V5_MCP_ALLOW_STDIO"] ?? "").trim().toLowerCase()
   if (allowStdio) {
-    next = { ...next, mcp: { ...next.mcp, allowStdio: allowStdio === "1" || allowStdio === "true" } }
+    next = {
+      ...next,
+      mcp: { ...next.mcp, allowStdio: allowStdio === "1" || allowStdio === "true" },
+    }
   }
 
   const pluginExecution = (env["BUTLER_V5_PLUGIN_EXECUTION"] ?? "").trim().toLowerCase()
   if (pluginExecution) {
-    const enabled = pluginExecution === "1" || pluginExecution === "true" || pluginExecution === "on"
+    const enabled =
+      pluginExecution === "1" || pluginExecution === "true" || pluginExecution === "on"
     next = {
       ...next,
       plugins: { enabled, allowCodeExecution: enabled },
