@@ -13,7 +13,8 @@ import {
 } from "./multi-round.js"
 import { readFileSync, existsSync } from "node:fs"
 import { execSync } from "node:child_process"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 
 describe("D53a methodology", () => {
   describe("runMultiRound", () => {
@@ -168,7 +169,7 @@ describe("D53a methodology", () => {
 
   // ----- M15 (D77 T7) — docker deploy artifacts 齐 + cross-link 一致 -----
   describe("M15 — docker deploy artifacts 齐 + cross-link 一致", () => {
-    const repoRoot = "/home/ailearn/projects/WFXM"
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 
     const requiredFiles = [
       "Dockerfile",

@@ -13,8 +13,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="/home/ailearn/projects/WFXM"
-V5_DIR="$REPO_ROOT/butler-v5"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+V5_DIR="$REPO_ROOT"
 
 # v4 services to stop (per discovery on 2026-08-13)
 V4_SERVICES=(
@@ -29,7 +29,7 @@ V4_SERVICES=(
 )
 
 V5_API_PORT="${V5_API_PORT:-3000}"
-HEALTH_URL="http://127.0.0.1:${V5_API_PORT}/healthz"
+HEALTH_URL="http://127.0.0.1:${V5_API_PORT}/health"
 V5_LOG="/tmp/butler-v5.log"
 
 log() { echo "[v5-switch $(date -Iseconds)] $*" >&2; }

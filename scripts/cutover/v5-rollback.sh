@@ -12,10 +12,10 @@
 
 set -euo pipefail
 
-REPO_ROOT="/home/ailearn/projects/WFXM"
-V5_DIR="$REPO_ROOT/butler-v5"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+V5_DIR="$REPO_ROOT"
 V5_API_PORT="${V5_API_PORT:-3000}"
-HEALTH_URL="http://127.0.0.1:${V5_API_PORT}/healthz"
+HEALTH_URL="http://127.0.0.1:${V5_API_PORT}/health"
 
 # v4 services to restart (same list as v5-switch.sh)
 V4_SERVICES=(
