@@ -308,16 +308,18 @@ jobs:
           path: release-assets
       - name: Generate release notes
         run: |
-          PREV_TAG=$(git tag --sort=-creatordate | sed -n '2p')
+          CURRENT_TAG="${{ needs.validate.outputs.tag }}"
+          PREV_TAG=$(git tag --sort=-creatordate | grep -Fxv "$CURRENT_TAG" | sed -n '1p' || true)
           if [[ -n "$PREV_TAG" ]]; then
-            RANGE="$PREV_TAG..${{ needs.validate.outputs.tag }}"
+            LOG_ARGS=("$PREV_TAG..$CURRENT_TAG")
           else
-            RANGE="${{ needs.validate.outputs.tag }}"
+            # 首个 v5 Release 没有上一版本 tag，列出近期提交而非仅 tag 指向的一条。
+            LOG_ARGS=(-100 "$CURRENT_TAG")
           fi
           {
             echo "## What's Changed"
             echo ""
-            git log "$RANGE" --pretty=format:"- %s (%h)" --no-merges | head -100
+            git log "${LOG_ARGS[@]}" --pretty=format:"- %s (%h)" --no-merges | head -100
             echo ""
             echo ""
             echo "## SBOM"
