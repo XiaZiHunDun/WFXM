@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "turbo dev",
     "build": "turbo build",
+    "start": "tsx --env-file=.env cli/src/index.ts start",
+    "start:no-env": "tsx cli/src/index.ts start",
     "test": "vitest run",
     "test:methodology": "vitest run tests/acceptance/methodology.test.ts",
     "test:acceptance": "vitest run tests/acceptance",
@@ -54,6 +56,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run -- --reporter=verbose",
+    "smoke:pglite-startup": "bash scripts/cutover/smoke-pglite-startup.sh",
     "lint": "eslint packages/ apps/ tests/ --ext .ts --max-warnings 0",
     "lint:fix": "eslint packages/ apps/ tests/ --ext .ts --fix",
     "typecheck": "pnpm -r typecheck",

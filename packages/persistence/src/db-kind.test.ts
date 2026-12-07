@@ -7,6 +7,10 @@ describe("resolveButlerDbKind", () => {
     expect(resolveButlerDbKind({ NODE_ENV: "test", DATABASE_URL: "postgres://x" })).toBe("pglite")
   })
 
+  it("defaults to pglite in production when DATABASE_URL is absent", () => {
+    expect(resolveButlerDbKind({ NODE_ENV: "production" })).toBe("pglite")
+  })
+
   it("uses postgres in production when DATABASE_URL is set", () => {
     expect(
       resolveButlerDbKind({

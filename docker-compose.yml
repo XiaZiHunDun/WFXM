@@ -1,7 +1,8 @@
 # Butler v5 docker-compose (development + production-ready)
 # Usage:
-#   Production: TAG=v5.0.1 docker compose up -d postgres butler
-#   Development: docker compose --profile dev up
+#   Default (PGlite, no Postgres): TAG=v5.0.1 docker compose up -d butler
+#   Optional Postgres:             TAG=v5.0.1 docker compose --profile postgres up -d
+#   Development:                   docker compose --profile dev up
 #
 # Image: ghcr.io/xiazihundun/wfxm (built by .github/workflows/release.yml)
 #
@@ -12,11 +13,14 @@ name: butler-v5
 services:
   postgres:
     image: postgres:16-alpine
+    # 仅在 --profile postgres 时启动；默认 PGlite 不需要它。
+    profiles: ["postgres"]
     container_name: butler-postgres
     environment:
       POSTGRES_DB: butler_v5
       POSTGRES_USER: ${POSTGRES_USER:-butler}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      # 启用 Postgres profile 时请改为强密码。
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-butler_dev}
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -50,15 +54,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
     env_file:
       - .env
     environment:
-      DB_HOST: postgres
-      DB_PORT: "5432"
-      DB_NAME: butler_v5
-      DB_USER: ${POSTGRES_USER:-butler}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY required}
+      # 默认 PGlite（无 Docker / Postgres 依赖）；切 Postgres 时在 .env 设置
+      # BUTLER_V5_DB=postgres 与 DATABASE_URL=postgres://...@postgres:5432/butler_v5
+      BUTLER_V5_DB: ${BUTLER_V5_DB:-pglite}
+      BUTLER_V5_PGLITE_DATA_DIR: ${BUTLER_V5_PGLITE_DATA_DIR:-/app/data/pglite}
+      DATABASE_URL: ${DATABASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PORT: "3000"
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:

@@ -5,6 +5,9 @@
 
 部署 WFXM Butler v5 不只是 `docker compose up`。本文档列出自托管场景下必须配置的 **3 大类**加固措施。
 
+> 默认部署使用 PGlite，不需要 Postgres；只有显式启用 `--profile postgres`
+> 并使用 `BUTLER_V5_DB=postgres` 时，才需要 Postgres 相关 secrets。
+
 ---
 
 ## 1. Secrets 管理
@@ -13,9 +16,9 @@
 
 | Secret | 来源 | 用途 |
 |--------|------|------|
-| `POSTGRES_PASSWORD` | `openssl rand -hex 32` | Postgres 密码 |
-| `ANTHROPIC_API_KEY` | Anthropic Console | LLM API key |
-| `DB_PASSWORD` | 同 `POSTGRES_PASSWORD`（或独立） | App 连 DB 凭证 |
+| 模型 API key | 任一支持的模型，例如 `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` | LLM 调用 |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 32` | 仅 Postgres profile 需要 |
+| `DATABASE_URL` | `postgres://butler:<密码>@postgres:5432/butler_v5` | 仅 Postgres profile 需要 |
 
 ### 1.2 注入方式（3 选 1）
 
@@ -23,9 +26,11 @@
 
 ```bash
 cat > .env <<EOF
-POSTGRES_PASSWORD=$(openssl rand -hex 32)
-ANTHROPIC_API_KEY=sk-ant-...
-DB_PASSWORD=\${POSTGRES_PASSWORD}
+DEEPSEEK_API_KEY=...
+# 仅启用 Postgres 时：
+# BUTLER_V5_DB=postgres
+# POSTGRES_PASSWORD=$(openssl rand -hex 32)
+# DATABASE_URL=postgres://butler:<密码>@postgres:5432/butler_v5
 EOF
 chmod 600 .env
 ```
@@ -33,9 +38,12 @@ chmod 600 .env
 #### B. 环境变量（CI/CD / k8s）
 
 ```bash
-export POSTGRES_PASSWORD=...
-export ANTHROPIC_API_KEY=sk-ant-...
-docker compose up -d postgres butler
+export DEEPSEEK_API_KEY=...
+# 仅启用 Postgres 时：
+# export POSTGRES_PASSWORD=...
+# export BUTLER_V5_DB=postgres
+# export DATABASE_URL=postgres://butler:<密码>@postgres:5432/butler_v5
+docker compose up -d butler
 ```
 
 #### C. Secret manager（生产推荐）
@@ -96,7 +104,7 @@ services:
       - /tmp           # node 临时文件
       - /app/.cache    # node 模块 cache
     volumes:
-      - butler-data:/app/data:rw  # 仅 audit log / undo state 可写
+      - butler-data:/app/data:rw  # PGlite 数据 / audit log / undo state 可写
 ```
 
 ### 2.3 Capability dropping（推荐）
@@ -107,7 +115,7 @@ services:
     cap_drop:
       - ALL
     cap_add:
-      - CHOWN          # postgres client 需要
+      - CHOWN          # 数据卷属主调整（PGlite / 备份）
       - SETUID         # node user 切换
       - SETGID
     security_opt:
@@ -242,7 +250,7 @@ owner-route 默认 `:3000`。如果启用 WebSocket（如 subagent push）走同
 
 ## 4. 部署后验证清单
 
-> 2026-12-02 本地静态校验（未部署）：`docker compose config` 通过（需提供 `POSTGRES_PASSWORD` / `DB_PASSWORD` / `ANTHROPIC_API_KEY` / `TAG`）；`Dockerfile` 已确认 `USER butler`，compose 已确认 `read_only`、`no-new-privileges`、Postgres/butler 仅绑定 `127.0.0.1`、healthcheck。`trivy` / `cosign` 未安装，容器健康、CVE、签名、audit 持续写入需在部署机逐项执行。
+> 2026-12-02 本地静态校验（未部署）：`docker compose config` 通过（默认 PGlite 模式只需模型 key 与 `TAG`；启用 Postgres profile 时再加 `POSTGRES_PASSWORD` / `DATABASE_URL`）；`Dockerfile` 已确认 `USER butler`，compose 已确认 `read_only`、`no-new-privileges`、butler 仅绑定 `127.0.0.1`、healthcheck。`trivy` / `cosign` 未安装，容器健康、CVE、签名、audit 持续写入需在部署机逐项执行。
 
 执行以下命令逐项验证：
 
@@ -254,7 +262,7 @@ owner-route 默认 `:3000`。如果启用 WebSocket（如 subagent push）走同
 - [ ] `docker inspect butler-app | jq '.[0].HostConfig.ReadonlyRootfs'` = `true`
 - [ ] `trivy image ghcr.io/xiazihundun/wfxm:vX.Y.Z` 无 Critical CVE
 - [ ] `cosign verify ...` 通过（镜像签名）
-- [ ] Postgres 仅监听 127.0.0.1:5432（`ss -tnlp | grep 5432`）
+- [ ] Postgres 仅监听 127.0.0.1:5432（仅 Postgres profile；`ss -tnlp | grep 5432`）
 - [ ] butler 镜像无 `latest` tag（pinned）
 - [ ] .env 文件权限 `600`（owner only）
 - [ ] 远程访问走 SSH/WireGuard/Cloudflare Tunnel（不直连公网）
@@ -270,7 +278,8 @@ owner-route 默认 `:3000`。如果启用 WebSocket（如 subagent push）走同
 | 依赖更新 | weekly（Dependabot 自动 PR） | [`.github/dependabot.yml`](../../.github/dependabot.yml) |
 | 镜像 CVE 扫描 | weekly（手动或 CI） | Trivy |
 | 镜像版本升级 | 月度评估 | owner 决定 |
-| Postgres backup | daily | pg_dump + cron |
+| PGlite backup（默认） | daily | 停服务后复制 `butler-data` 卷 / `~/.butler/v5-data` |
+| Postgres backup（可选） | daily | pg_dump + cron |
 | audit log 归档 | weekly | 自定义脚本 |
 | WFXM 新 release | watch GH releases | owner 订阅 |
 
@@ -287,7 +296,7 @@ Postgres backup 示例 cron：
 参考 [v5 production architecture § 已知限制](../../docs/architecture/v5-production-architecture-2026-08.md)：
 
 - 单 owner 设计 → 多用户场景不适用
-- PostgreSQL + WeChat iLink 强依赖 → 离线部署受限
+- PGlite 默认单进程单实例；多副本或大规模历史需启用 PostgreSQL
 - LLM API key 必须可用 → 离线推理不支持
 - 容器未配 rate limit → 受攻击时依赖上游 Cloudflare/WireGuard
 - 单镜像单 entry point → 水平扩展需额外架构

@@ -9,29 +9,58 @@
 
 ## §0 Quick start（30 秒）
 
-零真实 LLM 试玩（无需 API key / Docker / Postgres）：
+### 0.1 本机轻量启动（推荐，无 Docker / Postgres）
+
+只需要 Node.js 20+ 和 pnpm：
 
 ```bash
-
 pnpm install
-pnpm demo    # 脚本化 fixture LLM + 内存 PGlite CLI REPL（旧入口）
-pnpm chat    # 同上，但驱动 Butler 入口，支持审批 / 场景脚本
-```
-
-`pnpm chat` 默认零 LLM、零微信；接真实模型用 `pnpm chat --real`，跑脚本用
-`pnpm chat --script scripts/chat-scenario.example.json`。
-
-真实 LLM + Docker Compose 自托管（推荐）：
-
-```bash
 cp .env.example .env
-# 编辑 .env，填入 POSTGRES_PASSWORD 和 ANTHROPIC_API_KEY
-docker compose pull
-docker compose up -d postgres butler
+# 至少填一个模型 key，例如 DEEPSEEK_API_KEY
+pnpm start
 curl http://127.0.0.1:3000/health   # 期望 {"status":"ok"}
 ```
 
-`docker compose up -d` 启动后，访问 `http://127.0.0.1:3000` 即可。
+默认使用 PGlite，数据保存在 `~/.butler/v5-data`，不需要 Docker，也不需要单独启动数据库。
+PGlite 是文件持久化的 Postgres WASM，重启不丢数据；适合个人单 owner、单进程运行。
+
+> PGlite 模式限制：只运行一个实例；不要多个 API/CLI 同时写同一个数据目录；
+> 备份方式是在停服务后复制 `~/.butler/v5-data`。
+
+零真实 LLM 试玩（无需 API key / Docker / Postgres）：
+
+```bash
+pnpm chat
+```
+
+### 0.2 Docker（可选，默认仍是 PGlite）
+
+```bash
+cp .env.example .env
+# 填模型 key
+docker compose up -d butler
+curl http://127.0.0.1:3000/health
+```
+
+数据保存在 `butler-data` 卷的 `/app/data/pglite`，不需要 Postgres 容器。
+
+### 0.3 Postgres（可选，多实例 / 大历史）
+
+在 `.env` 中设置：
+
+```bash
+BUTLER_V5_DB=postgres
+DATABASE_URL=postgres://butler:<密码>@postgres:5432/butler_v5
+POSTGRES_PASSWORD=<密码>
+```
+
+然后启动：
+
+```bash
+docker compose --profile postgres up -d
+```
+
+只有需要多副本、大历史或独立数据库运维时，才需要这一层。
 
 ---
 
@@ -39,13 +68,15 @@ curl http://127.0.0.1:3000/health   # 期望 {"status":"ok"}
 
 | 项 | 最低 | 推荐 | 备注 |
 |----|------|------|------|
-| Docker | 24.0+ | 26.0+ | `docker --version` 验证 |
-| Docker Compose | v2.20+ | v2.27+ | `docker compose version` 验证（v2 不是 `docker-compose`） |
-| CPU | 2 核 | 4 核 | 含 postgres |
-| 磁盘 | 10 GB | 50 GB | postgres 数据 + 日志 + 备份 |
-| 内存 | 1 GB | 4 GB | 含 postgres + butler |
-| 端口 | 3000, 5432 | — | 防火墙放行（仅 127.0.0.1 也可，外部需 reverse proxy） |
-| LLM API key | Anthropic API | — | [`ANTHROPIC_API_KEY`] 必填 |
+| Node.js | 20+ | 22 | 本机轻量启动必需 |
+| pnpm | 9.15 | 9.15 | 与 `packageManager` 一致 |
+| Docker | 24.0+ | 26.0+ | 可选，仅容器部署需要 |
+| Docker Compose | v2.20+ | v2.27+ | 可选；Postgres profile 需要 v2.20+ |
+| CPU | 1 核 | 2 核 | PGlite 模式；Postgres 另计 |
+| 磁盘 | 2 GB | 10 GB | PGlite 数据 + 日志；Postgres 另计 |
+| 内存 | 512 MB | 1 GB | PGlite 模式；Postgres 另计 |
+| 端口 | 3000 | — | 5432 仅在启用 Postgres 时需要 |
+| LLM API key | 任一支持的模型 | — | 例如 `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` |
 
 **架构前提**：butler-v5 是 self-hosted 单 owner 设计，不支持多用户 / 多租户（D-series §6 维度 4 候选）。
 
@@ -67,23 +98,29 @@ git checkout main   # 或具体 tag 如 v5.0.1
 cp .env.example .env
 chmod 600 .env
 # 编辑 .env：
-#   POSTGRES_PASSWORD=$(openssl rand -hex 32)
-#   ANTHROPIC_API_KEY=sk-ant-...（从 https://console.anthropic.com 获取）
+#   至少填一个模型 key，例如 DEEPSEEK_API_KEY=...
+#   仅在启用 Postgres profile 时才需要 POSTGRES_PASSWORD 和 DATABASE_URL
 ```
 
 ### 2.3 拉取镜像
 
 ```bash
-docker compose pull
-# 首次拉取 ~500MB（node:20-bookworm-slim + postgres:16-alpine）
+docker compose pull butler
+# 默认 PGlite 模式不需要拉取 postgres 镜像
 ```
 
 ### 2.4 启动
 
 ```bash
-docker compose up -d postgres butler
+docker compose up -d butler
 # 查看启动日志：
 docker compose logs -f butler
+```
+
+可选 Postgres：
+
+```bash
+docker compose --profile postgres up -d
 ```
 
 ### 2.5 验证
@@ -91,13 +128,13 @@ docker compose logs -f butler
 ```bash
 # 1. 容器状态
 docker compose ps
-# 期望：postgres (healthy) + butler (healthy)
+# 默认期望：butler (healthy)；启用 Postgres 后额外有 postgres (healthy)
 
 # 2. /health endpoint
 curl -fsS http://127.0.0.1:3000/health
 # 期望：{"status":"ready",...}
 
-# 3. 数据库连通性
+# 3. 数据库连通性（仅 Postgres profile）
 docker compose exec postgres pg_isready -U butler -d butler_v5
 ```
 
@@ -111,9 +148,11 @@ docker compose exec postgres pg_isready -U butler -d butler_v5
 
 | Env var | 必填 | 默认 | 用途 |
 |---------|------|------|------|
-| `POSTGRES_PASSWORD` | ✅ | — | Postgres 用户密码 |
+| `POSTGRES_PASSWORD` | 仅 Postgres | `butler_dev` | Postgres 用户密码（生产请改强密码） |
 | `POSTGRES_USER` | — | `butler` | Postgres 用户名 |
-| `ANTHROPIC_API_KEY` | ✅ | — | LLM API key |
+| `BUTLER_V5_DB` | — | `pglite` | 数据库类型：`pglite` / `postgres` |
+| `DATABASE_URL` | 仅 Postgres | — | `postgres://butler:<密码>@postgres:5432/butler_v5` |
+| 模型 API key（如 `DEEPSEEK_API_KEY`） | ✅ | — | LLM 调用 |
 | `LOG_LEVEL` | — | `info` | `debug` / `info` / `warn` / `error` |
 | `PORT` | — | `3000` | butler HTTP 监听端口 |
 | `TAG` | — | `latest` | butler 镜像 tag（D77 release.yml 自动签） |
@@ -127,7 +166,8 @@ docker compose exec postgres pg_isready -U butler -d butler_v5
 docker compose restart butler
 ```
 
-**数据库连接**：`compose.yml` 已将 `DB_HOST=postgres` 注入但ler，不用调。
+**数据库连接**：默认 PGlite 无需数据库连接配置；启用 Postgres 时在 `.env` 设置
+`BUTLER_V5_DB=postgres` 与 `DATABASE_URL`。
 
 ---
 
@@ -135,7 +175,8 @@ docker compose restart butler
 
 ### 4.1 单机（默认）
 
-`docker compose up -d postgres butler` 即单实例部署。适合个人 / 小团队（< 100 次对话/天）。
+`docker compose up -d butler` 即单实例部署，默认 PGlite，不需要 Postgres。
+适合个人 / 小团队（< 100 次对话/天）。需要 Postgres 时再加 `--profile postgres`。
 
 ### 4.2 反向代理（公网访问）
 
@@ -164,7 +205,7 @@ server {
 
 ### 4.3 数据卷挂载
 
-compose.yml 默认创建 `pgdata` + `butler-data` 两个 named volumes。备份见 §6。
+compose.yml 默认创建 `butler-data` 卷（PGlite 数据）；启用 Postgres profile 时额外创建 `pgdata` 卷。备份见 §6。
 
 ### 4.4 资源限制
 
@@ -201,7 +242,7 @@ docker compose logs --tail=1000 butler | grep -i error
 
 日志格式 JSON（`LOG_LEVEL=info` 时 INFO/WARN/ERROR）。`LOG_LEVEL=debug` 输出 LLM request/response（**含 prompt**，小心敏感信息）。
 
-### 5.3 Postgres 监控
+### 5.3 Postgres 监控（仅 Postgres 模式）
 
 ```bash
 docker compose exec postgres psql -U butler -d butler_v5 -c "
@@ -228,7 +269,18 @@ docker compose exec postgres psql -U butler -d butler_v5 -c "
 
 ### 6.1 备份策略
 
-**每日 1 次 pg_dump + 保留 7 天**：
+**PGlite（默认）**：停服务后复制数据目录，再启动：
+
+```bash
+docker compose stop butler
+docker run --rm -v butler-data:/from -v "$(pwd)":/to alpine \
+  tar czf /to/butler-pglite-$(date +%Y%m%d).tar.gz -C /from pglite
+docker compose start butler
+```
+
+本机非容器启动时，直接复制 `~/.butler/v5-data`。
+
+**Postgres（可选）**：每日 1 次 pg_dump + 保留 7 天：
 
 ```bash
 # /opt/butler-backup.sh
@@ -288,9 +340,8 @@ git log --oneline -5   # 看 changelog
 # 2. 拉新镜像
 TAG=v5.0.2 docker compose pull
 
-# 3. 重启容器（无停机 rolling：先 butler 后 postgres）
+# 3. 重启容器（默认 PGlite；启用 Postgres 时加 --profile postgres）
 docker compose up -d butler
-docker compose up -d postgres
 
 # 4. 自动跑 db migrations（但ler 启动时执行）
 docker compose logs -f butler | grep migration
@@ -299,7 +350,8 @@ docker compose logs -f butler | grep migration
 curl http://127.0.0.1:3000/health
 ```
 
-**回滚**：保留 `pgdata` 命名卷；如数据 schema 不兼容旧版本，需先 dump 当前数据再升级（见 §6.2）。
+**回滚**：默认 PGlite 模式保留 `butler-data` 卷；Postgres 模式保留 `pgdata` 卷。
+升级前先备份（PGlite 停服务后复制数据目录；Postgres 用 `pg_dump`）。
 
 ---
 
@@ -374,10 +426,11 @@ docker compose logs butler | grep -i migration
 ## §9 FAQ
 
 **Q: 数据存在哪？**
-A: Postgres 数据卷 `pgdata`（默认 named volume）。
+A: 默认 PGlite，数据在 `butler-data` 卷的 `/app/data/pglite`（本机启动时是 `~/.butler/v5-data`）；
+启用 Postgres profile 后数据在 `pgdata` 卷。
 
 **Q: 怎么改端口？**
-A: 编辑 `compose.yml` `services.butler.ports` + `services.postgres.ports`，重 `up -d`。
+A: 编辑 `compose.yml` `services.butler.ports`（启用 Postgres 时再加 `services.postgres.ports`），然后 `up -d`。
 
 **Q: 能跑多 owner 吗？**
 A: 不能。当前是单 owner 设计（v5 范围）；多 owner 是 D-series §6 维度 4 长期候选。

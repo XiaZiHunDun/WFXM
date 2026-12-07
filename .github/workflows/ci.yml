@@ -105,6 +105,10 @@ jobs:
         working-directory: .
         run: pnpm vitest run tests/acceptance --pool=forks
 
+      - name: PGlite production startup smoke (no Postgres)
+        working-directory: .
+        run: bash scripts/cutover/smoke-pglite-startup.sh
+
       - name: Loopback smoke regression (quick, no iLink)
         working-directory: .
         run: bash scripts/cutover/ci-smoke-regression.sh

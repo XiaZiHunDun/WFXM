@@ -26,8 +26,8 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `DATABASE_URL` | string | `postgres://butler:butler@localhost:5432/butler_v5` | Postgres DSN；`BUTLER_V5_DB=postgres` 时启用 | [`packages/persistence/src/runtime-store.ts`](../packages/persistence/src/runtime-store.ts), DESIGN §16 | ✅ (生产) |
-| `BUTLER_V5_DB` | enum | `pglite` | `postgres` \| `pglite`；`postgres` 需 `DATABASE_URL` | [`apps/api/src/bootstrap/wiring.ts`](../apps/api/src/bootstrap/wiring.ts) | 🟡 |
+| `DATABASE_URL` | string | — | 可选 Postgres DSN；仅 `BUTLER_V5_DB=postgres` 时需要 | [`packages/persistence/src/db-open.ts`](../packages/persistence/src/db-open.ts) | 🟡 |
+| `BUTLER_V5_DB` | enum | `pglite` | `pglite` \| `postgres`；默认轻依赖 PGlite，`postgres` 需 `DATABASE_URL` | [`packages/persistence/src/db-kind.ts`](../packages/persistence/src/db-kind.ts) | ✅ (默认) |
 | `BUTLER_V5_PGLITE_DATA_DIR` | path | `~/.butler/v5-data` | PGlite 落盘；`memory` / `:memory:` 强制内存 | [`packages/persistence/src/memory/runtime-store.ts`](../packages/persistence/src/memory/runtime-store.ts) | 🟡 |
 | `BUTLER_V5_READ_MODEL` | enum | `relational` | `event_store` \| `hybrid` \| `relational` | `wiring.ts` | 🟡 |
 | `BUTLER_V5_WORKSPACE_ROOT` | path | cwd | `read_file` / `run_command` 工作区根 | [`apps/api/src/project/workspace-tools.ts`](../apps/api/src/project/workspace-tools.ts) | ✅ (D77 T6 harden) |

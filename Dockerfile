@@ -35,14 +35,17 @@ RUN pnpm -r build
 FROM node:20-bookworm-slim AS runtime
 WORKDIR /app
 
-# Runtime system deps (postgres-client for healthcheck, tini for signal handling)
+# Runtime system deps (tini for signal handling; no Postgres client required)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    postgresql-client tini ca-certificates \
+    tini ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 butler \
-    && useradd --system --uid 1001 --gid butler --no-create-home butler
+    && useradd --system --uid 1001 --gid butler --no-create-home butler \
+    && mkdir -p /app/data && chown butler:butler /app/data
 
 ENV NODE_ENV=production \
+    BUTLER_V5_DB=pglite \
+    BUTLER_V5_PGLITE_DATA_DIR=/app/data/pglite \
     PNPM_HOME=/usr/local/share/pnpm \
     PATH=/usr/local/share/pnpm:$PATH
 
@@ -56,11 +59,12 @@ COPY --from=build --chown=butler:butler /repo/pnpm-workspace.yaml /app/pnpm-work
 
 USER butler
 
+# PGlite 数据默认落在可写卷；Docker Compose 会挂载 butler-data。
+VOLUME ["/app/data"]
+
 # Health check (matches butler app's /health endpoint)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD pg_isready -h "${DB_HOST:-postgres}" -p "${DB_PORT:-5432}" -U "${DB_USER:-butler}" \
-   && node -e "fetch('http://127.0.0.1:' + (process.env.PORT||3000) + '/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
-  || exit 1
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT||3000) + '/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 EXPOSE 3000
 
