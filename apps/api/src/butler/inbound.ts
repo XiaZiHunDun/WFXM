@@ -52,13 +52,23 @@ export interface TaskSettledPushInput<TOwner = string> {
 export type TaskSettledPushResult =
   { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
+/** 任务失败时由 incident 服务生成的脱敏通知信息。 */
+export interface TaskFailureNotice {
+  /** 问题编号；持久化不可用时可能缺省。 */
+  readonly incidentId?: string
+  /** owner-safe 原因，绝不包含原始异常文本。 */
+  readonly reason: string
+}
+
 /** Owner-facing copy for a detached task that finished without a prompt. */
-export function formatTaskSettledNotice(ref: ButlerTaskRef): string {
+export function formatTaskSettledNotice(ref: ButlerTaskRef, failure?: TaskFailureNotice): string {
   if (ref.status === "paused" || ref.status === "running") return ""
-  const failed = ref.status === "failed"
+  const failed = ref.status === "failed" || ref.outcome === "failed"
   const header = failed ? "【任务失败】" : "【任务完成】"
   const title = ref.summary?.trim().slice(0, 120) ?? ""
-  const detail = (failed ? ref.error : ref.lastReply)?.trim().slice(0, 400) ?? ""
+  const detail = failed
+    ? failure?.reason.trim() || "任务执行失败，请稍后重试"
+    : (ref.lastReply?.trim().slice(0, 400) ?? "")
   const files = ref.changedFiles?.filter((file) => file.trim().length > 0) ?? []
   const shown = files.slice(0, 8)
   const changes =
@@ -71,6 +81,9 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef): string {
         ]
   return [
     `${header}项目 ${ref.projectId} · 任务 ${ref.taskId.slice(0, 8)}${title ? ` ${title}` : ""}`,
+    ...(failed && failure?.incidentId !== undefined
+      ? [`问题编号：${failure.incidentId}（可凭此编号定位）`]
+      : []),
     ...changes,
     ...(detail.length === 0 ? [] : [failed ? `原因：${detail}` : `结果：${detail}`]),
   ].join("\n")
@@ -85,6 +98,11 @@ export function createTaskSettledNotifier<TOwner = string>(args: {
   readonly resolveOwner: (conversationId: string) => TOwner | undefined
   readonly push: (input: TaskSettledPushInput<TOwner>) => Promise<TaskSettledPushResult>
   readonly runtimeStore?: RuntimeStore | null
+  /** 失败任务落 incident 并返回脱敏编号；缺省时仍使用脱敏文案。 */
+  readonly recordFailure?: (input: {
+    readonly ref: ButlerTaskRef
+    readonly owner: TOwner
+  }) => Promise<TaskFailureNotice | null>
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }): (ref: ButlerTaskRef) => Promise<void> {
   const logger = args.logger ?? {
@@ -101,8 +119,17 @@ export function createTaskSettledNotifier<TOwner = string>(args: {
     const owner = args.resolveOwner(conversationId)
     if (owner === undefined) return
     if (typeof owner === "string" && owner.trim().length === 0) return
+    const failed = ref.status === "failed" || ref.outcome === "failed"
+    let failure: TaskFailureNotice | undefined
+    if (failed && args.recordFailure !== undefined) {
+      try {
+        failure = (await args.recordFailure({ ref, owner })) ?? undefined
+      } catch (error) {
+        logger.warn(`[butler] ${ref.taskId} failure record failed`, error)
+      }
+    }
     const notice = ref.status === "paused" ? await args.approvalNotice(ref.taskId) : null
-    const text = (notice?.text ?? formatTaskSettledNotice(ref)).trim()
+    const text = (notice?.text ?? formatTaskSettledNotice(ref, failure)).trim()
     if (text.length === 0) return
     const kind =
       ref.outcome === "blocked" || ref.status === "paused"

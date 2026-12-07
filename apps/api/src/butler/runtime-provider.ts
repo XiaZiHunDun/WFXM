@@ -26,6 +26,7 @@ import { createMediaBudget } from "../media/media-budget.js"
 import { createCacheCleanTools } from "../project/cache-tools.js"
 import { DrizzlePiTaskSessionStore } from "@butler/persistence"
 import { createTaskSettledNotifier, type TaskSettledPushResult } from "./inbound.js"
+import { createTaskFailureRecorder } from "./task-failure.js"
 import { parseProjectRoots } from "./projects.js"
 import {
   deliverSlackChannelReply,
@@ -329,11 +330,18 @@ export function createButlerRuntimeProvider(
     return cached
   }
 
+  const recordTaskFailure = createTaskFailureRecorder({
+    incidentService: wiring.incidentService,
+    resolveSubject: (userId) => resolveOwnerSubject(env, userId ?? ""),
+  })
+
   const notifier = createTaskSettledNotifier<ButlerOwnerRef>({
     approvalNotice: async (taskId) => (await assembly()).butler.approvalNotice(taskId),
     resolveOwner: (conversationId) => owners.get(conversationId),
     push: (input) => push({ owner: input.owner, text: input.text }),
     runtimeStore: wiring.runtimeStore,
+    recordFailure: ({ ref, owner }) =>
+      recordTaskFailure({ ref, userId: ref.userId ?? owner.address }),
   })
 
   return {

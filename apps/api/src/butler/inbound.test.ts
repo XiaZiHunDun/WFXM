@@ -318,15 +318,30 @@ describe("detached task notifications", () => {
     })
     expect(withFiles).toContain("改动：README.md、src/a.ts")
 
-    const failed = formatTaskSettledNotice({
+    const failed = formatTaskSettledNotice(
+      {
+        taskId: "task-987654321",
+        projectId: "p1",
+        status: "failed",
+        summary: "修登录",
+        error: "测试未通过",
+      },
+      { incidentId: "IN-ABC123", reason: "模型调用失败，可凭问题编号定位" },
+    )
+    expect(failed).toContain("【任务失败】项目 p1 · 任务 task-987")
+    expect(failed).toContain("问题编号：IN-ABC123")
+    expect(failed).toContain("原因：模型调用失败")
+    expect(failed).not.toContain("测试未通过")
+
+    const failedWithoutRecord = formatTaskSettledNotice({
       taskId: "task-987654321",
       projectId: "p1",
       status: "failed",
       summary: "修登录",
-      error: "测试未通过",
+      error: "原始服务端异常",
     })
-    expect(failed).toContain("【任务失败】项目 p1 · 任务 task-987")
-    expect(failed).toContain("原因：测试未通过")
+    expect(failedWithoutRecord).toContain("原因：任务执行失败，请稍后重试")
+    expect(failedWithoutRecord).not.toContain("原始服务端异常")
 
     expect(
       formatTaskSettledNotice({
@@ -389,6 +404,39 @@ describe("detached task notifications", () => {
     expect(noticeFor).toBe("task-1")
     expect(pushes).toHaveLength(1)
     expect(pushes[0]?.text).toContain("需要确认")
+  })
+
+  it("records a failed task incident and shows its number without raw error", async () => {
+    const pushes: { owner: string; text: string }[] = []
+    const recorded: string[] = []
+    const notify = createTaskSettledNotifier({
+      approvalNotice: async () => null,
+      resolveOwner: () => "user-1",
+      push: async (input) => {
+        pushes.push(input)
+        return { ok: true }
+      },
+      recordFailure: async ({ ref }) => {
+        recorded.push(ref.taskId)
+        return { incidentId: "IN-ABC123", reason: "模型调用失败，可凭问题编号定位" }
+      },
+    })
+
+    await notify({
+      taskId: "task-fail",
+      projectId: "p1",
+      conversationId: "c1",
+      status: "failed",
+      outcome: "failed",
+      summary: "写文件",
+      error: '429: {"type":"rate_limit_error","message":"Token Plan 用量上限"}',
+    })
+
+    expect(recorded).toEqual(["task-fail"])
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0]?.text).toContain("问题编号：IN-ABC123")
+    expect(pushes[0]?.text).not.toContain("rate_limit_error")
+    expect(pushes[0]?.text).not.toContain("429")
   })
 
   it("skips when the conversation has no owner mapping", async () => {

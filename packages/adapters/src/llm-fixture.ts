@@ -12,6 +12,11 @@ type FixtureEntry = {
   }[]
   readonly stopReason?: LLMAssistantResponse["stopReason"]
   /**
+   * 可选：让该次调用失败，用于确定性验证 LLM 失败信封 / incident 链路。
+   * 非空字符串时直接 `Effect.fail(new Error(error))`，不返回内容。
+   */
+  readonly error?: string
+  /**
    * 可选延迟：只用于评估场景注入慢 LLM / 超时行为。
    * Effect.timeout 会中断 sleep，因此仍能验证调用侧的超时守卫。
    */
@@ -66,6 +71,9 @@ export function makeFixtureLLMAdapter(args: {
         content: `[fixture exhausted: ${args.role}#${index}]`,
         toolCalls: [],
         stopReason: "end_turn" as const,
+      }
+      if (entry.error !== undefined && entry.error !== "") {
+        return Effect.fail(new Error(entry.error))
       }
       const response = {
         content: entry.content ?? "",

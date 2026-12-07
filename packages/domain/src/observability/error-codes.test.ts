@@ -20,6 +20,11 @@ describe("resolveErrorCode", () => {
     expect(resolveErrorCode(new Error("approval denied by policy"))).toBe("E-POL-01")
     expect(resolveErrorCode(new Error("invalid body"))).toBe("E-REQ-01")
     expect(resolveErrorCode(new Error("tool execution failed"))).toBe("E-TOOL-01")
+    expect(
+      resolveErrorCode(
+        new Error('429: {"type":"rate_limit_error","message":"Token Plan 用量上限"}'),
+      ),
+    ).toBe("E-LLM-01")
   })
 
   it("uses the constructor name when no _tag is present", () => {

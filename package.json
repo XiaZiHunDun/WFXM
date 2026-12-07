@@ -11,6 +11,7 @@
     "test:methodology": "vitest run tests/acceptance/methodology.test.ts",
     "test:acceptance": "vitest run tests/acceptance",
     "test:full": "vitest run",
+    "verify:release": "pnpm typecheck && pnpm lint && pnpm test",
     "audit:tests": "node scripts/audit/test-internal-assertions.mjs",
     "audit:tests:ci": "node scripts/audit/test-internal-assertions.mjs --budget scripts/audit/budget.json",
     "test:p4-acceptance": "bash scripts/p4-acceptance.sh",

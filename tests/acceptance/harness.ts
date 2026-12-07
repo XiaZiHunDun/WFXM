@@ -28,6 +28,8 @@ import {
   createProcedureStore,
   createTaskStore,
   createReminderStore,
+  createIncidentStore,
+  createSupportTicketStore,
   backfillRuntimeFromEventStore,
   type ButlerDb,
 } from "@butler/persistence"
@@ -36,6 +38,7 @@ import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/bootstrap/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
+import { createIncidentService } from "../../apps/api/src/observability/incident-service.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */
@@ -47,6 +50,8 @@ export interface FixtureEntry {
     readonly args: Record<string, unknown>
   }[]
   readonly stopReason?: "end_turn" | "tool_use" | "stop" | "max_tokens"
+  /** 让该次调用失败，用于确定性验证 LLM 失败信封 / incident 链路。 */
+  readonly error?: string
 }
 
 export interface InboundResult {
@@ -126,6 +131,11 @@ export async function makeAcceptanceApp(opts?: {
    * 存在时优先。
    */
   readonly memoryFactory?: (wiring: Wiring) => Promise<RoutesOptions["memory"] | undefined>
+  /**
+   * 可选：注入 incident / support-ticket 存储，验证失败编号、反馈与
+   * `/诊断 <编号>`。默认关闭，避免改变既有验收用例的失败回复文案。
+   */
+  readonly incidents?: boolean
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
   const workspaceRoot = mkdtempSync(join(tmpdir(), "wb-accept-ws-"))
@@ -224,6 +234,11 @@ export async function makeAcceptanceApp(opts?: {
   const procedureStore = createProcedureStore(db)
   const taskStore = createTaskStore(db)
   const reminderStore = createReminderStore(db)
+  const incidentService = opts?.incidents
+    ? createIncidentService(createIncidentStore(db), {
+        feedbackStore: createSupportTicketStore(db),
+      })
+    : undefined
   const runEngine = new RunEngine(runtimeStore, undefined, systemClock)
   const mcp = await bootstrapMcpTools(env, { runtimeStore })
   const wiring = makeWiring({
@@ -240,6 +255,7 @@ export async function makeAcceptanceApp(opts?: {
     taskStore,
     reminderStore,
     channels: new Map(),
+    ...(incidentService === undefined ? {} : { incidentService }),
     backfillConversation: async (conversationId) => {
       await backfillRuntimeFromEventStore(db, [conversationId])
     },

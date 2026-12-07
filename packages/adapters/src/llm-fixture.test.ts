@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Effect } from "effect"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { makeFixtureLLMAdapter, resetFixtureLLMCounters, fixtureLLMPath } from "./llm-fixture.js"
 
@@ -18,5 +20,21 @@ describe("llm-fixture", () => {
 
   it("fixtureLLMPath resolves role file", () => {
     expect(fixtureLLMPath(fixtureDir, "exec")).toContain("exec.json")
+  })
+
+  it("fails deterministically when an entry declares an error", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wb-fixture-error-"))
+    try {
+      writeFileSync(
+        join(dir, "plan.json"),
+        JSON.stringify({ responses: [{ error: "simulated LLM outage" }] }),
+        "utf8",
+      )
+      resetFixtureLLMCounters()
+      const adapter = makeFixtureLLMAdapter({ fixtureDir: dir, role: "plan" })
+      await expect(Effect.runPromise(adapter.complete([]))).rejects.toThrow("simulated LLM outage")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

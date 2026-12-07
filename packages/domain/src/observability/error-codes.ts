@@ -126,7 +126,7 @@ const KEYWORD_RULES: readonly { readonly code: TraceErrorCode; readonly pattern:
   {
     code: "E-LLM-01",
     pattern:
-      /(llm|model call|openai|anthropic|deepseek|fetch failed|econnrefused|etimedout|timeout|network|socket hang up)/i,
+      /(llm|model call|openai|anthropic|deepseek|fetch failed|econnrefused|etimedout|timeout|network|socket hang up|rate_limit|quota|token plan|too many requests|\b429\b)/i,
   },
 ]
 
