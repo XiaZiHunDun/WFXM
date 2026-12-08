@@ -148,6 +148,36 @@ function resolveIntake(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefi
  *
  * 返回 `undefined` 表示无任何 provider 配置（调用方回退 stub/fixture）。
  */
+export interface MiniMaxConnection {
+  readonly apiKey: string
+  readonly baseUrl: string
+  readonly region: "cn" | "international"
+}
+
+/** Resolve MiniMax region and credentials as one unit. */
+export function resolveMiniMaxConnection(env: Readonly<NodeJS.ProcessEnv>): MiniMaxConnection {
+  const cnKey = envTrim(env, "MINIMAX_CN_API_KEY")
+  const intlKey = envTrim(env, "MINIMAX_API_KEY")
+  const explicit =
+    envTrim(env, "MINIMAX_BASE_URL") || envTrim(env, "BUTLER_WECHAT_MINIMAX_API_HOST")
+  const region: "cn" | "international" = /minimaxi\.com/i.test(explicit)
+    ? "cn"
+    : /minimax\.io/i.test(explicit)
+      ? "international"
+      : explicit
+        ? "international"
+        : cnKey && !intlKey
+          ? "cn"
+          : "international"
+  const baseUrl =
+    explicit || (region === "cn" ? "https://api.minimaxi.com" : "https://api.minimax.io")
+  return {
+    apiKey: region === "cn" ? cnKey || intlKey : intlKey || cnKey,
+    baseUrl,
+    region,
+  }
+}
+
 export function resolveModelForRole(
   env: Readonly<NodeJS.ProcessEnv>,
   role: ModelRole = "plan",

@@ -20,6 +20,8 @@ import {
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
+import { Effect } from "effect"
+import { pickPlanLLM, resolveLLMModel } from "@butler/adapters"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { resolveButlerDbKind } from "@butler/persistence"
 
@@ -27,6 +29,7 @@ const DEFAULT_ENV_RELATIVE = ".env"
 const NATIVE_ENV_PATH = join(homedir(), ".config", "butler-v5", "env")
 const DEFAULT_MEMORY_PATH = join(homedir(), ".butler", "memory", "memory.json")
 const DEFAULT_ATTACHMENTS_DIR = join(".butler", "attachments")
+const LEGACY_ILINK_SYNC_PATH = join(homedir(), ".config", "butler-v5", "ilink-sync.json")
 
 const MINIMAL_ENV = `# Butler v5 最小配置（由 butler init 生成）
 BUTLER_V5_DB=pglite
@@ -104,7 +107,7 @@ export function applyEnvFile(target: NodeJS.ProcessEnv, values: Record<string, s
 }
 
 export function resolveEnvFilePath(env: NodeJS.ProcessEnv, cwd: string): string {
-  const explicit = (env["BUTLER_ENV_FILE"] ?? "").trim()
+  const explicit = (env["BUTLER_ENV_FILE"] ?? env["BUTLER_V5_ENV_PATH"] ?? "").trim()
   if (explicit !== "") return resolve(cwd, expandHome(explicit))
   const local = join(cwd, DEFAULT_ENV_RELATIVE)
   if (existsSync(local)) return local
@@ -139,6 +142,16 @@ function resolveMemoryPath(env: NodeJS.ProcessEnv, cwd: string): string {
 function resolveAttachmentsDir(env: NodeJS.ProcessEnv, cwd: string): string {
   const raw = (env["BUTLER_V5_ATTACHMENTS_DIR"] ?? "").trim()
   return resolve(cwd, expandHome(raw === "" ? DEFAULT_ATTACHMENTS_DIR : raw))
+}
+
+function resolveIlinkSyncPath(env: NodeJS.ProcessEnv, cwd: string): string {
+  const explicit = (env["BUTLER_V5_ILINK_SYNC_BUF_PATH"] ?? "").trim()
+  if (explicit !== "") return resolve(cwd, expandHome(explicit))
+  if (existsSync(LEGACY_ILINK_SYNC_PATH)) return LEGACY_ILINK_SYNC_PATH
+  const dataDir = resolveDataDir(env)
+  return dataDir === ":memory:"
+    ? LEGACY_ILINK_SYNC_PATH
+    : resolve(cwd, dataDir, "..", "ilink", "ilink-sync.json")
 }
 
 function isWritable(path: string): boolean {
@@ -191,11 +204,60 @@ async function checkApi(apiUrl: string | undefined): Promise<DoctorCheck | undef
   }
 }
 
+function sanitizeModelError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw
+    .replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-***")
+    .replace(/Bearer\s+\S+/gi, "Bearer ***")
+    .replace(/(api[_-]?key|authorization|token)\s*[:=]\s*\S+/gi, "$1=***")
+    .slice(0, 240)
+}
+
+async function checkModelApi(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
+  const resolved = resolveLLMModel(env, "plan")
+  const adapter = pickPlanLLM(env)
+  if (!resolved || !adapter) {
+    return {
+      id: "model-api",
+      status: "warn",
+      detail: "no plan model configured; skipped live API check",
+    }
+  }
+  const timeoutMs = 30_000
+  try {
+    const response = await Effect.runPromise(
+      adapter
+        .complete([{ role: "user", content: "Reply with OK only." }])
+        .pipe(Effect.timeout(timeoutMs)),
+    )
+    return {
+      id: "model-api",
+      status: "ok",
+      detail: `${resolved.provider}/${resolved.model} responded (${response.content.length} chars)`,
+    }
+  } catch (error) {
+    const status =
+      typeof error === "object" && error !== null && "status" in error
+        ? (error as { readonly status?: number | null }).status
+        : null
+    const authFailure = status === 401 || status === 403
+    return {
+      id: "model-api",
+      status: "fail",
+      detail: authFailure
+        ? `${resolved.provider}/${resolved.model} authentication/authorization failed (HTTP ${status}); check the configured key`
+        : `${resolved.provider}/${resolved.model} unavailable: ${sanitizeModelError(error)}`,
+    }
+  }
+}
+
 export interface DoctorOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
   readonly envFile?: string
   readonly apiUrl?: string
+  readonly checkModelApi?: boolean
+  readonly modelProbe?: () => Promise<DoctorCheck>
 }
 
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResult> {
@@ -204,10 +266,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   const checks: DoctorCheck[] = []
 
   const major = Number(process.versions.node.split(".")[0] ?? 0)
+  const supported = major === 22
   checks.push({
     id: "node",
-    status: major >= 20 ? "ok" : "fail",
-    detail: `Node.js ${process.versions.node}${major >= 20 ? "" : " (requires 20+)"}`,
+    status: supported ? "ok" : "fail",
+    detail: `Node.js ${process.versions.node}${supported ? "" : " (RC1 requires 22.x)"}`,
   })
 
   const envFile = options.envFile ?? resolveEnvFilePath(env, cwd)
@@ -270,6 +333,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
         ? `PORT=${env["PORT"] ?? "3000"}, WS_PORT=${env["WS_PORT"] ?? "3001"}`
         : "PORT / WS_PORT must be integers between 1 and 65535",
   })
+
+  if (options.checkModelApi === true) {
+    const probe = options.modelProbe ?? (() => checkModelApi(env))
+    checks.push(await probe())
+  }
 
   const apiCheck = await checkApi(options.apiUrl)
   if (apiCheck) checks.push(apiCheck)
@@ -445,6 +513,10 @@ export async function runBackup(options: BackupOptions = {}): Promise<BackupResu
   if (copyIfExists(attachmentsDir, join(backupDir, "attachments"))) {
     manifest["attachmentsSource"] = attachmentsDir
   }
+  const ilinkSyncPath = resolveIlinkSyncPath(env, cwd)
+  if (copyIfExists(ilinkSyncPath, join(backupDir, "ilink", "ilink-sync.json"))) {
+    manifest["ilinkSyncSource"] = ilinkSyncPath
+  }
 
   writeFileSync(join(backupDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", {
     mode: 0o600,
@@ -519,6 +591,16 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
       }
       mkdirSync(dirname(attachmentsTarget), { recursive: true })
       cpSync(attachmentsSource, attachmentsTarget, { recursive: true })
+    }
+    const ilinkSyncSource = join(source, "ilink", "ilink-sync.json")
+    if (existsSync(ilinkSyncSource)) {
+      const ilinkSyncTarget = resolveIlinkSyncPath(env, cwd)
+      if (existsSync(ilinkSyncTarget)) {
+        renameSync(ilinkSyncTarget, `${ilinkSyncTarget}.pre-restore-${stamp}`)
+      }
+      mkdirSync(dirname(ilinkSyncTarget), { recursive: true, mode: 0o700 })
+      copyFileSync(ilinkSyncSource, ilinkSyncTarget)
+      chmodSync(ilinkSyncTarget, 0o600)
     }
     return { restoredFrom: source, ...(previousPath ? { previousPath } : {}) }
   }

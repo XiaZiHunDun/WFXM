@@ -20,6 +20,7 @@ import {
 } from "@butler/adapters"
 import {
   isDmAllowed,
+  isIlinkEnabled,
   parseIlinkPollerConfig,
   type DmPolicy,
   type IlinkPollerConfig,
@@ -108,9 +109,10 @@ export async function runIlinkPollCycle(
   }
   const response = polled.value
   const nextBuf = response["get_updates_buf"]
+  // 先记录本轮游标，但只有整批消息处理结束后才持久化。进程在处理中退出时
+  // 保留旧游标，上游会重投；API 层的持久化幂等负责避免重复执行副作用。
   if (typeof nextBuf === "string" && nextBuf.length > 0) {
     state.syncBuf = nextBuf
-    deps.persistSyncBuf?.(nextBuf)
   }
   if (isSessionExpired(response)) {
     await deps.sleep(deps.sessionExpiredSleepMs)
@@ -123,12 +125,15 @@ export async function runIlinkPollCycle(
 
   const msgs = msgsFromResponse(response)
   if (msgs.length === 0) {
+    if (typeof nextBuf === "string" && nextBuf.length > 0) {
+      deps.persistSyncBuf?.(nextBuf)
+    }
     await deps.sleep(deps.emptyPollDelayMs)
     return { processed: 0, sent: 0, skipped: 0, expired: false, empty: true }
   }
   deps.log?.(`[ilink-poller] recv ${msgs.length} message(s)`)
 
-  const dmPolicy = deps.dmPolicy ?? "open"
+  const dmPolicy = deps.dmPolicy ?? "allowlist"
   const allowedUserIds = deps.allowedUserIds ?? []
   const dropGroups = deps.dropGroups ?? true
 
@@ -214,6 +219,11 @@ export async function runIlinkPollCycle(
     } else {
       deps.log?.(`[ilink-poller] send failed after retries: ${sentResult.reason}`)
     }
+  }
+  // 即使 inbound/send 失败也推进游标：失败已经记录，持续重投同一批会阻塞
+  // 后续消息。崩溃发生在本轮完成之前时，旧游标仍会触发至少一次重投。
+  if (typeof nextBuf === "string" && nextBuf.length > 0) {
+    deps.persistSyncBuf?.(nextBuf)
   }
   return { processed, sent, skipped, expired: false, empty: false }
 }
@@ -429,6 +439,9 @@ export function startIlinkPollerIfEnabled(
   const parsed = parseIlinkPollerConfig(env)
   const logger = opts.logger ?? defaultLogger
   if (!parsed.ok) {
+    if (isIlinkEnabled(env)) {
+      throw new Error(`[ilink-poller] invalid WeChat configuration: ${parsed.reason}`)
+    }
     logger.warn(`[ilink-poller] skipped: ${parsed.reason}`)
     return undefined
   }

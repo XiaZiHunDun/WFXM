@@ -3,7 +3,11 @@ import { buildDeepSeekRequestExtras } from "./llm/deepseek-request.js"
 import { makeAnthropicAdapter } from "./llm/anthropic.js"
 import type { LLMAdapter } from "./llm-provider.js"
 import { makeFixtureLLMAdapter, pickLLMFixtureDir } from "./llm-fixture.js"
-import { resolveModelForRole, type ResolvedModel } from "@butler/ports/core/model-port.js"
+import {
+  resolveMiniMaxConnection,
+  resolveModelForRole,
+  type ResolvedModel,
+} from "@butler/ports/core/model-port.js"
 
 /** Model routing role: plan (main loop), exec (subagent/dev), intake (classification). */
 export type ModelRole = "plan" | "exec" | "intake"
@@ -50,14 +54,13 @@ function buildAdapter(r: ResolvedModel, env: NodeJS.ProcessEnv): LLMAdapter {
       })
     }
     case "minimax": {
-      const cnKey = envTrim(env, "MINIMAX_CN_API_KEY")
-      const intlKey = envTrim(env, "MINIMAX_API_KEY")
-      const key = intlKey || cnKey
-      const explicit =
-        envTrim(env, "MINIMAX_BASE_URL") || envTrim(env, "BUTLER_WECHAT_MINIMAX_API_HOST")
-      const defaultBase = cnKey && !intlKey ? "https://api.minimaxi.com" : "https://api.minimax.io"
-      const baseUrl = openAiCompatibleBaseUrl(explicit || defaultBase)
-      return makeOpenAICompatibleAdapter({ apiKey: key, baseUrl, model: r.model })
+      const connection = resolveMiniMaxConnection(env)
+      const baseUrl = openAiCompatibleBaseUrl(connection.baseUrl)
+      return makeOpenAICompatibleAdapter({
+        apiKey: connection.apiKey,
+        baseUrl,
+        model: r.model,
+      })
     }
     case "dashscope":
       return makeOpenAICompatibleAdapter({

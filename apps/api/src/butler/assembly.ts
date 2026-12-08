@@ -451,9 +451,10 @@ export async function createButlerAssembly(
     })
   }
 
-  // Restart recovery: expire stale approvals before serving turns so status
-  // reflects a task the owner can no longer approve.
+  // Restart recovery: do not leave orphaned running rows or expired approvals
+  // looking actionable. Tool execution is never replayed automatically.
   try {
+    await runner.recoverInterruptedRuns()
     await runner.expirePendingApprovals()
   } catch (error) {
     options.logger?.warn("[butler] task recovery scan failed", error)

@@ -6,6 +6,7 @@ import {
   applyEnvFile,
   parseEnvFile,
   resolveDataDir,
+  resolveEnvFilePath,
   runBackup,
   runDoctor,
   runInit,
@@ -52,6 +53,34 @@ describe("env file parsing", () => {
     const target: NodeJS.ProcessEnv = { KEY: "from-process", EMPTY: "" }
     applyEnvFile(target, { KEY: "from-file", EMPTY: "from-file", MISSING: "x" })
     expect(target).toMatchObject({ KEY: "from-process", EMPTY: "from-file", MISSING: "x" })
+  })
+})
+
+describe("resolveEnvFilePath", () => {
+  it("uses BUTLER_ENV_FILE before the legacy alias and resolves ~", () => {
+    const cwd = tempDir()
+    try {
+      expect(
+        resolveEnvFilePath({ BUTLER_ENV_FILE: "~/new-env", BUTLER_V5_ENV_PATH: "/old-env" }, cwd),
+      ).toBe(join(process.env["HOME"] ?? "", "new-env"))
+      expect(resolveEnvFilePath({ BUTLER_V5_ENV_PATH: "./legacy-env" }, cwd)).toBe(
+        join(cwd, "legacy-env"),
+      )
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("prefers cwd .env over the native default and falls back cleanly", () => {
+    const cwd = tempDir()
+    try {
+      writeFileSync(join(cwd, ".env"), "BUTLER_V5_DB=pglite\n")
+      expect(resolveEnvFilePath({}, cwd)).toBe(join(cwd, ".env"))
+      rmSync(join(cwd, ".env"))
+      expect(resolveEnvFilePath({}, cwd)).toContain(join(".config", "butler-v5", "env"))
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 })
 
@@ -107,6 +136,32 @@ describe("runDoctor", () => {
     expect(result.checks.find((check) => check.id === "llm")?.status).toBe("warn")
   })
 
+  it("does not probe the model API unless explicitly enabled", async () => {
+    const modelProbe = vi.fn(async () => ({ id: "model-api", status: "ok" as const, detail: "ok" }))
+    await runDoctor({
+      cwd: tempDir(),
+      env: fileEnv({ DEEPSEEK_API_KEY: "sk-test" }),
+      modelProbe,
+    })
+    expect(modelProbe).not.toHaveBeenCalled()
+  })
+
+  it("uses explicit model probe result and never prints secret-bearing details itself", async () => {
+    const modelProbe = vi.fn(async () => ({
+      id: "model-api",
+      status: "fail" as const,
+      detail: "HTTP 401",
+    }))
+    const result = await runDoctor({
+      cwd: tempDir(),
+      env: fileEnv({ DEEPSEEK_API_KEY: "sk-test" }),
+      checkModelApi: true,
+      modelProbe,
+    })
+    expect(modelProbe).toHaveBeenCalledOnce()
+    expect(result.checks.find((check) => check.id === "model-api")?.status).toBe("fail")
+  })
+
   it("reports API reachability without failing when stopped", async () => {
     const root = tempDir()
     vi.stubGlobal(
@@ -135,17 +190,21 @@ describe("backup/restore", () => {
     const data = join(root, "pglite")
     const memory = join(root, "memory.json")
     const attachments = join(root, "attachments")
+    const ilinkSync = join(root, "ilink", "ilink-sync.json")
     const backupRoot = join(root, "backups")
     mkdirSync(data, { recursive: true })
     mkdirSync(attachments, { recursive: true })
+    mkdirSync(join(root, "ilink"), { recursive: true })
     writeFileSync(join(data, "PG_VERSION"), "16\n")
     writeFileSync(memory, '{"memories":[]}')
     writeFileSync(join(attachments, "a.txt"), "hello")
+    writeFileSync(ilinkSync, '{"get_updates_buf":"cursor-1"}')
 
     const env = fileEnv({
       BUTLER_V5_PGLITE_DATA_DIR: data,
       BUTLER_V5_MEMORY_PATH: memory,
       BUTLER_V5_ATTACHMENTS_DIR: attachments,
+      BUTLER_V5_ILINK_SYNC_BUF_PATH: ilinkSync,
     })
 
     try {
@@ -153,8 +212,12 @@ describe("backup/restore", () => {
       expect(readFileSync(join(backup.backupDir, "pglite", "PG_VERSION"), "utf8")).toBe("16\n")
       expect(readFileSync(join(backup.backupDir, "memory.json"), "utf8")).toContain("memories")
       expect(readFileSync(join(backup.backupDir, "attachments", "a.txt"), "utf8")).toBe("hello")
+      expect(readFileSync(join(backup.backupDir, "ilink", "ilink-sync.json"), "utf8")).toContain(
+        "cursor-1",
+      )
 
       writeFileSync(join(data, "PG_VERSION"), "changed")
+      writeFileSync(ilinkSync, '{"get_updates_buf":"cursor-new"}')
       const restored = await runRestore({
         backupDir: backup.backupDir,
         cwd: root,
@@ -163,6 +226,7 @@ describe("backup/restore", () => {
         now: new Date("2026-12-07T00:00:00.000Z"),
       })
       expect(readFileSync(join(data, "PG_VERSION"), "utf8")).toBe("16\n")
+      expect(readFileSync(ilinkSync, "utf8")).toContain("cursor-1")
       expect(restored.previousPath).toContain("pre-restore-20261207T000000Z")
     } finally {
       rmSync(root, { recursive: true, force: true })

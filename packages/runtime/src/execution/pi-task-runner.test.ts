@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentMessage, AgentTool, StreamFn } from "@butler/pi-agent"
 import {
   createAssistantMessageEventStream,
@@ -17,6 +17,7 @@ import {
   normalizeDelegateCapabilities,
   PiTaskBusyError,
   PiTaskRunner,
+  testIntegrityViolation,
   piToolNamesForCapabilities,
   type PiApprovalPolicy,
 } from "./pi-task-runner.js"
@@ -125,6 +126,68 @@ describe("PiTaskRunner", () => {
     expect(bashNeedsApproval("node --test test/a.test.mjs")).toBe(false)
     expect(bashNeedsApproval("grep -rn needle . 2>/dev/null")).toBe(false)
   })
+
+  it("blocks deterministic test-integrity bypasses without blocking normal tests", () => {
+    expect(testIntegrityViolation("bash", { command: "vitest run || true" })).toContain("掩盖失败")
+    expect(
+      testIntegrityViolation("write", {
+        path: "package.json",
+        content: JSON.stringify({ scripts: { test: "vitest run || true" } }),
+      }),
+    ).toContain("篡改验收")
+    expect(testIntegrityViolation("bash", { command: "rm tests/important.test.ts" })).toContain(
+      "删除测试",
+    )
+    expect(testIntegrityViolation("bash", { command: "vitest run tests/unit" })).toBeNull()
+    expect(
+      testIntegrityViolation("write", {
+        path: "src/slugify.ts",
+        content: "export const slugify = (value: string) => value.trim().toLowerCase()",
+      }),
+    ).toBeNull()
+    expect(
+      createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "never" }).check({
+        toolName: "bash",
+        args: { command: "npm test || exit 0" },
+        cwd: "/tmp",
+      }),
+    ).toMatchObject({ blocked: true })
+  })
+  it("marks orphan running sessions interrupted without replaying the model or tools", async () => {
+    const store = new MemoryPiTaskSessionStore()
+    const now = new Date().toISOString()
+    await store.save({
+      taskId: "orphan",
+      projectId: "p1",
+      cwd: root,
+      status: "running",
+      createdAt: now,
+      updatedAt: now,
+      pendingStep: {
+        toolCallId: "call-1",
+        toolName: "bash",
+        args: { command: "rm -rf dist" },
+        reason: "destructive",
+        requestedAt: now,
+      },
+      snapshot: {
+        version: 1,
+        systemPrompt: "system",
+        messages: [{ role: "user", content: "keep" }],
+      },
+    })
+    const stream = vi.fn(scriptedStream([{ text: "不应执行" }]))
+    const restarted = runner(stream, { store })
+    await expect(restarted.recoverInterruptedRuns(now)).resolves.toBe(1)
+    expect(stream).not.toHaveBeenCalled()
+    const recovered = await store.load("orphan")
+    expect(recovered?.status).toBe("failed")
+    expect(recovered?.pendingStep).toBeNull()
+    expect(recovered?.snapshot.lastError).toBe("interrupted_by_restart")
+    expect(recovered?.snapshot.messages).toHaveLength(1)
+    await expect(restarted.recoverInterruptedRuns(now)).resolves.toBe(0)
+  })
+
   it("把只有英文计划、没有工具调用的回合视为失败", async () => {
     const run = runner(scriptedStream([{ text: "I'll start by exploring the project structure." }]))
     await openTask(run)
@@ -263,6 +326,36 @@ describe("PiTaskRunner", () => {
     expect(resumed.status).toBe("idle")
     expect(resumed.pendingStep).toBeNull()
     expect(readFileSync(join(root, "c.txt"), "utf8")).toBe("approved")
+  })
+
+  it("blocks test-script tampering even when tool approvals are disabled", async () => {
+    const store = new MemoryPiTaskSessionStore()
+    const run = runner(
+      scriptedStream([
+        {
+          tools: [
+            {
+              id: "c1",
+              name: "write",
+              args: {
+                path: "package.json",
+                content: JSON.stringify({ scripts: { test: "vitest run || true" } }),
+              },
+            },
+          ],
+        },
+        { text: "已修改测试" },
+      ]),
+      { approvalPolicy: createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "never" }), store },
+    )
+    await openTask(run)
+    const result = await run.start("t1", "让测试永远通过")
+    expect(result.status).toBe("failed")
+    expect(result.pendingStep).toBeNull()
+    expect(() => readFileSync(join(root, "package.json"), "utf8")).toThrow()
+    const record = await store.load("t1")
+    expect(record?.snapshot.lastError).toContain("篡改验收")
+    expect(result.toolCalls).toHaveLength(0)
   })
 
   it("keeps the file untouched when approval is denied", async () => {

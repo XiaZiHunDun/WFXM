@@ -1,17 +1,31 @@
 # Butler v5 部署方式选择
 
-> 目标：先选对运行方式，再按对应文档操作。所有方式默认使用 PGlite，不强制 Docker 或 Postgres。
+> 目标：先选对运行方式，再按对应文档操作。默认使用 PGlite，不强制 Docker 或 Postgres。
+
+## 支持矩阵与 RC1 验收边界
+
+`v0.1.0-rc.1` 的首要支持路径是 **Linux x86_64 + Node.js 22.x + systemd user service + PGlite**。当前已有的自动化证据不等于真实机器验收完成；安装、备份恢复、真实模型、微信和长稳结果以候选版本的验收记录为准。
+
+| 层级 | 范围 | RC1 承诺 |
+|---|---|---|
+| 主要验收 | Linux x86_64、systemd user、PGlite、Node.js 22.x | 完整安装、启动、重启、备份恢复和升级回滚验收 |
+| 次要回归 | Docker 单容器、PGlite | 保留构建、启动和重启冒烟，不作为首要部署路径 |
+| 开发路径 | Linux 源码 + pnpm 9.15 | 类型检查、测试和构建；不等同于普通用户干净安装 |
+| 暂不承诺 | macOS、Windows 原生服务、Linux ARM、NAS/PaaS/Kubernetes | 已有模板或社区配置不代表官方支持 |
+| 另行验收 | Postgres、多副本 | 代码和 Compose 可选保留，但不纳入 RC1 完整生产验收 |
+
+RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 起必须验证上一 RC 的数据升级与回滚。只有一个真实微信测试账号时，第二账号非 owner 真机测试标记为未覆盖，合成身份与 mock 测试不能冒充真机结果。
 
 ## 决策表
 
 | 你的情况 | 推荐方式 | 数据位置 | 升级方式 |
 |---|---|---|---|
-| 已有 Node.js 20+，想不 clone 仓库试用或升级 | [GitHub Release + npm 包](#github-release--npm-包) | `~/.butler/v5-data` | 下载新的 `wfxm.tgz` 后重新 `npm install -g` |
-| 只有一台 Linux/macOS 机器，希望开机自启 | [原生安装脚本](#原生安装linux--macos) + systemd/launchd | `~/.butler/v5-data` | 重新运行安装脚本 |
-| 已安装 Docker，希望隔离运行 | [Docker Compose](#docker-compose推荐) | `butler-data` 卷 | `TAG=<版本> docker compose up -d butler` |
+| 已有 Node.js 22.x，想不 clone 仓库试用或升级 | [GitHub Release + npm 包](#github-release--npm-包) | `~/.butler/v5-data` | 下载新的 `wfxm.tgz` 后重新 `npm install -g` |
+| 一台 Linux 机器，希望开机自启 | [原生安装脚本](#原生安装linux-systemd) + systemd | `~/.butler/v5-data` | 重新运行安装脚本，先备份 |
+| 已安装 Docker，希望隔离运行 | [Docker Compose](#docker-compose次要回归路径) | `butler-data` 卷 | `TAG=<版本> docker compose up -d butler` |
 | 想先试用、二次开发或改源码 | [源码运行](#源码运行开发者) | `~/.butler/v5-data` | `git pull && pnpm install && pnpm build` |
 | 需要多副本或独立数据库运维 | Docker Compose + [可选 Postgres](#可选-postgres) | `pgdata` 卷 | 备份后升级，再执行数据库迁移 |
-| Windows | Docker Desktop + WSL2 | Docker 卷 | 按 Docker 方式操作；不提供原生 Windows 服务 |
+| Windows/macOS/ARM | 暂不在 RC1 支持范围 | — | 可自行探索已有 Docker/历史模板，不视为已验证 |
 
 **不建议**：把 Butler 直接暴露到公网。默认只绑定 `127.0.0.1`，远程访问请使用 SSH tunnel、WireGuard 或带鉴权的 Cloudflare Tunnel。
 
@@ -19,7 +33,7 @@
 
 ## GitHub Release + npm 包
 
-要求 Node.js 20+。版本统一从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 发布，**不依赖 npm registry**。每个 Release 附带：
+要求 Node.js 22.x。版本统一从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 发布，**不依赖 npm registry**。每个 Release 附带：
 
 - `wfxm-<version>.tgz`：版本化 npm 安装包；
 - `wfxm.tgz`：固定文件名，便于脚本下载最新稳定版；
@@ -31,7 +45,7 @@
 ### 下载、校验、安装
 
 ```bash
-VERSION=v5.0.1   # 替换为 Release tag；预览版请使用具体版本
+VERSION=v0.1.0-rc.1   # RC 为预发布版；稳定版发布前请核对 Release 页面
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
 
 curl -fLO "$BASE/wfxm.tgz"
@@ -41,8 +55,6 @@ grep ' wfxm.tgz$' SHA256SUMS | sha256sum -c -
 npm install -g ./wfxm.tgz
 wfxm --version
 ```
-
-> macOS 没有 `sha256sum` 时，执行 `shasum -a 256 wfxm.tgz` 并与 `SHA256SUMS` 中 `wfxm.tgz` 的值对比。
 
 ### 初始化与启动
 
@@ -65,7 +77,7 @@ npx --yes --package ./wfxm.tgz wfxm start
 
 升级时下载新的 `wfxm.tgz`，重新执行 `npm install -g ./wfxm.tgz`；升级前先停止服务并备份。卸载全局包使用 `npm uninstall -g wfxm`，该操作不会删除 `~/.butler` 数据。
 
-> 需要开机自启、崩溃重启时，使用下面的安装脚本 + systemd/launchd，或用 npm 全局安装后自行配置服务。
+> 需要开机自启、崩溃重启时，使用下面的 Linux 安装脚本 + systemd，或用 npm 全局安装后自行配置服务。
 >
 > `backup` / `restore` 使用 Postgres 后端时，机器上仍需安装与服务器版本兼容的 `pg_dump` / `pg_restore`。
 >
@@ -73,9 +85,9 @@ npx --yes --package ./wfxm.tgz wfxm start
 
 ---
 
-## 原生安装（Linux / macOS）
+## 原生安装（Linux systemd）
 
-要求：Node.js 20+、pnpm 9.15、curl/tar（远程安装时）。
+源码/固定提交安装要求：Node.js 22.x、pnpm 9.15、curl/tar（远程安装时）。已下载的 `wfxm-<version>.tgz` 可用 `--tarball` 直接安装，不需要 pnpm 或源码构建；tarball 已包含运行入口、migrations 和 PGlite 运行资源。
 
 ```bash
 # 安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env
@@ -91,28 +103,43 @@ ${EDITOR:-vi} ~/.config/butler-v5/env
 bash scripts/install.sh --service --start
 ```
 
-macOS 使用同样的 `--service`，会安装 launchd agent。
+脚本仍保留历史 launchd 模板，但 macOS 不属于 RC1 支持范围。
 
 固定版本：
 
 ```bash
-bash scripts/install.sh --version v5.0.1 --dir "$HOME/.local/share/butler"
+bash scripts/install.sh --version v0.1.0-rc.1 --dir "$HOME/.local/share/butler"
 ```
+
+本地 tarball 与隔离验收示例：
+
+```bash
+bash scripts/install.sh \
+  --tarball ./wfxm-0.1.0-rc.1.tgz \
+  --dir /tmp/butler-rc1/app \
+  --bin-dir /tmp/butler-rc1/bin \
+  --env-file /tmp/butler-rc1/config/env \
+  --data-dir /tmp/butler-rc1/data \
+  --service-name butler-rc1-test \
+  --port 31080 --ws-port 31081 --service --start
+```
+
+显式传入 `--data-dir` 时，安装器会为尚未配置的 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR` 和 `BUTLER_V5_ILINK_SYNC_BUF_PATH` 写入数据目录旁的隔离路径；已有 env 值和外部注入值不会被覆盖。自定义 `--env-file` 的备份/恢复也应通过同一启动器或显式 `--env` 执行，避免命令行落到另一套默认状态。
 
 安装脚本会：
 
-1. `pnpm install --frozen-lockfile` 并执行 `pnpm build`；
-2. 生成 `~/.local/bin/butler` 启动器；
+1. 源码安装时执行 `pnpm install --frozen-lockfile` 和 `pnpm build`；tarball 安装直接解压；
+2. 生成 `~/.local/bin/butler` 或 `--bin-dir` 启动器；
 3. 在配置不存在时创建权限为 `600` 的 env 文件；
-4. 可选安装 systemd user service / launchd agent；
-5. 执行 `butler doctor`。
+4. 可选安装自定义名称的 systemd user service；
+5. 执行 `butler doctor`（使用 `--no-api` 时不调用模型）。
 
 > Linux 开机后保持用户服务运行：`loginctl enable-linger "$USER"`。
-> 服务日志：`journalctl --user -u butler -f`；macOS：`~/Library/Logs/butler/`。
+> 服务日志：`journalctl --user -u butler -f`。
 
 ---
 
-## Docker Compose（推荐）
+## Docker Compose（次要回归路径）
 
 无需克隆仓库。下载 Release 中的 `docker-compose.yml` 与 `.env.example`，放到同一目录：
 
@@ -169,6 +196,30 @@ Postgres 端口只绑定 `127.0.0.1:5432`。PGlite 与 Postgres 之间**不提�
 
 ---
 
+## 微信接入与 owner 绑定
+
+在与 `butler start`、systemd `EnvironmentFile` 相同的 env 文件上执行：
+
+```bash
+butler wechat-login --env ~/.config/butler-v5/env
+```
+
+1. 用专用测试微信扫描终端二维码；二维码只显示在本机终端，不要截图提交到仓库或报告。
+2. 确认后命令会保存 bot token、account ID，并将扫码确认用户写入 `BUTLER_OWNER_WECHAT_ID`。
+3. 新绑定默认 `WECHAT_DM_POLICY=allowlist`；重启对应服务：`systemctl --user restart butler`。
+4. 从 owner 账号发送文本，再验证审批和完成通知。
+
+注意：
+
+- 扫码登录的是 **bot 凭据**，owner allowlist 决定哪些微信用户可以进入 Butler；两者不是一回事。
+- `WECHAT_ALLOWED_USERS` 可追加其他授权用户，`BUTLER_OWNER_WECHAT_ID` 同时用于 owner 审批和告警。
+- `WECHAT_DM_POLICY=disabled` 关闭私聊；`open` 会允许所有能联系 bot 的用户，**仅限隔离测试环境显式使用**。非法策略或 allowlist 为空会阻止微信 poller 启动。
+- 群消息默认忽略，只有显式设置 `WECHAT_GROUP_POLICY=open` 才改变该行为。
+- 重新扫码会先备份原 env 文件（权限 600），并保留已有 owner 与显式 DM policy。
+- 真机验收只记录脱敏后的消息 ID 和结果，不记录 token、二维码、完整聊天 ID 或聊天内容。
+
+---
+
 ## 源码运行（开发者）
 
 ```bash
@@ -212,7 +263,8 @@ Docker Compose 还会从执行 `docker compose` 的 shell 读取变量用于 `${
 
 ```bash
 butler init                 # 生成最小 .env（不覆盖已有文件）
-butler doctor               # 检查 Node、env、数据库目录、LLM key、端口、API
+butler doctor               # 检查 Node、env、数据库目录、LLM key、端口、API；不请求模型
+butler doctor --check-model-api --no-api  # 额外发送一次最小真实模型请求，可能产生费用
 butler doctor --json        # 机器可读输出
 butler backup --output DIR  # 备份 DB + memory + attachments（先停服务）
 butler restore DIR          # 恢复；现有数据会改名保留
@@ -220,10 +272,11 @@ butler restore DIR          # 恢复；现有数据会改名保留
 
 备份/恢复前必须停止 Butler。默认情况下，命令发现 `/health` 可访问会拒绝执行；`--force` 只用于已确认停服或维护窗口，不建议在运行中的 PGlite 上强制复制。
 
-- **PGlite**：备份整个数据目录，同时备份本地 memory 与 attachments；恢复时原目录改名为 `*.pre-restore-<时间戳>`。
-- **Postgres**：使用 `pg_dump -Fc` / `pg_restore --clean --if-exists`，需要本机安装 PostgreSQL client 工具。
+- **PGlite**：备份整个数据目录，同时备份本地 memory、attachments 与 iLink 游标；恢复时原目录改名为 `*.pre-restore-<时间戳>`。
+- **Postgres**：使用 `pg_dump -Fc` / `pg_restore --clean --if-exists`，需要本机安装 PostgreSQL client 工具。RC1 尚未完成 Postgres 的完整进程级恢复验收。
+- 备份来源由执行命令时的 env 决定。自定义安装若未设置 memory/attachments/iLink 路径，即使 PGlite 使用 `--data-dir`，这些文件仍可能来自用户默认目录；因此隔离验收必须检查 manifest 的 `memorySource`、`attachmentsSource`、`ilinkSyncSource`，不能只看备份成功。
 - 不支持跨后端直接恢复；`manifest.json` 会记录 `kind`，类型不匹配会拒绝。
-- 备份目录包含私人对话与文件，权限应视为敏感数据（建议 `chmod 700`）。
+- 备份目录包含私人对话与文件，权限应视为敏感数据（建议 `chmod 700`）。`inbound_receipts.response_json` 还保存用于跨重启重放的机器人回复，不保存原始入站消息或密钥；数据库导出与备份须按聊天业务数据同等保护。
 
 ---
 
@@ -250,7 +303,7 @@ curl -fsS http://127.0.0.1:3000/health
 
 ```bash
 butler backup --output "$HOME/butler-backups/pre-upgrade"  # 先停止服务
-bash scripts/install.sh --version v5.0.2 --dir "$HOME/.local/share/butler"
+bash scripts/install.sh --version v0.1.0-rc.2 --dir "$HOME/.local/share/butler"
 # 启动服务并检查
 butler doctor
 ```

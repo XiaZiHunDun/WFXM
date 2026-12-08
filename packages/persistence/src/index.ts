@@ -1,5 +1,6 @@
 export * from "./schema.js"
 export type { ButlerDb } from "./db.js"
+export { resolvePgliteDataDir } from "./pglite-data-dir.js"
 export { resolveButlerDbKind } from "./db-kind.js"
 export type { ButlerDbKind } from "./db-kind.js"
 export { openButlerDatabase } from "./db-open.js"
@@ -48,6 +49,15 @@ export type {
   SupportTicketStatus,
   SupportTicketStore,
 } from "./support-ticket-store.js"
+export { createInboundReceiptStore, hashInboundReceiptPart } from "./inbound-receipt-store.js"
+export type {
+  ClaimInboundReceiptInput,
+  ClaimInboundReceiptResult,
+  CompletedInboundResponse,
+  InboundReceiptStatus,
+  InboundReceiptStore,
+  InboundResponseBody,
+} from "./inbound-receipt-store.js"
 export { DrizzlePiTaskSessionStore } from "./task-session-store.js"
 export { DrizzleButlerSessionStore } from "./butler-session-store.js"
 export {

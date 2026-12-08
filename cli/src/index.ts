@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI entrypoint: stdout/stderr is the product interface */
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
 import { runWechatLogin } from "./wechat-login.js"
-import { loadProjectEnv, runBackup, runDoctor, runInit, runRestore } from "./deploy-ops.js"
+import {
+  loadProjectEnv,
+  resolveEnvFilePath,
+  runBackup,
+  runDoctor,
+  runInit,
+  runRestore,
+} from "./deploy-ops.js"
 
 declare const __BUTLER_NPM_VERSION__: string | undefined
 
@@ -30,6 +36,21 @@ const CLI_VERSION =
     : (process.env["npm_package_version"] ?? "0.0.0-dev"))
 if (!process.env["BUTLER_VERSION"]) process.env["BUTLER_VERSION"] = CLI_VERSION
 
+export function describeListenError(error: unknown, host: string, port: number): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : ""
+  if (code === "EADDRINUSE") {
+    return `监听失败：${host}:${port} 已被占用。请停止占用该端口的进程，或通过 PORT/WS_PORT 使用其他端口。`
+  }
+  if (code === "EACCES") {
+    return `监听失败：没有权限绑定 ${host}:${port}（${code}）。请使用非特权端口或调整 HOST/端口配置。`
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  return `监听失败 ${host}:${port}${code ? `（${code}）` : ""}：${message}`
+}
+
 program.name("butler").description("Butler v5 CLI").version(CLI_VERSION)
 
 program
@@ -53,12 +74,18 @@ program
     let stopWs: (() => Promise<void>) | undefined
     const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
       console.log(`v5 wiring listening on ${host}:${port}`)
-      const handle = startIlinkPollerIfEnabled(process.env, {
-        ...(__wiring__.attachmentService === null
-          ? {}
-          : { attachmentService: __wiring__.attachmentService }),
-      })
-      stopIlink = handle?.stop
+      try {
+        const handle = startIlinkPollerIfEnabled(process.env, {
+          ...(__wiring__.attachmentService === null
+            ? {}
+            : { attachmentService: __wiring__.attachmentService }),
+        })
+        stopIlink = handle?.stop
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error))
+        server.close(() => process.exit(1))
+        return
+      }
       // R8.x.8：WS 推送服务与 HTTP 共用进程、独立端口（WS_PORT，默认 3001）。
       const wsPortRaw = process.env["WS_PORT"]
       void startWsServer({
@@ -70,9 +97,20 @@ program
         })
         .catch((error) => {
           console.error(
-            `[ws-routes] failed to start: ${error instanceof Error ? error.message : String(error)}`,
+            describeListenError(
+              error,
+              process.env["WS_HOST"] ?? host,
+              Number(process.env["WS_PORT"] ?? 3001),
+            ),
           )
+          stopIlink?.()
+          server.close(() => process.exit(1))
         })
+    })
+    server.on("error", (error) => {
+      console.error(describeListenError(error, host, port))
+      stopIlink?.()
+      process.exit(1)
     })
     const shutdown = (): void => {
       stopIlink?.()
@@ -112,30 +150,39 @@ program
   .option("--env <path>", "env file to load")
   .option("--api <url>", "also check a running API (default current PORT)")
   .option("--no-api", "skip the running API check")
+  .option("--check-model-api", "make one minimal real model request (may incur cost)")
   .option("--json", "print JSON")
-  .action(async (opts: { env?: string; api?: string | boolean; json?: boolean }) => {
-    prepareEnv(opts.env)
-    const apiUrl =
-      opts.api === false
-        ? undefined
-        : typeof opts.api === "string"
-          ? opts.api
-          : `http://127.0.0.1:${process.env["PORT"] ?? "3000"}`
-    const result = await runDoctor({
-      cwd: process.cwd(),
-      env: process.env,
-      ...(apiUrl ? { apiUrl } : {}),
-    })
-    if (opts.json) {
-      console.log(JSON.stringify(result, null, 2))
-    } else {
-      for (const check of result.checks) {
-        console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
+  .action(
+    async (opts: {
+      env?: string
+      api?: string | boolean
+      checkModelApi?: boolean
+      json?: boolean
+    }) => {
+      prepareEnv(opts.env)
+      const apiUrl =
+        opts.api === false
+          ? undefined
+          : typeof opts.api === "string"
+            ? opts.api
+            : `http://127.0.0.1:${process.env["PORT"] ?? "3000"}`
+      const result = await runDoctor({
+        cwd: process.cwd(),
+        env: process.env,
+        checkModelApi: opts.checkModelApi === true,
+        ...(apiUrl ? { apiUrl } : {}),
+      })
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2))
+      } else {
+        for (const check of result.checks) {
+          console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
+        }
+        console.log(result.ok ? "doctor: OK" : "doctor: FAILED")
       }
-      console.log(result.ok ? "doctor: OK" : "doctor: FAILED")
-    }
-    if (!result.ok) process.exit(1)
-  })
+      if (!result.ok) process.exit(1)
+    },
+  )
 
 program
   .command("backup")
@@ -178,10 +225,11 @@ program
 
 program
   .command("wechat-login")
-  .description("Scan iLink QR and write WECHAT_TOKEN into ~/.config/env")
-  .action(async () => {
-    const envPath =
-      process.env["BUTLER_V5_ENV_PATH"] ?? join(homedir(), ".config", "butler-v5", "env")
+  .description("Scan iLink QR and save WECHAT_TOKEN to the selected env file")
+  .option("--env <path>", "env file to update (default: .env, then ~/.config/butler-v5/env)")
+  .action(async (opts: { env?: string }) => {
+    prepareEnv(opts.env)
+    const envPath = resolveEnvFilePath(process.env, process.cwd())
     const result = await runWechatLogin({
       envPath,
       ...(process.env["WECHAT_BASE_URL"] ? { baseUrl: process.env["WECHAT_BASE_URL"] } : {}),

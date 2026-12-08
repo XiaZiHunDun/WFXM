@@ -13,7 +13,15 @@ export default defineConfig({
       "tests/e2e/**/*.test.ts",
       "scripts/**/*.test.{ts,mjs}",
     ],
-    exclude: ["**/node_modules/**", "**/dist/**", "**/.turbo/**", "**/*.tsbuildinfo"],
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.turbo/**",
+      "**/*.tsbuildinfo",
+      // Uses node:test directly and is executed by `node --test` in CI.
+      "scripts/release-eval-policy.test.mjs",
+      "scripts/verify-release-assets.test.mjs",
+    ],
     coverage: {
       provider: "v8",
       include: [

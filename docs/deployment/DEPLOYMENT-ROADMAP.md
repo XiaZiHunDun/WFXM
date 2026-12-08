@@ -1,6 +1,6 @@
 # Butler v5 部署路线图
 
-> **状态**：P0、P1 已实施；P2-1 安装包与 npx 入口已实施，通过 GitHub Release 分发（2026-12-07）；其余 P2 规划中
+> **状态**：P0/P1 与 Release tarball 已实施；`v0.1.0-rc.1` 验收进行中（2026-12-08）。当前支持矩阵以 §2、§3 和 [DEPLOYMENT.md](DEPLOYMENT.md#支持矩阵与-rc1-验收边界) 为准，历史实施记录仅用于追溯。
 > **范围**：对外开源自托管部署方式、可用性修复与分发渠道
 > **关联**：[SELF-HOSTING.md](SELF-HOSTING.md) · [production-hardening.md](production-hardening.md) · [Dockerfile](../../Dockerfile) · [docker-compose.yml](../../docker-compose.yml) · [release.yml](../../.github/workflows/release.yml)
 
@@ -14,44 +14,45 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 
 1. **轻依赖默认**：默认 PGlite，不强制 Docker、Postgres。
 2. **Supported 的含义**：有 CI 验证、有文档、有升级/回滚路径；否则只能算「社区/自行探索」。
-3. **Docker 与源码是两条正式路径**：Docker 面向普通自托管用户，源码面向开发者和二次开发。
+3. **RC1 以 Linux 原生为首要路径**：Linux x86_64 + Node 22 + systemd user + PGlite 优先；Docker 仅保留次要冒烟，源码面向开发者和二次开发。
 4. **不追求多租户与集群化**：单实例是产品边界，多副本只在 Postgres 模式下讨论。
 
 ---
 
 ## 2. 当前状态
 
-| 方式 | 状态 | 证据 | 主要缺口 |
+> 下表是 2026-12-08 的现状；RC1 的“完整支持”仍以候选版本的真机、恢复、模型和微信验收为准。
+
+| 方式 | 当前状态 | 已有证据 | RC1 主要缺口 |
 |---|---|---|---|
-| 源码 + pnpm | 可用 | `pnpm install` + `pnpm start`，默认 PGlite | 要求 Node/pnpm；缺少环境自检命令 |
-| Docker 单容器 | **不可运行** | 全仓库无 `build` 脚本，`pnpm -r build` 输出 “None of the selected packages has a build script”；`apps/api/dist/main.js` 不存在，但 Dockerfile CMD 指向它 | 构建产物、入口、版本注入、镜像瘦身 |
-| Docker Compose（PGlite） | 配置已就绪，依赖镜像 | 默认 PGlite；Postgres 移入 `profiles: ["postgres"]` | 默认 `TAG=latest` 在 tag 发布时通常不存在；未随 Release 发布 |
-| Docker Compose（Postgres） | 配置可用 | `--profile postgres` | 无 CI 覆盖真实 Postgres 启动 |
-| systemd | 仅 owner 专用模板 | [butler-v5-gateway.service](../../scripts/cutover/butler-v5-gateway.service) 写死绝对路径和 `docker compose postgres` | 不可直接给外部用户使用 |
-| npm / npx | 无 | `@butler/cli` 为 private，且只有 TS 源码 | 无法一条命令安装 |
-| 镜像发布 | 多架构/SBOM/签名已配置 | release workflow | 镜像从未启动验证；多平台分别 push 同一 tag 会相互覆盖；`latest` 不稳定 |
+| Linux 原生 + systemd | 安装器和通用模板已具备 | `scripts/install.sh`、`deploy/systemd/butler.service.in`、模板渲染测试 | 自定义隔离服务名、免 pnpm tarball 安装、真实重启/强杀恢复 |
+| 源码 + pnpm | 可用 | Node 22、pnpm 9.15；CI 类型检查、测试、构建和 PGlite 冒烟 | 干净机器与固定 tag 的安装证据 |
+| GitHub Release tarball | 本地构建/安装链路已验证，尚未正式发布 | 自包含 `wfxm-<version>.tgz`、`wfxm`/`butler` bin、临时目录安装启动测试 | RC 实物下载、SHA256、原生服务安装和版本一致性 |
+| Docker 单容器 | 可构建并启动 | 多阶段构建、非 root、`/health` 与重启冒烟、CI `docker-image-smoke` | 仅次要回归，不扩展平台承诺 |
+| Docker Compose（PGlite） | 配置可用 | 默认 PGlite，Postgres 在独立 profile | 不纳入 RC1 主要验收 |
+| Docker Compose（Postgres） | 可选保留 | `--profile postgres` 配置 | 无完整真实数据库备份恢复 E2E，不纳入 RC1 阻断项 |
+| 镜像发布 | workflow 已配置，尚未正式发版 | 多架构、SBOM、cosign、发布前构建冒烟与 dry-run | 真实 tag、镜像 pull、digest/签名和 prerelease/latest 行为 |
+| macOS launchd | 历史模板保留 | 通用 plist 模板和语法冒烟 | **不属于 RC1 支持范围** |
+| 公共 npm registry | 不发布 | 仅 GitHub Release tarball | 无 |
 
 补充事实：
 
-- `/health` 实际返回 `status: "ok"`，文档写的是 `ready`；liveness 应使用 `/health/live`。
-- 镜像内未注入 `npm_package_version`，健康检查里的 `version` 会显示 `unknown`。
-- 镜像复制整个 `node_modules` 和源码，体积和攻击面都偏大。
+- `/health/live` 用于 liveness，`/health` 包含 readiness/数据库检查；不能再使用旧 `/healthz` 作为当前验收端点。
+- 构建时注入统一版本；Docker 使用 `BUTLER_VERSION`，但仍需在 RC1 实物验收中核对所有入口。
+- 运行时镜像已只复制构建产物和必要配置，不再复制整个 workspace `node_modules`。
 
 ---
 
-## 3. 目标部署矩阵
+## 3. RC1 支持矩阵
 
-| 层级 | 方式 | 面向用户 | 支持承诺 |
-|---|---|---|---|
-| **Tier 1：正式支持** | Docker 单容器（PGlite） | 大多数自托管用户 | CI 启动冒烟、文档、升级说明 |
-| | Docker Compose（PGlite） | 需要编排/自动重启的用户 | 同上 |
-| | Docker Compose（Postgres profile） | 大历史、需要独立数据库运维的用户 | 额外覆盖 Postgres 冒烟 |
-| | 源码运行 | 开发者、二次开发 | 文档 + 类型检查/测试 |
-| **Tier 2：推荐补齐** | 安装脚本 + systemd/launchd | Linux/macOS 原生用户 | 安装、升级、卸载脚本 |
-| | npm / npx | 有 Node 环境的用户 | 公共包、`npx` 启动 |
-| **Tier 3：社区维护** | Helm / k8s（仅 Postgres） | 已有集群的用户 | 明确单实例、非多租户 |
-| | Fly.io / Railway / NAS 模板 | 特定平台用户 | 社区模板，不作为官方承诺 |
-| **明确不支持** | 多租户 SaaS、公网直连、Windows 原生服务 | — | Windows 走 Docker/WSL2 |
+| 层级 | 方式 | 支持承诺 |
+|---|---|---|
+| **主要验收** | Linux x86_64 + Node 22 + systemd user + PGlite | 安装、启动、真实对话、重启、强杀恢复、备份恢复、文档和升级回滚 |
+| **次要回归** | Docker 单容器（PGlite） | 构建、非 root、`/health`、重启冒烟；不作为首要支持路径 |
+| **开发路径** | Linux 源码 + pnpm 9.15 | 类型检查、测试、构建和固定 SHA 可复现 |
+| **另行验收** | Docker Compose + Postgres | 保留现有能力，RC1 不承诺完整生产验收 |
+| **暂不承诺** | macOS、Windows 原生服务、Linux ARM、NAS/PaaS、Helm/k8s | 历史模板或社区配置不代表官方支持 |
+| **明确边界** | 多租户 SaaS、公网直连、多实例 PGlite | 不支持 |
 
 ---
 
@@ -170,8 +171,8 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 
 ## 5. 全局验收标准
 
-- 全新机器按任一 Tier 1 文档可完成安装并访问 `/health`。
-- 容器重启后 PGlite 数据不丢失。
+- Linux x86_64 隔离环境按主要支持文档完成安装并访问 `/health`；若宣称“全新机器”，还必须有可丢弃 VM/干净用户证据。
+- 容器重启后 PGlite 数据不丢失（次要 Docker 回归）。
 - 升级到下一版本后历史数据仍可读。
 - 镜像默认非 root、仅绑定 loopback、无 secret 写入镜像。
 - CI 覆盖：类型检查、单测、PGlite 启动冒烟、镜像启动冒烟。
@@ -184,7 +185,7 @@ Butler v5 是单 Owner、单信任域、本机自托管的个人 AI 管家。部
 1. 生产运行采用「打包 JS」还是「运行时 `tsx`」；**已选择 esbuild 单文件打包**（P0 实施）。
 2. ~~npm 包名与 scope~~ **已决定：包内名为 `wfxm`，保留 `butler` 作为第二 bin 名；不发布 npm registry，仅通过 GitHub Release 分发 tarball。**
 3. `latest` 是否继续作为默认标签，还是只使用 semver + digest。
-4. 官方支持平台清单（Linux amd64/arm64、macOS arm64 是否都承诺）。
+4. ~~官方支持平台清单~~ **RC1 已决定：主要支持 Linux x86_64 + Node 22 + systemd user + PGlite；Docker 仅次要冒烟，macOS/ARM/Windows 等暂不承诺。**
 5. 非 loopback 部署是否提供内置鉴权，还是只依赖反向代理/VPN。
 
 ---

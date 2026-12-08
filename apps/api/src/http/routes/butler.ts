@@ -11,6 +11,12 @@ import type { ChannelPort } from "@butler/ports/core/channel.js"
 import type { ChannelProfile } from "@butler/runtime/butler/presentation-pipeline.js"
 import type { ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import {
+  hashInboundReceiptPart,
+  type ClaimInboundReceiptResult,
+  type InboundReceiptStore,
+  type InboundResponseBody,
+} from "@butler/persistence"
 import { parseApprovalPayload } from "@butler/runtime/butler/approval-notice.js"
 import { normalizeWechatInbound } from "@butler/runtime/intake/index.js"
 import { handleButlerInbound } from "../../butler/inbound.js"
@@ -46,6 +52,15 @@ export interface ButlerInboundHttpDeps {
   readonly wiring: Wiring
   readonly provider: ButlerRuntimeProvider
   readonly env?: NodeJS.ProcessEnv
+  /** Omit only in isolated route unit tests; production wiring supplies it. */
+  readonly receiptStore?: InboundReceiptStore
+  readonly receiptChannel?: string
+  /** Result of the legacy in-process dedupe cache for this delivery. */
+  readonly previouslySeen?: boolean
+  /** Enables fail-closed behavior for a Wiring constructed by makeWiring. */
+  readonly requireReceiptStore?: boolean
+  /** Called after a durable claim and before the turn executes. */
+  readonly onClaimed?: () => Promise<void>
 }
 
 export interface ButlerInboundHttpOptions {
@@ -59,8 +74,31 @@ export interface ButlerInboundHttpOptions {
   readonly transform?: (result: ButlerTurnResult) => ButlerTurnResult
 }
 
+const RECEIPT_LEASE_MS = 10 * 60 * 1000
+const RECEIPT_HEARTBEAT_MS = 60 * 1000
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function replayResponse(
+  c: Context,
+  response: { readonly status: number; readonly body: InboundResponseBody },
+): Response {
+  const res = c.json(response.body, response.status as 200 | 201)
+  res.headers.set("x-inbound-replayed", "true")
+  return res
+}
+
+function processingResponse(c: Context, leaseUntil: Date | null): Response {
+  return c.json(
+    {
+      error: "message is still processing",
+      retryable: true,
+      ...(leaseUntil === null ? {} : { leaseUntil: leaseUntil.toISOString() }),
+    },
+    409,
+  )
 }
 
 function toLlmTraceMeta(result: ButlerTurnResult): {
@@ -135,23 +173,122 @@ export async function handleButlerInboundHttp(
     return c.text(normalized.error.reason, 400)
   }
   const inbound = normalized.value
+  const receiptStore = deps.receiptStore ?? deps.wiring.inboundReceiptStore
+  const receiptChannel = deps.receiptChannel ?? "wechat"
+  const requireReceiptStore = deps.requireReceiptStore ?? deps.wiring.version === "v5"
+  const messageId = inbound.messageId
+  const requestHash = hashInboundReceiptPart({
+    conversationId: inbound.conversationId,
+    subject: inbound.subject,
+    projectId: inbound.projectId ?? null,
+    content: approvalPayload === undefined ? inbound.content : null,
+    approvalPayload: approvalPayload ?? null,
+    activeTaskId: typeof body.activeTaskId === "string" ? body.activeTaskId : null,
+    shape: options.shape ?? "butler",
+  })
+  let owner: string | null = null
+  let heartbeat: ReturnType<typeof setInterval> | undefined
 
-  let runtime: ButlerAssembly
-  try {
-    runtime = await deps.provider.assembly()
-  } catch (error) {
-    return c.json({ error: `butler runtime unavailable: ${errorMessage(error)}` }, 503)
+  const replayCompleted = (completed: {
+    readonly requestHash: string | null
+    readonly status: number
+    readonly body: InboundResponseBody
+  }): Response => {
+    if (completed.requestHash !== null && completed.requestHash !== requestHash) {
+      return c.json(
+        {
+          error: "messageId was already used for a different request",
+          code: "message_id_conflict",
+        },
+        409,
+      )
+    }
+    return replayResponse(c, completed)
   }
 
-  const channel: ChannelPort = {
-    channelKind: "wechat",
-    async sendText() {
-      // Hono returns the reply in the response body; nothing to push.
-      return { ok: true, messageId: null }
-    },
+  if (messageId !== undefined && receiptStore === undefined && requireReceiptStore) {
+    return c.json({ error: "inbound receipt store is not configured" }, 503)
+  }
+
+  if (messageId !== undefined && receiptStore !== undefined) {
+    try {
+      let claim: ClaimInboundReceiptResult | undefined
+      if (deps.previouslySeen === true) {
+        const completed = await receiptStore.findCompleted({
+          channel: receiptChannel,
+          messageId,
+        })
+        if (completed !== null) return replayCompleted(completed)
+      }
+      if (claim === undefined) {
+        claim = await receiptStore.claim({
+          channel: receiptChannel,
+          messageId,
+          conversationId: inbound.conversationId,
+          requestHash,
+          owner: crypto.randomUUID(),
+          leaseMs: RECEIPT_LEASE_MS,
+        })
+      }
+      if (claim._tag === "completed") return replayCompleted(claim.response)
+      if (claim._tag === "processing") return processingResponse(c, claim.leaseUntil)
+      owner = claim.owner
+      heartbeat = setInterval(() => {
+        if (owner === null) return
+        void receiptStore
+          .heartbeat({
+            channel: receiptChannel,
+            messageId,
+            owner,
+            leaseMs: RECEIPT_LEASE_MS,
+          })
+          .then((alive) => {
+            if (!alive && heartbeat !== undefined) clearInterval(heartbeat)
+          })
+          .catch(() => {
+            // The next heartbeat or completion will observe the DB failure.
+          })
+      }, RECEIPT_HEARTBEAT_MS)
+      heartbeat.unref()
+    } catch (error) {
+      return c.json(
+        { error: `inbound receipt unavailable: ${errorMessage(error)}`, retryable: true },
+        503,
+      )
+    }
+  }
+
+  const releaseFailed = async (): Promise<void> => {
+    if (heartbeat !== undefined) clearInterval(heartbeat)
+    if (messageId === undefined || receiptStore === undefined || owner === null) return
+    const failedOwner = owner
+    owner = null
+    try {
+      await receiptStore.fail({ channel: receiptChannel, messageId, owner: failedOwner })
+    } catch {
+      // Let the lease expire; a later delivery can then reclaim the attempt.
+    }
   }
 
   try {
+    await deps.onClaimed?.()
+
+    let runtime: ButlerAssembly
+    try {
+      runtime = await deps.provider.assembly()
+    } catch (error) {
+      await releaseFailed()
+      return c.json({ error: `butler runtime unavailable: ${errorMessage(error)}` }, 503)
+    }
+
+    const channel: ChannelPort = {
+      channelKind: "wechat",
+      async sendText() {
+        // Hono returns the reply in the response body; nothing to push.
+        return { ok: true, messageId: null }
+      },
+    }
+
     deps.provider.rememberOwner(inbound.conversationId, {
       channelKind: "wechat",
       address: inbound.subject,
@@ -174,25 +311,25 @@ export async function handleButlerInboundHttp(
       ...(options.transform === undefined ? {} : { transform: options.transform }),
     })
     const result = outcome.result
+    let status: 200 | 201
+    let responseBody: InboundResponseBody
     if (options.shape === "legacy") {
       const meta = toLlmTraceMeta(result)
-      return c.json(
-        {
-          conversationId: inbound.conversationId,
-          ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
-          reply: outcome.presented.parts.join(""),
-          meta: {
-            iterations: meta.iterations,
-            toolCalls: meta.toolCalls,
-            finalDecision: meta.finalDecision,
-            traces: [...result.traces, "entry:c"],
-          },
+      status = 201
+      responseBody = {
+        conversationId: inbound.conversationId,
+        ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
+        reply: outcome.presented.parts.join(""),
+        meta: {
+          iterations: meta.iterations,
+          toolCalls: meta.toolCalls,
+          finalDecision: meta.finalDecision,
+          traces: [...result.traces, "entry:c"],
         },
-        201,
-      )
-    }
-    return c.json(
-      {
+      }
+    } else {
+      status = 200
+      responseBody = {
         conversationId: inbound.conversationId,
         reply: outcome.presented.parts.join("\n"),
         route: result.route,
@@ -201,10 +338,33 @@ export async function handleButlerInboundHttp(
         traces: result.traces,
         sent: outcome.sent,
         ...(outcome.sendError === undefined ? {} : { sendError: outcome.sendError }),
-      },
-      200,
-    )
+      }
+    }
+
+    if (messageId !== undefined && receiptStore !== undefined && owner !== null) {
+      const currentOwner = owner
+      const saved = await receiptStore.complete({
+        channel: receiptChannel,
+        messageId,
+        owner: currentOwner,
+        responseStatus: status,
+        responseBody,
+        route: result.route,
+      })
+      if (!saved) {
+        if (heartbeat !== undefined) clearInterval(heartbeat)
+        owner = null
+        return c.json(
+          { error: "inbound receipt lease lost before completion", retryable: true },
+          409,
+        )
+      }
+      owner = null
+    }
+    if (heartbeat !== undefined) clearInterval(heartbeat)
+    return c.json(responseBody, status)
   } catch (error) {
+    await releaseFailed()
     return c.json({ error: errorMessage(error) }, 500)
   }
 }

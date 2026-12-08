@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isDeepSeekModelName, resolveModelForRole } from "./model-port.js"
+import { isDeepSeekModelName, resolveMiniMaxConnection, resolveModelForRole } from "./model-port.js"
 
 const empty: NodeJS.ProcessEnv = {}
 
@@ -104,6 +104,23 @@ describe("model-port (P5 Model Port — 角色级 provider+model 单一真相源
 
     it("returns undefined when no provider configured", () => {
       expect(resolveModelForRole(empty)).toBeUndefined()
+    })
+
+    it("pairs explicit MiniMax region base URLs with the matching key", () => {
+      expect(
+        resolveMiniMaxConnection({
+          MINIMAX_CN_API_KEY: "cn-key",
+          MINIMAX_API_KEY: "intl-placeholder",
+          MINIMAX_BASE_URL: "https://api.minimaxi.com/v1",
+        }),
+      ).toMatchObject({ region: "cn", apiKey: "cn-key" })
+      expect(
+        resolveMiniMaxConnection({
+          MINIMAX_CN_API_KEY: "cn-key",
+          MINIMAX_API_KEY: "intl-key",
+          MINIMAX_BASE_URL: "https://api.minimax.io/v1",
+        }),
+      ).toMatchObject({ region: "international", apiKey: "intl-key" })
     })
   })
 

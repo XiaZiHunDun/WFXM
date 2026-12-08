@@ -69,6 +69,15 @@ jobs:
             exit 1
           fi
 
+      - name: Version consistency
+        working-directory: .
+        run: pnpm version:check
+
+      - name: Release policy and asset tests
+        run: |
+          pnpm test:release-eval-policy
+          pnpm test:release-assets
+
       - name: Format check
         working-directory: .
         run: pnpm format:check

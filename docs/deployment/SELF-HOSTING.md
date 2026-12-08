@@ -1,6 +1,6 @@
 # Butler v5 自托管指南
 
-> **D79 T3 · 2026-09-22** | 适用范围：个人 / 小团队 self-host Butler v5
+> **D79 T3 · 2026-09-22** | 适用范围：单 Owner 的个人 self-host Butler v5；RC1 支持边界以 [DEPLOYMENT.md](DEPLOYMENT.md#支持矩阵与-rc1-验收边界) 为准
 > **关联**：[`production-hardening.md`](production-hardening.md)（生产加固细节） · [`README.md`](../../README.md)（项目根） · [`../../README.md`](../../README.md)（开发指南）
 
 本指南覆盖从 0 到 production-ready 的完整 self-host 路径。先看 §0 一键启动，30 秒跑起来；再按需深入 §1-§10。
@@ -13,7 +13,7 @@
 
 ### 0.1 本机轻量启动（推荐，无 Docker / Postgres）
 
-只需要 Node.js 20+ 和 pnpm：
+源码运行需要 Node.js 22.x 和 pnpm 9.15；Release tarball 不需要 pnpm：
 
 ```bash
 pnpm install
@@ -81,7 +81,7 @@ docker compose --profile postgres up -d
 
 | 项 | 最低 | 推荐 | 备注 |
 |----|------|------|------|
-| Node.js | 20+ | 22 | 本机轻量启动必需 |
+| Node.js | 22.x | 22 LTS | RC1 的构建、CI 与原生验收基线；其他大版本暂不承诺 |
 | pnpm | 9.15 | 9.15 | 与 `packageManager` 一致 |
 | Docker | 24.0+ | 26.0+ | 可选，仅容器部署需要 |
 | Docker Compose | v2.24+ | v2.27+ | 可选；`env_file.required:false` 需要 v2.24+ |
@@ -102,7 +102,7 @@ docker compose --profile postgres up -d
 ```bash
 git clone https://github.com/xiazihundun/wfxm.git
 cd wfxm
-git checkout main   # 或具体 tag 如 v5.0.1
+git checkout main   # 或具体 tag 如 v0.1.0-rc.1
 ```
 
 ### 2.2 准备 secrets

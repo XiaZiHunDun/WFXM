@@ -6,15 +6,20 @@
 #   bash scripts/install.sh --dir ~/butler --service
 #   curl -fsSL https://raw.githubusercontent.com/XiaZiHunDun/WFXM/main/scripts/install.sh | bash
 #
-# 远程执行时默认下载 main 源码压缩包；可用 --version v5.0.1 固定版本。
+# 远程执行时默认下载 main 源码压缩包；可用 --version v0.1.0-rc.1 固定版本。
+# RC1 正式支持范围：Linux x86_64 + Node 22 + systemd user + PGlite。
 set -euo pipefail
 
 VERSION="main"
 INSTALL_DIR="${BUTLER_INSTALL_DIR:-$HOME/.local/share/butler}"
 BIN_DIR="${BUTLER_BIN_DIR:-$HOME/.local/bin}"
 ENV_FILE="${BUTLER_ENV_FILE:-$HOME/.config/butler-v5/env}"
+SERVICE_NAME="${BUTLER_SERVICE_NAME:-butler}"
+DATA_DIR="${BUTLER_V5_PGLITE_DATA_DIR:-$HOME/.butler/v5-data}"
+DATA_DIR_EXPLICIT=0
 PORT="${PORT:-3000}"
 WS_PORT="${WS_PORT:-3001}"
+TARBALL="${BUTLER_TARBALL:-}"
 INSTALL_SERVICE=0
 START_NOW=0
 
@@ -29,12 +34,17 @@ Butler v5 原生安装：构建 CLI、生成 butler 启动器、初始化 env，
 
 选项：
   --dir <path>       安装/源码目录（默认 ~/.local/share/butler）
+  --bin-dir <path>   butler 启动器目录（默认 ~/.local/bin）
   --version <ref>    Git ref / tag（默认 main）
   --service          安装 systemd user service 或 launchd agent
   --start            安装后立即启动服务（需配合 --service）
   --port <n>         HTTP 端口（默认 3000）
   --ws-port <n>      WebSocket 端口（默认 3001）
   --env-file <path>  环境变量文件（默认 ~/.config/butler-v5/env）
+  --data-dir <path>  PGlite 数据目录；显式指定时为缺失的 memory/attachments/iLink
+                     游标配置隔离路径（默认 ~/.butler/v5-data，沿用各 env 现值）
+  --service-name <n> systemd 服务名，不含 .service（默认 butler）
+  --tarball <path>   直接安装已下载的 wfxm-<version>.tgz，免 pnpm/源码构建
   -h, --help         显示帮助
 EOF
 }
@@ -45,12 +55,16 @@ fail() { printf '\033[1;31m[butler]\033[0m %s\n' "$*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir) INSTALL_DIR="$2"; shift 2 ;;
+    --bin-dir) BIN_DIR="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --service) INSTALL_SERVICE=1; shift ;;
     --start) START_NOW=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
     --ws-port) WS_PORT="$2"; shift 2 ;;
     --env-file) ENV_FILE="$2"; shift 2 ;;
+    --data-dir) DATA_DIR="$2"; DATA_DIR_EXPLICIT=1; shift 2 ;;
+    --service-name) SERVICE_NAME="$2"; shift 2 ;;
+    --tarball) TARBALL="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) fail "未知参数：$1（--help 查看用法）" ;;
   esac
@@ -60,14 +74,33 @@ if [[ "$START_NOW" -eq 1 && "$INSTALL_SERVICE" -eq 0 ]]; then
   fail "--start 需要与 --service 同时使用"
 fi
 
-command -v node >/dev/null 2>&1 || fail "需要 Node.js 20+：https://nodejs.org/"
+command -v node >/dev/null 2>&1 || fail "需要 Node.js 22.x：https://nodejs.org/"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[[ "$NODE_MAJOR" -ge 20 ]] || fail "Node.js 版本过低：$(node -v)，需要 20+"
-command -v pnpm >/dev/null 2>&1 || fail "需要 pnpm 9.15：corepack enable && corepack prepare pnpm@9.15.0 --activate"
+[[ "$NODE_MAJOR" == "22" ]] || fail "RC1 仅验证 Node.js 22.x，当前为 $(node -v)"
+if [[ -z "$TARBALL" ]]; then
+  command -v pnpm >/dev/null 2>&1 || fail "源码安装需要 pnpm 9.15：corepack enable && corepack prepare pnpm@9.15.0 --activate；或使用 --tarball 安装 Release 包"
+fi
+[[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_.@-]+$ ]] || fail "服务名只能包含字母、数字、点、下划线、@ 和连字符"
+if [[ "$INSTALL_SERVICE" -eq 1 && "$(id -u)" -eq 0 ]]; then
+  fail "请使用普通用户安装 systemd user service，不要以 root 运行"
+fi
 
-# 在源码仓库内执行时直接复用当前目录；否则下载对应 ref。
+# Tarball 与源码使用不同布局；RUNTIME_ENTRY 是实际执行的 JS 文件。
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 REPO_ROOT=""
+RUNTIME_ENTRY=""
+PKG_VERSION="${VERSION#v}"
+if [[ -n "$TARBALL" ]]; then
+  command -v tar >/dev/null 2>&1 || fail "需要 tar"
+  [[ -f "$TARBALL" ]] || fail "tarball 不存在：$TARBALL"
+  mkdir -p "$INSTALL_DIR"
+  tar -xzf "$TARBALL" -C "$INSTALL_DIR"
+  [[ -f "$INSTALL_DIR/package/index.js" ]] || fail "tarball 缺少 package/index.js"
+  REPO_ROOT="$INSTALL_DIR"
+  RUNTIME_ENTRY="$INSTALL_DIR/package/index.js"
+  PKG_VERSION="$(node -p "require('$INSTALL_DIR/package/package.json').version")"
+  log "已解压 wfxm@$PKG_VERSION 到 $INSTALL_DIR/package"
+else
 if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH/../package.json" && -f "$SCRIPT_PATH/../pnpm-workspace.yaml" ]]; then
   REPO_ROOT="$(cd "$SCRIPT_PATH/.." && pwd)"
 fi
@@ -96,21 +129,38 @@ log "安装依赖（frozen lockfile）"
 pnpm install --frozen-lockfile
 log "构建 CLI"
 pnpm build
+RUNTIME_ENTRY="$REPO_ROOT/cli/dist/index.js"
+PKG_VERSION="$(node -p "require('$REPO_ROOT/package.json').version" 2>/dev/null || echo dev)"
+fi
 mkdir -p "$REPO_ROOT/backups"
 
-mkdir -p "$BIN_DIR" "$(dirname "$ENV_FILE")"
-PKG_VERSION="$(node -p "require('$REPO_ROOT/package.json').version" 2>/dev/null || echo dev)"
+mkdir -p "$BIN_DIR" "$(dirname "$ENV_FILE")" "$DATA_DIR"
+MEMORY_PATH="${BUTLER_V5_MEMORY_PATH:-$(dirname "$DATA_DIR")/memory/memory.json}"
+ATTACHMENTS_DIR="${BUTLER_V5_ATTACHMENTS_DIR:-$(dirname "$DATA_DIR")/attachments}"
+ILINK_SYNC_PATH="${BUTLER_V5_ILINK_SYNC_BUF_PATH:-$(dirname "$DATA_DIR")/ilink/ilink-sync.json}"
+if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then
+  mkdir -p "$(dirname "$MEMORY_PATH")" "$ATTACHMENTS_DIR" "$(dirname "$ILINK_SYNC_PATH")"
+fi
 cat > "$BIN_DIR/butler" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 export BUTLER_ENV_FILE="\${BUTLER_ENV_FILE:-$ENV_FILE}"
+export BUTLER_V5_PGLITE_DATA_DIR="\${BUTLER_V5_PGLITE_DATA_DIR:-$DATA_DIR}"
+$(if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then cat <<LAUNCHER_ENV
+export BUTLER_V5_MEMORY_PATH="\${BUTLER_V5_MEMORY_PATH:-$MEMORY_PATH}"
+export BUTLER_V5_ATTACHMENTS_DIR="\${BUTLER_V5_ATTACHMENTS_DIR:-$ATTACHMENTS_DIR}"
+export BUTLER_V5_ILINK_SYNC_BUF_PATH="\${BUTLER_V5_ILINK_SYNC_BUF_PATH:-$ILINK_SYNC_PATH}"
+LAUNCHER_ENV
+fi)
+export PORT="\${PORT:-$PORT}"
+export WS_PORT="\${WS_PORT:-$WS_PORT}"
 export BUTLER_VERSION="\${BUTLER_VERSION:-$PKG_VERSION}"
 # 服务模板以安装目录为 WorkingDirectory；手动 start 保持一致。
 # init/backup/restore 等命令仍在调用者目录执行，保留相对输入输出路径。
 if [[ "\${1:-}" == "start" ]]; then
   cd "$REPO_ROOT"
 fi
-exec node "$REPO_ROOT/cli/dist/index.js" "\$@"
+exec node "$RUNTIME_ENTRY" "\$@"
 EOF
 chmod +x "$BIN_DIR/butler"
 
@@ -121,25 +171,61 @@ if [[ ! -f "$ENV_FILE" ]]; then
 else
   log "保留已有 env：$ENV_FILE"
 fi
+if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then
+  for entry in \
+    "BUTLER_V5_MEMORY_PATH=$MEMORY_PATH" \
+    "BUTLER_V5_ATTACHMENTS_DIR=$ATTACHMENTS_DIR" \
+    "BUTLER_V5_ILINK_SYNC_BUF_PATH=$ILINK_SYNC_PATH"; do
+    key="${entry%%=*}"
+    if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?$key=" "$ENV_FILE"; then
+      printf '\n%s\n' "$entry" >> "$ENV_FILE"
+    fi
+  done
+  chmod 600 "$ENV_FILE"
+fi
+
+ensure_service_template() {
+  local target="$1"
+  local source=""
+  if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH/../$target" ]]; then
+    source="$(cd "$SCRIPT_PATH/.." && pwd)/$target"
+  elif [[ -f "$REPO_ROOT/$target" ]]; then
+    source="$REPO_ROOT/$target"
+  else
+    command -v curl >/dev/null 2>&1 || fail "缺少 $target，且没有 curl 可下载模板"
+    mkdir -p "$REPO_ROOT/$(dirname "$target")"
+    for ref in "$VERSION" "tags/$VERSION"; do
+      if curl -fsSL "https://raw.githubusercontent.com/XiaZiHunDun/WFXM/$ref/$target" -o "$REPO_ROOT/$target"; then
+        source="$REPO_ROOT/$target"
+        break
+      fi
+    done
+    [[ -n "$source" ]] || fail "无法下载服务模板 $target；请从源码目录运行安装器"
+  fi
+  printf '%s\n' "$source"
+}
 
 install_systemd() {
   command -v systemctl >/dev/null 2>&1 || fail "未找到 systemctl"
   local unit_dir="$HOME/.config/systemd/user"
+  local template
+  template="$(ensure_service_template deploy/systemd/butler.service.in)"
   mkdir -p "$unit_dir"
   sed \
     -e "s|__APP_DIR__|$REPO_ROOT|g" \
     -e "s|__BIN_DIR__|$BIN_DIR|g" \
     -e "s|__ENV_FILE__|$ENV_FILE|g" \
+    -e "s|__DATA_DIR__|$DATA_DIR|g" \
     -e "s|__PORT__|$PORT|g" \
     -e "s|__WS_PORT__|$WS_PORT|g" \
-    "$REPO_ROOT/deploy/systemd/butler.service.in" > "$unit_dir/butler.service"
+    "$template" > "$unit_dir/$SERVICE_NAME.service"
   systemctl --user daemon-reload
-  systemctl --user enable butler.service >/dev/null
+  systemctl --user enable "$SERVICE_NAME.service" >/dev/null
   if [[ "$START_NOW" -eq 1 ]]; then
-    systemctl --user restart butler.service
-    log "服务已启动：systemctl --user status butler"
+    systemctl --user restart "$SERVICE_NAME.service"
+    log "服务已启动：systemctl --user status $SERVICE_NAME"
   else
-    log "已安装 butler.service；启动：systemctl --user start butler"
+    log "已安装 $SERVICE_NAME.service；启动：systemctl --user start $SERVICE_NAME"
   fi
   log "开机后自动运行可能还需要：loginctl enable-linger $USER"
 }
@@ -149,16 +235,19 @@ install_launchd() {
   local agent_dir="$HOME/Library/LaunchAgents"
   local log_dir="$HOME/Library/Logs/butler"
   local label="com.butler.v5"
+  local template
+  template="$(ensure_service_template deploy/launchd/com.butler.v5.plist.in)"
   mkdir -p "$agent_dir" "$log_dir"
   sed \
     -e "s|__APP_DIR__|$REPO_ROOT|g" \
     -e "s|__BIN_DIR__|$BIN_DIR|g" \
     -e "s|__ENV_FILE__|$ENV_FILE|g" \
+    -e "s|__DATA_DIR__|$DATA_DIR|g" \
     -e "s|__PORT__|$PORT|g" \
     -e "s|__WS_PORT__|$WS_PORT|g" \
     -e "s|__LOG_DIR__|$log_dir|g" \
     -e "s|__LABEL__|$label|g" \
-    "$REPO_ROOT/deploy/launchd/com.butler.v5.plist.in" > "$agent_dir/$label.plist"
+    "$template" > "$agent_dir/$label.plist"
   if [[ "$START_NOW" -eq 1 ]]; then
     launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
     launchctl bootstrap "gui/$(id -u)" "$agent_dir/$label.plist"

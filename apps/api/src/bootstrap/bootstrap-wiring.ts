@@ -17,6 +17,7 @@ import {
   createCapabilityStore,
   createIncidentStore,
   createSupportTicketStore,
+  createInboundReceiptStore,
   backfillRuntimeFromEventStore,
 } from "@butler/persistence"
 import { readFile } from "node:fs/promises"
@@ -86,6 +87,7 @@ export async function createProductionWiring(
   const incidentStore = createIncidentStore(db)
   // Phase 2：用户反馈编号 FB-XXXXXX（同一 incident 未关闭反馈复用）。
   const supportTicketStore = createSupportTicketStore(db)
+  const inboundReceiptStore = createInboundReceiptStore(db)
   const incidentService = createIncidentService(incidentStore, {
     feedbackStore: supportTicketStore,
   })
@@ -300,6 +302,7 @@ export async function createProductionWiring(
     taskStore,
     reminderStore,
     traceStore,
+    inboundReceiptStore,
     incidentService,
     channels,
     backfillConversation: async (conversationId) => {

@@ -1,3 +1,4 @@
+import { chmodSync, copyFileSync, existsSync, statSync } from "node:fs"
 import {
   DEFAULT_ILINK_BASE_URL,
   ilinkGetBotQr,
@@ -38,6 +39,15 @@ function isAllowedIlinkHost(candidate: string): boolean {
   const scheme = parsed.protocol.replace(":", "").toLowerCase()
   if (scheme !== "http" && scheme !== "https") return false
   return WECHAT_OUTBOUND_NETWORK_HOST_SET.has(parsed.hostname.toLowerCase())
+}
+
+function backupExistingEnv(envPath: string, now: number): string | undefined {
+  if (!existsSync(envPath)) return undefined
+  const backupPath = `${envPath}.bak-${new Date(now).toISOString().replace(/[:.]/g, "-")}`
+  const mode = statSync(envPath).mode & 0o777
+  copyFileSync(envPath, backupPath)
+  chmodSync(backupPath, mode & 0o700 ? mode : 0o600)
+  return backupPath
 }
 
 function delay(ms: number): Promise<void> {
@@ -128,13 +138,20 @@ export async function runWechatLogin(
           reason: `QR-confirmed baseUrl ${confirmedBase} is not a WeChat iLink host; refusing to persist`,
         }
       }
+      const backupPath = backupExistingEnv(opts.envPath, opts.now?.() ?? Date.now())
       upsertWechatEnvFile(opts.envPath, {
         token: botToken,
         accountId: action.accountId,
         baseUrl: confirmedBase,
+        ...(action.userId ? { ownerUserId: action.userId } : {}),
       })
-      log(`微信连接成功，account_id=${action.accountId}`)
-      log(`已写入 ${opts.envPath}（不含日志打印 token）。请重启 butler-v5-gateway。`)
+      log(
+        action.userId
+          ? "已将扫码确认用户设置为微信 owner，并启用 allowlist。"
+          : "未获得扫码用户 ID；请手动设置 BUTLER_OWNER_WECHAT_ID，并将 WECHAT_DM_POLICY 设为 allowlist。",
+      )
+      log(`已写入 ${opts.envPath}（不打印 token）。请重启对应的 Butler 服务使新凭据生效。`)
+      if (backupPath) log(`原 env 已备份为 ${backupPath}`)
       return { ok: true, accountId: action.accountId }
     }
     await sleep(pollMs)

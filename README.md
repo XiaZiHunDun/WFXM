@@ -9,7 +9,7 @@
 
 **Butler v5** 是单 Owner、单信任域、本机自托管的个人 AI 管家。当前主入口是微信，CLI/API/WebSocket 提供运维、集成和异步结果通道。认知环、权限与数据均由本项目掌控，不依赖 Hermes `AIAgent` 或浏览器端 Agent Runtime。
 
-[![Node.js 20](https://img.shields.io/badge/node-20-blue)](https://nodejs.org/)
+[![Node.js 22](https://img.shields.io/badge/node-22-blue)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ---
@@ -76,7 +76,7 @@ Owner ──→ 微信 iLink / CLI / HTTP / WebSocket
 
 ## 快速开始
 
-已有 Node.js 20+ 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `wfxm.tgz`，无需克隆仓库或安装 pnpm：
+已有 Node.js 22.x 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `wfxm.tgz`，无需克隆仓库或安装 pnpm：
 
 ```bash
 npm install -g ./wfxm.tgz
@@ -122,7 +122,7 @@ node cli/dist/index.js backup --output ./backups/manual
 node cli/dist/index.js wechat-login
 ```
 
-npm 全局安装、Docker、systemd/launchd 与一键安装见 [部署方式选择](docs/deployment/DEPLOYMENT.md)。
+Linux 原生/systemd、GitHub Release 安装与次要 Docker 冒烟路径见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。
 
 #### 4. 验证
 

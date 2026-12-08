@@ -2,16 +2,18 @@ import type { EventBridge } from "@butler/persistence/event-bridge.js"
 import type { RunEngine } from "@butler/runtime/run-engine.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
-import type {
-  AttachmentStore,
-  ButlerDb,
-  DurableMemoryStore,
-  DocumentStore,
-  ProcedureStore,
-  ProjectKnowledgeStore,
-  ReminderStore,
-  TaskStore,
-  TraceStore,
+import {
+  createInboundReceiptStore,
+  type AttachmentStore,
+  type ButlerDb,
+  type DurableMemoryStore,
+  type DocumentStore,
+  type ProcedureStore,
+  type ProjectKnowledgeStore,
+  type ReminderStore,
+  type TaskStore,
+  type TraceStore,
+  type InboundReceiptStore,
 } from "@butler/persistence"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { McpSupervisor } from "../mcp/supervisor.js"
@@ -50,6 +52,8 @@ export interface WiringConfig {
   readonly reminderStore?: ReminderStore
   /** Phase 5 P0: durable trace sink (optional; null disables dual-write). */
   readonly traceStore?: TraceStore
+  /** Durable inbound idempotency; defaults to a store over `db`. */
+  readonly inboundReceiptStore?: InboundReceiptStore
   /** Phase 1: 失败编号与结构化记录（可选；null 时只生成编号不落库）。 */
   readonly incidentService?: IncidentService
   /** ChannelPort registry, keyed by ChannelKind. Populated by Composition Root. */
@@ -81,6 +85,7 @@ export interface Wiring {
   readonly taskStore: TaskStore | null
   readonly reminderStore: ReminderStore | null
   readonly traceStore: TraceStore | null
+  readonly inboundReceiptStore: InboundReceiptStore
   /** Phase 1: 失败编号与结构化记录；未注入时为 null。 */
   readonly incidentService: IncidentService | null
   /** ChannelPort registry — empty when Composition Root provides no env. */
@@ -130,6 +135,7 @@ export function makeWiring(config: WiringConfig): Wiring {
     taskStore: config.taskStore ?? null,
     reminderStore: config.reminderStore ?? null,
     traceStore: config.traceStore ?? null,
+    inboundReceiptStore: config.inboundReceiptStore ?? createInboundReceiptStore(config.db),
     incidentService: config.incidentService ?? null,
     channels: config.channels ?? new Map(),
   }

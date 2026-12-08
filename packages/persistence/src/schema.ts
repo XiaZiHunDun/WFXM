@@ -8,6 +8,7 @@ import {
   uuid,
   index,
   uniqueIndex,
+  primaryKey,
   doublePrecision,
 } from "drizzle-orm/pg-core"
 
@@ -566,6 +567,37 @@ export const incidents = pgTable(
     ),
     turnIdx: index("incidents_turn_idx").on(t.turnId),
     statusCreatedIdx: index("incidents_status_created_idx").on(t.status, t.createdAt),
+  }),
+)
+
+/**
+ * Durable transport-level idempotency for ordinary WeChat/C turns.
+ * The response body is owner-visible business data and must be protected
+ * like chat history; raw inbound content and credentials are not stored.
+ */
+export const inboundReceipts = pgTable(
+  "inbound_receipts",
+  {
+    channel: text("channel").notNull(),
+    messageId: text("message_id").notNull(),
+    conversationId: text("conversation_id"),
+    status: text("status").notNull(),
+    requestHash: text("request_hash"),
+    responseStatus: integer("response_status"),
+    responseJson: jsonb("response_json").$type<unknown>(),
+    responseHash: text("response_hash"),
+    route: text("route"),
+    leaseOwner: text("lease_owner"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => ({
+    receiptPk: primaryKey({ columns: [t.channel, t.messageId] }),
+    statusLeaseIdx: index("inbound_receipts_status_lease_idx").on(t.status, t.leaseUntil),
+    conversationIdx: index("inbound_receipts_conversation_idx").on(t.conversationId, t.createdAt),
   }),
 )
 

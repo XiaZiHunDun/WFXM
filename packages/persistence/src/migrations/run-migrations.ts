@@ -28,6 +28,7 @@ const MIGRATION_FILES = [
   "0023_artifacts.sql",
   "0024_incidents.sql",
   "0025_support_tickets.sql",
+  "0026_inbound_receipts.sql",
 ] as const
 
 export type MigrationFileName = (typeof MIGRATION_FILES)[number]

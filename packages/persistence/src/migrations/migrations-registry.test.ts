@@ -100,4 +100,16 @@ describe("migrations registry", () => {
     expect(sql).toContain("support_tickets_subject_created_idx")
     expect(sql).toContain("support_tickets_status_created_idx")
   })
+
+  it("includes durable inbound receipts after 0025", () => {
+    const files = listMigrationFiles()
+    expect(files.indexOf("0025_support_tickets.sql")).toBeLessThan(
+      files.indexOf("0026_inbound_receipts.sql"),
+    )
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS inbound_receipts")
+    expect(sql).toContain("PRIMARY KEY (channel, message_id)")
+    expect(sql).toContain("inbound_receipts_status_lease_idx")
+    expect(sql).toContain("response_json")
+  })
 })

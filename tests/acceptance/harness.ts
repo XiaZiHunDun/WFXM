@@ -187,10 +187,18 @@ export async function makeAcceptanceApp(opts?: {
   // M5: the C entry assembles the pi task layer, which validates provider env
   // even for turns answered by rules. Seed placeholders when the caller has
   // no real provider configured; fixture/rule turns never dial out.
+  const hasRealModelKey = Boolean(
+    process.env["MINIMAX_API_KEY"]?.trim() ||
+    process.env["MINIMAX_CN_API_KEY"]?.trim() ||
+    process.env["DEEPSEEK_API_KEY"]?.trim() ||
+    process.env["ANTHROPIC_API_KEY"]?.trim(),
+  )
   const prevMinimaxBase = process.env["MINIMAX_BASE_URL"]
   const prevMinimaxKey = process.env["MINIMAX_API_KEY"]
-  process.env["MINIMAX_BASE_URL"] ??= "http://127.0.0.1:9"
-  process.env["MINIMAX_API_KEY"] ??= "test-minimax-key"
+  if (!hasRealModelKey) {
+    process.env["MINIMAX_BASE_URL"] ??= "http://127.0.0.1:9"
+    process.env["MINIMAX_API_KEY"] ??= "test-minimax-key"
+  }
 
   const env: NodeJS.ProcessEnv = {
     BUTLER_V5_DB: "pglite",

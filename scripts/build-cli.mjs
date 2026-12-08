@@ -27,7 +27,7 @@ await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node20",
+  target: "node22",
   define: {
     __BUTLER_NPM_VERSION__: JSON.stringify(rootPackage.version),
   },
@@ -46,7 +46,7 @@ const npmPackage = {
   license: "MIT",
   type: "module",
   bin: { wfxm: "index.js", butler: "index.js" },
-  engines: { node: ">=20" },
+  engines: { node: ">=22 <23" },
   files: ["index.js", "migrations/", "postgres.data", "postgres.wasm", "README.md", "LICENSE"],
   repository: { type: "git", url: "git+https://github.com/XiaZiHunDun/WFXM.git" },
   homepage: "https://github.com/XiaZiHunDun/WFXM#readme",

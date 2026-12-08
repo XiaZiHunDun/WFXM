@@ -2,6 +2,42 @@
 
 All notable changes to Butler v5 are documented here.
 
+## [0.1.0-rc.1] — 2026-12-08（候选，尚未发布）
+
+首个统一版本号的 RC 候选。当前仍在稳定性与真实外部依赖验收中；未正式发布前，本记录不代表已通过全部 Release 门禁。
+
+### 安装与部署
+
+- 统一根包及全部发布 workspace 为 `0.1.0-rc.1`，新增 `pnpm version:check` / `version:set`，发布前校验 tag 与包版本。
+- 明确 Ubuntu/Linux x86_64、Node.js 22.x、systemd user、PGlite 为首要原生支持路径；Docker 保留为次要回归路径。
+- `install.sh` 支持本地 `--tarball`、`--bin-dir`、`--data-dir`、`--env-file`、`--service-name`、端口参数；tarball 安装免 pnpm/源码构建。
+- 显式自定义 `--data-dir` 时，为未配置的 memory、attachments 和 iLink 游标补隔离路径，已有 env/外部注入值优先。
+- `wechat-login --env`、`BUTLER_ENV_FILE`、`doctor`、backup/restore 和服务模板使用一致的配置解析规则；登录轮换 token 前备份 env。
+
+### 微信与可靠性
+
+- 扫码确认后自动保存 owner；新绑定且未显式配置 DM policy 时采用 allowlist，重新扫码保留已有 owner 和显式策略。
+- 空白 allowlist、非法 DM policy 或已启用但配置无效时 fail closed，避免意外开放私聊或“假健康”。
+- iLink 游标改为原子写入、0600 权限和损坏显式报错；批次处理完成后再推进游标，空轮询及时保存。
+- PGlite backup/restore 纳入 iLink 游标；恢复保留旧数据目录并拒绝跨后端恢复。
+- 启动时将崩溃遗留的 `running` 开发任务标记为中断，不自动重放模型或工具；保留 transcript 并提示检查工作区后显式继续。
+- HTTP/WS 端口冲突输出明确的占用与端口覆盖提示，不再以未处理监听异常堆栈退出。
+
+### 模型与开发任务
+
+- `doctor --check-model-api --no-api` 可发送一次最小真实模型请求；错误信息脱敏并区分认证、网络和模型错误。
+- pi task layer 的 exec 模型按角色解析，DeepSeek-only 安装不再被强制要求 MiniMax 配置。
+- MiniMax 显式区域 base URL 与 CN/国际 key 成对选择，避免占位国际 key 覆盖真实 CN 凭据；真实评测 harness 仅在无任何真实模型 key 时注入占位凭据。
+- 增加确定性测试完整性守卫：忽略测试退出码、删除测试等明确篡改不可由普通审批放行；正常测试命令和源码修改不受影响。
+
+### 已知限制与未完成验收
+
+- 已完成普通微信消息的持久化回执与完成响应重放，同 ID 不同内容返回冲突；崩溃在途消息可在租约后重试，但不保证 exactly-once。崩溃遗留开发任务会标记为中断而非自动重放，也不支持自动续跑。
+- Postgres 代码保留，但 RC1 未完成完整进程级生产恢复验收。
+- 真实微信第二账号非 owner 真机测试、72 小时 soak、RC1 实物 Release 下载安装尚未完成。
+- RC1 是首个公开预发布版本，无旧公开版本的升级/回滚演练；从 RC2 起验证跨版本升级与备份回滚。
+- 安全/审批/防篡改/诚实停止和真实模型阈值以最终验收报告为准；未通过前不得标记稳定版 Go。
+
 ## [0.0.1] — 2026-07-31
 
 ### Architecture

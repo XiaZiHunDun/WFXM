@@ -1,22 +1,22 @@
 # 贡献指南
 
-> Butler v5（``）是唯一活动实现。本文约定安装、检查、测试分层、提交门禁与提交信息风格。
+> Butler v5（`main` 分支）是唯一活动实现。本文约定安装、检查、测试分层、提交门禁、分支与版本管理。
 
 ## 安装
 
-要求 Node.js 20+ 与 pnpm 9.15.0（`packageManager` 已固定）。
+要求 Node.js 22.x 与 pnpm 9.15.0（`packageManager` 已固定）。
 
 ```bash
-
 pnpm install          # postinstall 会安装 scripts/ai_guard 的 git hooks
 cp .env.example .env  # 配置至少一个 LLM API Key
 ```
 
 ## 开发检查
 
-提交前在 `` 下依次跑：
+提交前在仓库根目录依次跑：
 
 ```bash
+pnpm version:check   # 所有 workspace 版本必须一致
 pnpm format:check
 pnpm lint            # eslint --max-warnings 0
 pnpm typecheck       # 各包 tsc --noEmit
@@ -90,6 +90,39 @@ feat(api): expose inbound shared secret check [MANUAL-OVERRIDE]
 - 测试 → [`docs/TESTS.md`](docs/TESTS.md)
 - 索引 → [`docs/README.md`](docs/README.md)、[`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md)
 
-## 发版
+## 分支、版本与发布
 
-发版与自托管步骤见 [`docs/deployment/SELF-HOSTING.md`](docs/deployment/SELF-HOSTING.md) 与 [`docs/deployment/production-hardening.md`](docs/deployment/production-hardening.md)。
+RC1 起采用适合单维护者的 trunk-based flow：
+
+1. 从最新 `main` 创建短期分支：`feat/<topic>`、`fix/<topic>`、`docs/<topic>` 或 `chore/<topic>`。
+2. 改动通过 PR 合入 `main`，使用 squash merge；合并后删除源分支。PR 必须说明测试证据、风险和回滚方式。
+3. `main` 始终保持可构建、可发布；禁止直接 push、force-push 和删除分支。PR 必须通过三个必需 check：`butler-v5-gate`、`docker-image-smoke`、`demo-e2e`，并保持分支最新、解决全部会话；squash 合并后删除源分支。
+4. 只有需要维护旧稳定版时才创建 `release/<major.minor>`；hotfix 先进入 `main`，再按需 cherry-pick 到 release 分支。
+5. 版本号使用 semver：`v0.1.0-rc.1` 是首个候选 tag，稳定版为 `v0.1.0`。tag 只能从已验证的 `main` 或对应 release 分支创建。
+6. Dependabot 的 Node、依赖或 Actions major 升级必须逐个查看兼容说明、迁移要求和完整 CI 证据，不得盲目合并；#14/#25/#30/#31 分别记录结论后再决定。
+
+分支保护预案默认只打印 payload，不访问或修改 GitHub：
+
+```bash
+bash scripts/configure-branch-protection.sh             # dry-run
+bash scripts/configure-branch-protection.sh --help      # 查看管理员绕过审计选项
+# 远端实际变更前必须取得用户明确授权；--apply 还需交互输入 APPLY，此处不代执行。
+bash scripts/configure-branch-protection.sh --apply
+```
+
+保护目标是 PR + 上述三个必需 checks、strict 最新分支、禁止 force-push/deletion、会话解决及管理员强制。若确需管理员绕过，只能在 `--apply` 时同时给出 `--allow-admin-bypass --admin-bypass-reason "<审计理由>"`，并把理由持久记录到 PR/issue；未实际读取远端规则前，保护状态一律标记为“待确认”，不得声称已开启。
+
+发布 `eval-gate` 对稳定版强制要求显式启用 `AGENT_EVAL_ENABLED=true`、agent-eval checkout 成功及 `DEEPSEEK_API_KEY` 存在，真实模型步骤失败或未完整执行都会阻断。RC 豁免必须设置 `AGENT_EVAL_RC_WAIVER_TAG=<当前完整 tag>` 和非空 `AGENT_EVAL_RC_WAIVER_REASON`，并会在 Release run 的 summary/warning 留痕；该豁免不代表真实模型验收通过。当前仅接入 DeepSeek，MiniMax 矩阵尚未接入。本地策略测试：
+
+```bash
+pnpm test:release-eval-policy
+```
+
+统一版本与发布前检查：
+
+```bash
+pnpm version:check
+node scripts/version.mjs --set 0.1.0-rc.2  # 仅在明确需要提升版本时执行
+```
+
+发版与自托管步骤见 [`docs/deployment/DEPLOYMENT.md`](docs/deployment/DEPLOYMENT.md) 与 [`docs/deployment/production-hardening.md`](docs/deployment/production-hardening.md)。RC 验收状态不得用历史 CI 结果代替当前候选版本的真实安装、模型和微信证据。

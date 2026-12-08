@@ -93,8 +93,12 @@ export function registerInboundRoutes(
     if (approvalPayload === undefined && typeof parsed.content !== "string") {
       return c.text("invalid body", 400)
     }
-    // Replay dedup: a retried gateway delivery must not run the turn twice.
-    if (parsed.messageId && !markChannelSeen("wechat", parsed.messageId)) {
+    // Fast per-process cache only. With durable receipts a duplicate still
+    // consults the receipt store below so the first response can be replayed;
+    // without one, isolated legacy test assemblies retain the 204 behavior.
+    const previouslySeen =
+      parsed.messageId !== undefined && !markChannelSeen("wechat", parsed.messageId)
+    if (previouslySeen && wiring.inboundReceiptStore === undefined) {
       return c.body(null, 204)
     }
 
@@ -115,24 +119,31 @@ export function registerInboundRoutes(
       return c.text(normalized.error.reason, 400)
     }
     const { value } = normalized
-    await wiring.eventBridge.appendConversationEvent({
-      streamId: value.conversationId,
-      eventId: `evt-${Date.now()}-wechat-${parsed.messageId ?? "no-msgid"}`,
-      eventType: "ConversationStarted",
-      correlationId: `corr-${Date.now()}-${value.subject}`,
-      actor: { kind: "system", id: "wechat-forward" },
-      event: {
-        _tag: "ConversationStarted",
-        projectId: value.projectId,
-        content: value.content,
-        fromUserId: value.subject,
-      },
-    })
 
     // Free-form turn: the shared C pipeline owns execution + presentation.
     return handleButlerInboundHttp(
       c,
-      { wiring, provider, env },
+      {
+        wiring,
+        provider,
+        env,
+        previouslySeen,
+        onClaimed: async () => {
+          await wiring.eventBridge.appendConversationEvent({
+            streamId: value.conversationId,
+            eventId: `evt-${Date.now()}-wechat-${parsed.messageId ?? "no-msgid"}`,
+            eventType: "ConversationStarted",
+            correlationId: `corr-${Date.now()}-${value.subject}`,
+            actor: { kind: "system", id: "wechat-forward" },
+            event: {
+              _tag: "ConversationStarted",
+              projectId: value.projectId,
+              content: value.content,
+              fromUserId: value.subject,
+            },
+          })
+        },
+      },
       {
         shape: "legacy",
         turnId: value.turnId,

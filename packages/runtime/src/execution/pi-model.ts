@@ -10,6 +10,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry"
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { completeSimple } from "@earendil-works/pi-ai/compat"
+import { resolveMiniMaxConnection, resolveModelForRole } from "@butler/ports"
 
 export interface PiModelConfig {
   readonly model: Model<"openai-completions">
@@ -25,20 +26,35 @@ function positiveInt(raw: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
 }
 
-/** Resolve the task-layer model from the same env keys the butler uses. */
+/** Resolve the task-layer model from the same exec/plan routing as the butler. */
 export function resolvePiModelFromEnv(env: NodeJS.ProcessEnv = process.env): PiModelConfig {
-  const baseUrl = envTrim(env, "MINIMAX_BASE_URL")
-  const apiKey = envTrim(env, "MINIMAX_CN_API_KEY") || envTrim(env, "MINIMAX_API_KEY")
-  if (!baseUrl) throw new Error("MINIMAX_BASE_URL is required for the pi task layer")
-  if (!apiKey) {
-    throw new Error("MINIMAX_CN_API_KEY or MINIMAX_API_KEY is required for the pi task layer")
+  const resolved = resolveModelForRole(env, "exec")
+  if (!resolved) {
+    throw new Error("At least one DeepSeek, MiniMax, Anthropic or DashScope model is required")
   }
+  let baseUrl: string
+  let apiKey: string
+  if (resolved.provider === "deepseek") {
+    apiKey = envTrim(env, "DEEPSEEK_API_KEY")
+    baseUrl = envTrim(env, "DEEPSEEK_BASE_URL") || "https://api.deepseek.com"
+  } else if (resolved.provider === "minimax") {
+    const connection = resolveMiniMaxConnection(env)
+    apiKey = connection.apiKey
+    baseUrl = connection.baseUrl
+  } else {
+    throw new Error(
+      `Pi task layer currently requires an OpenAI-compatible DeepSeek or MiniMax model; got ${resolved.provider}`,
+    )
+  }
+  baseUrl = baseUrl.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  if (!baseUrl) throw new Error(`${resolved.provider} base URL is required for the pi task layer`)
+  if (!apiKey) throw new Error(`${resolved.provider} API key is required for the pi task layer`)
 
   const model: Model<"openai-completions"> = {
-    id: envTrim(env, "MINIMAX_MODEL") || "MiniMax-M3.1-Flash",
-    name: "minimax",
+    id: resolved.model,
+    name: resolved.provider,
     api: "openai-completions",
-    provider: "minimax",
+    provider: resolved.provider,
     baseUrl,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

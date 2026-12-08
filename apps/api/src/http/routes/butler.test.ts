@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { Hono } from "hono"
+import { createInboundReceiptStore, type InboundReceiptStore } from "@butler/persistence"
+import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { ButlerRuntime, MemoryButlerSessionStore } from "@butler/runtime/butler/index.js"
 import type { ButlerAssembly } from "../../butler/assembly.js"
@@ -47,9 +49,15 @@ function fakeAssembly(tasks?: ButlerTaskPort): ButlerAssembly {
   return { butler, tasks: null as never, runner: null as never }
 }
 
-function makeApp(createAssembly: () => ButlerAssembly): Hono {
+function makeApp(
+  createAssembly: () => ButlerAssembly,
+  options: { receiptStore?: InboundReceiptStore } = {},
+): Hono {
   const app = new Hono()
-  registerButlerRoutes(app, {} as Wiring, { env, createAssembly })
+  const wiring = {
+    ...(options.receiptStore === undefined ? {} : { inboundReceiptStore: options.receiptStore }),
+  } as Wiring
+  registerButlerRoutes(app, wiring, { env, createAssembly })
   return app
 }
 
@@ -69,6 +77,58 @@ async function post(
 }
 
 describe("registerButlerRoutes", () => {
+  let receiptDb: TestDb | undefined
+
+  afterEach(async () => {
+    await receiptDb?.close()
+    receiptDb = undefined
+  })
+
+  it("replays a completed message after a process restart without invoking runtime again", async () => {
+    receiptDb = await makeTestDb()
+    const store = createInboundReceiptStore(receiptDb)
+    let assemblies = 0
+    const createAssembly = () => {
+      assemblies += 1
+      return fakeAssembly()
+    }
+    const body = {
+      apiVersion: "v1",
+      fromUserId: "u1",
+      conversationId: "c1",
+      content: "你好",
+      messageId: "msg-restart-1",
+    }
+    const first = await post(makeApp(createAssembly, { receiptStore: store }), body)
+    expect(first.status).toBe(200)
+    const firstBody = (await first.json()) as { reply: string }
+
+    // A new app and provider mimic a fresh process: no in-memory seen-id cache.
+    const second = await post(makeApp(createAssembly, { receiptStore: store }), body)
+    expect(second.status).toBe(200)
+    const replay = (await second.json()) as { reply: string }
+    expect(replay.reply).toBe(firstBody.reply)
+    expect(second.headers.get("x-inbound-replayed")).toBe("true")
+    expect(assemblies).toBe(1)
+  })
+
+  it("rejects reuse of a completed messageId with a different payload", async () => {
+    receiptDb = await makeTestDb()
+    const store = createInboundReceiptStore(receiptDb)
+    const app = makeApp(() => fakeAssembly(), { receiptStore: store })
+    const body = {
+      apiVersion: "v1",
+      fromUserId: "u1",
+      conversationId: "c1",
+      content: "你好",
+      messageId: "msg-conflict-1",
+    }
+    expect((await post(app, body)).status).toBe(200)
+    const conflict = await post(app, { ...body, content: "执行另一个操作" })
+    expect(conflict.status).toBe(409)
+    await expect(conflict.json()).resolves.toMatchObject({ code: "message_id_conflict" })
+  })
+
   it("serves a plain message through the butler runtime", async () => {
     const app = makeApp(() => fakeAssembly())
     const res = await post(app, {

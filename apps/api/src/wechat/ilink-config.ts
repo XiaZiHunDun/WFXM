@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { envTruthy, parsePositiveInt } from "../bootstrap/env-util.js"
-import { join } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
+import { resolvePgliteDataDir } from "@butler/persistence"
 import {
   DEFAULT_ILINK_BASE_URL,
   DEFAULT_WECHAT_CDN_BASE_URL,
@@ -36,12 +38,15 @@ export function parseCsvIds(raw: string | undefined): string[] {
     .filter((part) => part.length > 0)
 }
 
-function parseDmPolicy(raw: string | undefined): DmPolicy {
-  const policy = (raw ?? "open").trim().toLowerCase()
-  if (policy === "allowlist" || policy === "disabled" || policy === "open") {
-    return policy
+function parseDmPolicy(raw: string | undefined): ILinkResult<DmPolicy> {
+  const value = (raw ?? "allowlist").trim().toLowerCase()
+  if (value === "allowlist" || value === "disabled" || value === "open") {
+    return { ok: true, value }
   }
-  return "open"
+  return {
+    ok: false,
+    reason: `Invalid WECHAT_DM_POLICY=${raw}; expected allowlist, open or disabled`,
+  }
 }
 
 export function isDmAllowed(
@@ -54,8 +59,12 @@ export function isDmAllowed(
   return true
 }
 
+export function isIlinkEnabled(env: NodeJS.ProcessEnv): boolean {
+  return envTruthy(env["BUTLER_V5_ILINK_ENABLED"])
+}
+
 export function parseIlinkPollerConfig(env: NodeJS.ProcessEnv): ILinkResult<IlinkPollerConfig> {
-  if (!envTruthy(env["BUTLER_V5_ILINK_ENABLED"])) {
+  if (!isIlinkEnabled(env)) {
     return { ok: false, reason: "BUTLER_V5_ILINK_ENABLED is off" }
   }
   const token = (env["WECHAT_TOKEN"] ?? "").trim()
@@ -88,9 +97,26 @@ export function parseIlinkPollerConfig(env: NodeJS.ProcessEnv): ILinkResult<Ilin
     ...parseCsvIds(env["BUTLER_OWNER_WECHAT_ID"]),
   ]
   const uniqueAllowed = [...new Set(allowedUserIds)]
+  const dmPolicy = parseDmPolicy(env["WECHAT_DM_POLICY"])
+  if (!dmPolicy.ok) return dmPolicy
+  if (dmPolicy.value === "allowlist" && uniqueAllowed.length === 0) {
+    return {
+      ok: false,
+      reason:
+        "WECHAT_DM_POLICY=allowlist requires BUTLER_OWNER_WECHAT_ID or WECHAT_ALLOWED_USERS; run butler wechat-login again or configure the owner explicitly",
+    }
+  }
+  const legacySyncBufPath = join(homedir(), ".config", "butler-v5", "ilink-sync.json")
+  const dataDir = resolvePgliteDataDir(env)
+  const defaultSyncBufPath =
+    dataDir !== undefined
+      ? isAbsolute(dataDir)
+        ? resolve(dataDir, "..", "ilink", "ilink-sync.json")
+        : resolve(process.cwd(), dataDir, "..", "ilink", "ilink-sync.json")
+      : legacySyncBufPath
   const syncBufPath = (
     env["BUTLER_V5_ILINK_SYNC_BUF_PATH"] ??
-    join(homedir(), ".config", "butler-v5", "ilink-sync.json")
+    (existsSync(legacySyncBufPath) ? legacySyncBufPath : defaultSyncBufPath)
   ).trim()
   const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? process.cwd()).trim()
   // D60 T4.3 (audit #1 F-16/F-28/F-29): clamp operator-supplied media-size
@@ -113,7 +139,7 @@ export function parseIlinkPollerConfig(env: NodeJS.ProcessEnv): ILinkResult<Ilin
       longPollTimeoutMs: parsePositiveInt(env["BUTLER_V5_ILINK_LONG_POLL_MS"], 35_000),
       emptyPollDelayMs: parsePositiveInt(env["BUTLER_V5_ILINK_EMPTY_DELAY_MS"], 250),
       sessionExpiredSleepMs: parsePositiveInt(env["BUTLER_V5_ILINK_SESSION_SLEEP_MS"], 600_000),
-      dmPolicy: parseDmPolicy(env["WECHAT_DM_POLICY"]),
+      dmPolicy: dmPolicy.value,
       allowedUserIds: uniqueAllowed,
       dropGroups: env["WECHAT_GROUP_POLICY"]?.trim().toLowerCase() === "open" ? false : true,
       syncBufPath,

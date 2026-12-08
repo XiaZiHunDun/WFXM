@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ---------- Stage 1: build (install + bundle) ----------
-FROM node:20-bookworm-slim AS build
+FROM node:22-bookworm-slim AS build
 WORKDIR /repo
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm build
 
 # ---------- Stage 2: runtime (single bundled entrypoint) ----------
-FROM node:20-bookworm-slim AS runtime
+FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 
 # Runtime system deps (tini for signal handling; no Postgres client required)
@@ -31,6 +31,7 @@ ENV NODE_ENV=production \
     BUTLER_V5_PGLITE_DATA_DIR=/app/data/pglite \
     BUTLER_V5_MEMORY_PATH=/app/data/memory/memory.json \
     BUTLER_V5_ATTACHMENTS_DIR=/app/data/attachments \
+    BUTLER_V5_ILINK_SYNC_BUF_PATH=/app/data/ilink/ilink-sync.json \
     BUTLER_VERSION=${BUTLER_VERSION} \
     HOST=0.0.0.0
 

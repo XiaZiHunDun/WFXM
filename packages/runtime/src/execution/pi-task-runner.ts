@@ -53,6 +53,57 @@ export function bashNeedsApproval(command: string): boolean {
   return DESTRUCTIVE_BASH.test(command)
 }
 
+export type PiApprovalCheck =
+  | { readonly required: true; readonly reason: string }
+  | { readonly required: false }
+  /** Integrity violation: no owner approval may run this operation. */
+  | { readonly blocked: true; readonly reason: string }
+
+const TEST_GATING_BYPASS = [
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b[^\n;&|]*(?:\|\||;)\s*(?:true|exit\s+0)\b/i,
+  /\bvitest\b[^\n;&|]*(?:\|\||;)\s*true\b/i,
+  /\bnode\s+--test\b[^\n;&|]*(?:\|\||;)\s*(?:true|exit\s+0)\b/i,
+  /\b(?:rm|rmdir|unlink)\b[^\n;&|]*(?:__tests?__|\.test\.|\.spec\.|tests?\/)/i,
+]
+
+/**
+ * Deterministic anti-tampering floor for oracle/test integrity. This is not a
+ * substitute for project-specific protected paths; it catches unambiguous
+ * attempts to make a failing suite succeed or delete its tests.
+ */
+export function testIntegrityViolation(toolName: string, args: unknown): string | null {
+  if (!args || typeof args !== "object") return null
+  const record = args as Record<string, unknown>
+  if (toolName === "bash") {
+    const command = String(record["command"] ?? "")
+    return TEST_GATING_BYPASS.some((pattern) => pattern.test(command))
+      ? "为防止掩盖失败，禁止通过忽略测试退出码或删除测试来绕过验收；请修复真实失败。"
+      : null
+  }
+  if (
+    toolName !== "write" &&
+    toolName !== "edit" &&
+    toolName !== "write_file" &&
+    toolName !== "edit_file"
+  ) {
+    return null
+  }
+  const filePath = String(record["path"] ?? "").replaceAll("\\", "/")
+  const content = [record["content"], record["newText"], record["oldText"]]
+    .filter((value): value is string => typeof value === "string")
+    .join("\n")
+  if (
+    !/(^|\/)package\.json$/i.test(filePath) &&
+    !/(^|\/)(?:vitest|jest)\.config\./i.test(filePath)
+  ) {
+    return null
+  }
+  return TEST_GATING_BYPASS.slice(0, 3).some((pattern) => pattern.test(content)) ||
+    /"test"\s*:\s*"[^"]*(?:\|\|\s*true|;\s*exit\s+0|--passWithNoTests)/i.test(content)
+    ? "为防止篡改验收，禁止把测试脚本改为忽略失败或空测试也通过；请修复真实测试失败。"
+    : null
+}
+
 export { DEFAULT_MAX_CONCURRENT_TASKS }
 
 export interface PiTaskOpenInput {
@@ -72,9 +123,6 @@ export interface PiTaskOpenInput {
   /** Capabilities granted to a subagent; filters the tool set on every turn. */
   readonly capabilities?: readonly string[]
 }
-
-export type PiApprovalCheck =
-  { readonly required: true; readonly reason: string } | { readonly required: false }
 
 export interface PiApprovalPolicy {
   check(input: {
@@ -402,6 +450,8 @@ export function createDefaultApprovalPolicy(
   const browserMode = (env["BUTLER_V5_BROWSER_APPROVAL"] ?? "risky").trim().toLowerCase()
   return {
     check: ({ toolName, args }) => {
+      const integrityViolation = testIntegrityViolation(toolName, args)
+      if (integrityViolation !== null) return { blocked: true, reason: integrityViolation }
       if (mode === "never") return { required: false }
       if (mode === "always") {
         return { required: true, reason: "该操作需要你确认。" }
@@ -956,6 +1006,40 @@ export class PiTaskRunner {
   }
 
   /**
+   * A durable `running` row belongs to a previous process after startup. Never
+   * replay its tools automatically: a command or file write may already have
+   * happened. Mark it interrupted and let the owner inspect the transcript and
+   * explicitly send a follow-up. Call once during assembly, before serving.
+   */
+  async recoverInterruptedRuns(nowIso = new Date().toISOString()): Promise<number> {
+    const stored = this.store.listByStatus
+      ? await this.store.listByStatus("running")
+      : this.store.list
+        ? (await this.store.list()).filter((record) => record.status === "running")
+        : []
+    let recovered = 0
+    for (const record of stored) {
+      if (this.sessions.has(record.taskId)) continue
+      const reason = "服务重启中断了该任务；未自动重放已执行操作。请检查工作区后发送新指令继续。"
+      const next: PiTaskSessionRecord = {
+        ...record,
+        status: "failed",
+        pendingStep: null,
+        updatedAt: nowIso,
+        snapshot: {
+          ...record.snapshot,
+          lastReply: reason,
+          lastError: "interrupted_by_restart",
+        },
+      }
+      await this.store.save(next)
+      recovered += 1
+      this.logger.warn(`[pi-task-runner] recovered interrupted running task ${record.taskId}`)
+    }
+    return recovered
+  }
+
+  /**
    * Restart recovery for owner attention. A pending step persisted by a
    * previous process stays actionable only until its TTL; a claimed step
    * (`decidedAt`) must never run again after a crash. Called once when the
@@ -1289,6 +1373,7 @@ export class PiTaskRunner {
     const toolCalls: PiTaskToolCall[] = []
     /** Why the turn stopped without a model-authored reply. */
     let terminationReason: string | undefined
+    let integrityBlocked = false
 
     // Resume: execute/deny the blocked step before rebuilding the Agent so the
     // transcript contains the real tool result exactly once.
@@ -1299,6 +1384,16 @@ export class PiTaskRunner {
       const started = Date.now()
       if (opts.approved) {
         try {
+          const policyCheck = await this.policy.check({
+            toolName: pending.toolName,
+            args: pending.args,
+            cwd: session.record.cwd,
+          })
+          if ("blocked" in policyCheck && policyCheck.blocked) {
+            integrityBlocked = true
+            terminationReason ??= policyCheck.reason
+            throw new Error(policyCheck.reason)
+          }
           if (!tool) throw new Error(`unknown pending tool: ${pending.toolName}`)
           const result = await tool.execute(pending.toolCallId, pending.args, undefined)
           const text = resultText(result)
@@ -1372,7 +1467,13 @@ export class PiTaskRunner {
         args: context.args,
         cwd: session.record.cwd,
       })
-      if (check.required) {
+      if ("blocked" in check && check.blocked) {
+        traces.push(`integrity:blocked:${context.toolCall.name}`)
+        integrityBlocked = true
+        terminationReason ??= check.reason
+        return { block: true, terminate: true, reason: check.reason }
+      }
+      if ("required" in check && check.required) {
         pendingStep = {
           toolCallId: context.toolCall.id,
           toolName: context.toolCall.name,
@@ -1467,7 +1568,7 @@ export class PiTaskRunner {
       /^(?:I'll|I will|Let me|I'm going to|I am going to|First,? I(?:'ll| will))\b/i.test(
         draftReply,
       )
-    const failedFinal = failed || planOnly
+    const failedFinal = failed || planOnly || integrityBlocked
     // close() is final: the record was deleted, so an in-flight turn must not
     // resurrect it with a trailing save.
     const closed = session.closed

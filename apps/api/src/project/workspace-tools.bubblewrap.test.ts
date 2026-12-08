@@ -11,7 +11,7 @@ import { runWithSideEffectContext } from "@butler/runtime/sandbox/index.js"
 import { runTool } from "@butler/runtime/tool-runtime.js"
 import { makeRunCommandTool } from "./workspace-tools.js"
 
-const probeUrl = "http://127.0.0.1:3000/healthz"
+const probeUrl = "http://127.0.0.1:3000/health/live"
 
 function isBwrapAvailable(): boolean {
   const candidates = ["bwrap", "/usr/bin/bwrap"]

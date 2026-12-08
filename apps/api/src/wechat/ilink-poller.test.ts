@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import { inboundFromIlinkMsg, SESSION_EXPIRED_ERRCODE } from "@butler/adapters"
 import { parseIlinkPollerConfig } from "./ilink-config.js"
 import { resetInboundOrdering } from "./inbound-ordering.js"
-import { runIlinkPollCycle, type IlinkPollState } from "./ilink-poller.js"
+import {
+  runIlinkPollCycle,
+  startIlinkPollerIfEnabled,
+  type IlinkPollState,
+} from "./ilink-poller.js"
 
 describe("parseIlinkPollerConfig", () => {
   it("stays off unless BUTLER_V5_ILINK_ENABLED is set", () => {
@@ -19,6 +23,7 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       WECHAT_BASE_URL: "http://127.0.0.1:9999",
       PORT: "3000",
     })
@@ -35,9 +40,9 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       WECHAT_DM_POLICY: "allowlist",
       WECHAT_ALLOWED_USERS: "u-a,u-b",
-      BUTLER_OWNER_WECHAT_ID: "u-owner",
     })
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
@@ -51,6 +56,7 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       ILINK_BASE_URL: "http://ilink-fallback:9999",
     })
     expect(parsed.ok).toBe(true)
@@ -62,6 +68,7 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       WECHAT_GROUP_POLICY: "open",
     })
     expect(parsed.ok).toBe(true)
@@ -73,6 +80,7 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       BUTLER_V5_ILINK_LONG_POLL_MS: "not-a-number",
       BUTLER_V5_ILINK_EMPTY_DELAY_MS: "abc",
       WECHAT_MEDIA_MAX_BYTES: "0",
@@ -88,6 +96,7 @@ describe("parseIlinkPollerConfig", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       BUTLER_V5_ILINK_SYNC_BUF_PATH: "/tmp/custom-ilink-sync.json",
     })
     expect(parsed.ok).toBe(true)
@@ -95,15 +104,94 @@ describe("parseIlinkPollerConfig", () => {
     expect(parsed.value.syncBufPath).toBe("/tmp/custom-ilink-sync.json")
   })
 
-  it("coerces unknown dmPolicy to 'open' (defensive default)", () => {
+  it("persists the next cursor only after the inbound batch finishes", async () => {
+    let resolveInbound: ((result: { ok: true; value: string }) => void) | undefined
+    let inboundCalls = 0
+    const saved: string[] = []
+    const state: IlinkPollState = { syncBuf: "", seenIds: new Set() }
+    const cycle = runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "next-after-processing",
+            msgs: [
+              {
+                msg_id: "m-cursor-crash",
+                from_user_id: "u-owner",
+                create_time: 1,
+                item_list: [{ type: "text", text_item: { content: "hello" } }],
+              },
+            ],
+          },
+        }),
+        postInbound: () => {
+          inboundCalls += 1
+          return new Promise((resolve) => {
+            resolveInbound = resolve
+          })
+        },
+        sendMessage: async () => ({ ok: true, value: {} }),
+        accountId: "bot-self",
+        dmPolicy: "allowlist",
+        allowedUserIds: ["u-owner"],
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async () => undefined,
+        persistSyncBuf: (buf) => saved.push(buf),
+      },
+      state,
+    )
+    await vi.waitFor(() => expect(inboundCalls).toBe(1))
+    expect(saved).toEqual([])
+    resolveInbound?.({ ok: true, value: "ok" })
+    await cycle
+    expect(saved).toEqual(["next-after-processing"])
+    expect(state.syncBuf).toBe("next-after-processing")
+  })
+
+  it("defaults to allowlist and requires at least one owner/allowed user", () => {
     const parsed = parseIlinkPollerConfig({
       BUTLER_V5_ILINK_ENABLED: "1",
       WECHAT_TOKEN: "tok",
+    })
+    expect(parsed.ok).toBe(false)
+    if (parsed.ok) return
+    expect(parsed.reason).toContain("requires BUTLER_OWNER_WECHAT_ID")
+  })
+
+  it("accepts explicit open and disabled policies without an owner", () => {
+    for (const policy of ["open", "disabled"]) {
+      const parsed = parseIlinkPollerConfig({
+        BUTLER_V5_ILINK_ENABLED: "1",
+        WECHAT_TOKEN: "tok",
+        WECHAT_DM_POLICY: policy,
+      })
+      expect(parsed.ok).toBe(true)
+      if (parsed.ok) expect(parsed.value.dmPolicy).toBe(policy)
+    }
+  })
+
+  it("does not start when enabled but owner allowlist is empty", () => {
+    expect(() =>
+      startIlinkPollerIfEnabled({
+        BUTLER_V5_ILINK_ENABLED: "1",
+        WECHAT_TOKEN: "tok",
+      }),
+    ).toThrow(/invalid WeChat configuration.*requires BUTLER_OWNER_WECHAT_ID/)
+  })
+
+  it("rejects unknown dmPolicy instead of silently opening all senders", () => {
+    const parsed = parseIlinkPollerConfig({
+      BUTLER_V5_ILINK_ENABLED: "1",
+      WECHAT_TOKEN: "tok",
+      BUTLER_OWNER_WECHAT_ID: "u-owner",
       WECHAT_DM_POLICY: "  GIBBERISH  ",
     })
-    expect(parsed.ok).toBe(true)
-    if (!parsed.ok) return
-    expect(parsed.value.dmPolicy).toBe("open")
+    expect(parsed.ok).toBe(false)
+    if (parsed.ok) return
+    expect(parsed.reason).toContain("Invalid WECHAT_DM_POLICY")
   })
 })
 
@@ -138,6 +226,7 @@ describe("runIlinkPollCycle", () => {
           return { ok: true, value: {} }
         },
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -182,6 +271,7 @@ describe("runIlinkPollCycle", () => {
           return attempts < 3 ? { ok: false, reason: "HTTP 503" } : { ok: true, value: {} }
         },
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async (ms) => {
@@ -216,6 +306,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "在的" }),
         sendMessage: async () => ({ ok: false, reason: "HTTP 503" }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -259,6 +350,7 @@ describe("runIlinkPollCycle", () => {
         },
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -281,6 +373,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "x" }),
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -307,6 +400,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "x" }),
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -328,6 +422,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "x" }),
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 7,
         sleep: async (ms) => {
@@ -374,6 +469,7 @@ describe("runIlinkPollCycle", () => {
         },
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -418,6 +514,7 @@ describe("runIlinkPollCycle", () => {
         },
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -442,6 +539,7 @@ describe("runIlinkPollCycle", () => {
         postInbound: async () => ({ ok: true, value: "x" }),
         sendMessage: async () => ({ ok: true, value: {} }),
         accountId: "bot-self",
+        dmPolicy: "open",
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
@@ -483,6 +581,7 @@ describe("runIlinkPollCycle", () => {
       },
       sendMessage: async () => ({ ok: true as const, value: {} }),
       accountId: "bot-self",
+      dmPolicy: "open" as const,
       emptyPollDelayMs: 0,
       sessionExpiredSleepMs: 0,
       sleep: async () => undefined,
