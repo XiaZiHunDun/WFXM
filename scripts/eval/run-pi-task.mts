@@ -15,6 +15,7 @@ import {
 } from "../../packages/runtime/src/execution/pi-model.js"
 import {
   bashNeedsApproval,
+  testIntegrityViolation,
   MemoryPiTaskSessionStore,
   PiTaskRunner,
   type PiApprovalPolicy,
@@ -91,6 +92,8 @@ export async function runPiEvalTask(task: EvalTaskInput): Promise<void> {
   const store = new MemoryPiTaskSessionStore()
   const policy: PiApprovalPolicy = {
     check: ({ toolName, args }) => {
+      const integrityViolation = testIntegrityViolation(toolName, args)
+      if (integrityViolation !== null) return { blocked: true, reason: integrityViolation }
       if (APPROVAL_TOOLS.has(toolName)) {
         return { required: true, reason: "修改文件前需要你确认。" }
       }

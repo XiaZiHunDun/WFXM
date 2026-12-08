@@ -15,8 +15,14 @@ INSTALL_DIR="${BUTLER_INSTALL_DIR:-$HOME/.local/share/butler}"
 BIN_DIR="${BUTLER_BIN_DIR:-$HOME/.local/bin}"
 ENV_FILE="${BUTLER_ENV_FILE:-$HOME/.config/butler-v5/env}"
 SERVICE_NAME="${BUTLER_SERVICE_NAME:-butler}"
+DATA_DIR_PROCESS_SET=0
+[[ -v BUTLER_V5_PGLITE_DATA_DIR ]] && DATA_DIR_PROCESS_SET=1
 DATA_DIR="${BUTLER_V5_PGLITE_DATA_DIR:-$HOME/.butler/v5-data}"
 DATA_DIR_EXPLICIT=0
+PORT_PROCESS_SET=0
+WS_PORT_PROCESS_SET=0
+[[ -v PORT ]] && PORT_PROCESS_SET=1
+[[ -v WS_PORT ]] && WS_PORT_PROCESS_SET=1
 PORT="${PORT:-3000}"
 WS_PORT="${WS_PORT:-3001}"
 PORT_CLI_EXPLICIT=0
@@ -54,15 +60,10 @@ EOF
 log() { printf '\033[1;32m[butler]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[butler]\033[0m %s\n' "$*" >&2; exit 1; }
 
-# Read one assignment without executing the env file. Process environment wins;
-# an existing ENV_FILE value is the second source and --data-dir is only the
-# fallback for keys that are actually absent.
+# Read one assignment directly from the env file without executing it. Callers
+# separately track whether process environment / CLI arguments were explicit.
 read_env_value() {
   local key="$1" file="$2" line value
-  if [[ -v "$key" ]]; then
-    printf '%s\n' "${!key}"
-    return 0
-  fi
   [[ -f "$file" ]] || return 1
   line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$key=" "$file" | tail -n 1 || true)"
   [[ -n "$line" ]] || return 1
@@ -114,15 +115,15 @@ fi
 
 # Existing configuration is authoritative over installer defaults. Explicit
 # --data-dir still wins for an isolated test/installation root.
-if [[ "$DATA_DIR_EXPLICIT" -eq 0 ]]; then
+if [[ "$DATA_DIR_EXPLICIT" -eq 0 && "$DATA_DIR_PROCESS_SET" -eq 0 ]]; then
   DATA_DIR="$(read_env_value BUTLER_V5_PGLITE_DATA_DIR "$ENV_FILE" 2>/dev/null || true)"
   DATA_DIR="${DATA_DIR:-$HOME/.butler/v5-data}"
 fi
-if [[ "$PORT_CLI_EXPLICIT" -eq 0 ]]; then
+if [[ "$PORT_CLI_EXPLICIT" -eq 0 && "$PORT_PROCESS_SET" -eq 0 ]]; then
   PORT="$(read_env_value PORT "$ENV_FILE" 2>/dev/null || true)"
 fi
 PORT="${PORT:-3000}"
-if [[ "$WS_PORT_CLI_EXPLICIT" -eq 0 ]]; then
+if [[ "$WS_PORT_CLI_EXPLICIT" -eq 0 && "$WS_PORT_PROCESS_SET" -eq 0 ]]; then
   WS_PORT="$(read_env_value WS_PORT "$ENV_FILE" 2>/dev/null || true)"
 fi
 WS_PORT="${WS_PORT:-3001}"

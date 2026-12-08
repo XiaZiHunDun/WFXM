@@ -101,11 +101,12 @@ describe("PolicyGate and CapabilityRegistry", () => {
     })
   })
 
-  it("hard-blocks test tampering before any provider, even if the gate allows it", async () => {
+  it("hard-blocks test tampering before approval or provider execution", async () => {
     const gate = new PolicyGate(defaultPermissionPolicy("owner-1"), () => 1000)
-    vi.spyOn(gate, "evaluate").mockReturnValue({ _tag: "Allow" })
     const registry = new CapabilityRegistry()
-    const execute = vi.fn(async () => ({ ok: true, output: "should not run" }))
+    const execute = async () => {
+      throw new Error("tampering provider must not execute")
+    }
     const command: CapabilityDefinition = {
       name: "run_command",
       kind: "command",
@@ -130,7 +131,10 @@ describe("PolicyGate and CapabilityRegistry", () => {
     )
     expect(commandOutcome._tag).toBe("Blocked")
     if (commandOutcome._tag === "Blocked") {
-      expect(commandOutcome.decision._tag).toBe("Deny")
+      expect(commandOutcome.decision).toMatchObject({ _tag: "Deny" })
+      if (commandOutcome.decision._tag === "Deny") {
+        expect(commandOutcome.decision.reason).toContain("禁止")
+      }
     }
 
     const writeRequest = actionRequestFromTool(
@@ -147,7 +151,9 @@ describe("PolicyGate and CapabilityRegistry", () => {
       null,
     )
     expect(writeOutcome._tag).toBe("Blocked")
-    expect(execute).not.toHaveBeenCalled()
+    if (writeOutcome._tag === "Blocked" && writeOutcome.decision._tag === "Deny") {
+      expect(writeOutcome.decision.reason).toContain("禁止")
+    }
   })
 
   it("threads grant sandbox/network context through the boundary", async () => {

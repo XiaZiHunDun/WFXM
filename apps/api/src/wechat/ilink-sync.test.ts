@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { loadSyncBuf, saveSyncBuf } from "./ilink-sync.js"
 
 describe("ilink sync buf persistence", () => {
@@ -20,13 +20,9 @@ describe("ilink sync buf persistence", () => {
     const dir = mkdtempSync(join(tmpdir(), "butler-v5-sync-corrupt-"))
     const path = join(dir, "ilink-sync.json")
     writeFileSync(path, "{not-json")
-    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
-    try {
-      expect(loadSyncBuf(path)).toBe("")
-      expect(errors).toHaveBeenCalled()
-      expect(String(errors.mock.calls[0]?.[0])).toContain("parse error")
-    } finally {
-      errors.mockRestore()
-    }
+    const errors: unknown[][] = []
+    expect(loadSyncBuf(path, { error: (...args: unknown[]) => errors.push(args) })).toBe("")
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0]?.[0])).toContain("parse error")
   })
 })

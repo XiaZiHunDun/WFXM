@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
-export function loadSyncBuf(path: string): string {
+export function loadSyncBuf(path: string, logger: Pick<Console, "error"> = console): string {
   try {
     const raw = readFileSync(path, "utf8")
     const parsed: unknown = JSON.parse(raw)
@@ -15,8 +15,7 @@ export function loadSyncBuf(path: string): string {
     const isMissing =
       err instanceof Error && "code" in err && (err as NodeJS.ErrnoException).code === "ENOENT"
     if (!isMissing) {
-      // eslint-disable-next-line no-console -- operator log when no logger injected
-      console.error("[ilink-sync] loadSyncBuf parse error (file may be corrupt):", err)
+      logger.error("[ilink-sync] loadSyncBuf parse error (file may be corrupt):", err)
     }
     return ""
   }
