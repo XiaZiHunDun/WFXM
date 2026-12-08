@@ -7,6 +7,7 @@ import type {
 } from "@butler/domain/governance/types.js"
 import { decidePolicy } from "@butler/domain/governance/types.js"
 import { runWithSideEffectContext } from "./sandbox/side-effect-context.js"
+import { testIntegrityViolation } from "./execution/pi-approval-policy.js"
 
 export interface CapabilityDefinition {
   readonly name: string
@@ -121,6 +122,16 @@ export class CapabilityRegistry {
     | { readonly _tag: "Executed"; readonly result: ProviderExecutionResult }
     | { readonly _tag: "Blocked"; readonly decision: PolicyDecision }
   > {
+    // This floor is independent of owner grants, approval mode and custom
+    // policies. It runs before an approval request is persisted and again on
+    // every resume, so a stale approval cannot carry a tampered payload.
+    const integrityViolation = testIntegrityViolation(request.capability, args)
+    if (integrityViolation !== null) {
+      return {
+        _tag: "Blocked",
+        decision: { _tag: "Deny", reason: integrityViolation },
+      }
+    }
     const decision = gate.evaluate(request, grant)
     if (decision._tag !== "Allow") {
       return { _tag: "Blocked", decision }

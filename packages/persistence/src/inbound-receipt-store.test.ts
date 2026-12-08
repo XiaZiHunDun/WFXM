@@ -97,6 +97,33 @@ describe("inbound receipt store", () => {
     })
   })
 
+  it("never replaces the request hash on failed or expired retries", async () => {
+    await store.claim({ ...base, owner: "owner-1", now: t0 })
+    await store.fail({ channel: "wechat", messageId: "msg-1", owner: "owner-1", now: t0 })
+    expect(
+      await store.claim({
+        ...base,
+        requestHash: "hash-different",
+        conversationId: "c2",
+        owner: "attacker",
+        now: t0,
+      }),
+    ).toMatchObject({ _tag: "conflict", requestHash: "hash-1" })
+
+    expect(await store.claim({ ...base, owner: "owner-2", now: t0 })).toMatchObject({
+      _tag: "claimed",
+      attempt: 2,
+    })
+    expect(
+      await store.claim({
+        ...base,
+        requestHash: "hash-different",
+        owner: "owner-3",
+        now: new Date(t0.getTime() + 61_000),
+      }),
+    ).toMatchObject({ _tag: "conflict", requestHash: "hash-1" })
+  })
+
   it("heartbeats only while the caller owns the processing receipt", async () => {
     await store.claim({ ...base, owner: "owner-1", now: t0 })
     expect(

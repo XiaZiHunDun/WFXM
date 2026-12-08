@@ -15,10 +15,7 @@ KillMode=control-group
 
 # 密钥建议放在 __ENV_FILE__（权限 600）；CLI 也会读取 __APP_DIR__/.env。
 Environment=NODE_ENV=production
-Environment=PORT=__PORT__
-Environment=WS_PORT=__WS_PORT__
 Environment=BUTLER_ENV_FILE=__ENV_FILE__
-Environment=BUTLER_V5_PGLITE_DATA_DIR=__DATA_DIR__
 EnvironmentFile=-__ENV_FILE__
 
 NoNewPrivileges=true

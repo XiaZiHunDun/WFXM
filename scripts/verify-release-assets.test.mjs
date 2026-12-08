@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
@@ -25,6 +25,15 @@ function fixture(version = "0.1.0-rc.1") {
   for (const name of ["install.sh", "docker-compose.yml", ".env.example"]) {
     writeFileSync(join(dir, name), "# fixture\n")
   }
+  writeFileSync(
+    join(dir, "sbom-cyclonedx.json"),
+    JSON.stringify({
+      bomFormat: "CycloneDX",
+      specVersion: "1.6",
+      metadata: { component: { name: "wfxm", version } },
+      components: [{ name: "node", version: "22.0.0" }],
+    }),
+  )
   const digest = createHash("sha256").update(readFileSync(tarball)).digest("hex")
   writeFileSync(dir + "/SHA256SUMS", `${digest}  wfxm-${version}.tgz\n${digest}  wfxm.tgz\n`)
   return dir
@@ -33,7 +42,7 @@ function fixture(version = "0.1.0-rc.1") {
 test("verifies matching release tarballs, checksums and package metadata", () => {
   const dir = fixture()
   const result = verifyReleaseAssets(dir, "v0.1.0-rc.1")
-  assert.deepEqual(result.verified, ["wfxm-0.1.0-rc.1.tgz", "wfxm.tgz"])
+  assert.deepEqual(result.verified, ["wfxm-0.1.0-rc.1.tgz", "wfxm.tgz", "sbom-cyclonedx.json"])
   assert.equal(result.packageVersion, "0.1.0-rc.1")
 })
 
@@ -44,6 +53,18 @@ test("rejects a tampered checksum", () => {
     `${"0".repeat(64)}  wfxm-0.1.0-rc.1.tgz\n${"0".repeat(64)}  wfxm.tgz\n`,
   )
   assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /SHA256 mismatch/)
+})
+
+test("rejects a missing or empty SBOM", () => {
+  const dir = fixture()
+  unlinkSync(join(dir, "sbom-cyclonedx.json"))
+  assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /missing release asset: sbom/)
+  const second = fixture()
+  writeFileSync(
+    join(second, "sbom-cyclonedx.json"),
+    JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.6", components: [] }),
+  )
+  assert.throws(() => verifyReleaseAssets(second, "v0.1.0-rc.1"), /no components/)
 })
 
 test("rejects tag/package version mismatch", () => {

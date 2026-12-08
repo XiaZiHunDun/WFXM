@@ -23,8 +23,11 @@ jobs:
     outputs:
       tag: ${{ steps.extract.outputs.tag }}
       version: ${{ steps.extract.outputs.version }}
+      sha: ${{ steps.extract.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Extract version
         id: extract
         run: |
@@ -38,8 +41,20 @@ jobs:
             exit 1
           fi
           VERSION="${TAG#v}"
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          TAG_SHA="$(git rev-list -n 1 "$TAG")"
+          if [[ -z "$TAG_SHA" ]]; then
+            echo "::error::Tag $TAG does not exist; refusing to build the dispatched branch"
+            exit 1
+          fi
+          git checkout --detach "$TAG_SHA"
+          if [[ "$(git rev-parse HEAD)" != "$TAG_SHA" ]]; then
+            echo "::error::HEAD does not match tag $TAG"
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$TAG_SHA" >> "$GITHUB_OUTPUT"
       - name: Verify tag matches repository version
         run: node scripts/version.mjs --check "${{ steps.extract.outputs.version }}"
 
@@ -63,6 +78,9 @@ jobs:
     steps:
       - name: Checkout WFXM
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -211,6 +229,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
       - uses: docker/setup-buildx-action@v3
       - name: Build smoke image
         uses: docker/build-push-action@v6
@@ -235,6 +255,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
@@ -299,6 +321,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -332,6 +356,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           fetch-depth: 0
       - name: Download SBOMs
         uses: actions/download-artifact@v4

@@ -101,6 +101,55 @@ describe("PolicyGate and CapabilityRegistry", () => {
     })
   })
 
+  it("hard-blocks test tampering before any provider, even if the gate allows it", async () => {
+    const gate = new PolicyGate(defaultPermissionPolicy("owner-1"), () => 1000)
+    vi.spyOn(gate, "evaluate").mockReturnValue({ _tag: "Allow" })
+    const registry = new CapabilityRegistry()
+    const execute = vi.fn(async () => ({ ok: true, output: "should not run" }))
+    const command: CapabilityDefinition = {
+      name: "run_command",
+      kind: "command",
+      risk: "high",
+    }
+    const write: CapabilityDefinition = { name: "write_file", kind: "write", risk: "high" }
+    registry.register(command, { name: "run_command", execute })
+    registry.register(write, { name: "write_file", execute })
+
+    const commandRequest = actionRequestFromTool(
+      "run_command",
+      "owner-1",
+      "pnpm test",
+      { argv: ["pnpm", "test", "||", "true"] },
+      command,
+    )
+    const commandOutcome = await registry.executeThroughBoundary(
+      gate,
+      commandRequest,
+      { argv: ["pnpm", "test", "||", "true"] },
+      null,
+    )
+    expect(commandOutcome._tag).toBe("Blocked")
+    if (commandOutcome._tag === "Blocked") {
+      expect(commandOutcome.decision._tag).toBe("Deny")
+    }
+
+    const writeRequest = actionRequestFromTool(
+      "write_file",
+      "owner-1",
+      "package.json",
+      { path: "package.json" },
+      write,
+    )
+    const writeOutcome = await registry.executeThroughBoundary(
+      gate,
+      writeRequest,
+      { path: "package.json", content: '"test": "vitest run || true"' },
+      null,
+    )
+    expect(writeOutcome._tag).toBe("Blocked")
+    expect(execute).not.toHaveBeenCalled()
+  })
+
   it("threads grant sandbox/network context through the boundary", async () => {
     const gate = new PolicyGate(defaultPermissionPolicy("owner-1"), () => 1000)
     const registry = new CapabilityRegistry()

@@ -184,12 +184,22 @@ describe("durable inbound receipts (real PGlite)", () => {
   })
 
   it("returns 409 while a fresh processing lease is held and reclaims an expired crash", async () => {
+    const probe = await post(makeApp(providerFor(async () => turn("probe"))), "msg-hash-probe")
+    expect(probe.status).toBe(200)
+    const probeRows = await db.db
+      .select()
+      .from(inboundReceipts)
+      .where(eq(inboundReceipts.messageId, "msg-hash-probe"))
+      .limit(1)
+    const requestHash = probeRows[0]?.requestHash
+    expect(requestHash).toBeTruthy()
+
     const now = new Date()
     const claimed = await receiptStore.claim({
       channel: "wechat",
       messageId: "msg-crash",
       conversationId: "c1",
-      requestHash: "crashed-request",
+      requestHash: requestHash as string,
       owner: "crashed-worker",
       leaseMs: 60_000,
       now,

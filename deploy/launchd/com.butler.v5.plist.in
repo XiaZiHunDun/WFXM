@@ -15,14 +15,8 @@
   <dict>
     <key>NODE_ENV</key>
     <string>production</string>
-    <key>PORT</key>
-    <string>__PORT__</string>
-    <key>WS_PORT</key>
-    <string>__WS_PORT__</string>
     <key>BUTLER_ENV_FILE</key>
     <string>__ENV_FILE__</string>
-    <key>BUTLER_V5_PGLITE_DATA_DIR</key>
-    <string>__DATA_DIR__</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>

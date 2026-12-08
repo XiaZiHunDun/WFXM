@@ -189,19 +189,21 @@ export async function handleButlerInboundHttp(
   let owner: string | null = null
   let heartbeat: ReturnType<typeof setInterval> | undefined
 
+  const messageIdConflict = (): Response =>
+    c.json(
+      {
+        error: "messageId was already used for a different request",
+        code: "message_id_conflict",
+      },
+      409,
+    )
   const replayCompleted = (completed: {
     readonly requestHash: string | null
     readonly status: number
     readonly body: InboundResponseBody
   }): Response => {
     if (completed.requestHash !== null && completed.requestHash !== requestHash) {
-      return c.json(
-        {
-          error: "messageId was already used for a different request",
-          code: "message_id_conflict",
-        },
-        409,
-      )
+      return messageIdConflict()
     }
     return replayResponse(c, completed)
   }
@@ -231,6 +233,7 @@ export async function handleButlerInboundHttp(
         })
       }
       if (claim._tag === "completed") return replayCompleted(claim.response)
+      if (claim._tag === "conflict") return messageIdConflict()
       if (claim._tag === "processing") return processingResponse(c, claim.leaseUntil)
       owner = claim.owner
       heartbeat = setInterval(() => {

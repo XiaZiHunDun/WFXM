@@ -80,6 +80,8 @@ export type IlinkCycleStats = {
   readonly skipped: number
   readonly expired: boolean
   readonly empty: boolean
+  /** A retryable inbound/send failure left the cursor unadvanced. */
+  readonly retryPending?: boolean
 }
 
 const defaultLogger: IlinkPollerLogger = {
@@ -91,6 +93,17 @@ const defaultLogger: IlinkPollerLogger = {
     // eslint-disable-next-line no-console -- operator log when no logger injected
     console.error(msg, ...args)
   },
+}
+
+function isRetryableInboundFailure(reason: string): boolean {
+  if (reason.includes('"message_id_conflict"') || reason.includes("message_id_conflict")) {
+    return false
+  }
+  const status = /^inbound HTTP (\d{3})\b/.exec(reason)?.[1]
+  if (status === undefined) return true
+  const code = Number(status)
+  if (code === 408 || code === 429) return true
+  return code < 400 || code >= 500
 }
 
 function msgsFromResponse(response: Record<string, unknown>): unknown[] {
@@ -108,6 +121,8 @@ export async function runIlinkPollCycle(
     return { processed: 0, sent: 0, skipped: 0, expired: false, empty: true }
   }
   const response = polled.value
+  const previousBuf = state.syncBuf
+  const previousSeenIds = new Set(state.seenIds)
   const nextBuf = response["get_updates_buf"]
   // 先记录本轮游标，但只有整批消息处理结束后才持久化。进程在处理中退出时
   // 保留旧游标，上游会重投；API 层的持久化幂等负责避免重复执行副作用。
@@ -193,6 +208,13 @@ export async function runIlinkPollCycle(
     })
     if (!reply.ok) {
       deps.log?.(`[ilink-poller] inbound failed: ${reply.reason}`)
+      if (isRetryableInboundFailure(reply.reason)) {
+        state.syncBuf = previousBuf
+        state.seenIds.clear()
+        for (const id of previousSeenIds) state.seenIds.add(id)
+        await deps.sleep(deps.emptyPollDelayMs)
+        return { processed, sent, skipped, expired: false, empty: false, retryPending: true }
+      }
       continue
     }
     // 回复发送做有限重试：iLink 偶发 5xx/网络抖动时，重试能挽回整轮回复；
@@ -218,10 +240,14 @@ export async function runIlinkPollCycle(
       sent += 1
     } else {
       deps.log?.(`[ilink-poller] send failed after retries: ${sentResult.reason}`)
+      state.syncBuf = previousBuf
+      state.seenIds.clear()
+      for (const id of previousSeenIds) state.seenIds.add(id)
+      return { processed, sent, skipped, expired: false, empty: false, retryPending: true }
     }
   }
-  // 即使 inbound/send 失败也推进游标：失败已经记录，持续重投同一批会阻塞
-  // 后续消息。崩溃发生在本轮完成之前时，旧游标仍会触发至少一次重投。
+  // All messages reached a terminal outcome. A retryable failure returns
+  // above with the previous cursor so the same batch is redelivered.
   if (typeof nextBuf === "string" && nextBuf.length > 0) {
     deps.persistSyncBuf?.(nextBuf)
   }

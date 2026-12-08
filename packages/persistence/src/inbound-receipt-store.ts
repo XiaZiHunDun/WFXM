@@ -21,6 +21,7 @@ export type ClaimInboundReceiptResult =
   | { readonly _tag: "claimed"; readonly owner: string; readonly attempt: number }
   | { readonly _tag: "completed"; readonly response: CompletedInboundResponse }
   | { readonly _tag: "processing"; readonly leaseUntil: Date | null }
+  | { readonly _tag: "conflict"; readonly requestHash: string | null }
 
 export interface ClaimInboundReceiptInput {
   readonly channel: string
@@ -149,7 +150,6 @@ export function createInboundReceiptStore(db: ButlerDb): InboundReceiptStore {
         .set({
           conversationId: input.conversationId,
           status: "processing",
-          requestHash: input.requestHash,
           responseStatus: null,
           responseJson: null,
           responseHash: null,
@@ -164,6 +164,7 @@ export function createInboundReceiptStore(db: ButlerDb): InboundReceiptStore {
           and(
             eq(inboundReceipts.channel, input.channel),
             eq(inboundReceipts.messageId, input.messageId),
+            eq(inboundReceipts.requestHash, input.requestHash),
             sql`(
               ${inboundReceipts.status} = 'failed'
               OR (
@@ -195,6 +196,9 @@ export function createInboundReceiptStore(db: ButlerDb): InboundReceiptStore {
         .limit(1)
       const row = rows[0]
       if (row === undefined) throw new Error("inbound receipt disappeared during claim")
+      if (row.requestHash !== input.requestHash) {
+        return { _tag: "conflict", requestHash: row.requestHash }
+      }
       const completed = toCompletedResponse(row)
       if (completed !== null) return { _tag: "completed", response: completed }
       return { _tag: "processing", leaseUntil: row.leaseUntil }

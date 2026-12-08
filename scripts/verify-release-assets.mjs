@@ -50,6 +50,7 @@ export function verifyReleaseAssets(directory, tag) {
     "install.sh",
     "docker-compose.yml",
     ".env.example",
+    "sbom-cyclonedx.json",
   ]
   for (const name of required) {
     if (!existsSync(join(directory, name))) fail(`missing release asset: ${name}`)
@@ -93,7 +94,28 @@ export function verifyReleaseAssets(directory, tag) {
   ]) {
     if (!entrySet.has(entry)) fail(`tarball missing required runtime entry: ${entry}`)
   }
-  return { tag, version, verified: results.map((row) => row.name), packageVersion: pkg.version }
+  const sbom = JSON.parse(readFileSync(join(directory, "sbom-cyclonedx.json"), "utf8"))
+  if (sbom.bomFormat !== "CycloneDX" || typeof sbom.specVersion !== "string") {
+    fail("SBOM is not a CycloneDX document")
+  }
+  if (!Array.isArray(sbom.components) || sbom.components.length === 0) {
+    fail("SBOM contains no components")
+  }
+  const roots = [sbom.metadata?.component, ...sbom.components].filter(
+    (component) =>
+      component && ["butler-v5", "wfxm"].includes(String(component.name ?? "").toLowerCase()),
+  )
+  for (const component of roots) {
+    if (component.version && component.version !== version) {
+      fail(`SBOM component ${component.name} version ${component.version} != ${version}`)
+    }
+  }
+  return {
+    tag,
+    version,
+    verified: [...results.map((row) => row.name), "sbom-cyclonedx.json"],
+    packageVersion: pkg.version,
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

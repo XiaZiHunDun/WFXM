@@ -19,6 +19,8 @@ DATA_DIR="${BUTLER_V5_PGLITE_DATA_DIR:-$HOME/.butler/v5-data}"
 DATA_DIR_EXPLICIT=0
 PORT="${PORT:-3000}"
 WS_PORT="${WS_PORT:-3001}"
+PORT_CLI_EXPLICIT=0
+WS_PORT_CLI_EXPLICIT=0
 TARBALL="${BUTLER_TARBALL:-}"
 INSTALL_SERVICE=0
 START_NOW=0
@@ -52,6 +54,42 @@ EOF
 log() { printf '\033[1;32m[butler]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[butler]\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Read one assignment without executing the env file. Process environment wins;
+# an existing ENV_FILE value is the second source and --data-dir is only the
+# fallback for keys that are actually absent.
+read_env_value() {
+  local key="$1" file="$2" line value
+  if [[ -v "$key" ]]; then
+    printf '%s\n' "${!key}"
+    return 0
+  fi
+  [[ -f "$file" ]] || return 1
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$key=" "$file" | tail -n 1 || true)"
+  [[ -n "$line" ]] || return 1
+  value="${line#*=}"
+  value="${value#\"}"
+  value="${value%\"}"
+  value="${value#\'}"
+  value="${value%\'}"
+  printf '%s\n' "$value"
+}
+
+ensure_env_key() {
+  local key="$1" value="$2"
+  if grep -qE "^[[:space:]]*(export[[:space:]]+)?$key=" "$ENV_FILE"; then
+    return 0
+  fi
+  printf '\n%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+}
+
+require_env_match() {
+  local key="$1" value="$2" existing
+  existing="$(read_env_value "$key" "$ENV_FILE" 2>/dev/null || true)"
+  if [[ -n "$existing" && "$existing" != "$value" ]]; then
+    fail "$ENV_FILE 已配置 $key，与本次显式安装参数冲突；请使用新的 --env-file 或先手动更新该键（不会自动覆盖）"
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir) INSTALL_DIR="$2"; shift 2 ;;
@@ -59,8 +97,8 @@ while [[ $# -gt 0 ]]; do
     --version) VERSION="$2"; shift 2 ;;
     --service) INSTALL_SERVICE=1; shift ;;
     --start) START_NOW=1; shift ;;
-    --port) PORT="$2"; shift 2 ;;
-    --ws-port) WS_PORT="$2"; shift 2 ;;
+    --port) PORT="$2"; PORT_CLI_EXPLICIT=1; shift 2 ;;
+    --ws-port) WS_PORT="$2"; WS_PORT_CLI_EXPLICIT=1; shift 2 ;;
     --env-file) ENV_FILE="$2"; shift 2 ;;
     --data-dir) DATA_DIR="$2"; DATA_DIR_EXPLICIT=1; shift 2 ;;
     --service-name) SERVICE_NAME="$2"; shift 2 ;;
@@ -73,6 +111,21 @@ done
 if [[ "$START_NOW" -eq 1 && "$INSTALL_SERVICE" -eq 0 ]]; then
   fail "--start 需要与 --service 同时使用"
 fi
+
+# Existing configuration is authoritative over installer defaults. Explicit
+# --data-dir still wins for an isolated test/installation root.
+if [[ "$DATA_DIR_EXPLICIT" -eq 0 ]]; then
+  DATA_DIR="$(read_env_value BUTLER_V5_PGLITE_DATA_DIR "$ENV_FILE" 2>/dev/null || true)"
+  DATA_DIR="${DATA_DIR:-$HOME/.butler/v5-data}"
+fi
+if [[ "$PORT_CLI_EXPLICIT" -eq 0 ]]; then
+  PORT="$(read_env_value PORT "$ENV_FILE" 2>/dev/null || true)"
+fi
+PORT="${PORT:-3000}"
+if [[ "$WS_PORT_CLI_EXPLICIT" -eq 0 ]]; then
+  WS_PORT="$(read_env_value WS_PORT "$ENV_FILE" 2>/dev/null || true)"
+fi
+WS_PORT="${WS_PORT:-3001}"
 
 command -v node >/dev/null 2>&1 || fail "需要 Node.js 22.x：https://nodejs.org/"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
@@ -144,16 +197,10 @@ fi
 cat > "$BIN_DIR/butler" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+# Do not inject data paths or ports here: that would shadow ENV_FILE when the
+# CLI applies it. Process env remains highest priority; ENV_FILE supplies the
+# values initialized by the installer; CLI defaults are the final fallback.
 export BUTLER_ENV_FILE="\${BUTLER_ENV_FILE:-$ENV_FILE}"
-export BUTLER_V5_PGLITE_DATA_DIR="\${BUTLER_V5_PGLITE_DATA_DIR:-$DATA_DIR}"
-$(if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then cat <<LAUNCHER_ENV
-export BUTLER_V5_MEMORY_PATH="\${BUTLER_V5_MEMORY_PATH:-$MEMORY_PATH}"
-export BUTLER_V5_ATTACHMENTS_DIR="\${BUTLER_V5_ATTACHMENTS_DIR:-$ATTACHMENTS_DIR}"
-export BUTLER_V5_ILINK_SYNC_BUF_PATH="\${BUTLER_V5_ILINK_SYNC_BUF_PATH:-$ILINK_SYNC_PATH}"
-LAUNCHER_ENV
-fi)
-export PORT="\${PORT:-$PORT}"
-export WS_PORT="\${WS_PORT:-$WS_PORT}"
 export BUTLER_VERSION="\${BUTLER_VERSION:-$PKG_VERSION}"
 # 服务模板以安装目录为 WorkingDirectory；手动 start 保持一致。
 # init/backup/restore 等命令仍在调用者目录执行，保留相对输入输出路径。
@@ -172,17 +219,22 @@ else
   log "保留已有 env：$ENV_FILE"
 fi
 if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then
-  for entry in \
-    "BUTLER_V5_MEMORY_PATH=$MEMORY_PATH" \
-    "BUTLER_V5_ATTACHMENTS_DIR=$ATTACHMENTS_DIR" \
-    "BUTLER_V5_ILINK_SYNC_BUF_PATH=$ILINK_SYNC_PATH"; do
-    key="${entry%%=*}"
-    if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?$key=" "$ENV_FILE"; then
-      printf '\n%s\n' "$entry" >> "$ENV_FILE"
-    fi
-  done
-  chmod 600 "$ENV_FILE"
+  require_env_match "BUTLER_V5_PGLITE_DATA_DIR" "$DATA_DIR"
+  require_env_match "BUTLER_V5_MEMORY_PATH" "$MEMORY_PATH"
+  require_env_match "BUTLER_V5_ATTACHMENTS_DIR" "$ATTACHMENTS_DIR"
+  require_env_match "BUTLER_V5_ILINK_SYNC_BUF_PATH" "$ILINK_SYNC_PATH"
 fi
+if [[ "$PORT_CLI_EXPLICIT" -eq 1 ]]; then require_env_match "PORT" "$PORT"; fi
+if [[ "$WS_PORT_CLI_EXPLICIT" -eq 1 ]]; then require_env_match "WS_PORT" "$WS_PORT"; fi
+ensure_env_key "BUTLER_V5_PGLITE_DATA_DIR" "$DATA_DIR"
+ensure_env_key "PORT" "$PORT"
+ensure_env_key "WS_PORT" "$WS_PORT"
+if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then
+  ensure_env_key "BUTLER_V5_MEMORY_PATH" "$MEMORY_PATH"
+  ensure_env_key "BUTLER_V5_ATTACHMENTS_DIR" "$ATTACHMENTS_DIR"
+  ensure_env_key "BUTLER_V5_ILINK_SYNC_BUF_PATH" "$ILINK_SYNC_PATH"
+fi
+chmod 600 "$ENV_FILE"
 
 ensure_service_template() {
   local target="$1"

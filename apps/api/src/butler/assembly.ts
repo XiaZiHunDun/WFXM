@@ -454,7 +454,15 @@ export async function createButlerAssembly(
   // Restart recovery: do not leave orphaned running rows or expired approvals
   // looking actionable. Tool execution is never replayed automatically.
   try {
-    await runner.recoverInterruptedRuns()
+    // PGlite is an exclusive single-process store, so a fresh assembly can
+    // safely reclaim orphaned running rows. Postgres may be shared by another
+    // live instance; do not fail its active tasks without an explicit opt-in.
+    const postgresShared =
+      (env["BUTLER_V5_DB"] ?? "").trim() === "postgres" ||
+      ((env["DATABASE_URL"] ?? "").trim().length > 0 && env["NODE_ENV"] !== "test")
+    if (!postgresShared || env["BUTLER_V5_RECOVER_INTERRUPTED_RUNS"] === "1") {
+      await runner.recoverInterruptedRuns()
+    }
     await runner.expirePendingApprovals()
   } catch (error) {
     options.logger?.warn("[butler] task recovery scan failed", error)

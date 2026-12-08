@@ -552,6 +552,85 @@ describe("runIlinkPollCycle", () => {
     expect(persisted).toEqual(["cursor-new"])
   })
 
+  it("does not advance or persist the cursor after a retryable inbound failure", async () => {
+    const persisted: string[] = []
+    const posted: string[] = []
+    const state: IlinkPollState = { syncBuf: "cursor-old", seenIds: new Set() }
+    const message = {
+      msg_id: "m-retry",
+      from_user_id: "u-wx",
+      item_list: [{ type: "text", text_item: { content: "hello" } }],
+    }
+    const deps = {
+      getUpdates: async () => ({
+        ok: true,
+        value: { ret: 0, get_updates_buf: "cursor-new", msgs: [message] },
+      }),
+      postInbound: async () => {
+        posted.push("called")
+        return posted.length === 1
+          ? { ok: false as const, reason: "inbound HTTP 503: unavailable" }
+          : { ok: true as const, value: "reply" }
+      },
+      sendMessage: async () => ({ ok: true as const, value: {} }),
+      accountId: "",
+      dmPolicy: "open" as const,
+      emptyPollDelayMs: 0,
+      sessionExpiredSleepMs: 0,
+      sleep: async () => undefined,
+      persistSyncBuf: (buf: string) => persisted.push(buf),
+    }
+    const failed = await runIlinkPollCycle(deps, state)
+    expect(failed.retryPending).toBe(true)
+    expect(state.syncBuf).toBe("cursor-old")
+    expect(state.seenIds.has("m-retry")).toBe(false)
+    expect(persisted).toEqual([])
+
+    const succeeded = await runIlinkPollCycle(deps, state)
+    expect(succeeded.retryPending).toBeUndefined()
+    expect(posted).toHaveLength(2)
+    expect(state.syncBuf).toBe("cursor-new")
+    expect(persisted).toEqual(["cursor-new"])
+  })
+
+  it("does not block the batch forever on a permanent 4xx conflict", async () => {
+    const persisted: string[] = []
+    const state: IlinkPollState = { syncBuf: "cursor-old", seenIds: new Set() }
+    const stats = await runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "cursor-new",
+            msgs: [
+              {
+                msg_id: "m-conflict",
+                from_user_id: "u-wx",
+                item_list: [{ type: "text", text_item: { content: "changed" } }],
+              },
+            ],
+          },
+        }),
+        postInbound: async () => ({
+          ok: false,
+          reason: 'inbound HTTP 409: {"code":"message_id_conflict"}',
+        }),
+        sendMessage: async () => ({ ok: true, value: {} }),
+        accountId: "",
+        dmPolicy: "open",
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async () => undefined,
+        persistSyncBuf: (buf) => persisted.push(buf),
+      },
+      state,
+    )
+    expect(stats.retryPending).toBeUndefined()
+    expect(state.syncBuf).toBe("cursor-new")
+    expect(persisted).toEqual(["cursor-new"])
+  })
+
   it("drops a redelivered message id without posting it twice (重投)", async () => {
     const posted: string[] = []
     const state: IlinkPollState = { syncBuf: "b1", seenIds: new Set() }
