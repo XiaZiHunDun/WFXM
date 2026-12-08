@@ -242,12 +242,19 @@ describe("runIlinkPollCycle", () => {
     })
     expect(state.syncBuf).toBe("b2")
     expect(inboundCalls).toEqual([{ fromUserId: "u-wx", content: "喝茶", messageId: "m1" }])
-    expect(sendCalls).toEqual([{ to: "u-wx", text: "好的，喝茶", contextToken: "ct" }])
+    expect(sendCalls).toHaveLength(1)
+    expect(sendCalls[0]).toMatchObject({
+      to: "u-wx",
+      text: "好的，喝茶",
+      contextToken: "ct",
+    })
+    expect(sendCalls[0]?.clientId).toMatch(/^v5r-[a-f0-9]{32}$/)
     expect(inboundFromIlinkMsg(undefined)).toBeUndefined()
   })
 
   it("重试临时失败的回复发送", async () => {
     let attempts = 0
+    const clientIds: (string | undefined)[] = []
     const sleeps: number[] = []
     const stats = await runIlinkPollCycle(
       {
@@ -266,8 +273,9 @@ describe("runIlinkPollCycle", () => {
           },
         }),
         postInbound: async () => ({ ok: true, value: "在的" }),
-        sendMessage: async () => {
+        sendMessage: async (input) => {
           attempts += 1
+          clientIds.push(input.clientId)
           return attempts < 3 ? { ok: false, reason: "HTTP 503" } : { ok: true, value: {} }
         },
         accountId: "bot-self",
@@ -282,6 +290,9 @@ describe("runIlinkPollCycle", () => {
     )
     expect(stats.sent).toBe(1)
     expect(attempts).toBe(3)
+    expect(clientIds).toHaveLength(3)
+    expect(new Set(clientIds).size).toBe(1)
+    expect(clientIds[0]).toMatch(/^v5r-[a-f0-9]{32}$/)
     expect(sleeps).toEqual([500, 1500])
   })
 

@@ -88,15 +88,20 @@ describe("iLink HTTP client", () => {
     )
     const result = await ilinkSendMessage(
       { baseUrl: "http://ilink.test", token: "tok", fetch: fetchMock as unknown as typeof fetch },
-      { to: "u-wx", text: "pong", contextToken: "ct-1" },
+      { to: "u-wx", text: "pong", contextToken: "ct-1", clientId: "v5r-stable" },
     )
     expect(result.ok).toBe(true)
     const call = fetchMock.mock.calls[0]
     expect(String(call?.[0])).toBe("http://ilink.test/ilink/bot/sendmessage")
     const body = JSON.parse(String((call?.[1] as RequestInit).body)) as {
-      msg: { to_user_id: string; item_list: { type: number; text_item: { text: string } }[] }
+      msg: {
+        to_user_id: string
+        client_id: string
+        item_list: { type: number; text_item: { text: string } }[]
+      }
     }
     expect(body.msg.to_user_id).toBe("u-wx")
+    expect(body.msg.client_id).toBe("v5r-stable")
     expect(body.msg.item_list[0]?.type).toBe(ITEM_TEXT)
     expect(body.msg.item_list[0]?.text_item.text).toBe("pong")
   })

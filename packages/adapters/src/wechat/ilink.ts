@@ -142,7 +142,12 @@ export async function ilinkGetUpdates(
 
 export async function ilinkSendMessage(
   config: ILinkClientConfig,
-  input: { readonly to: string; readonly text: string; readonly contextToken?: string },
+  input: {
+    readonly to: string
+    readonly text: string
+    readonly contextToken?: string
+    readonly clientId?: string
+  },
 ): Promise<ILinkResult<Record<string, unknown>>> {
   const text = input.text.trim()
   if (!text) {
@@ -154,7 +159,7 @@ export async function ilinkSendMessage(
     buildSendMessageBody({
       to: input.to,
       text,
-      clientId: `v5-${Date.now()}`,
+      clientId: input.clientId ?? `v5-${Date.now()}`,
       ...(input.contextToken ? { contextToken: input.contextToken } : {}),
     }),
     15_000,

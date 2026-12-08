@@ -32,6 +32,7 @@ import { basename, extname } from "node:path"
 import { unlink } from "node:fs/promises"
 import { resolveAttachmentLimits } from "@butler/domain"
 import { checkInboundOrder } from "./inbound-ordering.js"
+import { createHash } from "node:crypto"
 import { makeGuardedFetch } from "../lib/dns-recheck.js"
 import { formatAttachmentInline, type AttachmentService } from "./attachment-service.js"
 
@@ -60,6 +61,7 @@ export type IlinkCycleDeps = {
     readonly to: string
     readonly text: string
     readonly contextToken?: string
+    readonly clientId?: string
   }) => Promise<ILinkResult<unknown>>
   readonly accountId: string
   readonly emptyPollDelayMs: number
@@ -217,11 +219,17 @@ export async function runIlinkPollCycle(
       }
       continue
     }
-    // 回复发送做有限重试：iLink 偶发 5xx/网络抖动时，重试能挽回整轮回复；
-    // 仍失败则记录并继续轮询，避免单条消息卡死 poller（验收 B6/B7）。
+    // Stable across in-process retries and cursor rollback/redelivery. iLink
+    // may use client_id for transport-level dedupe; this is not a claim of
+    // exactly-once delivery if the provider does not honor it.
+    const replyClientId = `v5r-${createHash("sha256")
+      .update(`${deps.accountId}:${inbound.messageId}`)
+      .digest("hex")
+      .slice(0, 32)}`
     let sentResult = await deps.sendMessage({
       to: inbound.fromUserId,
       text: reply.value,
+      clientId: replyClientId,
       ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
     })
     const retryDelays = [500, 1500]
@@ -233,6 +241,7 @@ export async function runIlinkPollCycle(
       sentResult = await deps.sendMessage({
         to: inbound.fromUserId,
         text: reply.value,
+        clientId: replyClientId,
         ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
       })
     }
