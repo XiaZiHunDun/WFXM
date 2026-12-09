@@ -8,9 +8,14 @@ import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { DEFAULT_MAX_LOOP_ITERATIONS } from "@butler/runtime/execution/index.js"
 import {
+  allowCommandToolsAfterApproval,
   allowExecToolsAfterApproval,
+  allowWriteToolsAfterApproval,
+  buildPostApprovalUserContent,
+  formatPriorUserGoals,
   resolvePostApprovalIterations,
   resumeApprovedCapability,
+  shouldDeferTesting,
   toRunResult,
 } from "./approval-resume.js"
 import { makeWiring } from "../bootstrap/wiring.js"
@@ -21,9 +26,17 @@ describe("post-approval continuation budget (F15)", () => {
     expect(allowExecToolsAfterApproval("write_file", false)).toBe(true)
   })
 
-  it("keeps the read-only surface for run_command and failed execs", () => {
+  it("separates repair writes from repeated shell execution after commands", () => {
+    expect(allowWriteToolsAfterApproval("run_command")).toBe(true)
+    expect(allowCommandToolsAfterApproval("run_command", false)).toBe(false)
     expect(allowExecToolsAfterApproval("run_command", false)).toBe(false)
-    expect(allowExecToolsAfterApproval("edit_file", true)).toBe(false)
+    expect(allowCommandToolsAfterApproval("run_command", true)).toBe(true)
+    expect(allowExecToolsAfterApproval("run_command", true)).toBe(true)
+    expect(allowWriteToolsAfterApproval("edit_file")).toBe(true)
+    expect(allowCommandToolsAfterApproval("edit_file", true)).toBe(false)
+    expect(allowWriteToolsAfterApproval("send_wechat_file")).toBe(false)
+    expect(allowCommandToolsAfterApproval("send_wechat_file", false)).toBe(false)
+    expect(allowExecToolsAfterApproval("send_wechat_file", false)).toBe(false)
   })
 
   it("inherits BUTLER_V5_MAX_LOOP_ITERATIONS instead of hard-coding 5", () => {
@@ -44,6 +57,50 @@ describe("approval resume result mapping", () => {
   it("keeps an execution error without an exit code as a tool result (F-09)", () => {
     const result = toRunResult({ ok: false, reason: "path is outside the workspace" })
     expect(result).toEqual({ ok: false, reason: "path is outside the workspace" })
+  })
+
+  it("defers commands only while the latest goal says not to test yet", () => {
+    const initial = ["先读代码定位并修复 src/cache.mjs，暂时不要跑测试。", "确认"]
+    expect(shouldDeferTesting(initial)).toBe(true)
+    expect(
+      shouldDeferTesting([...initial, "修复后请跑 node --test test/cache.test.mjs", "确认"]),
+    ).toBe(false)
+    expect(shouldDeferTesting(["先运行测试复现失败，再修复。"])).toBe(false)
+    expect(shouldDeferTesting(["暂时不要修改测试文件，只修复源码。"])).toBe(false)
+    expect(shouldDeferTesting(["先不要修改，先跑测试。"])).toBe(false)
+    expect(shouldDeferTesting(["暂时不要运行指定的测试。"])).toBe(true)
+    expect(
+      shouldDeferTesting([
+        "修复后请跑 node --test test/cache.test.mjs",
+        "已批准并执行该步，结果：最新用户目标明确要求暂时不要运行测试。",
+      ]),
+    ).toBe(false)
+  })
+
+  it("hands failing test diagnostics and the latest substantive goal to the repair loop", () => {
+    const result = toRunResult({
+      ok: false,
+      reason: "exit 1\nnot ok 1 - report 汇总\nsum is not a function",
+      exitCode: 1,
+    })
+    if (result.ok) throw new Error("expected failed command")
+    const prompt = buildPostApprovalUserContent({
+      toolOutput: result.reason,
+      execFailed: true,
+      originalGoal: formatPriorUserGoals([
+        "最初目标不应进入最近两条",
+        "先定位，暂时不要测试。",
+        "确认",
+        "修复后运行指定测试。",
+        "确认",
+      ]),
+    })
+    expect(prompt).not.toContain("最初目标不应进入最近两条")
+    expect(prompt).toContain("not ok 1 - report 汇总")
+    expect(prompt).toContain("sum is not a function")
+    expect(prompt).toContain("修复后运行指定测试")
+    expect(prompt).toContain("最后一条是最新要求")
+    expect(prompt).toContain("直接发起 edit_file")
   })
 })
 
@@ -118,8 +175,8 @@ describe("resumeApprovedCapability (A1 same-Run resume)", () => {
         DASHSCOPE_API_KEY: "",
       },
     })
-    expect(result.ok).toBe(true)
-    if (result.ok) expect(String(result.output).length).toBeGreaterThan(0)
+    expect("ok" in result && result.ok).toBe(true)
+    if ("ok" in result && result.ok) expect(String(result.output).length).toBeGreaterThan(0)
 
     const updated = await runtimeStore.getRun(run.id)
     expect(updated?.status).toBe("succeeded")

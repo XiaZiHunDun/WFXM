@@ -26,7 +26,6 @@ import { findTool, llmToolsForButler, makeWeibutlerTools } from "../project/tool
 import { makeToolExecutor, toolTimeoutMs } from "../project/tool-boundary.js"
 import { markGrantConsumed, resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import { stubReply } from "../wechat/inbound-llm.js"
-import { isExecCapability } from "../wechat/tool-profile.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 export { approveWaitingStep, denyWaitingStep } from "@butler/runtime/approval-runtime.js"
@@ -82,7 +81,7 @@ async function persistCapabilityStep(
   })
 }
 
-function isLoopResult(value: unknown): value is ConversationLoopResult {
+export function isLoopResult(value: unknown): value is ConversationLoopResult {
   return (
     !!value &&
     typeof value === "object" &&
@@ -128,13 +127,96 @@ function postApprovalLoopEnabled(env: NodeJS.ProcessEnv): boolean {
 const WRITE_CAPABILITIES: ReadonlySet<string> = new Set(["write_file", "edit_file"])
 
 /**
- * Phase 7 fix F15: after an approved write the follow-up loop must keep the
- * exec tools so the model can finish the remaining edits in the same run.
- * `run_command` (and any failed exec) keeps the old read-only surface to
- * avoid runaway shell loops.
+ * After an approved write or failed command, keep the repair/verify path.
+ * Follow-up calls still pass through makeToolExecutor's normal policy and
+ * require separate owner approval; the consumed grant is never reused for a
+ * different capability or arguments.
  */
+export function allowWriteToolsAfterApproval(capability: string): boolean {
+  // A successful diagnostic command may reveal the exact edit needed next.
+  // This only advertises write tools; each new write still needs its own grant.
+  return capability === "run_command" || WRITE_CAPABILITIES.has(capability)
+}
+
+export function allowCommandToolsAfterApproval(capability: string, execFailed: boolean): boolean {
+  // Successful commands keep the legacy no-immediate-shell behavior. Failed
+  // commands need one bounded repair/verification path; deferTesting can still
+  // remove commands independently of write access.
+  return (
+    (WRITE_CAPABILITIES.has(capability) && !execFailed) ||
+    (capability === "run_command" && execFailed)
+  )
+}
+
 export function allowExecToolsAfterApproval(capability: string, execFailed: boolean): boolean {
-  return !execFailed && WRITE_CAPABILITIES.has(capability)
+  return (
+    allowWriteToolsAfterApproval(capability) &&
+    allowCommandToolsAfterApproval(capability, execFailed)
+  )
+}
+
+function substantiveUserGoals(messages: readonly string[]): string[] {
+  return (
+    messages
+      .map((text) => text.trim())
+      .filter((text) => text !== "" && !/^(?:确认|拒绝|同意|取消|y|yes|n|no)$/i.test(text))
+      // Continuation prompts are synthesized by this module and persisted as
+      // user turns; they must not become the next "latest owner instruction".
+      .filter((text) => !text.startsWith("已批准并执行该步"))
+  )
+}
+
+/** A later explicit request to run tests supersedes an earlier "not yet". */
+export function shouldDeferTesting(messages: readonly string[]): boolean {
+  const latest = substantiveUserGoals(messages).at(-1) ?? ""
+  return /(?:暂时不要|暂时不|暂不|先不要|先别|先勿|先不)\s*(?:(?:运行|执行|跑|启动|进行)[^。；\n]{0,8})?(?:测试|pytest|node\s+--test)/.test(
+    latest,
+  )
+}
+
+export function formatPriorUserGoals(messages: readonly string[]): string {
+  const priorUserMessages = substantiveUserGoals(messages).slice(-2)
+  if (priorUserMessages.length === 0) return ""
+  return (
+    `\n此前用户请求（按时间顺序，最后一条是最新要求并覆盖与之冲突的旧限制；` +
+    `例如旧的“暂时不要测试/不要修改”可被后续“修复后运行测试/开始修改”覆盖）：\n` +
+    priorUserMessages.map((text, index) => `${index + 1}. ${text}`).join("\n") +
+    `\n必须继续完成最新目标，不要只重复建议。\n`
+  )
+}
+
+export function buildPostApprovalUserContent(args: {
+  readonly toolOutput: string
+  readonly execFailed: boolean
+  readonly originalGoal?: string
+  readonly deferTesting?: boolean
+  readonly commandsAllowed?: boolean
+}): string {
+  const originalGoal = args.originalGoal ?? ""
+  if (args.deferTesting === true) {
+    return (
+      `已批准并执行该步，结果：\n${args.toolOutput}\n${originalGoal}` +
+      `最新用户目标明确要求暂时不要运行测试。本轮不要再申请 run_command 或任何测试命令；` +
+      `如还需修复，只做必要的源码读取和最小 edit_file/write_file（仍需 owner 确认），` +
+      `完成当前修改或说明阻塞后用中文 Respond，等待用户下一步明确指令。`
+    )
+  }
+  return args.execFailed
+    ? `已批准并执行该步，但操作失败或命令以非零状态结束，输出：\n${args.toolOutput}\n` +
+        `${originalGoal}` +
+        `请继续完成用户目标：先定位真实失败，再用最小修改修复并重新验证。` +
+        `在本轮尚未成功修改文件之前，禁止再次请求刚才已经失败的同一测试/命令；` +
+        `如果已经能从输出和源码确定修复，直接发起 edit_file（或必要时 write_file），不要先重复测试。` +
+        `语法/导出错误按首个报错的文件和行号做最小编辑，不要再枚举目录或搜索无关历史。` +
+        `重新验证时沿用用户明确指定的测试文件和命令，不要自行换成更宽泛的测试目录。` +
+        `新的 write_file/edit_file/run_command 仍需 owner 单独确认。`
+    : `已批准并执行该步，结果：\n${args.toolOutput}\n${originalGoal}` +
+        `请用中文继续完成用户目标；需要时可调用工具。` +
+        (args.commandsAllowed === false
+          ? `本轮不要再次申请 run_command；如需修复，直接发起必要的 write_file/edit_file（仍需 owner 确认），然后 Respond，测试留给下一步或由驱动独立执行。`
+          : `如果用户已给出测试命令，直接申请执行该命令。`) +
+        `不要重复读取刚修改的文件、重读测试、查历史或 recall。` +
+        `如需重新验证，沿用用户明确指定的测试文件和命令，不要自行换成更宽泛的测试目录。`
 }
 
 /**
@@ -238,11 +320,32 @@ async function continueLoopAfterCapability(args: {
   // longer echoing the operator tool id to the owner via the LLM reply.
   // Approval trace (`approval-resume: approved ${stepId} cap=${args.capability}`)
   // preserves it for §14 observability.
-  const userContent = args.execFailed
-    ? `已批准并执行该步，但命令以非零状态结束，输出：\n${args.toolOutput}\n` +
-      `请用中文说明失败原因和下一步建议；本轮不要再请求 run_command / write_file。`
-    : `已批准并执行该步，结果：\n${args.toolOutput}\n` +
-      `请用中文继续完成用户目标；需要时可调用工具。`
+  let originalGoal = ""
+  let userGoalMessages: string[] = []
+  try {
+    const history = await args.wiring.runtimeStore.listMessages(args.conversationId)
+    userGoalMessages = history
+      .filter((message) => message.role === "user")
+      .map((message) =>
+        typeof message.content["text"] === "string" ? message.content["text"] : "",
+      )
+    originalGoal = formatPriorUserGoals(userGoalMessages)
+  } catch {
+    // Context enrichment is best-effort; the approved tool result must still
+    // reach the model when the read model is temporarily unavailable.
+  }
+
+  const deferTesting = shouldDeferTesting(userGoalMessages)
+  const execFailed = args.execFailed === true
+  const allowWrites = allowWriteToolsAfterApproval(args.capability)
+  const allowCommands = allowCommandToolsAfterApproval(args.capability, execFailed) && !deferTesting
+  const userContent = buildPostApprovalUserContent({
+    toolOutput: args.toolOutput,
+    execFailed,
+    originalGoal,
+    deferTesting,
+    commandsAllowed: allowCommands,
+  })
   try {
     await kernel.openTurn({ userMessage: { role: "user", content: userContent } })
   } catch (err) {
@@ -283,10 +386,13 @@ async function continueLoopAfterCapability(args: {
       return recorded?.incidentId ?? null
     },
   })
-  const allowWrites = allowExecToolsAfterApproval(args.capability, args.execFailed === true)
-  const tools = allowWrites ? allTools : allTools.filter((t) => !isExecCapability(t.name as string))
+  const blockedCapabilities = new Set<string>([
+    ...(!allowWrites ? ["write_file", "edit_file"] : []),
+    ...(!allowCommands ? ["run_command"] : []),
+  ])
+  const tools = allTools.filter((t) => !blockedCapabilities.has(String(t.name)))
   const allLlmTools = llmToolsForButler({ env: args.env, mcpBundle: args.wiring.mcp })
-  const llmTools = allowWrites ? allLlmTools : allLlmTools.filter((t) => !isExecCapability(t.name))
+  const llmTools = allLlmTools.filter((t) => !blockedCapabilities.has(t.name))
   const toolExecutor = makeToolExecutor({
     tools,
     store: args.wiring.runtimeStore,
@@ -299,13 +405,24 @@ async function continueLoopAfterCapability(args: {
     mcpServerIdByCapability: args.wiring.mcp.serverIdByCapability,
   })
 
-  const systemContent = allowWrites
-    ? "You are a helpful butler. An Owner-approved write already ran. " +
-      "Continue the task in Chinese and finish any remaining edits with edit_file " +
-      "(each write still needs owner confirmation); never rewrite a whole large file."
-    : "You are a helpful butler. An Owner-approved capability already ran. " +
-      "Continue the task in Chinese. You may call read-only tools; " +
-      "do not request run_command or write_file again in this turn."
+  const systemContent = !allowWrites
+    ? "You are a helpful butler. An Owner-approved capability already ran. " +
+      "Continue the task in Chinese. You may call read-only tools only in this turn."
+    : deferTesting
+      ? "You are a helpful butler. The latest user goal explicitly says not to run tests yet. " +
+        "Do not request run_command or another test in this continuation. " +
+        "Make only necessary source edits or read-only checks, then Respond and wait for the next instruction. " +
+        "Every new write_file/edit_file call still requires owner confirmation."
+      : "You are a helpful butler. An Owner-approved operation already ran. " +
+        "Continue the original task in Chinese and finish the remaining repair and verification. " +
+        (allowCommands
+          ? "Use the test command already supplied by the user when verification is needed. "
+          : "Do not request another run_command in this continuation; request any necessary write/edit now. ") +
+        "Choose write_file or edit_file according to the requested artifact contract and never rewrite a whole large file unnecessarily. " +
+        "Preserve existing export names, signatures, and caller contracts. " +
+        "Avoid redundant reads, history, recall, and git inspection. " +
+        "Every new write_file/edit_file/run_command call still requires owner confirmation; " +
+        "when approval is required, issue exactly the needed call and stop for that approval."
   const loopResult = await runConversationLoop({
     kernel,
     messages: [
@@ -481,7 +598,7 @@ export async function resumeApprovedCapability(
     /** Phase 5 P0: inbound turn id carrying the approval reply. */
     readonly turnId?: string | null
   } = {},
-): Promise<RunResult> {
+): Promise<RunResult | ConversationLoopResult> {
   const env = options.env ?? process.env
   const pending = parsePendingCapabilityInput(decision.step.input)
   if (!pending) {
@@ -649,10 +766,7 @@ export async function resumeApprovedCapability(
     },
   )
 
-  // runBodyAndFinalize may return a ConversationLoopResult when a nested
-  // AskApproval pause escapes the post-approval loop.
-  if (isLoopResult(out)) {
-    return { ok: true, output: out.reply }
-  }
+  // Preserve a nested approval's decision and traces for the inbound channel;
+  // collapsing it to RunResult made a new WaitForApproval look like Respond.
   return out
 }

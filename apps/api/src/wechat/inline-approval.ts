@@ -6,7 +6,7 @@ import {
 import { parseInlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
 import { tryPiTaskApproval } from "./task-approval.js"
 import { parseCsvIds } from "./ilink-config.js"
-import { resumeApprovedCapability } from "../task/approval-resume.js"
+import { isLoopResult, resumeApprovedCapability } from "../task/approval-resume.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import type { ButlerLoopResult } from "./inbound-butler.js"
@@ -203,6 +203,9 @@ export async function tryWechatInlineApproval(args: {
       env,
       ...(args.turnId ? { turnId: args.turnId } : {}),
     })
+    if (isLoopResult(resumed)) {
+      return resumed
+    }
     if (resumed.ok) {
       return {
         reply: String(resumed.output),

@@ -301,10 +301,12 @@ describe("owner routes", () => {
     const body = (await res.json()) as {
       ok: boolean
       output?: string
+      finalDecision?: string
       trigger?: { source: string; idempotencyKey: string }
     }
     expect(body.ok).toBe(true)
     expect(body.output).toBeTruthy()
+    expect(body.finalDecision).toBe("Respond")
     expect(body.trigger).toEqual({
       source: "api",
       idempotencyKey: `owner-approve-${stepId}`,

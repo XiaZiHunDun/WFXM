@@ -18,7 +18,7 @@ import {
 } from "@butler/runtime/approval-runtime.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
-import { resumeApprovedCapability } from "../../task/approval-resume.js"
+import { isLoopResult, resumeApprovedCapability } from "../../task/approval-resume.js"
 import { safeOwnerError } from "../safe-owner-error.js"
 import {
   assertOwnerApprovalRunTrigger,
@@ -91,8 +91,21 @@ export async function handleApproveStep(c: Context, wiring: Wiring): Promise<Res
       return c.json({ ok: false, reason: triggerCheck.reason }, 400)
     }
     const resumed = await resumeApprovedCapability(wiring, decision, { trigger })
+    const resumedResponse = isLoopResult(resumed)
+      ? {
+          ok: true,
+          output: resumed.reply,
+          finalDecision: resumed.finalDecision,
+          reason: undefined,
+        }
+      : {
+          ok: resumed.ok,
+          output: resumed.ok ? resumed.output : undefined,
+          finalDecision: resumed.ok ? "Respond" : "Finish",
+          reason: resumed.ok ? undefined : resumed.reason,
+        }
     return c.json({
-      ok: resumed.ok,
+      ...resumedResponse,
       stepId,
       grant: {
         id: decision.grant.id,
@@ -104,8 +117,9 @@ export async function handleApproveStep(c: Context, wiring: Wiring): Promise<Res
         source: trigger.source,
         idempotencyKey: trigger.idempotencyKey,
       },
-      output: resumed.ok ? resumed.output : undefined,
-      reason: resumed.ok ? undefined : resumed.reason,
+      output: resumedResponse.output,
+      finalDecision: resumedResponse.finalDecision,
+      reason: resumedResponse.reason,
     })
   } catch (err) {
     return c.json(
