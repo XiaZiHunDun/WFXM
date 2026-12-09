@@ -12,6 +12,7 @@ import {
   allowExecToolsAfterApproval,
   allowWriteToolsAfterApproval,
   buildPostApprovalUserContent,
+  capabilityStepOutput,
   formatPriorUserGoals,
   resolvePostApprovalIterations,
   resumeApprovedCapability,
@@ -54,9 +55,18 @@ describe("approval resume result mapping", () => {
     expect(result).toEqual({ ok: false, reason: "exit 1: boom", exitCode: 1 })
   })
 
-  it("keeps an execution error without an exit code as a tool result (F-09)", () => {
+  it("keeps execution errors and redacts secrets before step persistence", () => {
     const result = toRunResult({ ok: false, reason: "path is outside the workspace" })
     expect(result).toEqual({ ok: false, reason: "path is outside the workspace" })
+    const failed = capabilityStepOutput({
+      ok: false,
+      reason: "token=supersecretvalue Bearer abcdefghijklmnopqrstuvwxyz",
+    })
+    expect(failed.reason).not.toContain("supersecretvalue")
+    expect(failed.reason).not.toContain("abcdefghijklmnopqrstuvwxyz")
+    expect(failed.reason).toContain("***")
+    const succeeded = capabilityStepOutput({ ok: true, output: "sk-abcdefgh12345678 done" })
+    expect(succeeded.output).not.toContain("abcdefgh12345678")
   })
 
   it("defers commands only while the latest goal says not to test yet", () => {
@@ -101,6 +111,14 @@ describe("approval resume result mapping", () => {
     expect(prompt).toContain("修复后运行指定测试")
     expect(prompt).toContain("最后一条是最新要求")
     expect(prompt).toContain("直接发起 edit_file")
+    const writeFailure = buildPostApprovalUserContent({
+      toolOutput: "permission denied",
+      execFailed: true,
+      capability: "write_file",
+      commandsAllowed: false,
+    })
+    expect(writeFailure).toContain("本轮不要申请 run_command")
+    expect(writeFailure).not.toContain("重新验证时沿用")
   })
 })
 

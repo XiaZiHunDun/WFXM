@@ -167,8 +167,8 @@
 |--------|--------------|------|------------|------|
 | **Dockerfile (multi-stage + multi-arch)** | 镜像构建（production deps） | docker | [`../Dockerfile`](../Dockerfile), [`../.dockerignore`](../.dockerignore) | ✅ (D77 T1 `aa392db3`) |
 | **docker-compose.yml** | 本地 postgres + butler 启动（healthcheck + read_only + resource limits） | compose | [`../docker-compose.yml`](../docker-compose.yml) | ✅ (D77 T4 `29c99d67`) |
-| **release.yml (multi-arch CI/CD)** | tag push → ghcr.io + cosign sign + SBOM | github actions | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | ✅ (D77 T2 `c4a729f8`) |
-| **dependabot (npm/github-actions/docker)** | 周依赖更新 | dependabot | [`.github/dependabot.yml`](../.github/dependabot.yml) | ✅ (D77 T3 `4b085b82`) |
+| **release.yml (source/tarball)** | tag push → `wfxm.tgz` + SHA256SUMS + SBOM；RC1 不发布 GHCR/镜像签名 | github actions | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | ✅ 当前范围（历史 D77 T2 `c4a729f8`） |
+| **dependabot (npm/github-actions)** | 周依赖更新；Docker 生态已随 RC1 范围移除 | dependabot | [`.github/dependabot.yml`](../.github/dependabot.yml) | ✅ 当前范围（历史 D77 T3 `4b085b82`） |
 | **production-hardening.md** | 7 节 + 13 ❌ anti-patterns（secrets + 容器 + 网络） | — | [`deployment/production-hardening.md`](deployment/production-hardening.md) | ✅ (D77 T6 `cea04051`) |
 | **`pnpm demo` (zero-LLM REPL)** | 本地试玩（无需 Docker / API key；脚本化 fixture LLM + 内存 PGlite） | acceptance-harness | [`scripts/demo.ts`](../scripts/demo.ts) | ✅ (D79 T1 `b6a30a6e`) |
 | **`pnpm chat`（对话调试入口）** | 驱动 Butler 入口，支持多轮、审批、`--script` 场景断言；无需微信 | acceptance-harness | [`scripts/chat.ts`](../scripts/chat.ts) | ✅ |

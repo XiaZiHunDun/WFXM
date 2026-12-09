@@ -9,7 +9,7 @@ All notable changes to Butler v5 are documented here.
 ### 安装与部署
 
 - 统一根包及全部发布 workspace 为 `0.1.0-rc.1`，新增 `pnpm version:check` / `version:set`，发布前校验 tag 与包版本。
-- 明确 Ubuntu/Linux x86_64、Node.js 22.x、systemd user、PGlite 为首要原生支持路径；Docker 保留为次要回归路径。
+- 明确 Ubuntu/Linux x86_64、Node.js 22.x、systemd user、PGlite 为首要原生支持路径；RC1 发布验收仅覆盖源码与 GitHub Release tarball，Docker/GHCR/Compose/Postgres 多副本搁置。
 - `install.sh` 支持本地 `--tarball`、`--bin-dir`、`--data-dir`、`--env-file`、`--service-name`、端口参数；tarball 安装免 pnpm/源码构建。
 - 显式自定义 `--data-dir` 时，为未配置的 memory、attachments 和 iLink 游标补隔离路径，已有 env/外部注入值优先。
 - `wechat-login --env`、`BUTLER_ENV_FILE`、`doctor`、backup/restore 和服务模板使用一致的配置解析规则；登录轮换 token 前备份 env。

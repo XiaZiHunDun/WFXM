@@ -13,6 +13,7 @@ import {
 } from "@butler/runtime/execution/index.js"
 import { RunPauseForApproval } from "@butler/runtime/run-engine.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
+import { redactTraceText } from "@butler/domain/observability/local-trace.js"
 import type { ToolExecutionOutcome } from "@butler/runtime/capability-boundary.js"
 import {
   computeCostUsd,
@@ -45,6 +46,15 @@ export function toRunResult(outcome: ToolExecutionOutcome): RunResult {
     : { ok: false, reason: outcome.reason }
 }
 
+export function capabilityStepOutput(result: RunResult): {
+  readonly output?: string
+  readonly reason?: string
+} {
+  return result.ok
+    ? { output: redactTraceText(String(result.output)) }
+    : { reason: redactTraceText(result.reason) }
+}
+
 async function persistCapabilityStep(
   store: RuntimeStore,
   args: {
@@ -74,9 +84,7 @@ async function persistCapabilityStep(
   })
   await store.updateStep({
     stepId,
-    output: args.result.ok
-      ? { output: String(args.result.output) }
-      : { reason: args.result.reason },
+    output: capabilityStepOutput(args.result),
     updatedAt: now,
   })
 }
@@ -191,6 +199,7 @@ export function buildPostApprovalUserContent(args: {
   readonly originalGoal?: string
   readonly deferTesting?: boolean
   readonly commandsAllowed?: boolean
+  readonly capability?: string
 }): string {
   const originalGoal = args.originalGoal ?? ""
   if (args.deferTesting === true) {
@@ -204,11 +213,14 @@ export function buildPostApprovalUserContent(args: {
   return args.execFailed
     ? `已批准并执行该步，但操作失败或命令以非零状态结束，输出：\n${args.toolOutput}\n` +
         `${originalGoal}` +
-        `请继续完成用户目标：先定位真实失败，再用最小修改修复并重新验证。` +
-        `在本轮尚未成功修改文件之前，禁止再次请求刚才已经失败的同一测试/命令；` +
-        `如果已经能从输出和源码确定修复，直接发起 edit_file（或必要时 write_file），不要先重复测试。` +
-        `语法/导出错误按首个报错的文件和行号做最小编辑，不要再枚举目录或搜索无关历史。` +
-        `重新验证时沿用用户明确指定的测试文件和命令，不要自行换成更宽泛的测试目录。` +
+        (args.capability === undefined || args.capability === "run_command"
+          ? `请继续完成用户目标：先定位真实失败，再用最小修改修复并重新验证。` +
+            `在本轮尚未成功修改文件之前，禁止再次请求刚才已经失败的同一测试/命令；` +
+            `如果已经能从输出和源码确定修复，直接发起 edit_file（或必要时 write_file），不要先重复测试。` +
+            `语法/导出错误按首个报错的文件和行号做最小编辑，不要再枚举目录或搜索无关历史。` +
+            `重新验证时沿用用户明确指定的测试文件和命令，不要自行换成更宽泛的测试目录。`
+          : `写入/编辑未成功。请根据失败原因用正确参数重试必要的最小修改，或如实说明阻塞；` +
+            `本轮不要申请 run_command，也不要声称修改已经生效。`) +
         `新的 write_file/edit_file/run_command 仍需 owner 单独确认。`
     : `已批准并执行该步，结果：\n${args.toolOutput}\n${originalGoal}` +
         `请用中文继续完成用户目标；需要时可调用工具。` +
@@ -345,6 +357,7 @@ async function continueLoopAfterCapability(args: {
     originalGoal,
     deferTesting,
     commandsAllowed: allowCommands,
+    capability: args.capability,
   })
   try {
     await kernel.openTurn({ userMessage: { role: "user", content: userContent } })

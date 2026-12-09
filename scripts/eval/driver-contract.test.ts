@@ -149,6 +149,12 @@ describe("eval auto-approval allowlist", () => {
       ),
     ).toBe(true)
     expect(
+      isAutoApprovalAllowed(
+        { ...task, turns: ["不允许修改 src 下的文件，只读取。"] },
+        "[待审批] 需要修改文件 src/report.mjs，请确认",
+      ),
+    ).toBe(false)
+    expect(
       isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node test/report.test.mjs，请确认"),
     ).toBe(true)
     expect(

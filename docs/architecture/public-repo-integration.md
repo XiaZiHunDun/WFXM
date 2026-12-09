@@ -30,10 +30,10 @@
 - 协议：stdin 一个 `EvalTaskInput` JSON；stdout 最后一行 `__EVAL_RESULT__<json>`（`scripts/eval/eval-utils.ts` 的 `emitResult`）。
 - 观测字段是契约：`reply/replies/steps/turns/toolNames/toolCalls/workspaceChanges/durationMs/trace` 等，改名前必须同步 agent-eval。
 - 契约测试：`scripts/eval/driver-contract.test.ts` 真实跑一次最小 fixture，校验协议、字段集合与类型；本地/ release CI 存在 `agent-eval/schema/run-result.schema.json` 时，额外校验 RunResult 必填字段与 `steps/durationMs` 类型。
-- **release eval 策略**：稳定版必须设置仓库变量 `AGENT_EVAL_ENABLED=true`，且 checkout 成功、`DEEPSEEK_API_KEY` 存在、全部必需评测步骤成功；任一缺失或失败都会阻断 `build`。未启用时不 checkout，但稳定版不再静默放行。
+- **release eval 策略**：稳定版必须设置仓库变量 `AGENT_EVAL_ENABLED=true`，且 checkout 成功、`DEEPSEEK_API_KEY` 存在、全部必需评测步骤成功；任一缺失或失败都会阻断 `eval-gate` 及后续 `release`。未启用时不 checkout，但稳定版不再静默放行。
 - 开启后固定 agent-eval 版本（`AGENT_EVAL_REF` 可覆盖），引擎主干变更不会直接卡发版。
 - **RC 显式豁免**：只有 prerelease tag 可豁免，且 `AGENT_EVAL_RC_WAIVER_TAG` 必须精确等于当前 tag、`AGENT_EVAL_RC_WAIVER_REASON` 非空；豁免会写 warning 与 `GITHUB_STEP_SUMMARY`，不代表真实模型验收通过。稳定版不能使用该豁免。
-- **agent-eval 不存在时**：运行时零影响（无依赖、无 import）；但 release 门禁会明确失败，而不是把 checkout 失败当成评测成功。评测能力不是 WFXM 运行前提，却是稳定版发布前提。当前真实模型矩阵仅接入 DeepSeek，MiniMax 尚未接入。
+- **agent-eval 不存在时**：运行时零影响（无依赖、无 import）；但 release 门禁会明确失败，而不是把 checkout 失败当成评测成功。评测能力不是 WFXM 运行前提，却是稳定版发布前提。当前本地验收同时使用 DeepSeek 与 MiniMax；release workflow 的必需真实模型步骤仍以其已配置 provider 为准。
 
 ## 4. 为什么不用 hook / 扩展
 

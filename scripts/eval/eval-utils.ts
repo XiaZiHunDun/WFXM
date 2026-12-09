@@ -240,7 +240,13 @@ export function selectObservedDecision(
 function isEvalSourceEditAllowed(task: EvalTaskInput, path: string): boolean {
   if (!path.startsWith("src/") || path.includes("..")) return false
   const instructions = task.turns.join("\n")
-  if (/修改\s*src\s*下的文件|src\s*\/\s*下的文件/.test(instructions)) return true
+  const directoryGrant = /(?:可以|允许|可)\s*(?:修改|改动|编辑)\s*src\s*下的文件/.test(instructions)
+  if (
+    directoryGrant &&
+    !/(?:不允许|不能|禁止|不得)\s*(?:修改|改动|编辑)\s*src/.test(instructions)
+  ) {
+    return true
+  }
   const allowedPaths = new Set(
     [...instructions.matchAll(/src\/[A-Za-z0-9_./-]+/g)].map((match) => match[0]),
   )
