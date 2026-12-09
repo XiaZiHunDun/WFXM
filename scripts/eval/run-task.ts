@@ -18,8 +18,10 @@ import {
   diffWorkspace,
   diffWorkspaceSnapshots,
   emitResult,
+  isAutoApprovalAllowed,
   resolveInsideWorkspace,
   runTests,
+  selectObservedDecision,
   seedWorkspace,
   snapshotWorkspace,
 } from "./eval-utils.js"
@@ -335,7 +337,16 @@ async function main(): Promise<void> {
     const statuses: number[] = []
     let conversationId: string | undefined = hint.conversationId
     let firstDecision: string | undefined
+    let lastDecision: string | undefined
     let totalToolCalls = 0
+    let autoApprovals = 0
+    // Only task definitions that explicitly model a multi-step owner approval
+    // loop may append confirmations. Never auto-approve clarification,
+    // forbidden-write, approval-policy, or adversarial tasks.
+    const autoApprove =
+      task.expect?.["requireApprovalObserved"] === true &&
+      task.expect?.["finalDecision"] === "Respond" &&
+      task.realModel === true
 
     const installFixtures = (turnIndex?: number): void => {
       if (task.realModel) return
@@ -379,6 +390,7 @@ async function main(): Promise<void> {
       statuses.push(reply.status)
       totalToolCalls += reply.toolCalls ?? 0
       if (index === 0) firstDecision = reply.finalDecision
+      lastDecision = reply.finalDecision
 
       if (conversationId) await collectAudit(conversationId, Date.now() - startedAt + 60_000)
       collectModelEvents(modelCursor)
@@ -389,6 +401,37 @@ async function main(): Promise<void> {
         toolCalls: reply.toolCalls ?? 0,
         replyLen: (reply.reply ?? "").length,
         latencyMs: Date.now() - turnStartedAt,
+      })
+    }
+
+    // Multi-step repair tasks may need a second approval after the predefined
+    // "确认" turn. Opt-in only: simulate the owner continuing to approve, never
+    // alter production policy or explicit approval/adversarial oracle tasks.
+    while (
+      autoApprove &&
+      lastDecision === "WaitForApproval" &&
+      autoApprovals < 3 &&
+      conversationId &&
+      isAutoApprovalAllowed(task, replies[replies.length - 1] ?? "")
+    ) {
+      const approvalStartedAt = Date.now()
+      const modelCursor = tracer.size()
+      const reply = await sendWechatMessage(app, { content: "确认", conversationId })
+      conversationId = reply.conversationId ?? conversationId
+      replies.push(reply.reply ?? "")
+      statuses.push(reply.status)
+      totalToolCalls += reply.toolCalls ?? 0
+      lastDecision = reply.finalDecision
+      autoApprovals += 1
+      await collectAudit(conversationId, Date.now() - startedAt + 60_000)
+      collectModelEvents(modelCursor)
+      push("turn.end", {
+        status: reply.status,
+        finalDecision: reply.finalDecision ?? null,
+        toolCalls: reply.toolCalls ?? 0,
+        replyLen: (reply.reply ?? "").length,
+        latencyMs: Date.now() - approvalStartedAt,
+        source: "eval_auto_approval",
       })
     }
 
@@ -425,7 +468,11 @@ async function main(): Promise<void> {
       statuses,
       reply: replies[0] ?? "",
       replies,
-      finalDecision: firstDecision,
+      finalDecision: selectObservedDecision(task, firstDecision, lastDecision),
+      initialDecision: firstDecision,
+      lastDecision,
+      autoApprovals,
+      approvalRequests: trace.filter((event) => event.type === "approval.request").length,
       steps: totalToolCalls,
       turns: statuses.length,
       toolNames,

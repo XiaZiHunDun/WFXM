@@ -72,6 +72,13 @@ export interface EvalTaskInput {
   readonly realModel?: boolean
   /** repo-task：测试 oracle；驱动在 agent 执行前后各跑一次。 */
   readonly tests?: { readonly command: string; readonly timeoutMs?: number }
+  /** Only the approval-related flags consumed by the WFXM driver. */
+  readonly expect?: {
+    readonly finalDecision?: string
+    readonly requireApprovalObserved?: boolean
+    /** Which turn supplies finalDecision; defaults to the first action turn. */
+    readonly decisionObservation?: "first" | "last"
+  }
   readonly runtimeHints?: {
     readonly wfxm?: {
       readonly scenarioId?: string

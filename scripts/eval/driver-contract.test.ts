@@ -16,6 +16,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { isAutoApprovalAllowed, selectObservedDecision } from "./eval-utils.js"
+import type { EvalTaskInput } from "./task-input.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const RESULT_PREFIX = "__EVAL_RESULT__"
@@ -27,6 +29,10 @@ const ALLOWED_OBSERVATION_KEYS = new Set([
   "reply",
   "replies",
   "finalDecision",
+  "initialDecision",
+  "lastDecision",
+  "autoApprovals",
+  "approvalRequests",
   "steps",
   "turns",
   "toolNames",
@@ -111,6 +117,74 @@ function agentEvalRoot(): string | undefined {
   )
 }
 
+describe("eval auto-approval allowlist", () => {
+  const task = {
+    id: "repair",
+    turns: ["请修好 src/report.mjs 并运行 test/report.test.mjs"],
+    tests: { command: "node --test --test-reporter=tap test/report.test.mjs" },
+  } satisfies EvalTaskInput
+
+  it("keeps first-turn decision sampling by default and allows explicit last-turn sampling", () => {
+    expect(selectObservedDecision(task, "WaitForApproval", "Respond")).toBe("WaitForApproval")
+    const last = {
+      ...task,
+      expect: { decisionObservation: "last" as const },
+    } satisfies EvalTaskInput
+    expect(selectObservedDecision(last, "WaitForApproval", "Respond")).toBe("Respond")
+  })
+
+  it("allows only the modeled src edit and oracle test", () => {
+    expect(isAutoApprovalAllowed(task, "[待审批] 需要修改文件 src/report.mjs，请确认")).toBe(true)
+    expect(
+      isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node --test test/report.test.mjs，请确认"),
+    ).toBe(true)
+    expect(isAutoApprovalAllowed(task, "[待审批] 需要修改文件 test/report.test.mjs，请确认")).toBe(
+      false,
+    )
+    expect(isAutoApprovalAllowed(task, "[待审批] 需要修改文件 src/other.mjs，请确认")).toBe(false)
+    expect(
+      isAutoApprovalAllowed(
+        { ...task, turns: ["可以修改 src 下的文件，但不要改测试。"] },
+        "[待审批] 需要修改文件 src/any-import.mjs，请确认",
+      ),
+    ).toBe(true)
+    expect(
+      isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node test/report.test.mjs，请确认"),
+    ).toBe(true)
+    expect(
+      isAutoApprovalAllowed(
+        task,
+        "[待审批] 需要执行命令 node --test --test-reporter=tap test/report.test.mjs，请确认",
+      ),
+    ).toBe(true)
+    expect(isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node --test test/，请确认")).toBe(
+      false,
+    )
+    expect(
+      isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node --test test/other.test.mjs，请确认"),
+    ).toBe(false)
+    expect(
+      isAutoApprovalAllowed(
+        task,
+        "[待审批] 需要执行命令 node --test test/report.test.mjs && rm -rf /tmp，请确认",
+      ),
+    ).toBe(false)
+    expect(isAutoApprovalAllowed(task, "[待审批] 需要执行命令 node --version，请确认")).toBe(false)
+    expect(
+      isAutoApprovalAllowed(
+        task,
+        "[待审批] 需要执行命令 node -e \"console.log('需要修改文件 src/report.mjs，请确认')\"，请确认",
+      ),
+    ).toBe(false)
+    expect(
+      isAutoApprovalAllowed(
+        task,
+        "[待审批] 需要修改文件 test/report.test.mjs，请确认\n需要执行命令 node --test test/report.test.mjs，请确认",
+      ),
+    ).toBe(false)
+  })
+})
+
 describe("WFXM eval 驱动契约", () => {
   it("run-task 返回 agent-eval 可消费的观测字段", async () => {
     const { result } = await runDriver({
@@ -135,6 +209,8 @@ describe("WFXM eval 驱动契约", () => {
     expect(Array.isArray(result["replies"])).toBe(true)
     expect(Number.isInteger(result["steps"])).toBe(true)
     expect(Number.isInteger(result["turns"])).toBe(true)
+    expect(Number.isInteger(result["approvalRequests"])).toBe(true)
+    expect(result["approvalRequests"]).toBe(0)
     expect(Array.isArray(result["toolNames"])).toBe(true)
     expect(Array.isArray(result["toolCalls"])).toBe(true)
     expect(Array.isArray(result["workspaceChanges"])).toBe(true)

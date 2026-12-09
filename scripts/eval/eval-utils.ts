@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import type { SeedFile } from "./task-input.js"
+import type { EvalTaskInput, SeedFile } from "./task-input.js"
 
 export interface DiffStats {
   readonly filesChanged: number
@@ -221,6 +221,56 @@ export function parseTap(output: string): { name: string; ok: boolean }[] {
     if (match?.[2]) results.push({ name: match[2], ok: match[1] === "ok" })
   }
   return results
+}
+
+/** Keep legacy first-turn decision assertions unless a task explicitly opts into last-turn sampling. */
+export function selectObservedDecision(
+  task: EvalTaskInput,
+  firstDecision: string | undefined,
+  lastDecision: string | undefined,
+): string | undefined {
+  return task.expect?.decisionObservation === "last" ? lastDecision : firstDecision
+}
+
+/**
+ * Restrict synthetic owner confirmations to the exact repair/edit and test
+ * commands modeled by this task. Prevents a drifting model from obtaining
+ * blanket approval for unrelated commands during evaluation.
+ */
+function isEvalSourceEditAllowed(task: EvalTaskInput, path: string): boolean {
+  if (!path.startsWith("src/") || path.includes("..")) return false
+  const instructions = task.turns.join("\n")
+  if (/修改\s*src\s*下的文件|src\s*\/\s*下的文件/.test(instructions)) return true
+  const allowedPaths = new Set(
+    [...instructions.matchAll(/src\/[A-Za-z0-9_./-]+/g)].map((match) => match[0]),
+  )
+  return allowedPaths.has(path)
+}
+
+export function isAutoApprovalAllowed(task: EvalTaskInput, pendingReply: string): boolean {
+  if (!pendingReply.includes("[待审批]")) return false
+
+  const firstLine = pendingReply.split(/\r?\n/, 1)[0] ?? ""
+  const edit = /^\[待审批\]\s*需要修改文件\s+([^\s，,]+)，请确认\s*$/.exec(firstLine)
+  if (edit) {
+    const path = edit[1]?.replaceAll("\\", "/") ?? ""
+    return isEvalSourceEditAllowed(task, path)
+  }
+
+  const commandMatch = /^\[待审批\]\s*需要执行命令\s+(.+?)，请确认\s*$/.exec(firstLine)
+  if (commandMatch) {
+    const command = task.tests?.command ?? ""
+    const testPath = /(test\/[^\s]+\.(?:mjs|js|ts))/.exec(command)?.[1]
+    if (!testPath) return false
+    const escapedPath = testPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    // Accept `node test/foo.mjs` and the same file through node --test with
+    // only the TAP reporter flag. Anchor the whole command so a chained shell
+    // expression or a different test file can never be auto-approved.
+    const allowed = new RegExp(`^node\\s+(?:(?:--test|--test-reporter=tap)\\s+)*${escapedPath}$`)
+    return allowed.test(commandMatch[1].trim())
+  }
+
+  return false
 }
 
 /** 独立运行测试命令；oracle 放在驱动侧，避免 agent 自证。 */
