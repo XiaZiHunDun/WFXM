@@ -1,6 +1,6 @@
 # Butler v5 部署路线图
 
-> **状态**：P0/P1 与 Release tarball 已实施；`v0.1.0-rc.1` 验收进行中（2026-12-08）。当前支持矩阵以 §2、§3 和 [DEPLOYMENT.md](DEPLOYMENT.md#支持矩阵与-rc1-验收边界) 为准，历史实施记录仅用于追溯。
+> **状态（2026-12-09）**：部署范围已收敛为 **Linux 源码部署 + GitHub Release 部署**。Docker/GHCR 镜像、多平台、Postgres/多副本和 NAS/K8s 计划全部搁置，相关 CI 与发布资产要求已移除；本文其余内容是历史实施记录，不代表当前 roadmap。当前支持矩阵以 [DEPLOYMENT.md](DEPLOYMENT.md#支持矩阵与-rc1-验收边界) 为准。
 > **范围**：对外开源自托管部署方式、可用性修复与分发渠道
 > **关联**：[SELF-HOSTING.md](SELF-HOSTING.md) · [production-hardening.md](production-hardening.md) · [Dockerfile](../../Dockerfile) · [docker-compose.yml](../../docker-compose.yml) · [release.yml](../../.github/workflows/release.yml)
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Butler v5 原生安装：构建打包产物、生成 butler 启动器、初始化 env，
-# 可选安装为 systemd user service（Linux）或 launchd agent（macOS）。
+# RC1 仅支持可选的 systemd user service（Linux）；launchd 代码仅为历史保留。
 #
 # 用法：
 #   bash scripts/install.sh --dir ~/butler --service

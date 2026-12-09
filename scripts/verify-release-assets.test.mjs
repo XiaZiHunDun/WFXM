@@ -22,7 +22,7 @@ function fixture(version = "0.1.0-rc.1") {
   execFileSync("tar", ["-czf", join(dir, `wfxm-${version}.tgz`), "-C", join(dir, "pkg"), "package"])
   const tarball = join(dir, `wfxm-${version}.tgz`)
   writeFileSync(join(dir, "wfxm.tgz"), readFileSync(tarball))
-  for (const name of ["install.sh", "docker-compose.yml", ".env.example"]) {
+  for (const name of ["install.sh", ".env.example"]) {
     writeFileSync(join(dir, name), "# fixture\n")
   }
   writeFileSync(

@@ -12,7 +12,7 @@
 #   * 不读取、不打印 token；gh 使用其已有登录态。不要把密钥放进命令行参数。
 #
 # 必需 status check 名称来自 .github/workflows/ci.yml 的 job id：
-#   butler-v5-gate / docker-image-smoke / demo-e2e
+#   butler-v5-gate / demo-e2e
 # strict=true 要求 PR 分支相对 main 最新；required_conversation_resolution=true
 # 要求所有 review conversation 解决；allow_force_pushes/allow_deletions=false。
 #
@@ -29,7 +29,7 @@ APPLY="false"
 APPROVALS="0"
 ENFORCE_ADMINS="true"
 ADMIN_BYPASS_REASON=""
-REQUIRED_CHECKS=("butler-v5-gate" "docker-image-smoke" "demo-e2e")
+REQUIRED_CHECKS=("butler-v5-gate" "demo-e2e")
 
 usage() {
   sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'

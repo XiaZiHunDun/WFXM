@@ -5,7 +5,7 @@
 
 本指南覆盖从 0 到 production-ready 的完整 self-host 路径。先看 §0 一键启动，30 秒跑起来；再按需深入 §1-§10。
 
-> **首次部署先读**：[部署方式选择与平台步骤](DEPLOYMENT.md)（原生安装 / Docker / 源码、升级回滚、配置优先级）。
+> **首次部署先读**：[部署方式选择与平台步骤](DEPLOYMENT.md)。RC1 仅支持 Linux 源码部署与 GitHub Release 部署；本文中的 Docker、GHCR、Compose/Postgres 和多平台内容均为搁置的历史参考，不作为验收或发布承诺。
 
 ---
 

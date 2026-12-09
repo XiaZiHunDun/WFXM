@@ -122,7 +122,7 @@ node cli/dist/index.js backup --output ./backups/manual
 node cli/dist/index.js wechat-login
 ```
 
-Linux 原生/systemd、GitHub Release 安装与次要 Docker 冒烟路径见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。
+RC1 仅支持 Linux x86_64 + Node.js 22.x 的源码部署与 GitHub Release 部署；systemd 配置见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。Docker 与其他平台暂不支持，历史文件仅供自行参考。
 
 #### 4. 验证
 

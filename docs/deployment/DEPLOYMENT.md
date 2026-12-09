@@ -1,18 +1,24 @@
 # Butler v5 部署方式选择
 
-> 目标：先选对运行方式，再按对应文档操作。默认使用 PGlite，不强制 Docker 或 Postgres。
+> 目标：用最少的部署方式把基础运行、升级和备份恢复做可靠。默认使用 PGlite，不要求 Docker 或 Postgres。
 
 ## 支持矩阵与 RC1 验收边界
 
-`v0.1.0-rc.1` 的首要支持路径是 **Linux x86_64 + Node.js 22.x + systemd user service + PGlite**。当前已有的自动化证据不等于真实机器验收完成；安装、备份恢复、真实模型、微信和长稳结果以候选版本的验收记录为准。
+`v0.1.0-rc.1` 只投入并验收两条部署路径：
 
-| 层级 | 范围 | RC1 承诺 |
-|---|---|---|
-| 主要验收 | Linux x86_64、systemd user、PGlite、Node.js 22.x | 完整安装、启动、重启、备份恢复和升级回滚验收 |
-| 次要回归 | Docker 单容器、PGlite | 保留构建、启动和重启冒烟，不作为首要部署路径 |
-| 开发路径 | Linux 源码 + pnpm 9.15 | 类型检查、测试和构建；不等同于普通用户干净安装 |
-| 暂不承诺 | macOS、Windows 原生服务、Linux ARM、NAS/PaaS/Kubernetes | 已有模板或社区配置不代表官方支持 |
-| 另行验收 | Postgres、多副本 | 代码和 Compose 可选保留，但不纳入 RC1 完整生产验收 |
+1. **源码部署**：Linux x86_64、Node.js 22.x、pnpm 9.15、systemd user service、PGlite。
+2. **GitHub Release 部署**：Linux x86_64、Node.js 22.x；使用 Release tarball，无需 pnpm 或克隆仓库，可选用同一 systemd 安装器。
+
+当前已有的自动化证据不等于真实机器验收完成；安装、备份恢复、真实模型、微信和长稳结果以候选版本的验收记录为准。
+
+| 范围 | RC1 承诺 |
+|---|---|
+| Linux x86_64 + Node.js 22.x + PGlite | 首次安装、启动、重启、崩溃恢复和备份恢复验收；RC1 无旧公开版本，升级回滚按首次发布例外记录，RC2 起实测 |
+| 源码构建与 Release tarball | 干净环境可安装、可启动，版本与运行资源完整 |
+| systemd user service | 可选的开机自启、崩溃重启和日志查看 |
+| Docker / GHCR 镜像 | **搁置**：不再是 CI、发布资产或支持承诺；历史文件暂时保留，可自行使用 |
+| macOS、Windows、Linux ARM、NAS/PaaS/Kubernetes | **不支持**；历史模板或社区配置不代表已验证 |
+| Postgres、多副本 | 代码暂时保留，但不纳入部署支持和 RC1 完整恢复验收 |
 
 RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 起必须验证上一 RC 的数据升级与回滚。只有一个真实微信测试账号时，第二账号非 owner 真机测试标记为未覆盖，合成身份与 mock 测试不能冒充真机结果。
 
@@ -21,11 +27,9 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 | 你的情况 | 推荐方式 | 数据位置 | 升级方式 |
 |---|---|---|---|
 | 已有 Node.js 22.x，想不 clone 仓库试用或升级 | [GitHub Release + npm 包](#github-release--npm-包) | `~/.butler/v5-data` | 下载新的 `wfxm.tgz` 后重新 `npm install -g` |
-| 一台 Linux 机器，希望开机自启 | [原生安装脚本](#原生安装linux-systemd) + systemd | `~/.butler/v5-data` | 重新运行安装脚本，先备份 |
-| 已安装 Docker，希望隔离运行 | [Docker Compose](#docker-compose次要回归路径) | `butler-data` 卷 | `TAG=<版本> docker compose up -d butler` |
-| 想先试用、二次开发或改源码 | [源码运行](#源码运行开发者) | `~/.butler/v5-data` | `git pull && pnpm install && pnpm build` |
-| 需要多副本或独立数据库运维 | Docker Compose + [可选 Postgres](#可选-postgres) | `pgdata` 卷 | 备份后升级，再执行数据库迁移 |
-| Windows/macOS/ARM | 暂不在 RC1 支持范围 | — | 可自行探索已有 Docker/历史模板，不视为已验证 |
+| 一台 Linux 机器，希望开机自启 | [Linux 安装脚本](#linux-安装与-systemd) + systemd | `~/.butler/v5-data` | 重新运行安装脚本，先备份 |
+| 想二次开发、改源码或调试 | [源码运行](#源码运行开发者) | `~/.butler/v5-data` | `git pull && pnpm install && pnpm build` |
+| Docker、Postgres、其他平台 | 暂不支持 | — | 使用历史配置需自行验证，不视为 RC1 交付路径 |
 
 **不建议**：把 Butler 直接暴露到公网。默认只绑定 `127.0.0.1`，远程访问请使用 SSH tunnel、WireGuard 或带鉴权的 Cloudflare Tunnel。
 
@@ -38,7 +42,7 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 - `wfxm-<version>.tgz`：版本化 npm 安装包；
 - `wfxm.tgz`：固定文件名，便于脚本下载最新稳定版；
 - `SHA256SUMS`：两个 tarball 的校验值；
-- `docker-compose.yml`、`.env.example`、`install.sh` 和 SBOM。
+- `.env.example`、`install.sh` 和 SBOM。
 
 包内提供 `wfxm` / `butler` 两个命令，已包含构建产物、SQL migrations 和 PGlite 运行资源，**不需要 pnpm、克隆仓库或单独安装数据库**。
 
@@ -63,9 +67,6 @@ wfxm --version
 wfxm init
 wfxm doctor
 wfxm start
-
-# 等价命令
-butler backup --output ./backups/manual
 ```
 
 不想全局安装时，也可以直接通过本地 tarball 使用 `npx`：
@@ -85,7 +86,7 @@ npx --yes --package ./wfxm.tgz wfxm start
 
 ---
 
-## 原生安装（Linux systemd）
+## Linux 安装与 systemd
 
 源码/固定提交安装要求：Node.js 22.x、pnpm 9.15、curl/tar（远程安装时）。已下载的 `wfxm-<version>.tgz` 可用 `--tarball` 直接安装，不需要 pnpm 或源码构建；tarball 已包含运行入口、migrations 和 PGlite 运行资源。
 
@@ -103,7 +104,7 @@ ${EDITOR:-vi} ~/.config/butler-v5/env
 bash scripts/install.sh --service --start
 ```
 
-脚本仍保留历史 launchd 模板，但 macOS 不属于 RC1 支持范围。
+脚本中的历史 launchd 模板不属于支持范围；Linux 仅使用 systemd user service。
 
 固定版本：
 
@@ -136,63 +137,6 @@ bash scripts/install.sh \
 
 > Linux 开机后保持用户服务运行：`loginctl enable-linger "$USER"`。
 > 服务日志：`journalctl --user -u butler -f`。
-
----
-
-## Docker Compose（次要回归路径）
-
-无需克隆仓库。下载 Release 中的 `docker-compose.yml` 与 `.env.example`，放到同一目录：
-
-```bash
-cp .env.example .env
-# 填写模型 key；不要提交 .env
-docker compose up -d butler
-curl -fsS http://127.0.0.1:3000/health
-```
-
-也可以直接使用仓库中的文件：
-
-```bash
-docker compose up -d butler
-```
-
-默认只启动 butler 与 PGlite，不启动 Postgres。`.env` 会整体注入容器，`docker-compose.yml` 中 `environment` 的显式值优先。
-
-> Compose 文件使用 `env_file.path + required:false`，需要 Docker Compose v2.24+。
-
-### docker run
-
-```bash
-docker volume create butler-data
-docker run -d --name butler \
-  --restart unless-stopped \
-  --read-only \
-  --tmpfs /tmp \
-  -p 127.0.0.1:3000:3000 \
-  --env-file .env \
-  -v butler-data:/app/data \
-  ghcr.io/xiazihundun/wfxm:latest
-```
-
-### 可选 Postgres
-
-在 `.env` 中设置：
-
-```dotenv
-BUTLER_V5_DB=postgres
-DATABASE_URL=postgres://butler:<强密码>@postgres:5432/butler_v5
-POSTGRES_PASSWORD=<强密码>
-```
-
-然后：
-
-```bash
-docker compose --profile postgres up -d
-docker compose ps
-docker compose exec postgres pg_isready -U butler -d butler_v5
-```
-
-Postgres 端口只绑定 `127.0.0.1:5432`。PGlite 与 Postgres 之间**不提供自动双向迁移**；切换后端前分别备份，历史数据迁移需自行导出/导入并验证。
 
 ---
 
@@ -255,8 +199,6 @@ node cli/dist/index.js backup --output ./backups/manual
 
 加载 `.env` 时只填充缺失或为空的变量，不会覆盖已经注入的非空环境变量。
 
-Docker Compose 还会从执行 `docker compose` 的 shell 读取变量用于 `${...}` 替换；容器配置以 `env_file` + `environment` 为准。
-
 ---
 
 ## 运维命令
@@ -282,24 +224,7 @@ butler restore DIR          # 恢复；现有数据会改名保留
 
 ## 升级与回滚
 
-### Docker Compose
-
-```bash
-# 升级前备份：停止 butler 后备份卷
-docker compose stop butler
-docker run --rm -v butler-data:/from -v "$PWD":/to alpine \
-  tar czf "/to/butler-data-$(date +%Y%m%d-%H%M%S).tar.gz" -C /from .
-docker compose start butler
-
-# 使用固定版本升级
-TAG=v5.0.2 docker compose pull butler
-TAG=v5.0.2 docker compose up -d butler
-curl -fsS http://127.0.0.1:3000/health
-```
-
-回滚镜像前先停止服务并备份当前数据。数据库迁移可能不是单向可逆的，旧版本不一定能读取新版本 schema；跨版本回滚前查看对应 Release notes，必要时恢复升级前备份。
-
-### 原生安装
+### Linux 原生安装
 
 ```bash
 butler backup --output "$HOME/butler-backups/pre-upgrade"  # 先停止服务

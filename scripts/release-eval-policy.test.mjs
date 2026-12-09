@@ -222,11 +222,11 @@ test("release workflow always aggregates outcomes and cannot silently skip real-
     workflow,
     /RELEASE_EVAL_PROVIDER_DEEPSEEK_KEY_PRESENT: \$\{\{ secrets\.DEEPSEEK_API_KEY != '' \}\}/,
   )
-  assert.match(workflow, /needs: \[validate, eval-gate, image-build-smoke\]/)
+  assert.match(workflow, /npm-pack:\s*\n\s*needs: \[validate, eval-gate\]/)
+  assert.match(workflow, /release:\s*\n\s*needs: \[validate, sbom, npm-pack\]/)
   assert.doesNotMatch(workflow, /DEEPSEEK_API_KEY 未配置，跳过/)
   assert.doesNotMatch(workflow, /RAG 门禁降级为确定性 gate/)
   assert.doesNotMatch(workflow, /agent-eval 不可用.*不影响构建/)
   assert.match(workflow, /fail_on_unmatched_files: true/)
-  assert.match(workflow, /platforms: linux\/amd64/)
-  assert.doesNotMatch(workflow, /platforms: linux\/amd64,linux\/arm64/)
+  assert.doesNotMatch(workflow, /image-build-smoke|docker\/build-push-action|ghcr\.io/)
 })

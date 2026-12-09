@@ -6,7 +6,7 @@
  *   node scripts/verify-release-assets.mjs <release-dir> v0.1.0-rc.1
  *
  * The check is intentionally offline: pass the directory containing the
- * downloaded tarballs, SHA256SUMS, install.sh, docker-compose.yml and .env.example.
+ * downloaded tarballs, SHA256SUMS, install.sh and .env.example.
  * It never prints env values or contacts model providers.
  */
 import { createHash } from "node:crypto"
@@ -48,7 +48,6 @@ export function verifyReleaseAssets(directory, tag) {
     "wfxm.tgz",
     "SHA256SUMS",
     "install.sh",
-    "docker-compose.yml",
     ".env.example",
     "sbom-cyclonedx.json",
   ]

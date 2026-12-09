@@ -50,19 +50,4 @@ updates:
         patterns:
           - "*"
 
-  # --- docker: Dockerfile base images ---
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "UTC"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
-      - "docker"
-    groups:
-      dockerfile-base:
-        patterns:
-          - "*"
+  # Docker base-image updates are paused with the unsupported container path.
