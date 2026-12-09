@@ -14,6 +14,7 @@ import {
   SANDBOX_COREPACK_HOME,
   SANDBOX_HOME_DIR,
   resolveSandboxProfile,
+  resolveSandboxVisiblePath,
   runInBubblewrap,
   wrapWithFileSizeLimit,
   type ProcessRunner,
@@ -333,6 +334,45 @@ describe("bubblewrap runner", () => {
     if (!result.ok && !("mode" in result)) {
       expect(result.reason).toMatch(/ENOENT/)
     }
+  })
+
+  it("prefers an exposed host Node runtime without trusting unmounted PATH entries", () => {
+    const profile = {
+      ...DEFAULT_SANDBOX_PROFILE,
+      readOnlySystemPaths: ["/usr", "/opt/node22"],
+    }
+    const visible = resolveSandboxVisiblePath(
+      profile,
+      { PATH: "/opt/node22/bin:/opt/missing/bin:/usr/bin" },
+      "/opt/node22/bin/node",
+    )
+    expect(visible.split(":").slice(0, 2)).toEqual(["/opt/node22/bin", "/usr/local/bin"])
+    const hidden = resolveSandboxVisiblePath(
+      profile,
+      { PATH: "/opt/missing/bin:/usr/bin" },
+      "/opt/missing/bin/node",
+    )
+    expect(hidden.startsWith("/opt/missing/bin:")).toBe(false)
+    expect(hidden.startsWith("/usr/local/bin:/usr/bin:/bin")).toBe(true)
+  })
+
+  it("preserves stdout test diagnostics on a non-zero command exit", async () => {
+    const runner: ProcessRunner = {
+      spawn: vi.fn(async () => ({
+        code: 1,
+        stdout: "not ok 1 - report 汇总\nerror: sum is not a function\n",
+        stderr: "",
+      })),
+    }
+    const result = await runInBubblewrap({
+      argv: ["node", "test/report.test.mjs"],
+      profile: DEFAULT_SANDBOX_PROFILE,
+      runner,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.exitCode).toBe(1)
+    expect(result.reason).toContain("not ok 1 - report 汇总")
+    expect(result.reason).toContain("sum is not a function")
   })
 
   it("executes through an injected process runner", async () => {

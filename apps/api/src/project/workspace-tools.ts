@@ -781,7 +781,9 @@ function spawnCaptured(
       if (code !== 0) {
         resolvePromise({
           ok: false,
-          reason: `exit ${code ?? "null"}: ${clipped.slice(0, 500)}`,
+          // Keep the bounded captured output: test diagnostics usually occur
+          // after the TAP/assertion preamble and must reach the repair loop.
+          reason: `exit ${code ?? "null"}: ${clipped}`,
           exitCode: code,
         })
         return

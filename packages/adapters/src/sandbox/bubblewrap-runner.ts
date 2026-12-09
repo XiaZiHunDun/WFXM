@@ -196,6 +196,7 @@ export function resolveSandboxGitIdentityEnv(
 export function resolveSandboxVisiblePath(
   profile: SandboxProfile,
   env: Readonly<Record<string, string | undefined>>,
+  execPath: string = process.execPath,
 ): string {
   const raw = (env["PATH"] ?? "").trim()
   const fallback = "/usr/local/bin:/usr/bin:/bin"
@@ -210,10 +211,23 @@ export function resolveSandboxVisiblePath(
     .map((entry) => entry.trim())
     .filter((entry) => entry.startsWith("/"))
     .filter((entry) => roots.some((root) => entry === root || entry.startsWith(`${root}/`)))
-  // System dirs go first: a conda/nvm dir that merely contains `node` may be
-  // bound read-only at its bin/ level only, so its `python3` starts but cannot
-  // find its stdlib. Preferring /usr/bin keeps interpreters self-consistent.
-  const ordered = [...new Set(["/usr/local/bin", "/usr/bin", "/bin", ...kept])]
+  // The host Node runtime must win when its prefix is actually bound into the
+  // sandbox, so `node --test` matches the supported CLI runtime. Other PATH
+  // entries stay after system dirs: a conda bin bound in isolation may contain
+  // a `python3` whose stdlib is absent from the namespace.
+  const nodeBin = dirname(execPath)
+  const nodeBinVisible =
+    nodeBin.startsWith("/") &&
+    roots.some((root) => nodeBin === root || nodeBin.startsWith(`${root}/`))
+  const ordered = [
+    ...new Set([
+      ...(nodeBinVisible ? [nodeBin] : []),
+      "/usr/local/bin",
+      "/usr/bin",
+      "/bin",
+      ...kept,
+    ]),
+  ]
   return ordered.join(":")
 }
 
@@ -660,10 +674,17 @@ export async function runInBubblewrap(input: BubblewrapRunInput): Promise<Bubble
       env: spawnEnv,
     })
     if (result.code !== 0) {
+      // Test runners commonly write TAP/assertion diagnostics to stdout while
+      // stderr is empty. Keep both bounded streams for the repair loop.
+      const detail = [result.stdout, result.stderr]
+        .filter((part) => part.trim().length > 0)
+        .join("\n")
+        .trim()
       return {
         ok: false,
+        stdout: result.stdout,
         stderr: result.stderr,
-        reason: result.stderr || `exit ${result.code}`,
+        reason: `exit ${result.code}${detail ? `: ${detail}` : ""}`,
         exitCode: result.code,
       }
     }

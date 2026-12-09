@@ -294,6 +294,24 @@ describe("makeRunCommandTool", () => {
     }
   })
 
+  it("keeps stdout and stderr diagnostics from a failing command", async () => {
+    root = mkdtempSync(join(tmpdir(), "ws-tools-"))
+    const tool = makeRunCommandTool({ workspaceRoot: root })
+    const script = [
+      "console.log('not ok 1 - report 汇总')",
+      "console.log('error: sum is not a function')",
+      "console.error('ERR_TEST_FAILURE')",
+      "process.exit(1)",
+    ].join("; ")
+    const result = await runTool(tool, { argv: ["node", "-e", script] }, { timeoutMs: 5000 })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.exitCode).toBe(1)
+    expect(result.reason).toContain("not ok 1 - report 汇总")
+    expect(result.reason).toContain("sum is not a function")
+    expect(result.reason).toContain("ERR_TEST_FAILURE")
+  })
+
   it("still rejects banned programs after the named expand", async () => {
     root = mkdtempSync(join(tmpdir(), "ws-tools-"))
     const tool = makeRunCommandTool({ workspaceRoot: root })
