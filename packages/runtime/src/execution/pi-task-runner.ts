@@ -1245,6 +1245,14 @@ export class PiTaskRunner {
     if (session.record.pendingStep && opts.approved === undefined) {
       throw new Error(`task ${session.record.taskId} is paused; call resume instead of start`)
     }
+    // Persist a durable in-flight state before executing an approved step or
+    // calling the model. A crash before the terminal save must be visible to
+    // recoverInterruptedRuns(); an in-memory running flag alone cannot do that.
+    await this.save(session, {
+      ...session.record,
+      status: "running",
+      updatedAt: nowIso(),
+    })
     session.pauseRequested = false
     // Repair a transcript left with dangling calls by an earlier crash before
     // rebuilding the Agent, so the model never sees an unanswered tool call.

@@ -545,16 +545,19 @@ describe("PiTaskRunner", () => {
         release = resolve
       })
       const streamFn: StreamFn = () => gate.then(() => scriptedStream([{ text: "done" }])())
-      const run = runner(streamFn)
+      const store = new MemoryPiTaskSessionStore()
+      const run = runner(streamFn, { store })
       await openTask(run)
 
       const first = run.start("t1", "first")
       await new Promise((resolve) => setTimeout(resolve, 10))
+      expect((await store.load("t1"))?.status).toBe("running")
       await expect(run.start("t1", "second")).rejects.toThrow(PiTaskBusyError)
 
       release()
       const result = await first
       expect(result.reply).toContain("done")
+      expect((await store.load("t1"))?.status).toBe("idle")
     })
 
     it("reports a reason when the tool budget ends the turn", async () => {
