@@ -10,7 +10,7 @@
  *   wfxm.tgz                 stable-only alias (absent for prereleases)
  *   SHA256SUMS               checksums for the tarballs above
  *   install.sh               installer rendered with the release tag
- *   .env.example             safe onboarding template
+ *   env.example              safe onboarding template (GitHub renames dotfiles)
  *   release-manifest.json    version/commit/asset hashes
  *
  * Local and CI both use this script, so the uploaded assets are reproducible.
@@ -37,6 +37,7 @@ const FIXED_ASSETS = [
   "wfxm.tgz",
   "SHA256SUMS",
   "install.sh",
+  "env.example",
   ".env.example",
   "release-manifest.json",
 ]
@@ -171,13 +172,15 @@ function main() {
   writeFileSync(join(out, "SHA256SUMS"), `${checksumRows.join("\n")}\n`)
 
   const installPath = renderInstall(tag, out)
-  copyFileSync(join(ROOT, ".env.example"), join(out, ".env.example"))
+  // GitHub Release 会把以点开头的资产改名为 default.env.example，因此发布资产
+  // 显式使用 env.example；仓库内的引导模板仍然是 .env.example。
+  copyFileSync(join(ROOT, ".env.example"), join(out, "env.example"))
 
   const assetNames = [
     basename(versionedPath),
     ...(stable ? ["wfxm.tgz"] : []),
     "install.sh",
-    ".env.example",
+    "env.example",
   ]
   const assets = Object.fromEntries(assetNames.map((name) => [name, sha256(join(out, name))]))
   const manifest = {

@@ -14,7 +14,7 @@
 
 | # | 场景 | 执行方式 | 结果 |
 |---|---|---|---|
-| 1 | Release 资产生成 | `node scripts/package-release.mjs --no-build --out <tmp>` | PASS：生成版本化 tarball、`SHA256SUMS`、渲染后的 `install.sh`、`.env.example`、`release-manifest.json`；预发布不生成 `wfxm.tgz` |
+| 1 | Release 资产生成 | `node scripts/package-release.mjs --no-build --out <tmp>` | PASS：生成版本化 tarball、`SHA256SUMS`、渲染后的 `install.sh`、`env.example`、`release-manifest.json`；预发布不生成 `wfxm.tgz` |
 | 2 | Release 资产校验 | `node scripts/verify-release-assets.mjs <dir> v0.1.0-rc.1` | PASS：校验和、版本、tag、manifest 哈希全部一致 |
 | 3 | install.sh 离线安装 | `bash scripts/cutover/smoke-install-tarball.sh` | PASS：校验和 → 解压 → 生成 env/启动器 → 启动 → `/health` → 重启 |
 | 4 | npm 全局安装 | `pnpm smoke:npm-package` | PASS：`wfxm-0.1.0-rc.1.tgz` 干净安装、启动、重启 |

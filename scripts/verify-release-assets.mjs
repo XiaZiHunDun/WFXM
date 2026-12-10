@@ -6,7 +6,7 @@
  *   node scripts/verify-release-assets.mjs <release-dir> v0.1.0-rc.1
  *
  * The check is intentionally offline: pass the directory containing the
- * downloaded tarballs, SHA256SUMS, install.sh and .env.example.
+ * downloaded tarballs, SHA256SUMS, install.sh and env.example.
  * It never prints env values or contacts model providers.
  */
 import { createHash } from "node:crypto"
@@ -50,10 +50,15 @@ export function verifyReleaseAssets(directory, tag) {
   }
   // 稳定版必须有别名；预发布版如果带了别名也一并校验，但不强制。
   const tarballs = [versioned, ...(existsSync(join(directory, alias)) ? [alias] : [])]
-  const required = [...tarballs, "SHA256SUMS", "install.sh", ".env.example", "sbom-cyclonedx.json"]
+  const required = [...tarballs, "SHA256SUMS", "install.sh", "sbom-cyclonedx.json"]
   for (const name of required) {
     if (!existsSync(join(directory, name))) fail(`missing release asset: ${name}`)
   }
+  // GitHub 会把以点开头的资产改名为 default.<name>，两类命名都接受。
+  const envAsset = ["env.example", "default.env.example"].find((name) =>
+    existsSync(join(directory, name)),
+  )
+  if (!envAsset) fail("missing release asset: env.example")
   const installScript = readFileSync(join(directory, "install.sh"), "utf8")
   if (installScript.includes("__WFXM_RELEASE_TAG__")) {
     fail("install.sh still contains the unreplaced release tag placeholder")

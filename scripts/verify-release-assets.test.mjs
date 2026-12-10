@@ -26,7 +26,7 @@ function fixture(version = "0.1.0-rc.1") {
     join(dir, "install.sh"),
     `#!/usr/bin/env bash\nDEFAULT_RELEASE_TAG="v${version}"\n# fixture\n`,
   )
-  writeFileSync(join(dir, ".env.example"), "# fixture\n")
+  writeFileSync(join(dir, "env.example"), "# fixture\n")
   writeFileSync(
     join(dir, "sbom-cyclonedx.json"),
     JSON.stringify({

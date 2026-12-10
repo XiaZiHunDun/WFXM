@@ -27,7 +27,7 @@
 | 触发 | `v*` tag 或手动 dispatch | [release.yml](../../.github/workflows/release.yml) |
 | 版本校验 | tag 必须 semver、checkout tag SHA、tag 与 workspace 版本一致 | [release.yml](../../.github/workflows/release.yml)、[version.mjs](../../scripts/version.mjs) |
 | 发布门禁 | 强制 checkout 外接 `XiaZiHunDun/agent-eval` 固定 SHA 并跑评测 | [release.yml](../../.github/workflows/release.yml) |
-| 产物 | 版本化 tarball、`wfxm.tgz`、`SHA256SUMS`、SBOM、`.env.example`、`scripts/install.sh` | [release.yml](../../.github/workflows/release.yml) |
+| 产物 | 版本化 tarball、`wfxm.tgz`、`SHA256SUMS`、SBOM、`env.example`、`install.sh` | [release.yml](../../.github/workflows/release.yml) |
 | 打包验证 | `pnpm smoke:npm-package`（干净安装 + 启动 + 重启 + `/health`） | [smoke-npm-package.sh](../../scripts/cutover/smoke-npm-package.sh) |
 | 发布后验证 | 无。资产只在构建机内验证，没有"从 Release 下载再验一遍"的步骤 | — |
 

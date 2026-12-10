@@ -76,7 +76,9 @@ jobs:
         with:
           path: .
           format: cyclonedx-json
-          artifact-name: sbom-cyclonedx
+          output-file: sbom-cyclonedx.json
+          upload-artifact: false
+          upload-release-assets: false
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v4
         with:
@@ -119,7 +121,7 @@ jobs:
           test -f ".release-assets/wfxm-${{ needs.validate.outputs.version }}.tgz"
           test -f .release-assets/SHA256SUMS
           test -f .release-assets/install.sh
-          test -f .release-assets/.env.example
+          test -f .release-assets/env.example
           test -f .release-assets/release-manifest.json
           grep -q "${{ needs.validate.outputs.tag }}" .release-assets/install.sh
           ! grep -q "__WFXM_RELEASE_TAG__" .release-assets/install.sh
@@ -184,7 +186,7 @@ jobs:
             release-assets/*.tgz
             release-assets/SHA256SUMS
             release-assets/install.sh
-            release-assets/.env.example
+            release-assets/env.example
             release-assets/release-manifest.json
           fail_on_unmatched_files: true
           draft: false

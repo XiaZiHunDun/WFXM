@@ -42,7 +42,7 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 - `wfxm-<version>.tgz`：版本化 npm 安装包；
 - `wfxm.tgz`：固定文件名，仅稳定版提供，便于脚本下载最新稳定版；
 - `SHA256SUMS`：各 tarball 的校验值；
-- `.env.example`、`install.sh`（已绑定当前 Release tag）和 SBOM。
+- `env.example`、`install.sh`（已绑定当前 Release tag）和 SBOM。仓库内模板仍是 `.env.example`；GitHub 会把点开头的资产改名为 `default.*`，因此发布资产使用 `env.example`。
 
 包内提供 `wfxm` / `butler` 两个命令，已包含构建产物、SQL migrations 和 PGlite 运行资源，**不需要 pnpm、克隆仓库或单独安装数据库**。
 
