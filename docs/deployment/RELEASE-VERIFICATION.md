@@ -116,6 +116,7 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - **Source**：`install.sh --from-source` 在隔离 HOME 全新安装 rc.3，合并 bot B 与真实 MiniMax 图片 key；iLink poller 启动，真实文本入站 HTTP 201；图片请求 `toolCalls=2`（`image_generate:ok` → `send_wechat_file:ok`），产物写入工作区 `outputs/images/`。
 - **Release**：从 GitHub Release `v0.1.0-rc.3` 下载渲染后的 `install.sh` 安装，tarball SHA256 校验通过，`/health=0.1.0-rc.3`；同样接通 bot B，真实文本入站 HTTP 201，图片请求 `toolCalls=2` 且发送成功。
 - 两个实例串行运行，同一时间只有一个 bot B poller；验证后停止并删除隔离目录，onboard lab 恢复 rc.3。
+- 可选 systemd：rc.3 升级 `--service` 后 `systemctl --user start` → `/health=0.1.0-rc.3`；`wfxm stop` 后单元 inactive，`systemctl start` 恢复，`systemctl stop` 后 inactive，最后 `disable` 恢复原状。
 
 ## 2026-12-10 人工部署盲测与 rc.3 修复
 
@@ -129,15 +130,17 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - 交互式 `init` 在 PTY 中逐条输入通过，`BUTLER_V5_MODEL_EXEC=deepseek-pro` 与 MiniMax 图片 key 正确写入。
 - rc.3 源码安装（隔离 HOME、不带 `--data-dir`）自动写入 memory/attachments/iLink 三个绝对路径键；从仓库目录与 `/tmp` 执行 `doctor` 得到同一路径，启动后 `/health` 返回 `0.1.0-rc.3`。
 - 同一次 rc.3 安装中，不显式传 `projectId` 的入站请求成功调用 `image_generate`，图片写入工作区 `outputs/images/`；因该隔离实例未配置 `WECHAT_TOKEN`，`send_wechat_file` 按预期返回“WECHAT_TOKEN is not configured”。
-- 测试期间使用的隔离目录含真实凭据，验证后已删除；onboard lab 恢复运行（bot B，`/health` rc.2）。
+- 测试期间使用的隔离目录含真实凭据，验证后已删除；onboard lab 恢复运行（bot B，`/health` rc.3）。
 
-上述修复位于 rc.2 tag 之后，随 **rc.3** 发布。
+上述两项修复位于 rc.2 tag 之后，随 **rc.3** 发布。
+
+补充（rc.3 之后）：`doctor` 的 `llm` 检查曾把仅用于图片的 MiniMax key 也列为 LLM key；已修复为只统计模型角色使用的 provider，并在详情中标注“仅图片能力”，将进入下一补丁版本。
 
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
 - **真实 MiniMax 图片生成**：已用 release lab 的 `image-01` legacy 接口生成 1024x1024 JPEG（102931 bytes），保存在 `~/butler-lab/minimax-image-test.jpg`。
-- **真实 systemd user service**：已用独立 `butler-lab-systemd.service` 验证 `--service --start`、`wfxm stop`、`systemctl start/stop`；真实 `butler` / `butler-v5-gateway` 未触碰。
+- **真实 systemd user service**：已用独立 `butler-lab-systemd.service` 在 rc.1/rc.2 与 rc.3 验证 `--service`、`wfxm stop`、`systemctl start/stop`；真实 `butler` / `butler-v5-gateway` 未触碰。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
 - **交互式 init**：已用 PTY 按人工节奏逐条输入完成 6 步问答，生成 env、`BUTLER_V5_MODEL_EXEC` 与 MiniMax 图片 key 均正确写入，`doctor` 的 `model-roles` 与 `media` 通过；一次性粘贴输入仍不支持，非 TTY 会显式拒绝。
 - **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复已包含在 rc.2，rc.1 资产仍是旧行为。

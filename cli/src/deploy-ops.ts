@@ -528,22 +528,49 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
     }
   }
 
-  const providers = [
-    "DEEPSEEK_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "MINIMAX_CN_API_KEY",
-    "MINIMAX_API_KEY",
-    "DASHSCOPE_API_KEY",
+  // 图片能力可以单独配置 MiniMax key；llm 检查只统计模型角色实际使用的
+  // provider，避免把仅用于图片的 key 误报成 LLM key。
+  const keyProviders: ReadonlyArray<readonly [string, string]> = [
+    ["DEEPSEEK_API_KEY", "deepseek"],
+    ["ANTHROPIC_API_KEY", "anthropic"],
+    ["MINIMAX_CN_API_KEY", "minimax"],
+    ["MINIMAX_API_KEY", "minimax"],
+    ["DASHSCOPE_API_KEY", "dashscope"],
   ]
-  const configured = providers.filter((name) => (env[name] ?? "").trim() !== "")
-  checks.push({
-    id: "llm",
-    status: configured.length > 0 ? "ok" : "warn",
-    detail:
-      configured.length > 0
-        ? `LLM key configured: ${configured.join(", ")}`
-        : "no LLM API key found; server can start but model calls will fail",
-  })
+  const configured = keyProviders.filter(([name]) => (env[name] ?? "").trim() !== "")
+  const roleProviders = new Set<string>()
+  for (const role of ["plan", "exec", "intake"] as const) {
+    const provider = resolveLLMModel(env, role)?.provider
+    if (provider !== undefined) roleProviders.add(provider)
+  }
+  const roleKeys = configured
+    .filter(([, provider]) => roleProviders.size === 0 || roleProviders.has(provider))
+    .map(([name]) => name)
+  const mediaOnlyKeys = configured
+    .filter(([, provider]) => roleProviders.size > 0 && !roleProviders.has(provider))
+    .map(([name]) => name)
+  if (roleKeys.length > 0) {
+    checks.push({
+      id: "llm",
+      status: "ok",
+      detail:
+        mediaOnlyKeys.length > 0
+          ? `LLM key configured: ${roleKeys.join(", ")}；仅图片能力: ${mediaOnlyKeys.join(", ")}`
+          : `LLM key configured: ${roleKeys.join(", ")}`,
+    })
+  } else if (configured.length > 0) {
+    checks.push({
+      id: "llm",
+      status: "warn",
+      detail: `configured keys are not used by model roles: ${configured.map(([name]) => name).join(", ")}`,
+    })
+  } else {
+    checks.push({
+      id: "llm",
+      status: "warn",
+      detail: "no LLM API key found; server can start but model calls will fail",
+    })
+  }
   checks.push(modelRolesCheck(env))
   checks.push(mediaCheck(env))
   checks.push(wechatCheck(env))

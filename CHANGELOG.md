@@ -4,6 +4,10 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+### 修复
+
+- `doctor` 的 `llm` 检查只统计模型角色实际使用的 provider；仅用于图片能力的 MiniMax key 不再被误报为 LLM key，并在详情中单独标注。
+
 ## [0.1.0-rc.3] — 2026-12-10
 
 ### 安装与部署

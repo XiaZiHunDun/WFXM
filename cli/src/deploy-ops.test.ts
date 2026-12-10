@@ -245,6 +245,29 @@ describe("runDoctor", () => {
     }
   })
 
+  it("does not report an image-only MiniMax key as an LLM key", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: fileEnv({
+          BUTLER_V5_PGLITE_DATA_DIR: join(root, "data"),
+          DEEPSEEK_API_KEY: "sk-test",
+          MINIMAX_CN_API_KEY: "mm-image",
+          BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+          BUTLER_V5_VISION_PROVIDER: "deepseek",
+          MINIMAX_IMAGE_MODEL: "image-01",
+        }),
+      })
+      const llm = result.checks.find((check) => check.id === "llm")
+      expect(llm?.status).toBe("ok")
+      expect(llm?.detail).toContain("LLM key configured: DEEPSEEK_API_KEY")
+      expect(llm?.detail).toContain("仅图片能力: MINIMAX_CN_API_KEY")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("fails when postgres has no DATABASE_URL and warns without LLM key", async () => {
     const result = await runDoctor({
       cwd: tempDir(),
