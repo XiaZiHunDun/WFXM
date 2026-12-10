@@ -104,6 +104,13 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - 再升级：恢复 rc.2 并保持运行，最终实例为 `0.1.0-rc.2`。
 - GitHub Release `v0.1.0-rc.2` 已发布（run `48541186267`，全部作业 success）；onboard lab 从 GitHub 下载 tarball，SHA256 校验通过，安装后 `/health` 返回 `0.1.0-rc.2`。
 
+## rc.3 升级与回滚（2026-12-10）
+
+- 升级：onboard lab 用本地 rc.3 tarball 升级，`status` 与 `/health` 均返回 `0.1.0-rc.3`，PGlite `db up`，iLink poller 启动；真实文本入站返回 HTTP 201。
+- 回滚：停止 rc.3，恢复升级前完整备份（app/bin/config/data/memory/attachments/ilink），启动后 `/health` 返回 `0.1.0-rc.2`，`db up`，iLink poller 正常。
+- 再升级：恢复 rc.3 并保持运行。
+- GitHub Release `v0.1.0-rc.3` 已发布（run `48573589686`，`validate` / `verify-and-package` / `sbom` / `release` / `post-publish` 全部 success）；资产包含版本化 tarball、`SHA256SUMS`、渲染后的 `install.sh`、`env.example`、`release-manifest.json` 与 SBOM，预发布不生成 `wfxm.tgz`。
+
 ## 2026-12-10 人工部署盲测与 rc.3 修复
 
 按真实微信 bot B 与真实 DeepSeek/MiniMax key，在隔离 HOME 下重复执行 Release ×2、Source ×2 安装，并做部署后验证：
