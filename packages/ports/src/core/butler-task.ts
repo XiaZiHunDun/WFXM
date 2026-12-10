@@ -48,6 +48,13 @@ export interface ButlerTaskPending {
   readonly preview?: string
 }
 
+/** Optimistic host-step token for one /run invocation. */
+export interface ButlerProcedureAdvance {
+  readonly procedureId: string
+  readonly stepIndex: number
+  readonly taskUpdatedAt: number
+}
+
 /** Result of forwarding an owner decision; only `approve()` returns it. */
 export type ButlerTaskApprovalOutcome = "approved" | "denied" | "expired" | "duplicate"
 
@@ -66,6 +73,8 @@ export interface ButlerTaskRef {
   readonly lastReply?: string
   /** Failure reason of the latest turn, when status is failed. */
   readonly error?: string
+  /** Exact host procedure step to advance after approval-triggered closure. */
+  readonly procedureAdvance?: ButlerProcedureAdvance
   /**
    * Files written/edited by successful `write`/`edit` tool calls. Paths are
    * relative to the project root so completion notices stay readable.
@@ -106,6 +115,8 @@ export interface ButlerTaskPort {
     readonly detached?: boolean
     /** detached 时是否触发 onSettled 通知；默认 true。 */
     readonly notify?: boolean
+    /** Exact procedure step that may advance when this task closes. */
+    readonly procedureAdvance?: ButlerProcedureAdvance
   }): Promise<ButlerTaskRef>
   status(taskId: string): Promise<ButlerTaskRef | null>
   list(projectId?: string): Promise<readonly ButlerTaskRef[]>

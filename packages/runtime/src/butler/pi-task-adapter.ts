@@ -121,6 +121,9 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
       ? {}
       : { conversationId: record.snapshot.conversationId }),
     ...(record.snapshot.userId === undefined ? {} : { userId: record.snapshot.userId }),
+    ...(record.snapshot.procedureAdvance === undefined
+      ? {}
+      : { procedureAdvance: record.snapshot.procedureAdvance }),
     ...(lastReply === undefined ? {} : { lastReply }),
     ...(lastError === undefined ? {} : { error: lastError }),
     ...(changedFiles.length === 0 ? {} : { changedFiles }),
@@ -317,6 +320,13 @@ export function createPiTaskPortAdapter(
           return (await statusOf(taskId)) ?? { ...toRef(existing), status: "running" }
         }
         try {
+          await runner.updateHostBinding(taskId, {
+            ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+            ...(input.userId === undefined ? {} : { userId: input.userId }),
+            ...(input.procedureAdvance === undefined
+              ? {}
+              : { procedureAdvance: input.procedureAdvance }),
+          })
           const run = runner.start(
             taskId,
             composePrompt(input.goal, input.constraints ?? existing.snapshot.constraints),
@@ -359,6 +369,9 @@ export function createPiTaskPortAdapter(
           ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
           ...(input.userId === undefined ? {} : { userId: input.userId }),
+          ...(input.procedureAdvance === undefined
+            ? {}
+            : { procedureAdvance: input.procedureAdvance }),
           ...(repoMap.length === 0
             ? {}
             : {

@@ -446,9 +446,15 @@ describe("ButlerRuntime", () => {
       const result = await rawApprove(taskId, approved)
       return result === null
         ? null
-        : { ...result, status: "idle" as const, lastReply: "已修复登录跳转" }
+        : {
+            ...result,
+            status: "idle" as const,
+            lastReply: "已修复登录跳转",
+            approvalOutcome: "approved" as const,
+          }
     }
     const settled: string[] = []
+    const procedureSettled: string[] = []
     const runtime = new ButlerRuntime({
       model: fakeModel(),
       tasks,
@@ -456,8 +462,12 @@ describe("ButlerRuntime", () => {
       onApprovalSettled: (ref) => {
         settled.push(ref.status)
       },
+      onProcedureSettled: (ref) => {
+        procedureSettled.push(ref.taskId)
+        throw new Error("procedure store unavailable")
+      },
     })
-    await runtime.handle({
+    const approved = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
       projectId: "p1",
@@ -465,6 +475,8 @@ describe("ButlerRuntime", () => {
       activeTaskId: "t1",
     })
     expect(settled).toEqual(["idle"])
+    expect(procedureSettled).toEqual(["t1"])
+    expect(approved.reply).toContain("待办步骤同步失败")
   })
 
   it("runs the agent channel and keeps the transcript", async () => {

@@ -119,6 +119,16 @@ describe("approval resume result mapping", () => {
     })
     expect(writeFailure).toContain("本轮不要申请 run_command")
     expect(writeFailure).not.toContain("重新验证时沿用")
+    const success = buildPostApprovalUserContent({
+      toolOutput: "1",
+      execFailed: false,
+      capability: "run_command",
+      commandsAllowed: false,
+      originalGoal: formatPriorUserGoals(["把 docs/deploy.md 的启动命令改为 pnpm start。"]),
+    })
+    expect(success).toContain("不等于用户要求的修改")
+    expect(success).toContain("不得直接宣称完成")
+    expect(success).toContain("docs/deploy.md")
   })
 })
 

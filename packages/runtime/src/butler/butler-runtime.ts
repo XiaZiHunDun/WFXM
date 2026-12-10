@@ -168,6 +168,8 @@ export interface ButlerRuntimeOptions {
   readonly tasks?: ButlerTaskPort
   /** 审批恢复后任务结束的通知（推送/WS）；失败不得影响审批回复。 */
   readonly onApprovalSettled?: (ref: ButlerTaskRef) => void | Promise<void>
+  /** Host procedure advancement; failures must be visible in the approval reply. */
+  readonly onProcedureSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   /** Per-turn extra tools (MCP read-only allowlist, file sending). */
   readonly extraTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
   /**
@@ -465,8 +467,16 @@ export class ButlerRuntime {
     if (task.approvalOutcome === "duplicate") {
       return { kind: "duplicate", task, reply: "该审批已处理，未重复执行。" }
     }
-    // pi 任务成功结束后状态是 idle（procedure 任务用 closed）。
+    let procedureSyncFailed = false
+    // pi 任务成功结束后状态是 idle（拒绝终止用 closed）。
     if (task.status !== "paused" && task.status !== "running") {
+      if (input.approved && task.approvalOutcome === "approved") {
+        try {
+          await this.options.onProcedureSettled?.(task)
+        } catch {
+          procedureSyncFailed = true
+        }
+      }
       try {
         await this.options.onApprovalSettled?.(task)
       } catch {
@@ -485,11 +495,11 @@ export class ButlerRuntime {
       ? `已确认，继续执行 ${task.taskId}。`
       : `已拒绝 ${task.taskId} 的待执行步骤。`
     const notice = buildApprovalNotice(task)
-    return {
-      kind: input.approved ? "approved" : "denied",
-      task,
-      reply: notice ? `${decision}${detail}\n\n${notice.text}` : `${decision}${detail}`,
-    }
+    const syncWarning = procedureSyncFailed
+      ? "\n\n注意：任务执行已结束，但待办步骤同步失败，请查看任务列表。"
+      : ""
+    const reply = notice ? `${decision}${detail}\n\n${notice.text}` : `${decision}${detail}`
+    return { kind: input.approved ? "approved" : "denied", task, reply: `${reply}${syncWarning}` }
   }
 
   /**

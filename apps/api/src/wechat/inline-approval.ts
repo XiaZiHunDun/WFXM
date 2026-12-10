@@ -84,6 +84,7 @@ export async function tryWechatInlineApproval(args: {
       conversationId: args.conversationId,
       fromUserId: args.fromUserId,
       intent,
+      env,
     })
     if (piApproval !== null) return piApproval
     return {

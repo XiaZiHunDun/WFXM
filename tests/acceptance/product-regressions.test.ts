@@ -73,16 +73,34 @@ describe("acceptance/product-regressions (微信产品层回归：/undo + 垃圾
     // 3. 真实行内审批：`确认` 复用 waiting step → run 恢复 → write_file 实际
     //    执行（同时把 "before" 压栈 → 弹出 → 写入 "after"）。此时磁盘上
     //    undo.txt 应为 "after"。
+    const approvalMessageId = `m-undo-approval-${Date.now()}`
     const approved = await sendWechatMessage(app, {
       content: "确认",
       conversationId: convId,
+      messageId: approvalMessageId,
     })
     expect(approved.status).toBe(201)
     expect(approved.reply).toBeTypeOf("string")
     expect(approved.reply).not.toContain("没有待审批")
     expect(readFileSync(undoFile, "utf8")).toBe("after")
 
-    // 4. /undo 命令：tryWechatUndoCommand 命中 → undoLastWrite 弹出 "before"
+    // 4. 同一入站重放与新 messageId 的重复“确认”都不能再次执行已消费 grant。
+    //    若第二次 write_file 真的执行，undo 栈会多压入一层 "after"，后续
+    //    /undo 无法恢复成 "before"。
+    const replayed = await sendWechatMessage(app, {
+      content: "确认",
+      conversationId: convId,
+      messageId: approvalMessageId,
+    })
+    expect(replayed.status).toBe(204)
+    const duplicated = await sendWechatMessage(app, {
+      content: "确认",
+      conversationId: convId,
+    })
+    expect(duplicated.status).toBe(201)
+    expect(readFileSync(undoFile, "utf8")).toBe("after")
+
+    // 5. /undo 命令：tryWechatUndoCommand 命中 → undoLastWrite 弹出 "before"
     //    → writeFileSync 还原。
     const undoRes = await sendWechatMessage(app, {
       content: `/undo ${undoPath}`,

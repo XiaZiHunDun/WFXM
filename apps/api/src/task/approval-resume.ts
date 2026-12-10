@@ -227,9 +227,13 @@ export function buildPostApprovalUserContent(args: {
         `新的 write_file/edit_file/run_command 仍需 owner 单独确认。`
     : `已批准并执行该步，结果：\n${args.toolOutput}\n${originalGoal}` +
         `请用中文继续完成用户目标；需要时可调用工具。` +
+        `命令退出码为 0 或脚本能运行，不等于用户要求的修改、修复或验证已经完成；` +
+        `先对照最新真实目标和命令实际输出判断产物是否已达成。` +
+        `如果该命令只是探测、打印、空写或没有产生目标改动，不得直接宣称完成；` +
+        `应继续发起必要的 read_file/edit_file/write_file，或如实说明尚未完成及阻塞。` +
         (args.commandsAllowed === false
           ? `本轮不要再次申请 run_command；如需修复，直接发起必要的 write_file/edit_file（仍需 owner 确认），然后 Respond，测试留给下一步或由驱动独立执行。`
-          : `如果用户已给出测试命令，直接申请执行该命令。`) +
+          : `如果用户已给出测试命令且尚未验证，直接申请执行该命令。`) +
         `不要重复读取刚修改的文件、重读测试、查历史或 recall。` +
         `如需重新验证，沿用用户明确指定的测试文件和命令，不要自行换成更宽泛的测试目录。`
 }

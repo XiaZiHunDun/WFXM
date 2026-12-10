@@ -18,6 +18,13 @@ export interface TaskStore {
   readonly create: (record: TaskRecord) => Promise<TaskRecord>
   readonly get: (taskId: string) => Promise<TaskRecord | null>
   readonly update: (record: TaskRecord) => Promise<TaskRecord>
+  /** Atomic compare-and-update for one procedure step token. */
+  readonly compareAndAdvance?: (args: {
+    readonly next: TaskRecord
+    readonly expectedUpdatedAt: number
+    readonly expectedProcedureId: string
+    readonly expectedStepIndex: number
+  }) => Promise<boolean>
   readonly listBySubject: (input: {
     readonly subject: string
     readonly status?: TaskStatus
@@ -120,6 +127,30 @@ export function createTaskStore(db: ButlerDb): TaskStore {
         })
         .where(eq(tasks.taskId, record.id))
       return record
+    },
+    async compareAndAdvance({ next, expectedUpdatedAt, expectedProcedureId, expectedStepIndex }) {
+      const rows = await db
+        .update(tasks)
+        .set({
+          title: next.title,
+          goal: next.goal,
+          status: next.status,
+          conversationId: next.conversationId,
+          procedureId: next.procedureId,
+          procedureStepIndex: next.procedureStepIndex,
+          updatedAt: new Date(next.updatedAt),
+        })
+        .where(
+          and(
+            eq(tasks.taskId, next.id),
+            eq(tasks.updatedAt, new Date(expectedUpdatedAt)),
+            eq(tasks.procedureId, expectedProcedureId),
+            eq(tasks.procedureStepIndex, expectedStepIndex),
+            eq(tasks.status, "open"),
+          ),
+        )
+        .returning()
+      return rows.length === 1
     },
     async listBySubject(input) {
       const limit = input.limit ?? 50

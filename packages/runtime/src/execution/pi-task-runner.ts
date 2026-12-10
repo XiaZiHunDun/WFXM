@@ -19,10 +19,12 @@ import { DEFAULT_MAX_CONCURRENT_TASKS } from "@butler/ports/core/butler-task.js"
 import type {
   PiTaskPendingStep,
   PiTaskSessionRecord,
+  PiTaskSessionSnapshot,
   PiTaskSessionStatus,
   PiTaskSessionStore,
 } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryEvent, TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import type { ButlerProcedureAdvance } from "@butler/ports/core/butler-task.js"
 import { createPiNativeTools, type PiBashSandbox } from "./pi-native-tools.js"
 import { compactTaskMessages } from "./task-context.js"
 import { createPiStreamFn } from "./pi-model.js"
@@ -63,6 +65,8 @@ export interface PiTaskOpenInput {
   readonly constraints?: readonly string[]
   /** Capabilities granted to a subagent; filters the tool set on every turn. */
   readonly capabilities?: readonly string[]
+  /** Exact host procedure step retained for approval-triggered completion. */
+  readonly procedureAdvance?: ButlerProcedureAdvance
 }
 
 export interface PiTaskToolCall {
@@ -722,6 +726,9 @@ export class PiTaskRunner {
         ...(input.parentTaskId === undefined ? {} : { parentTaskId: input.parentTaskId }),
         ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
         ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
+        ...(input.procedureAdvance === undefined
+          ? {}
+          : { procedureAdvance: input.procedureAdvance }),
         messages: [],
       },
       pendingStep: null,
@@ -871,6 +878,30 @@ export class PiTaskRunner {
     await this.save(session, record)
   }
 
+  /** Refresh host-owned routing/procedure metadata before a new goal turn. */
+  async updateHostBinding(
+    taskId: string,
+    binding: {
+      readonly conversationId?: string
+      readonly userId?: string
+      readonly procedureAdvance?: ButlerProcedureAdvance
+    },
+  ): Promise<PiTaskSessionRecord | null> {
+    const session = this.sessions.get(taskId)
+    const current = session?.record ?? (await this.store.load(taskId))
+    if (!current) return null
+    const snapshot = { ...current.snapshot }
+    if (binding.conversationId !== undefined) snapshot.conversationId = binding.conversationId
+    if (binding.userId !== undefined) snapshot.userId = binding.userId
+    if (binding.procedureAdvance === undefined) delete snapshot.procedureAdvance
+    else snapshot.procedureAdvance = binding.procedureAdvance
+    snapshot.lastTurn = "pending"
+    const record = { ...current, snapshot, updatedAt: nowIso() }
+    if (session) await this.save(session, record)
+    else await this.store.save(record)
+    return record
+  }
+
   async close(taskId: string): Promise<void> {
     const session = this.sessions.get(taskId)
     if (session) {
@@ -1011,6 +1042,7 @@ export class PiTaskRunner {
       ...session.record.snapshot,
       messages: cloneMessages(messages),
       lastReply: text,
+      lastTurn: "not-executed" as const,
     }
     if (snapshot.lastError !== undefined) delete snapshot.lastError
     const record: PiTaskSessionRecord = {
@@ -1061,6 +1093,7 @@ export class PiTaskRunner {
       ...session.record.snapshot,
       messages: cloneMessages(messages),
       lastReply: reply,
+      lastTurn: "denied" as const,
     }
     if (snapshot.lastError !== undefined) delete snapshot.lastError
     const record: PiTaskSessionRecord = {
@@ -1245,21 +1278,22 @@ export class PiTaskRunner {
     if (session.record.pendingStep && opts.approved === undefined) {
       throw new Error(`task ${session.record.taskId} is paused; call resume instead of start`)
     }
+    // Validate before the in-flight save: spreading a corrupt snapshot would
+    // erase the null/missing marker and hide the real corruption.
+    const restoredMessages = parseSnapshot(session.record)
     // Persist a durable in-flight state before executing an approved step or
     // calling the model. A crash before the terminal save must be visible to
     // recoverInterruptedRuns(); an in-memory running flag alone cannot do that.
     await this.save(session, {
       ...session.record,
       status: "running",
+      snapshot: { ...session.record.snapshot, lastTurn: "pending" },
       updatedAt: nowIso(),
     })
     session.pauseRequested = false
     // Repair a transcript left with dangling calls by an earlier crash before
     // rebuilding the Agent, so the model never sees an unanswered tool call.
-    let messages = completeDanglingToolResults(
-      parseSnapshot(session.record),
-      "上一次执行被中断，本步未执行。",
-    )
+    let messages = completeDanglingToolResults(restoredMessages, "上一次执行被中断，本步未执行。")
     let pending = session.record.pendingStep
     const traces: string[] = []
     const toolCalls: PiTaskToolCall[] = []
@@ -1502,23 +1536,14 @@ export class PiTaskRunner {
     const changedFiles = [
       ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
     ]
-    const snapshot: {
-      version: 1
-      systemPrompt: string
-      summary?: string
-      messages: readonly unknown[]
-      lastReply?: string
-      lastError?: string
-      conversationId?: string
-      changedFiles?: readonly string[]
-    } = {
+    const snapshot: PiTaskSessionSnapshot = {
       ...session.record.snapshot,
       messages: cloneMessages(finalMessages),
       ...(changedFiles.length === 0 ? {} : { changedFiles }),
+      ...(reply.length > 0 ? { lastReply: reply } : {}),
+      lastTurn: paused ? "waiting" : failedFinal ? "failed" : "completed",
+      ...(failedFinal ? { lastError: failureReason ?? reply } : { lastError: undefined }),
     }
-    if (reply.length > 0) snapshot.lastReply = reply
-    if (failedFinal) snapshot.lastError = failureReason ?? reply
-    else delete snapshot.lastError
     const record: PiTaskSessionRecord = {
       ...session.record,
       status,

@@ -12,6 +12,9 @@ import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-inten
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { formatTaskSettledNotice } from "../butler/inbound.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
+import { advanceProcedureAfterApproval } from "../task/run.js"
+import { parseCsvIds } from "./ilink-config.js"
+import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import { isRunNotifyEnabled, sendWechatProactiveNotify, taskRunDeliveryKey } from "./run-notify.js"
 
 function reply(text: string, trace: string): ButlerLoopResult {
@@ -29,8 +32,9 @@ export async function tryPiTaskApproval(args: {
   readonly conversationId: string
   readonly fromUserId: string
   readonly intent: InlineApprovalIntent
+  readonly env?: NodeJS.ProcessEnv
 }): Promise<ButlerLoopResult | null> {
-  if (args.wiring.taskStore === null || args.wiring.taskStore === undefined) return null
+  const env = args.env ?? process.env
   let port: Awaited<ReturnType<typeof resolveTaskLayerPort>>
   try {
     port = await resolveTaskLayerPort()
@@ -64,8 +68,22 @@ export async function tryPiTaskApproval(args: {
   const ref = paused[0]
   if (ref === undefined) return null
 
-  const task = await args.wiring.taskStore.get(ref.taskId)
-  if (!task || task.subject !== args.fromUserId) return null
+  const task = await args.wiring.taskStore?.get(ref.taskId)
+  if (task) {
+    const ownerSubject = resolveOwnerSubject(env, args.fromUserId)
+    const subjectMatches =
+      task.subject === args.fromUserId ||
+      (task.subject === "owner" &&
+        (args.fromUserId === ownerSubject ||
+          parseCsvIds(env["BUTLER_OWNER_WECHAT_ID"]).includes(args.fromUserId)))
+    if (!subjectMatches) return null
+  } else if (ref.userId !== undefined) {
+    // pi-native /new tasks have no relational todo row. Their persisted owner
+    // is still mandatory; conversation-only matching applies to old sessions.
+    if (ref.userId !== args.fromUserId) return null
+  } else if (ref.conversationId !== args.conversationId) {
+    return null
+  }
 
   const approved = args.intent === "approve"
   let result: Awaited<ReturnType<typeof port.approve>>
@@ -88,10 +106,20 @@ export async function tryPiTaskApproval(args: {
   if (!approved) {
     return reply("已拒绝，任务已停止。", `pi-approval: denied ${ref.taskId}`)
   }
-  if (result.status === "closed") {
+  if (result.status === "closed" || result.status === "idle") {
+    let procedureAdvanced = false
+    try {
+      procedureAdvanced = await advanceProcedureAfterApproval({ wiring: args.wiring, ref: result })
+    } catch {
+      return reply(
+        `${result.lastReply ?? "任务已执行完成。"}\n\n注意：执行已完成，但待办步骤同步失败，请查看任务列表。`,
+        `pi-approval: approved ${ref.taskId} procedure sync failed`,
+      )
+    }
     await pushSettled(result, args)
     return reply(
-      result.lastReply ?? "已确认，任务执行完成。",
+      result.lastReply ??
+        (procedureAdvanced ? "已确认，任务执行完成并推进待办步骤。" : "已确认，任务执行完成。"),
       `pi-approval: approved ${ref.taskId} closed`,
     )
   }

@@ -8,7 +8,8 @@ import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { createOwnerRoutes } from "../http/owner-routes.js"
-import { runTaskGoal } from "./run.js"
+import { advanceProcedureAfterApproval, reconcileProcedureTasks, runTaskGoal } from "./run.js"
+import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 
 describe("task / procedure owner + run", () => {
@@ -79,7 +80,7 @@ describe("task / procedure owner + run", () => {
         return {
           taskId: input.taskId ?? "generated",
           projectId: input.projectId,
-          status: "closed",
+          status: "idle",
           lastReply: "pi 执行完成",
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         }
@@ -139,9 +140,11 @@ describe("task / procedure owner + run", () => {
       }),
     })
     const taskBody = (await taskRes.json()) as { ok: boolean; item: { id: string } }
+    let procedureAdvance: unknown = "not-called"
 
     registerTaskLayerPort(async () => ({
       async start(input) {
+        procedureAdvance = input.procedureAdvance
         return {
           taskId: input.taskId ?? "generated",
           projectId: input.projectId,
@@ -167,6 +170,7 @@ describe("task / procedure owner + run", () => {
     // advance:false → step index stays put, goal unchanged
     expect(result.task.procedureStepIndex).toBe(0)
     expect(result.task.goal).toBe("干 A")
+    expect(procedureAdvance).toBeUndefined()
   })
 
   it("M2: registered task port executes the step and maps the ref", async () => {
@@ -193,15 +197,36 @@ describe("task / procedure owner + run", () => {
       }),
     })
     const taskBody = (await taskRes.json()) as { ok: boolean; item: { id: string } }
-    const starts: { taskId?: string; goal: string; conversationId?: string }[] = []
+    const starts: {
+      taskId?: string
+      goal: string
+      conversationId?: string
+      userId?: string
+      procedureAdvance?: { procedureId: string; stepIndex: number; taskUpdatedAt: number }
+    }[] = []
+    const initialTask = await wiring.taskStore?.get(taskBody.item.id)
+    const procedureAdvance = {
+      procedureId: procBody.item.id,
+      stepIndex: 0,
+      taskUpdatedAt: initialTask?.updatedAt ?? 0,
+    }
+    const approvedRef: ButlerTaskRef = {
+      taskId: taskBody.item.id,
+      projectId: "task",
+      status: "idle",
+      lastReply: "pi 执行完成",
+      procedureAdvance,
+    }
     registerTaskLayerPort(async () => ({
       async start(input) {
         starts.push(input)
         return {
           taskId: input.taskId ?? "generated",
           projectId: input.projectId,
-          status: "closed",
-          lastReply: "pi 执行完成",
+          status: "paused",
+          lastReply: "等待确认",
+          pending: { toolName: "write", reason: "需要确认" },
+          procedureAdvance: input.procedureAdvance,
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
         }
       },
@@ -220,10 +245,66 @@ describe("task / procedure owner + run", () => {
       taskId: taskBody.item.id,
       goal: "干 A",
       conversationId: `task-${taskBody.item.id}`,
+      procedureAdvance,
     })
-    expect(result.loop.reply).toBe("pi 执行完成")
-    expect(result.loop.finalDecision).toBe("Finish")
-    expect(result.task.procedureStepIndex).toBe(1)
+    expect(starts[0]?.userId).toBe("owner")
+    expect(result.loop.finalDecision).toBe("WaitForApproval")
+    expect(result.task.procedureStepIndex).toBe(0)
+    expect(
+      await advanceProcedureAfterApproval({
+        wiring,
+        ref: { ...approvedRef, status: "failed", error: "timeout" },
+      }),
+    ).toBe(false)
+    expect(result.task.procedureStepIndex).toBe(0)
+    expect(await advanceProcedureAfterApproval({ wiring, ref: approvedRef })).toBe(true)
+    expect(await advanceProcedureAfterApproval({ wiring, ref: approvedRef })).toBe(false)
+    const advanced = await wiring.taskStore?.get(taskBody.item.id)
+    expect(advanced).toMatchObject({ status: "open", procedureStepIndex: 1, goal: "干 B" })
+
+    // Simulate the crash window with a second run whose session is already
+    // idle while the relational pointer still identifies step 1.
+    const beforeSecond = await wiring.taskStore?.get(taskBody.item.id)
+    const secondPointer = {
+      procedureId: procBody.item.id,
+      stepIndex: 1,
+      taskUpdatedAt: beforeSecond?.updatedAt ?? 0,
+    }
+    const sessionRecord = {
+      taskId: taskBody.item.id,
+      projectId: "task",
+      cwd: "/tmp",
+      status: "idle" as const,
+      snapshot: {
+        version: 1 as const,
+        systemPrompt: "test",
+        procedureAdvance: secondPointer,
+        lastTurn: "completed" as const,
+      },
+      pendingStep: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    }
+    await reconcileProcedureTasks({
+      wiring,
+      records: [
+        {
+          ...sessionRecord,
+          snapshot: { ...sessionRecord.snapshot, lastTurn: "not-executed" },
+        },
+      ],
+    })
+    expect(await wiring.taskStore?.get(taskBody.item.id)).toMatchObject({
+      status: "open",
+      procedureStepIndex: 1,
+    })
+    await reconcileProcedureTasks({ wiring, records: [sessionRecord] })
+    expect(await wiring.taskStore?.get(taskBody.item.id)).toMatchObject({
+      status: "done",
+      procedureStepIndex: 1,
+    })
+    await reconcileProcedureTasks({ wiring, records: [sessionRecord] })
+    expect(await wiring.taskStore?.get(taskBody.item.id)).toMatchObject({ status: "done" })
     // pi 路径不再创建 legacy 的 task run 行
     const legacyRuns = await db
       .select()

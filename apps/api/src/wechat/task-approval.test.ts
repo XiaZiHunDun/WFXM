@@ -42,9 +42,9 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
     resetTaskLayerPortForTests()
   })
 
-  it("确认后按 pi 结果回复", async () => {
+  it("确认后按 pi 结果回复，并允许无待办行的 pi-native /new 任务", async () => {
     const calls: { taskId: string; approved: boolean }[] = []
-    const ref = pausedRef()
+    const ref = pausedRef({ userId: "u1" })
     registerTaskLayerPort(async () => ({
       async start() {
         return ref
@@ -59,7 +59,7 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
         calls.push({ taskId, approved })
         return {
           ...ref,
-          status: "closed",
+          status: "idle",
           lastReply: "已修复登录跳转",
           approvalOutcome: "approved",
         }
@@ -75,6 +75,21 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
 
     expect(calls).toEqual([{ taskId: "task-1", approved: true }])
     expect(out?.reply).toBe("已修复登录跳转")
+
+    const nativeOut = await tryPiTaskApproval({
+      wiring: wiringFor(null),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+    expect(nativeOut?.reply).toBe("已修复登录跳转")
+    await tryPiTaskApproval({
+      wiring: wiringFor(null),
+      conversationId: "c1",
+      fromUserId: "u2",
+      intent: "approve",
+    })
+    expect(calls).toHaveLength(2)
   })
 
   it("closed 后向会话事件流写入完成通知（供 WS 推送）", async () => {

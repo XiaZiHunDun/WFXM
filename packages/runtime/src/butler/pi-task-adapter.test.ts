@@ -129,7 +129,7 @@ function setup(
 
 describe("createPiTaskPortAdapter", () => {
   it("opens a pi task, runs a turn and reports the final status", async () => {
-    const { adapter } = setup(
+    const { adapter, runner } = setup(
       scriptedStream([
         { tools: [{ id: "c1", name: "write", args: { path: "a.txt", content: "hi" } }] },
         { text: "已写入" },
@@ -144,6 +144,7 @@ describe("createPiTaskPortAdapter", () => {
     expect(ref).toMatchObject({ projectId: "p1", status: "idle", summary: "写 a.txt" })
     expect(ref.conversationId).toBe("c1")
     expect(ref.lastReply).toContain("已写入")
+    expect((await runner.load(ref.taskId))?.snapshot.lastTurn).toBe("completed")
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("hi")
 
     const status = await adapter.status(ref.taskId)
@@ -195,18 +196,29 @@ describe("createPiTaskPortAdapter", () => {
     const { adapter, runner } = setup(
       scriptedStream([{ text: "第一次完成" }, { text: "第二次完成" }]),
     )
+    const firstPointer = { procedureId: "proc-1", stepIndex: 0, taskUpdatedAt: 1 }
+    const nextPointer = { procedureId: "proc-1", stepIndex: 1, taskUpdatedAt: 2 }
     const first = await adapter.start({
       projectId: "p1",
       goal: "改登录",
       conversationId: "c1",
       constraints: ["不改接口"],
+      procedureAdvance: firstPointer,
     })
     const record = await runner.load(first.taskId)
     expect(record?.snapshot.constraints).toEqual(["不改接口"])
+    expect(record?.snapshot.procedureAdvance).toEqual(firstPointer)
 
-    const next = await adapter.continue?.(first.taskId, "再加一行日志")
-    expect(next?.taskId).toBe(first.taskId)
-    expect(next?.lastReply).toContain("第二次完成")
+    const next = await adapter.start({
+      taskId: first.taskId,
+      projectId: "p1",
+      goal: "再加一行日志",
+      procedureAdvance: nextPointer,
+    })
+    expect(next.taskId).toBe(first.taskId)
+    expect(next.lastReply).toContain("第二次完成")
+    expect(next.procedureAdvance).toEqual(nextPointer)
+    expect((await runner.load(first.taskId))?.snapshot.procedureAdvance).toEqual(nextPointer)
   })
 
   it("does not continue a paused task without approval", async () => {
@@ -280,8 +292,14 @@ describe("createPiTaskPortAdapter", () => {
       { approvalPolicy: createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "always" }) },
     )
 
-    const paused = await adapter.start({ projectId: "p1", goal: "写 b.txt" })
+    const procedureAdvance = { procedureId: "proc-1", stepIndex: 0, taskUpdatedAt: 1 }
+    const paused = await adapter.start({
+      projectId: "p1",
+      goal: "写 b.txt",
+      procedureAdvance,
+    })
     expect(paused.status).toBe("paused")
+    expect(paused.procedureAdvance).toEqual(procedureAdvance)
     expect(paused.pending).toMatchObject({ toolName: "write" })
     expect(paused.pending?.reason).toBeTruthy()
 
@@ -291,7 +309,7 @@ describe("createPiTaskPortAdapter", () => {
     expect(concurrent.filter((ref) => ref?.approvalOutcome === "approved")).toHaveLength(1)
     expect(concurrent.filter((ref) => ref?.approvalOutcome === "duplicate")).toHaveLength(7)
     const resumed = concurrent.find((ref) => ref?.approvalOutcome === "approved")
-    expect(resumed).toMatchObject({ taskId: paused.taskId, status: "idle" })
+    expect(resumed).toMatchObject({ taskId: paused.taskId, status: "idle", procedureAdvance })
     expect(resumed?.lastReply).toContain("已写入")
     expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("approved")
 

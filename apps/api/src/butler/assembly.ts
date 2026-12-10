@@ -325,6 +325,8 @@ export interface ButlerAssemblyOptions {
   readonly onTaskSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   /** 审批恢复后任务结束；用于补发完成推送与 WS 事件。 */
   readonly onApprovalSettled?: (ref: ButlerTaskRef) => void | Promise<void>
+  /** 审批成功关闭后推进关联 procedure；失败必须让调用方看到。 */
+  readonly onProcedureSettled?: (ref: ButlerTaskRef) => void | Promise<void>
   readonly newTaskId?: (projectId: string) => string
   readonly taskTimeoutMs?: number
   /** Overrides BUTLER_V5_APPROVAL_TTL_MS; undefined keeps the runner default. */
@@ -512,6 +514,9 @@ export async function createButlerAssembly(
     ...(options.onApprovalSettled === undefined
       ? {}
       : { onApprovalSettled: options.onApprovalSettled }),
+    ...(options.onProcedureSettled === undefined
+      ? {}
+      : { onProcedureSettled: options.onProcedureSettled }),
     ...(options.preTurn === undefined ? {} : { preTurn: options.preTurn }),
     ...(options.onIncident === undefined ? {} : { onIncident: options.onIncident }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),

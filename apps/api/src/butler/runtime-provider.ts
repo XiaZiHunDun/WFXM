@@ -16,6 +16,7 @@ import type {
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import { createButlerAssembly, type ButlerAssembly } from "./assembly.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
+import { advanceProcedureAfterApproval, reconcileProcedureTasks } from "../task/run.js"
 import { formatTaskSettledNotice } from "./inbound.js"
 import { tryCapabilityCommand } from "../project/capability-commands.js"
 import { createButlerExtraTools } from "./extra-tools.js"
@@ -281,6 +282,9 @@ export function createButlerRuntimeProvider(
                     formatTaskSettledNotice(ref),
                   )
                 },
+                onProcedureSettled: async (ref) => {
+                  await advanceProcedureAfterApproval({ wiring, ref })
+                },
                 ...(options.memory?.butler === undefined
                   ? {}
                   : { butlerMemory: options.memory.butler }),
@@ -317,6 +321,17 @@ export function createButlerRuntimeProvider(
                 ...(wiring.capabilities === undefined ? {} : { capabilities: wiring.capabilities }),
               }),
         )
+        .then(async (assembly) => {
+          // Recover the narrow crash window between an idle session save and
+          // the relational procedure update. No model/tool turn is replayed.
+          // Test seams may build a partial assembly without a runner.
+          const stored =
+            typeof assembly.runner?.listStored === "function"
+              ? await assembly.runner.listStored()
+              : []
+          await reconcileProcedureTasks({ wiring, records: stored })
+          return assembly
+        })
         .catch((error: unknown) => {
           // Do not cache failures: a config fix + retry should work.
           if (cached === promise) {

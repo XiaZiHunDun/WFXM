@@ -6,6 +6,8 @@
  * the in-memory store for the Drizzle-backed table.
  */
 
+import type { ButlerProcedureAdvance } from "./butler-task.js"
+
 export type PiTaskSessionStatus = "idle" | "running" | "paused" | "closed" | "failed"
 
 /** A tool call that was blocked pending owner approval. */
@@ -46,6 +48,10 @@ export interface PiTaskSessionSnapshot {
   readonly capabilities?: readonly string[]
   /** Owner constraints persisted so follow-up turns keep the same bounds. */
   readonly constraints?: readonly string[]
+  /** Exact host procedure step that may advance after approval closure. */
+  readonly procedureAdvance?: ButlerProcedureAdvance
+  /** Durable outcome of the latest turn, used by crash reconciliation. */
+  readonly lastTurn?: "pending" | "completed" | "failed" | "waiting" | "not-executed" | "denied"
   /**
    * Files changed by successful `write`/`edit` calls, accumulated across
    * turns. Relative paths win, absolute project paths are normalized by the

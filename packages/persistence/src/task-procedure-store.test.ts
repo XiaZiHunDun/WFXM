@@ -67,6 +67,14 @@ describe("taskProcedureStore", () => {
       const got = await tasks.get(task.value.id)
       expect(got?.procedureStepIndex).toBe(1)
       expect(got?.goal).toBe("gb")
+      expect(
+        await tasks.compareAndAdvance?.({
+          next: { ...(got ?? task.value), goal: "stale", updatedAt: 4 },
+          expectedUpdatedAt: task.value.updatedAt,
+          expectedProcedureId: proc.value.id,
+          expectedStepIndex: 0,
+        }),
+      ).toBe(false)
 
       await tasks.update({
         ...task.value,
