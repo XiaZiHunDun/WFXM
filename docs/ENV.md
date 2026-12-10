@@ -50,7 +50,7 @@
 | 微信 | `WECHAT_TOKEN` | 空 | iLink 启用 | 非空且非开发默认值 |
 | 微信 | `WECHAT_DM_POLICY` | `allowlist` | iLink 启用 | `allowlist` \| `open` \| `disabled` |
 | 微信 | `WECHAT_ALLOWED_USERS` / `BUTLER_OWNER_WECHAT_ID` | 空 | allowlist 启用 | 至少一个非空 |
-| 路径 | `BUTLER_V5_MEMORY_PATH` / `BUTLER_V5_ATTACHMENTS_DIR` / `BUTLER_V5_ILINK_SYNC_BUF_PATH` | 派生自数据目录 | 显式数据目录时 | 父目录可写 |
+| 路径 | `BUTLER_V5_MEMORY_PATH` / `BUTLER_V5_ATTACHMENTS_DIR` / `BUTLER_V5_ILINK_SYNC_BUF_PATH` | 派生自数据目录 | `wfxm init` / 安装器写入 | 父目录可写 |
 
 ## §1 Server / Working Set
 
@@ -253,7 +253,7 @@
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
-| `BUTLER_V5_ATTACHMENTS_DIR` | path | `<cwd>/.butler/attachments` | 附件文件根目录（owner 上传 + 频道入站） | [`apps/api/src/wechat/attachment-service.ts`](../apps/api/src/wechat/attachment-service.ts) | 🟡 |
+| `BUTLER_V5_ATTACHMENTS_DIR` | path | `<cwd>/.butler/attachments`（`wfxm init` / 安装器会写入数据目录旁的绝对路径） | 附件文件根目录（owner 上传 + 频道入站） | [`apps/api/src/wechat/attachment-service.ts`](../apps/api/src/wechat/attachment-service.ts) | 🟡 |
 | `BUTLER_V5_ATTACHMENT_MAX_BYTES` | int | `26214400`（25 MiB） | 单附件大小上限 | `attachment-service.ts` | 🟡 |
 | `BUTLER_V5_ATTACHMENT_MAX_CHARS` | int | `200000` | 解析文本存储上限 | `attachment-service.ts` | 🟡 |
 | `BUTLER_V5_ATTACHMENT_INLINE_CHARS` | int | `2000` | 频道入站时注入消息的解析摘要上限 | [`apps/api/src/wechat/ilink-poller.ts`](../apps/api/src/wechat/ilink-poller.ts) | 🟡 |

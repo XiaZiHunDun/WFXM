@@ -144,6 +144,12 @@ describe("runInit grouped template", () => {
       expect(content).toContain(`BUTLER_V5_PGLITE_DATA_DIR=${join(root, "custom-data")}`)
       expect(content).toContain("PORT=3456")
       expect(content).toContain("WS_PORT=3457")
+      // 路径固定为数据目录旁的绝对路径，避免 attachments 随 cwd 漂移。
+      expect(content).toContain(`BUTLER_V5_MEMORY_PATH=${join(root, "memory", "memory.json")}`)
+      expect(content).toContain(`BUTLER_V5_ATTACHMENTS_DIR=${join(root, "attachments")}`)
+      expect(content).toContain(
+        `BUTLER_V5_ILINK_SYNC_BUF_PATH=${join(root, "ilink", "ilink-sync.json")}`,
+      )
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

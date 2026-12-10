@@ -6,6 +6,8 @@
  * 避免引导、模板和文档各自漂移。
  */
 
+import { dirname, join } from "node:path"
+
 export type ModelProviderId = "deepseek" | "minimax-cn" | "minimax-intl" | "anthropic"
 
 export interface InitPreferences {
@@ -246,6 +248,24 @@ function wechatSection(preferences: InitPreferences): string[] {
   ]
 }
 
+function pathSection(dataDir: string): string[] {
+  if (dataDir === ":memory:") {
+    return [
+      "# 内存数据库模式；以下路径保持运行时默认值，需要时取消注释。",
+      "# BUTLER_V5_MEMORY_PATH=",
+      "# BUTLER_V5_ATTACHMENTS_DIR=",
+      "# BUTLER_V5_ILINK_SYNC_BUF_PATH=",
+    ]
+  }
+  const base = dirname(dataDir)
+  return [
+    "# 固定为绝对路径，避免服务与 doctor 因工作目录不同而读写不同位置。",
+    `BUTLER_V5_MEMORY_PATH=${join(base, "memory", "memory.json")}`,
+    `BUTLER_V5_ATTACHMENTS_DIR=${join(base, "attachments")}`,
+    `BUTLER_V5_ILINK_SYNC_BUF_PATH=${join(base, "ilink", "ilink-sync.json")}`,
+  ]
+}
+
 export function renderEnvTemplate(values: EnvTemplateValues): string {
   const preferences = values.preferences ?? {}
   const lines = [
@@ -274,9 +294,7 @@ export function renderEnvTemplate(values: EnvTemplateValues): string {
     ...wechatSection(preferences),
     "",
     "# ── 6. 路径（默认派生自数据目录） ───────────────────",
-    "# BUTLER_V5_MEMORY_PATH=",
-    "# BUTLER_V5_ATTACHMENTS_DIR=",
-    "# BUTLER_V5_ILINK_SYNC_BUF_PATH=",
+    ...pathSection(values.dataDir),
     "",
   ]
   return lines.join("\n")

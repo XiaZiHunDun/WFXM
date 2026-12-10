@@ -171,7 +171,7 @@ bash scripts/install.sh \
   --port 31080 --ws-port 31081 --service --start
 ```
 
-显式传入 `--data-dir` 时，安装器会为尚未配置的 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR` 和 `BUTLER_V5_ILINK_SYNC_BUF_PATH` 写入数据目录旁的隔离路径；已有 env 值和外部注入值不会被覆盖。自定义 `--env-file` 的备份/恢复也应通过同一启动器或显式 `--env` 执行，避免命令行落到另一套默认状态。
+无论是否显式传入 `--data-dir`，安装器都会为尚未配置的 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR` 和 `BUTLER_V5_ILINK_SYNC_BUF_PATH` 写入数据目录旁的绝对路径；已有 env 值和外部注入值不会被覆盖。这样服务（以安装目录为工作目录）与 `doctor`（在调用者目录执行）会读写同一位置。自定义 `--env-file` 的备份/恢复也应通过同一启动器或显式 `--env` 执行，避免命令行落到另一套默认状态。
 
 安装脚本会：
 

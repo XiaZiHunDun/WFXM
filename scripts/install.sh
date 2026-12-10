@@ -364,6 +364,12 @@ if [[ "$DATA_DIR_EXPLICIT" -eq 1 ]]; then
   ensure_env_key "BUTLER_V5_MEMORY_PATH" "$MEMORY_PATH"
   ensure_env_key "BUTLER_V5_ATTACHMENTS_DIR" "$ATTACHMENTS_DIR"
   ensure_env_key "BUTLER_V5_ILINK_SYNC_BUF_PATH" "$ILINK_SYNC_PATH"
+elif [[ "$DATA_DIR" != ":memory:" ]]; then
+  # 默认安装也必须固定路径：attachments 的运行时缺省值依赖 cwd，而服务以
+  # 安装目录为工作目录、doctor 在调用者目录执行，不固定会读写不同位置。
+  ensure_env_key "BUTLER_V5_MEMORY_PATH" "$MEMORY_PATH"
+  ensure_env_key "BUTLER_V5_ATTACHMENTS_DIR" "$ATTACHMENTS_DIR"
+  ensure_env_key "BUTLER_V5_ILINK_SYNC_BUF_PATH" "$ILINK_SYNC_PATH"
 fi
 chmod 600 "$ENV_FILE"
 

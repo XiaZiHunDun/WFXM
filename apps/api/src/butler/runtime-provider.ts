@@ -164,6 +164,10 @@ export function createButlerRuntimeProvider(
   // M3：C 路径的 delegate 走 ButlerTaskPort.start；子代理旧链已删除。
   const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? process.cwd()).trim() || process.cwd()
   const projects: Readonly<Record<string, string>> = {
+    // 微信入站缺省 projectId 是 "wechat"（见 active-project.ts）。默认部署
+    // 不配 BUTLER_V5_PROJECT_ROOTS 时也必须映射到工作区，否则图片、文件外发
+    // 和 Skill 等按项目注入的工具会静默缺席。
+    wechat: workspaceRoot,
     ...parseProjectRoots(env),
     // M2：legacy /任务 的 projectId 固定为 "task"，映射到工作区根目录。
     task: workspaceRoot,
