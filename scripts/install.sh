@@ -421,7 +421,11 @@ INSTALLED_VERSION="$(env -u BUTLER_VERSION BUTLER_ENV_FILE=/dev/null node "$RUNT
 [[ "$INSTALLED_VERSION" == "$PKG_VERSION" ]] \
   || fail "安装后版本不一致：期望 $PKG_VERSION，实际 $INSTALLED_VERSION"
 
-if ! "$BIN_DIR/butler" doctor --no-api --require-llm; then
+DOCTOR_ARGS=(--no-api)
+if "$BIN_DIR/butler" doctor --help 2>/dev/null | grep -q -- "--require-llm"; then
+  DOCTOR_ARGS+=(--require-llm)
+fi
+if ! "$BIN_DIR/butler" doctor "${DOCTOR_ARGS[@]}"; then
   cat >&2 <<EOF
 
 [butler] 安装文件已就绪，但还没有可用的模型配置，服务暂时不可用。
