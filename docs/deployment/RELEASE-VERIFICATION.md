@@ -8,7 +8,7 @@
 
 单仓库的 **源码** 与 **GitHub Release** 两条渠道已经打通：版本化 tarball 可生成、可校验、可安装、可启动/重启；配置引导在无微信、无图片能力时可通过 doctor，启用后缺项会明确 FAIL。
 
-2026-12-10 复验：`pnpm verify:release` 已全绿（静态检查、全量测试、integration/acceptance/E2E、打包与安装冒烟）。
+2026-12-10 复验：`pnpm verify:release` 已全绿（静态检查、全量测试、integration/acceptance/E2E、打包与安装冒烟）。同日真实 Release [v0.1.0-rc.1](https://github.com/XiaZiHunDun/WFXM/releases/tag/v0.1.0-rc.1) 已作为预发布版发布，全部作业（含 `post-publish`）通过。
 
 ## 验收矩阵
 
@@ -25,7 +25,7 @@
 | 9 | 图片能力 | `BUTLER_V5_VISION_PROVIDER=deepseek` + DeepSeek key | PASS：`media: OK`，报告 `vision=deepseek/deepseek-flash`；OCR 无视觉 key 时为 FAIL |
 | 10 | 服务模板 | `pnpm smoke:service-templates` | PASS：systemd 模板占位符渲染通过（未在真实用户会话安装服务） |
 | 11 | 备份/恢复 | `cli/src/deploy-ops.test.ts` 的 backup/restore 用例 | PASS（单元测试覆盖） |
-| 12 | 发布后复验 | CI `post-publish`：`gh release download` → 资产校验 → 安装启动 | 已实现，待真实 tag 发布后执行；本地用生成资产模拟通过 |
+| 12 | 发布后复验 | CI `post-publish`：`gh release download` → 资产校验 → 安装启动 | PASS：Release run 48530357928 从 GitHub 下载真实资产，校验版本/校验和/manifest 并安装启动 |
 | 13 | 升级 | 上一 RC → 当前 RC | 未执行：当前没有上一个 RC 的 Release 资产；RC2 起纳入 |
 
 ## 证据摘要
@@ -51,6 +51,11 @@ verify:release: PASS
   static PASS / 3187 tests passed, 5 skipped
   integration + acceptance + demo E2E PASS
   package + install smoke + release assets PASS
+
+release: v0.1.0-rc.1 (prerelease)
+  assets: env.example, install.sh, release-manifest.json,
+          sbom-cyclonedx.json, SHA256SUMS, wfxm-0.1.0-rc.1.tgz
+  post-publish: PASS (run 48530357928)
 ```
 
 复现命令：
@@ -69,7 +74,7 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - **微信真实通道**：`wfxm wechat-login` 需要扫码；本次只验证配置自洽与 doctor 失败/通过路径。
 - **真实 MiniMax 图片生成**：需要有效 key；本次验证配置解析、provider 选择和缺 key 的 FAIL。
 - **真实 systemd user service**：为避免影响本机运行中的 `butler` / `butler-v5-gateway`，只验证模板渲染，不在真实会话安装服务。
-- **GitHub 托管资产下载与升级**：需要真实 Release；`post-publish` 工作流已实现，待发版后执行。
+- **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
 
 ## 已处理的既有阻塞（2026-12-10）
 
