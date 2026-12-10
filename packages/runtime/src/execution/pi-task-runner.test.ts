@@ -1345,6 +1345,24 @@ describe("PiTaskRunner", () => {
       const result = await run.start("t1", "hi", { timeoutMs: 10 })
       expect(result.status).toBe("failed")
       expect(result.reply).toMatch(/超时/)
+
+      const abortingStream: StreamFn = (_model, _context, options) => {
+        const stream = createAssistantMessageEventStream()
+        options?.signal?.addEventListener("abort", () => {
+          stream.push({
+            type: "error",
+            reason: "error",
+            error: { ...assistant({}), errorMessage: "Request was aborted" },
+          })
+        })
+        return stream
+      }
+      const abortingRun = runner(abortingStream)
+      await openTask(abortingRun, "t2")
+      const abortingResult = await abortingRun.start("t2", "hi", { timeoutMs: 10 })
+      expect(abortingResult.status).toBe("failed")
+      expect(abortingResult.reply).toMatch(/超时/)
+      expect(abortingResult.reply).not.toContain("Request was aborted")
     })
 
     it("aggregates usage across model calls in one turn", async () => {

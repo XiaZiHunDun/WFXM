@@ -1484,12 +1484,14 @@ export class PiTaskRunner {
     const finalMessages = completeDanglingToolResults(agent.state.messages, danglingText)
     // Reason-bearing endings win over an earlier assistant preamble so the
     // owner never receives an empty or stale reply when the turn was blocked.
+    const failureReason = timedOut
+      ? (terminationReason ?? `任务执行超时（${timeoutMs ?? 0}ms）`)
+      : (agent.state.errorMessage ?? terminationReason)
     const reply = closed
       ? "任务已关闭。"
       : (pendingStep ? pendingStep.reason : "") ||
         (failedFinal
-          ? (agent.state.errorMessage ??
-            terminationReason ??
+          ? (failureReason ??
             (planOnly
               ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"
               : "任务执行失败"))
@@ -1515,7 +1517,7 @@ export class PiTaskRunner {
       ...(changedFiles.length === 0 ? {} : { changedFiles }),
     }
     if (reply.length > 0) snapshot.lastReply = reply
-    if (failedFinal) snapshot.lastError = agent.state.errorMessage ?? reply
+    if (failedFinal) snapshot.lastError = failureReason ?? reply
     else delete snapshot.lastError
     const record: PiTaskSessionRecord = {
       ...session.record,

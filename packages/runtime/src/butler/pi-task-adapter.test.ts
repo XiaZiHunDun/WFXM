@@ -285,7 +285,12 @@ describe("createPiTaskPortAdapter", () => {
     expect(paused.pending).toMatchObject({ toolName: "write" })
     expect(paused.pending?.reason).toBeTruthy()
 
-    const resumed = await adapter.approve(paused.taskId, true)
+    const concurrent = await Promise.all(
+      Array.from({ length: 8 }, () => adapter.approve(paused.taskId, true)),
+    )
+    expect(concurrent.filter((ref) => ref?.approvalOutcome === "approved")).toHaveLength(1)
+    expect(concurrent.filter((ref) => ref?.approvalOutcome === "duplicate")).toHaveLength(7)
+    const resumed = concurrent.find((ref) => ref?.approvalOutcome === "approved")
     expect(resumed).toMatchObject({ taskId: paused.taskId, status: "idle" })
     expect(resumed?.lastReply).toContain("已写入")
     expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("approved")
