@@ -11,6 +11,10 @@ export type ModelProviderId = "deepseek" | "minimax-cn" | "minimax-intl" | "anth
 export interface InitPreferences {
   readonly modelProvider?: ModelProviderId
   readonly apiKey?: string
+  /** 任务层模型；留空时复用管家模型。 */
+  readonly execModel?: string
+  /** 图片生成用的 MiniMax key；留空时只启用可用的图片理解。 */
+  readonly imageApiKey?: string
   readonly enableWechat?: boolean
   readonly enableMedia?: boolean
 }
@@ -89,12 +93,15 @@ export const ONBOARDING_GROUPS: readonly OnboardingGroup[] = [
 function modelSection(preferences: InitPreferences): string[] {
   const provider = preferences.modelProvider ?? "deepseek"
   const key = preferences.apiKey ?? ""
+  const execModel = (preferences.execModel ?? "").trim()
   const lines: string[] = []
 
   if (provider === "anthropic") {
     lines.push(
-      "# 使用 Anthropic 时由 ANTHROPIC_MODEL 选择模型；取消下一行可覆盖默认值。",
-      "# ANTHROPIC_MODEL=claude-sonnet-4-20250514",
+      "# 管家模型使用 Anthropic 默认；如需固定，取消下一行。",
+      "# BUTLER_V5_MODEL_PLAN=claude-sonnet-4-20250514",
+      "# 任务层模型可不同于管家模型，未配置时复用管家模型。",
+      ...(execModel === "" ? ["# BUTLER_V5_MODEL_EXEC="] : [`BUTLER_V5_MODEL_EXEC=${execModel}`]),
       `ANTHROPIC_API_KEY=${key}`,
       "# DEEPSEEK_API_KEY=",
       "# MINIMAX_CN_API_KEY=",
@@ -120,11 +127,14 @@ function modelSection(preferences: InitPreferences): string[] {
   for (const name of providerKeys) {
     lines.push(name === activeKey ? `${name}=${key}` : `# ${name}=`)
   }
-  const model = provider === "deepseek" ? "deepseek-flash" : "MiniMax-M3.1-Flash"
+  const planModel = provider === "deepseek" ? "deepseek-flash" : "MiniMax-M3.1-Flash"
+  const effectiveExec = execModel === "" ? planModel : execModel
   lines.push(
-    `BUTLER_V5_MODEL_PLAN=${model}`,
-    `BUTLER_V5_MODEL_EXEC=${model}`,
-    `BUTLER_V5_MODEL_INTAKE=${model}`,
+    "# 管家模型；任务层模型可单独指定，未配置时复用管家模型。",
+    `BUTLER_V5_MODEL_PLAN=${planModel}`,
+    `BUTLER_V5_MODEL_EXEC=${effectiveExec}`,
+    "# intake（分类）默认跟随管家模型；如单独指定可取消下一行。",
+    `BUTLER_V5_MODEL_INTAKE=${planModel}`,
   )
   return lines
 }
@@ -132,8 +142,12 @@ function modelSection(preferences: InitPreferences): string[] {
 function mediaSection(preferences: InitPreferences): string[] {
   const provider = preferences.modelProvider ?? "deepseek"
   const enabled = preferences.enableMedia === true
+  const imageKey = (preferences.imageApiKey ?? "").trim()
+  const note = "# 图片理解与生成可分开配置：理解可用 DeepSeek 或 MiniMax，生成目前仅 MiniMax。"
+
   if (!enabled) {
     return [
+      note,
       "# 图片能力默认关闭。启用图片理解需要 MiniMax 或 DeepSeek key；",
       "# 图片生成目前只支持 MiniMax（MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY）。",
       "# MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash",
@@ -148,7 +162,8 @@ function mediaSection(preferences: InitPreferences): string[] {
 
   if (provider === "minimax-cn" || provider === "minimax-intl") {
     return [
-      "# 已启用 MiniMax 图片理解与生成。",
+      note,
+      "# 已启用 MiniMax 图片理解与生成；MiniMax 模型 key 同时用于图片能力。",
       "MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash",
       "MINIMAX_IMAGE_MODEL=image-01",
       "MINIMAX_IMAGE_ENDPOINT=legacy",
@@ -161,19 +176,45 @@ function mediaSection(preferences: InitPreferences): string[] {
 
   if (provider === "deepseek") {
     return [
-      "# 当前使用 DeepSeek：已启用图片理解，图片生成仍需 MiniMax key。",
+      note,
+      "# 当前使用 DeepSeek：已启用图片理解。",
       "BUTLER_V5_VISION_PROVIDER=deepseek",
       "DEEPSEEK_VISION_MODEL=deepseek-flash",
-      "# MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash",
-      "# MINIMAX_IMAGE_MODEL=image-01",
-      "# MINIMAX_IMAGE_ENDPOINT=legacy",
+      ...(imageKey === ""
+        ? [
+            "# 图片生成需要单独的 MiniMax key；当前仅启用图片理解。",
+            "# MINIMAX_CN_API_KEY=",
+            "# MINIMAX_IMAGE_MODEL=image-01",
+            "# MINIMAX_IMAGE_ENDPOINT=legacy",
+          ]
+        : [
+            `MINIMAX_CN_API_KEY=${imageKey}`,
+            "MINIMAX_IMAGE_MODEL=image-01",
+            "MINIMAX_IMAGE_ENDPOINT=legacy",
+          ]),
+      "BUTLER_V5_IMAGE_MAX_INPUT_BYTES=10485760",
+      "# BUTLER_V5_OCR_ENABLED=0",
+    ]
+  }
+
+  if (imageKey !== "") {
+    return [
+      note,
+      "# Anthropic 负责对话；图片能力使用 MiniMax。",
+      `MINIMAX_CN_API_KEY=${imageKey}`,
+      "MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash",
+      "MINIMAX_IMAGE_MODEL=image-01",
+      "MINIMAX_IMAGE_ENDPOINT=legacy",
+      "BUTLER_V5_VISION_PROVIDER=minimax",
       "BUTLER_V5_IMAGE_MAX_INPUT_BYTES=10485760",
       "# BUTLER_V5_OCR_ENABLED=0",
     ]
   }
 
   return [
+    note,
     "# 当前使用 Anthropic；图片能力需要额外的 MiniMax 或 DeepSeek key，暂不启用。",
+    "# MINIMAX_CN_API_KEY=",
     "# MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash",
     "# MINIMAX_IMAGE_MODEL=image-01",
     "# MINIMAX_IMAGE_ENDPOINT=legacy",
@@ -221,11 +262,12 @@ export function renderEnvTemplate(values: EnvTemplateValues): string {
     "# 入站/WS 共享 secret；wfxm init 已自动生成，请勿提交到版本库。",
     `BUTLER_V5_INBOUND_SHARED_SECRET=${values.inboundSecret}`,
     "",
-    "# ── 3. 模型（至少配置一个 provider） ────────────────",
+    "# ── 3. 模型（管家 / 任务可分开配置） ───────────────",
+    "# 管家模型必填；任务层模型未配置时复用管家模型。",
     "# 模型名按前缀路由到对应 provider，避免把某家的模型名发给另一家。",
     ...modelSection(preferences),
     "",
-    "# ── 4. 图片能力（可选） ─────────────────────────────",
+    "# ── 4. 图片能力（可选；理解与生成可分开） ──────────",
     ...mediaSection(preferences),
     "",
     "# ── 5. 微信（可选） ─────────────────────────────────",

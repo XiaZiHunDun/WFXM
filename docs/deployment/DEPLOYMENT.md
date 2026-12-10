@@ -110,7 +110,8 @@ npx --yes --package ./wfxm-<version>.tgz wfxm start
 # 这是“文件已就绪但服务尚不可用”的预期状态，不是安装损坏。
 bash scripts/install.sh --from-source --dir "$HOME/.local/share/butler"
 
-# 编辑配置，至少填写一个模型 key 和三个模型角色
+# 编辑配置：至少填写一个模型 key 和管家模型；
+# 任务模型、微信、图片能力都是可选增强。
 ${EDITOR:-vi} ~/.config/butler-v5/env
 
 # 配置完成后重新自检；通过后再启动服务
@@ -119,6 +120,16 @@ ${EDITOR:-vi} ~/.config/butler-v5/env
 # 源码安装为 systemd user service（Linux）并立即启动
 bash scripts/install.sh --from-source --service --start
 ```
+
+### 最小配置与可选增强
+
+- **必需**：一个模型 provider key + `BUTLER_V5_MODEL_PLAN`。
+- **建议完整配置**：
+  - 微信：`BUTLER_V5_ILINK_ENABLED=1`，然后运行 `wfxm wechat-login` 扫码。
+  - 管家模型：`BUTLER_V5_MODEL_PLAN`。
+  - 任务模型：`BUTLER_V5_MODEL_EXEC`，留空时复用管家模型；也可以单独指定。
+  - 图片能力：图片理解可用 DeepSeek 或 MiniMax；图片生成目前仅 MiniMax，需要单独的 MiniMax key。
+- **其他**：数据库、路径、端口有默认值；systemd、MCP、Langfuse 等均非必需。
 
 仅支持 Linux systemd user service；macOS/Windows 不提供自动服务安装。
 
@@ -138,13 +149,13 @@ PID 文件默认在 PGlite 数据目录旁（`dirname(BUTLER_V5_PGLITE_DATA_DIR)
 从 GitHub Release 安装固定版本（自动下载并校验 `SHA256SUMS`）：
 
 ```bash
-bash scripts/install.sh --version v0.1.0-rc.1 --dir "$HOME/.local/share/butler"
+bash scripts/install.sh --version v0.1.0-rc.2 --dir "$HOME/.local/share/butler"
 ```
 
 本地 tarball 与隔离验收示例（`SHA256SUMS` 需与 tarball 同目录，或用 `--sha256` 指定）：
 
 ```bash
-VERSION=v0.1.0-rc.1
+VERSION=v0.1.0-rc.2
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
 ASSET="wfxm-${VERSION#v}.tgz"
 curl -fLO "$BASE/$ASSET"
@@ -152,11 +163,11 @@ curl -fLO "$BASE/SHA256SUMS"
 
 bash scripts/install.sh \
   --tarball "./$ASSET" \
-  --dir /tmp/butler-rc1/app \
-  --bin-dir /tmp/butler-rc1/bin \
-  --env-file /tmp/butler-rc1/config/env \
-  --data-dir /tmp/butler-rc1/data \
-  --service-name butler-rc1-test \
+  --dir /tmp/butler-rc2/app \
+  --bin-dir /tmp/butler-rc2/bin \
+  --env-file /tmp/butler-rc2/config/env \
+  --data-dir /tmp/butler-rc2/data \
+  --service-name butler-rc2-test \
   --port 31080 --ws-port 31081 --service --start
 ```
 

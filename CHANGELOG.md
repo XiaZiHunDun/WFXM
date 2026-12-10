@@ -5,6 +5,7 @@ All notable changes to Butler v5 are documented here.
 ## [Unreleased]
 
 - `install.sh` 检测已安装 CLI 是否支持 `doctor --require-llm`；回滚到旧版本 tarball 时自动降级，避免安装门禁误报。
+- 安装引导明确任务层模型（EXEC）可以单独配置；DeepSeek 用户可单独输入 MiniMax 图片生成 key，图片理解与生成分开说明。
 
 ## [0.1.0-rc.2] — 2026-12-10
 

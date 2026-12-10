@@ -23,8 +23,11 @@
 ## §0 安装引导分组（`wfxm init` / `wfxm doctor`）
 
 > 引导只覆盖"装完能启动、能对话、按需开启微信和图片能力"的变量；其余变量见后续各节。
-> `wfxm init` 默认生成非交互模板；`--interactive` 只询问 provider/key、是否启用微信、是否启用图片能力。
+> `wfxm init` 默认生成非交互模板；`--interactive` 询问 provider/key、可选的任务层模型、是否启用微信、是否启用图片能力，以及可选的 MiniMax 图片生成 key。
 > 模板与 doctor 共用 `cli/src/onboarding/config-groups.ts` 的分组，避免文档、模板和校验漂移。
+>
+> 最小可启动配置是“一个 provider key + 管家模型”；任务层模型、微信和图片能力都是可选增强。
+> 图片理解与生成可分开配置：理解可用 DeepSeek 或 MiniMax，生成目前仅 MiniMax。
 
 | 组 | 变量 | 默认 | 必填条件 | doctor 校验 |
 |---|---|---|---|---|
@@ -34,8 +37,8 @@
 | 安全 | `BUTLER_V5_INBOUND_SHARED_SECRET` | init 自动生成 | 总是 | 非 demo 默认值 |
 | 模型 | `DEEPSEEK_API_KEY` / `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` / `ANTHROPIC_API_KEY` / `DASHSCOPE_API_KEY` | 空 | 至少一个 | 至少一个非空 |
 | 模型 | `BUTLER_V5_MODEL_PLAN` | `deepseek-flash` | 总是 | 模型名与 key 的 provider 匹配 |
-| 模型 | `BUTLER_V5_MODEL_EXEC` | 跟随 plan | 总是 | 模型名与 key 的 provider 匹配 |
-| 模型 | `BUTLER_V5_MODEL_INTAKE` | 跟随 plan | 总是 | 模型名与 key 的 provider 匹配 |
+| 模型 | `BUTLER_V5_MODEL_EXEC` | 跟随 plan | 可选，缺省跟随 plan | 模型名与 key 的 provider 匹配 |
+| 模型 | `BUTLER_V5_MODEL_INTAKE` | 跟随 plan | 可选，缺省跟随 plan | 模型名与 key 的 provider 匹配 |
 | 图片 | `MINIMAX_VISION_MODEL` | `MiniMax-M3.1-Flash` | 启用视觉理解 | provider 有 key |
 | 图片 | `MINIMAX_IMAGE_MODEL` | `image-01` | 启用图片生成 | 需要 MiniMax key |
 | 图片 | `MINIMAX_IMAGE_ENDPOINT` | `legacy` | 启用图片生成 | `legacy` \| `h3` |

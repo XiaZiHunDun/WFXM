@@ -172,6 +172,52 @@ describe("runInit grouped template", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it("supports a separate task model and a MiniMax image generation key", () => {
+    const root = tempDir()
+    try {
+      const result = runInit({
+        cwd: root,
+        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
+        preferences: {
+          modelProvider: "deepseek",
+          apiKey: "sk-model",
+          execModel: "deepseek-reasoner",
+          enableMedia: true,
+          imageApiKey: "mm-image",
+        },
+      })
+      const content = readFileSync(result.envPath, "utf8")
+      expect(content).toContain("BUTLER_V5_MODEL_PLAN=deepseek-flash")
+      expect(content).toContain("BUTLER_V5_MODEL_EXEC=deepseek-reasoner")
+      expect(content).toContain("MINIMAX_CN_API_KEY=mm-image")
+      expect(content).toContain("MINIMAX_IMAGE_MODEL=image-01")
+      expect(content).toContain("DEEPSEEK_VISION_MODEL=deepseek-flash")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("defaults the task model to the butler model and explains image generation", () => {
+    const root = tempDir()
+    try {
+      const result = runInit({
+        cwd: root,
+        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
+        preferences: {
+          modelProvider: "deepseek",
+          apiKey: "sk-model",
+          enableMedia: true,
+        },
+      })
+      const content = readFileSync(result.envPath, "utf8")
+      expect(content).toContain("BUTLER_V5_MODEL_EXEC=deepseek-flash")
+      expect(content).toContain("图片生成需要单独的 MiniMax key")
+      expect(content).toContain("# MINIMAX_IMAGE_MODEL=image-01")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("runDoctor", () => {

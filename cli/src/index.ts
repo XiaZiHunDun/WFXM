@@ -244,7 +244,10 @@ program
   .description("Create a grouped env file and PGlite data directory")
   .option("--env <path>", "target env file")
   .option("--force", "overwrite an existing env file")
-  .option("--interactive", "ask for model provider, API key, WeChat and image capability")
+  .option(
+    "--interactive",
+    "ask for model provider, API key, task model, WeChat and image capability",
+  )
   .action(async (opts: { env?: string; force?: boolean; interactive?: boolean }) => {
     prepareEnv(opts.env)
     let preferences
@@ -265,7 +268,9 @@ program
     if (result.created) {
       console.log(`created ${result.envPath}`)
       console.log(`data dir: ${result.dataDir}`)
-      console.log("next: edit the env file and set one LLM API key, then run: wfxm doctor")
+      console.log(
+        "next: 检查模型、微信和图片配置；任务层模型与图片能力可单独配置，然后运行: wfxm doctor",
+      )
     } else {
       console.log(`env file already exists: ${result.envPath}`)
       console.log("use --force to replace it (existing keys will be lost)")
