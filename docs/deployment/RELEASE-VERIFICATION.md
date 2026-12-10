@@ -8,7 +8,7 @@
 
 单仓库的 **源码** 与 **GitHub Release** 两条渠道已经打通：版本化 tarball 可生成、可校验、可安装、可启动/重启；配置引导在无微信、无图片能力时可通过 doctor，启用后缺项会明确 FAIL。
 
-2026-12-10 复验：`pnpm verify:release` 已全绿（静态检查、全量测试、integration/acceptance/E2E、打包与安装冒烟）。同日真实 Release [v0.1.0-rc.1](https://github.com/XiaZiHunDun/WFXM/releases/tag/v0.1.0-rc.1) 已作为预发布版发布，全部作业（含 `post-publish`）通过。
+2026-12-10 复验：`pnpm verify:release` 已全绿（静态检查、全量测试、integration/acceptance/E2E、打包与安装冒烟）。同日真实 Release [v0.1.0-rc.1](https://github.com/XiaZiHunDun/WFXM/releases/tag/v0.1.0-rc.1) 已作为预发布版发布，全部作业（含 `post-publish`）通过。另完成 Release、Source、从零 onboarding 三套隔离实例验证；真实微信 bot 与扫码新建的测试 bot 均收发正常。
 
 ## 验收矩阵
 
@@ -27,6 +27,7 @@
 | 11 | 备份/恢复 | `cli/src/deploy-ops.test.ts` 的 backup/restore 用例 | PASS（单元测试覆盖） |
 | 12 | 发布后复验 | CI `post-publish`：`gh release download` → 资产校验 → 安装启动 | PASS：Release run 48530357928 从 GitHub 下载真实资产，校验版本/校验和/manifest 并安装启动 |
 | 13 | 升级 | 上一 RC → 当前 RC | 未执行：当前没有上一个 RC 的 Release 资产；RC2 起纳入 |
+| 14 | 从零扫码登录 | 全新目录 + 新 env + `wfxm wechat-login` + 新 bot 收发 | PASS：生成新 bot `4e5e71a3547b@im.bot`，写入 token/owner/allowlist，3024 实例收发正常 |
 
 ## 证据摘要
 
@@ -56,6 +57,11 @@ release: v0.1.0-rc.1 (prerelease)
   assets: env.example, install.sh, release-manifest.json,
           sbom-cyclonedx.json, SHA256SUMS, wfxm-0.1.0-rc.1.tgz
   post-publish: PASS (run 48530357928)
+
+lab channels:
+  release 3020/3021  bot 390722a3b728@im.bot  real wechat send/receive PASS
+  source  3022/3023  iLink mock 9999          /admin/push -> assistant reply PASS
+  onboard 3024/3025  bot 4e5e71a3547b@im.bot  wechat-login QR + send/receive PASS
 ```
 
 复现命令：
@@ -69,12 +75,24 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
   --env-file /tmp/wfxm-env --data-dir /tmp/wfxm-data --port 3470 --ws-port 3471
 ```
 
-## 未在本地执行的真实环境项
+## 隔离部署与从零引导（2026-12-10）
 
-- **微信真实通道**：`wfxm wechat-login` 需要扫码；本次只验证配置自洽与 doctor 失败/通过路径。
+| 实例 | 目录 | 端口 | 结果 |
+|---|---|---|---|
+| Release lab | `~/butler-lab/release` | 3020/3021 | GitHub Release tarball 安装；真实微信 bot `390722a3b728@im.bot` 收发正常 |
+| Source lab | `~/butler-lab/source` | 3022/3023 | 从 tag `v0.1.0-rc.1` clone + `--from-source`；接 9999 iLink mock，`/admin/push` → assistant 回复 |
+| 从零 onboard | `~/butler-lab/onboard` | 3024/3025 | 全新 env 模板 → doctor 警告 → DeepSeek-only 配置 → 启动；`wechat-login` 扫码生成新 bot `4e5e71a3547b@im.bot`，收发正常 |
+
+旧部署已清理：`butler-v5-gateway.service` disabled，`butler-postgres` / `butler-wechat-mock` 容器停止，仓库 `.env` 移至 `~/butler-backups/pre-split-20261210-191449`；`~/projects/WFXM` 保持纯代码目录。
+
+## 真实环境项与已知限制
+
+- **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
 - **真实 MiniMax 图片生成**：需要有效 key；本次验证配置解析、provider 选择和缺 key 的 FAIL。
 - **真实 systemd user service**：为避免影响本机运行中的 `butler` / `butler-v5-gateway`，只验证模板渲染，不在真实会话安装服务。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
+- **交互式 init**：自动伪终端测试无法可靠模拟逐条输入，未作为通过项；真实终端手动验证待做。
+- **doctor 缺模型时的退出码**：仍为 0（WARN），安装器会显示完成；建议后续改为阻断或醒目下一步提示。
 
 ## 已处理的既有阻塞（2026-12-10）
 
