@@ -158,12 +158,14 @@ program
   .option("--api <url>", "also check a running API (default current PORT)")
   .option("--no-api", "skip the running API check")
   .option("--check-model-api", "make one minimal real model request (may incur cost)")
+  .option("--require-llm", "fail when no LLM key or model roles are configured")
   .option("--json", "print JSON")
   .action(
     async (opts: {
       env?: string
       api?: string | boolean
       checkModelApi?: boolean
+      requireLlm?: boolean
       json?: boolean
     }) => {
       prepareEnv(opts.env)
@@ -177,6 +179,7 @@ program
         cwd: process.cwd(),
         env: process.env,
         checkModelApi: opts.checkModelApi === true,
+        requireLLM: opts.requireLlm === true,
         ...(apiUrl ? { apiUrl } : {}),
       })
       if (opts.json) {

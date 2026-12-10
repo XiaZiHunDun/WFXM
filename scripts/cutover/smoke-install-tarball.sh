@@ -29,6 +29,17 @@ trap cleanup EXIT
 [[ -f "$TARBALL" ]] || { echo "install-smoke: missing $TARBALL" >&2; exit 1; }
 [[ -f "$ASSETS/SHA256SUMS" ]] || { echo "install-smoke: missing $ASSETS/SHA256SUMS" >&2; exit 1; }
 
+# 安装器现在会执行 doctor --require-llm；冒烟测试预置一个假模型配置，
+# 表示“已配置”的安装，避免把安装门禁误判为失败。
+mkdir -p "$(dirname "$TMP/env")"
+cat > "$TMP/env" <<'EOF'
+DEEPSEEK_API_KEY=sk-test
+BUTLER_V5_MODEL_PLAN=deepseek-v4-flash
+BUTLER_V5_MODEL_EXEC=deepseek-v4-flash
+BUTLER_V5_MODEL_INTAKE=deepseek-v4-flash
+EOF
+chmod 600 "$TMP/env"
+
 echo "install-smoke: installing wfxm@$VERSION from tarball"
 if ! HOME="$TMP/home" bash "$ROOT/scripts/install.sh" \
   --tarball "$TARBALL" \

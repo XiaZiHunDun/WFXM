@@ -105,14 +105,16 @@ npx --yes --package ./wfxm-<version>.tgz wfxm start
 - **Release**：使用 Release 附带的 `install.sh`，或 `--version <tag>` 从 GitHub 下载 `wfxm-<version>.tgz` 与 `SHA256SUMS` 并强制校验；不需要 pnpm，也不需要克隆仓库。
 
 ```bash
-# 源码安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env
+# 源码安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env。
+# 安装器最后执行 doctor --require-llm：没有可用模型时会打印下一步并退出 1，
+# 这是“文件已就绪但服务尚不可用”的预期状态，不是安装损坏。
 bash scripts/install.sh --from-source --dir "$HOME/.local/share/butler"
 
-# 编辑配置，至少填写一个模型 key
+# 编辑配置，至少填写一个模型 key 和三个模型角色
 ${EDITOR:-vi} ~/.config/butler-v5/env
 
-# 环境自检（服务未启动时 API 项为 WARN，不影响退出码）
-~/.local/bin/butler doctor --no-api
+# 配置完成后重新自检；通过后再启动服务
+~/.local/bin/butler doctor --no-api --require-llm
 
 # 源码安装为 systemd user service（Linux）并立即启动
 bash scripts/install.sh --from-source --service --start

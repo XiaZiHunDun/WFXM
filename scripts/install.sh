@@ -421,8 +421,18 @@ INSTALLED_VERSION="$(env -u BUTLER_VERSION BUTLER_ENV_FILE=/dev/null node "$RUNT
 [[ "$INSTALLED_VERSION" == "$PKG_VERSION" ]] \
   || fail "安装后版本不一致：期望 $PKG_VERSION，实际 $INSTALLED_VERSION"
 
+if ! "$BIN_DIR/butler" doctor --no-api --require-llm; then
+  cat >&2 <<EOF
+
+[butler] 安装文件已就绪，但还没有可用的模型配置，服务暂时不可用。
+请编辑 $ENV_FILE，至少填写一个 LLM API key 和对应的模型角色，或运行：
+  $BIN_DIR/butler init --env $ENV_FILE --interactive
+然后重新运行：
+  $BIN_DIR/butler doctor --no-api
+EOF
+  exit 1
+fi
 log "安装完成：$BIN_DIR/butler（wfxm@$PKG_VERSION，$INSTALL_METHOD）"
-"$BIN_DIR/butler" doctor --no-api || true
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
   log "请把 $BIN_DIR 加入 PATH，然后重新打开终端"
 fi

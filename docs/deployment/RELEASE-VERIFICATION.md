@@ -43,6 +43,7 @@ release eval policy: 10 tests / 10 pass
 
 fresh env doctor: ok=true version=0.1.0-rc.1
   WARN llm / model-roles；其余 OK
+install model gate: 无模型 -> exit 1 + 下一步提示；配置后 doctor --require-llm OK
 wechat enabled: exit 1, wechat=FAIL
 deepseek vision: ok=true, media=OK
 
@@ -92,7 +93,7 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - **真实 systemd user service**：为避免影响本机运行中的 `butler` / `butler-v5-gateway`，只验证模板渲染，不在真实会话安装服务。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
 - **交互式 init**：自动伪终端测试无法可靠模拟逐条输入，未作为通过项；真实终端手动验证待做。
-- **doctor 缺模型时的退出码**：仍为 0（WARN），安装器会显示完成；建议后续改为阻断或醒目下一步提示。
+- **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复随 rc.2 发布，rc.1 资产仍是旧行为。
 
 ## 已处理的既有阻塞（2026-12-10）
 

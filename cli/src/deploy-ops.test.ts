@@ -203,6 +203,42 @@ describe("runDoctor", () => {
     expect(result.checks.find((check) => check.id === "llm")?.status).toBe("warn")
   })
 
+  it("fails on missing LLM or model roles when requireLLM is set", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
+        requireLLM: true,
+      })
+      expect(result.ok).toBe(false)
+      expect(result.checks.find((check) => check.id === "llm")?.status).toBe("fail")
+      expect(result.checks.find((check) => check.id === "model-roles")?.status).toBe("fail")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("passes requireLLM when a key and model roles are configured", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: fileEnv({
+          BUTLER_V5_PGLITE_DATA_DIR: join(root, "data"),
+          DEEPSEEK_API_KEY: "sk-test",
+          BUTLER_V5_MODEL_PLAN: "deepseek-v4-flash",
+          BUTLER_V5_MODEL_EXEC: "deepseek-v4-flash",
+          BUTLER_V5_MODEL_INTAKE: "deepseek-v4-flash",
+        }),
+        requireLLM: true,
+      })
+      expect(result.ok).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("does not probe the model API unless explicitly enabled", async () => {
     const modelProbe = vi.fn(async () => ({ id: "model-api", status: "ok" as const, detail: "ok" }))
     await runDoctor({

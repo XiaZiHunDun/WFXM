@@ -459,6 +459,8 @@ export interface DoctorOptions {
   readonly envFile?: string
   readonly apiUrl?: string
   readonly checkModelApi?: boolean
+  /** 安装器使用：缺少 LLM key 或模型角色时直接失败，而不是仅告警。 */
+  readonly requireLLM?: boolean
   readonly modelProbe?: () => Promise<DoctorCheck>
 }
 
@@ -569,9 +571,22 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   const apiCheck = await checkApi(options.apiUrl)
   if (apiCheck) checks.push(apiCheck)
 
+  const finalChecks =
+    options.requireLLM === true
+      ? checks.map((check) =>
+          (check.id === "llm" || check.id === "model-roles") && check.status === "warn"
+            ? {
+                ...check,
+                status: "fail" as const,
+                detail: `${check.detail}（安装要求至少配置一个可用模型）`,
+              }
+            : check,
+        )
+      : checks
+
   return {
-    ok: checks.every((check) => check.status !== "fail"),
-    checks,
+    ok: finalChecks.every((check) => check.status !== "fail"),
+    checks: finalChecks,
     version: effectiveVersion(),
     installMethod: detectInstallMethod(),
   }
