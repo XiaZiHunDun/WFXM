@@ -2,6 +2,10 @@
 
 All notable changes to Butler v5 are documented here.
 
+## [Unreleased]
+
+- `install.sh` 检测已安装 CLI 是否支持 `doctor --require-llm`；回滚到旧版本 tarball 时自动降级，避免安装门禁误报。
+
 ## [0.1.0-rc.2] — 2026-12-10
 
 ### 安装与部署

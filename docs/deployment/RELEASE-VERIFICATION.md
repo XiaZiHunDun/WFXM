@@ -68,6 +68,11 @@ lab channels:
 management CLI: start --daemon / status(health OK) / stop / restart PASS (source lab)
 systemd + CLI: wfxm stop -> inactive; systemctl start -> health OK; systemctl stop PASS
 real MiniMax image: model=image-01 legacy -> image/jpeg 102931 bytes PASS
+
+rc.2 upgrade: 0.1.0-rc.1 -> 0.1.0-rc.2, health OK, db up, ilink started
+rc.2 rollback: full backup -> 0.1.0-rc.1, health OK, db up
+rc.2 re-upgrade: 0.1.0-rc.2 running
+rc.2 github release: v0.1.0-rc.2 (prerelease), run 48541186267 success, SHA256 PASS
 ```
 
 复现命令：
@@ -92,6 +97,13 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 
 旧部署已清理：`butler-v5-gateway.service` disabled，`butler-postgres` / `butler-wechat-mock` 容器停止，仓库 `.env` 移至 `~/butler-backups/pre-split-20261210-191449`；`~/projects/WFXM` 保持纯代码目录。
 
+## rc.2 升级与回滚（2026-12-10）
+
+- 升级：onboard lab 从 `0.1.0-rc.1` 安装 `0.1.0-rc.2` tarball，`status` 与 `/health` 均返回 `0.1.0-rc.2`，PGlite `db up`，iLink poller 重新启动。
+- 回滚：停止 rc.2，恢复升级前完整备份（app/bin/config/data），重新启动后 `/health` 返回 `0.1.0-rc.1`，`db up`，iLink poller 正常。
+- 再升级：恢复 rc.2 并保持运行，最终实例为 `0.1.0-rc.2`。
+- GitHub Release `v0.1.0-rc.2` 已发布（run `48541186267`，全部作业 success）；onboard lab 从 GitHub 下载 tarball，SHA256 校验通过，安装后 `/health` 返回 `0.1.0-rc.2`。
+
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
@@ -99,7 +111,8 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - **真实 systemd user service**：已用独立 `butler-lab-systemd.service` 验证 `--service --start`、`wfxm stop`、`systemctl start/stop`；真实 `butler` / `butler-v5-gateway` 未触碰。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
 - **交互式 init**：自动伪终端测试无法可靠模拟逐条输入，未作为通过项；真实终端手动验证待做。
-- **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复随 rc.2 发布，rc.1 资产仍是旧行为。
+- **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复已包含在 rc.2，rc.1 资产仍是旧行为。
+- **安装器向后兼容**：rc.2 tag 后补充了旧版本 `doctor` 不支持 `--require-llm` 的回退（commit `9e2cff20`）；rc.1 tarball 兼容安装已通过，将随 rc.3 发布。
 
 ## 已处理的既有阻塞（2026-12-10）
 
