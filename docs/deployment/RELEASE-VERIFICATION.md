@@ -104,13 +104,29 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - 再升级：恢复 rc.2 并保持运行，最终实例为 `0.1.0-rc.2`。
 - GitHub Release `v0.1.0-rc.2` 已发布（run `48541186267`，全部作业 success）；onboard lab 从 GitHub 下载 tarball，SHA256 校验通过，安装后 `/health` 返回 `0.1.0-rc.2`。
 
+## 2026-12-10 人工部署盲测与 rc.3 修复
+
+按真实微信 bot B 与真实 DeepSeek/MiniMax key，在隔离 HOME 下重复执行 Release ×2、Source ×2 安装，并做部署后验证：
+
+- 四套实例在未配置模型时均被严格门禁拒绝（`FAIL llm` / `FAIL model-roles`，退出 1）；合并真实配置后 `doctor` OK、启动成功，文本入站均返回 HTTP 201 与预期回复。
+- 管理 CLI 在 Release 实例上 `stop → status(1) → start --daemon → restart → status → stop` 全通过。
+- 发现并修复两个默认部署缺陷：
+  1. 默认微信入站 `projectId=wechat` 未映射到工作区，图片、文件外发、Skill 等工具静默缺席；复现为 `projectId=wechat` 时 `toolCalls=0`、`projectId=task` 时 `toolCalls=2`。修复后真实路径（不带 projectId）`toolCalls=2`，图片成功生成并发送。
+  2. 默认安装的 attachments 路径依赖 cwd，`doctor` 与服务读写不同位置；修复为 `init`/安装器写入数据目录旁绝对路径。修复后从不同 cwd 执行 `doctor` 得到同一路径。
+- 交互式 `init` 在 PTY 中逐条输入通过，`BUTLER_V5_MODEL_EXEC=deepseek-pro` 与 MiniMax 图片 key 正确写入。
+- rc.3 源码安装（隔离 HOME、不带 `--data-dir`）自动写入 memory/attachments/iLink 三个绝对路径键；从仓库目录与 `/tmp` 执行 `doctor` 得到同一路径，启动后 `/health` 返回 `0.1.0-rc.3`。
+- 同一次 rc.3 安装中，不显式传 `projectId` 的入站请求成功调用 `image_generate`，图片写入工作区 `outputs/images/`；因该隔离实例未配置 `WECHAT_TOKEN`，`send_wechat_file` 按预期返回“WECHAT_TOKEN is not configured”。
+- 测试期间使用的隔离目录含真实凭据，验证后已删除；onboard lab 恢复运行（bot B，`/health` rc.2）。
+
+上述修复位于 rc.2 tag 之后，随 **rc.3** 发布。
+
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
 - **真实 MiniMax 图片生成**：已用 release lab 的 `image-01` legacy 接口生成 1024x1024 JPEG（102931 bytes），保存在 `~/butler-lab/minimax-image-test.jpg`。
 - **真实 systemd user service**：已用独立 `butler-lab-systemd.service` 验证 `--service --start`、`wfxm stop`、`systemctl start/stop`；真实 `butler` / `butler-v5-gateway` 未触碰。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
-- **交互式 init**：自动伪终端测试无法可靠模拟逐条输入，未作为通过项；真实终端手动验证待做。
+- **交互式 init**：已用 PTY 按人工节奏逐条输入完成 6 步问答，生成 env、`BUTLER_V5_MODEL_EXEC` 与 MiniMax 图片 key 均正确写入，`doctor` 的 `model-roles` 与 `media` 通过；一次性粘贴输入仍不支持，非 TTY 会显式拒绝。
 - **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复已包含在 rc.2，rc.1 资产仍是旧行为。
 - **安装器向后兼容**：rc.2 tag 后补充了旧版本 `doctor` 不支持 `--require-llm` 的回退（commit `9e2cff20`）；rc.1 tarball 兼容安装已通过，将随 rc.3 发布。
 

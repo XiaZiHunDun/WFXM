@@ -4,8 +4,19 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.3] — 2026-12-10
+
+### 安装与部署
+
+- 默认微信入站项目 `projectId=wechat` 映射到工作区；未配置 `BUTLER_V5_PROJECT_ROOTS` 时，图片理解/生成、`send_wechat_file`、Skill 与能力管理工具不再静默缺席。
+- `wfxm init` 与安装器写入 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR`、`BUTLER_V5_ILINK_SYNC_BUF_PATH` 的绝对路径，避免 attachments 随工作目录漂移、导致 doctor 与服务读写不同位置。
 - `install.sh` 检测已安装 CLI 是否支持 `doctor --require-llm`；回滚到旧版本 tarball 时自动降级，避免安装门禁误报。
 - 安装引导明确任务层模型（EXEC）可以单独配置；DeepSeek 用户可单独输入 MiniMax 图片生成 key，图片理解与生成分开说明。
+
+### 验证
+
+- 真实微信 bot B + 真实模型/图片 key，隔离执行 Release ×2、Source ×2 安装与部署后验证；管理 CLI 与交互式 init 通过。
+- 真实 MiniMax `image-01` 生成图片，并按默认微信项目路径发送成功。
 
 ## [0.1.0-rc.2] — 2026-12-10
 
