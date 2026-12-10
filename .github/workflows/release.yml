@@ -95,7 +95,7 @@ jobs:
           path: agent-eval
           # 固定引擎版本：agent-eval 主干变更不能直接卡住 WFXM 发版。
           # 升级引擎时改这里的默认 sha，或设仓库变量 AGENT_EVAL_REF 临时覆盖。
-          ref: ${{ vars.AGENT_EVAL_REF || 'bb6a2e01a380f3cad5617cbcdef3eaa621f513db' }}
+          ref: ${{ vars.AGENT_EVAL_REF || '7b0e5f426710d3c4efc097618c5e15a0803e6ba9' }}
       - name: Plan release eval and check release policy
         id: preflight
         continue-on-error: true
