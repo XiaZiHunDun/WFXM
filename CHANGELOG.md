@@ -2,6 +2,21 @@
 
 All notable changes to Butler v5 are documented here.
 
+## [0.1.0-rc.2] — 2026-12-10
+
+### 安装与部署
+
+- `install.sh` 在安装末尾执行 `doctor --no-api --require-llm`；没有 LLM key 或模型角色时退出 1，并打印编辑 env、`init --interactive` 和重新自检的命令。
+- 新增 `wfxm start --daemon`、`status`、`stop`、`restart`；PID 默认写在数据目录旁，日志默认同目录 `butler.log`，可用 `BUTLER_V5_PID_FILE` / `BUTLER_V5_LOG_FILE` 覆盖。
+- systemd 保持可选：只负责开机自启和崩溃重启；未安装服务时用 CLI 管理。独立 systemd lab 已验证 `wfxm stop` 与 `systemctl start/stop`。
+- 安装冒烟预置模型配置，避免安装门禁把“未配置”误判为安装失败。
+
+### 验证
+
+- Release、Source、从零 onboarding、systemd 四套隔离实例通过；真实微信 bot、扫码新 bot、iLink mock 均已收发验证。
+- 真实 MiniMax `image-01` legacy 接口生成 1024x1024 JPEG 通过。
+- `pnpm verify:release` 通过。
+
 ## [0.1.0-rc.1] — 2026-12-08（预发布，2026-12-10 发布）
 
 首个统一版本号的 RC 预发布版。2026-12-10 已通过新发布流水线发布，`pnpm verify:release` 与发布后资产复验均通过；真实微信第二账号、72 小时 soak 等验收仍待完成。
