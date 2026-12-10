@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Butler v5 原生安装：构建打包产物、生成 butler 启动器、初始化 env，
-# RC1 仅支持可选的 systemd user service（Linux）；launchd 代码仅为历史保留。
+# Butler v5 安装器：安装 GitHub Release 的 wfxm tarball，或从当前源码目录构建。
+# 支持范围：Linux x86_64 + Node 22 + PGlite；可选 systemd user service。
 #
 # 用法：
-#   bash scripts/install.sh --dir ~/butler --service
-#   curl -fsSL https://raw.githubusercontent.com/XiaZiHunDun/WFXM/main/scripts/install.sh | bash
-#
-# 远程执行时默认下载 main 源码压缩包；可用 --version v0.1.0-rc.1 固定版本。
-# RC1 正式支持范围：Linux x86_64 + Node 22 + systemd user + PGlite。
+#   bash install.sh                          # 安装内嵌 tag 对应的 Release
+#   bash install.sh --version v0.1.0-rc.1    # 指定 Release tag
+#   bash install.sh --from-source --service  # 从当前源码目录构建
+#   bash install.sh --tarball ./wfxm-0.1.0-rc.1.tgz --sha256 <hex>
 set -euo pipefail
 
-VERSION="main"
+# 发布打包时由 release workflow 替换为实际 tag；未替换时要求显式 --version。
+DEFAULT_RELEASE_TAG="__WFXM_RELEASE_TAG__"
+RELEASE_REPO="${BUTLER_RELEASE_REPO:-XiaZiHunDun/WFXM}"
 INSTALL_DIR="${BUTLER_INSTALL_DIR:-$HOME/.local/share/butler}"
 BIN_DIR="${BUTLER_BIN_DIR:-$HOME/.local/bin}"
 ENV_FILE="${BUTLER_ENV_FILE:-$HOME/.config/butler-v5/env}"
@@ -27,24 +28,35 @@ PORT="${PORT:-3000}"
 WS_PORT="${WS_PORT:-3001}"
 PORT_CLI_EXPLICIT=0
 WS_PORT_CLI_EXPLICIT=0
+TAG=""
+VERSION_ARG=""
+FROM_SOURCE=0
 TARBALL="${BUTLER_TARBALL:-}"
+TARBALL_SHA256=""
 INSTALL_SERVICE=0
 START_NOW=0
+DRY_RUN=0
+WORK_DIR=""
 
 usage() {
   cat <<'EOF'
-Butler v5 原生安装：构建 CLI、生成 butler 启动器、初始化 env，
-可选安装 systemd user service（Linux）或 launchd agent（macOS）。
+Butler v5 安装器：源码 / GitHub Release 两条渠道。
 
 用法：
-  bash scripts/install.sh --dir ~/butler --service
-  curl -fsSL https://raw.githubusercontent.com/XiaZiHunDun/WFXM/main/scripts/install.sh | bash
+  bash install.sh                          # 安装内嵌 tag 对应的 Release
+  bash install.sh --version v0.1.0-rc.1    # 指定 Release tag
+  bash install.sh --from-source --service  # 从当前源码目录构建
+  bash install.sh --tarball ./wfxm-0.1.0-rc.1.tgz --sha256 <hex>
 
 选项：
-  --dir <path>       安装/源码目录（默认 ~/.local/share/butler）
+  --version <tag>    GitHub Release tag（默认取安装器内嵌 tag）
+  --from-source      使用当前源码目录构建（需要 pnpm 9.15）
+  --tarball <path>   离线安装已下载的 wfxm-<version>.tgz
+  --sha256 <hex>     --tarball 的校验和；缺省读取同目录 SHA256SUMS
+  --dry-run          只打印安装计划，不写文件
+  --dir <path>       安装目录（默认 ~/.local/share/butler）
   --bin-dir <path>   butler 启动器目录（默认 ~/.local/bin）
-  --version <ref>    Git ref / tag（默认 main）
-  --service          安装 systemd user service 或 launchd agent
+  --service          安装 systemd user service（仅 Linux）
   --start            安装后立即启动服务（需配合 --service）
   --port <n>         HTTP 端口（默认 3000）
   --ws-port <n>      WebSocket 端口（默认 3001）
@@ -52,13 +64,28 @@ Butler v5 原生安装：构建 CLI、生成 butler 启动器、初始化 env，
   --data-dir <path>  PGlite 数据目录；显式指定时为缺失的 memory/attachments/iLink
                      游标配置隔离路径（默认 ~/.butler/v5-data，沿用各 env 现值）
   --service-name <n> systemd 服务名，不含 .service（默认 butler）
-  --tarball <path>   直接安装已下载的 wfxm-<version>.tgz，免 pnpm/源码构建
   -h, --help         显示帮助
 EOF
 }
 
 log() { printf '\033[1;32m[butler]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[butler]\033[0m %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+  if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
+    rm -rf "$WORK_DIR"
+  fi
+}
+trap cleanup EXIT
+
+normalize_tag() {
+  local value="$1"
+  if [[ "$value" == v* ]]; then
+    printf '%s\n' "$value"
+  else
+    printf 'v%s\n' "$value"
+  fi
+}
 
 # Read one assignment directly from the env file without executing it. Callers
 # separately track whether process environment / CLI arguments were explicit.
@@ -91,11 +118,34 @@ require_env_match() {
   fi
 }
 
+sha_from_sums() {
+  local file="$1" sums="$2" base
+  base="$(basename "$file")"
+  awk -v f="$base" '{ n=$2; sub(/^\*/, "", n); if (n==f) { print $1; exit } }' "$sums"
+}
+
+verify_sha256() {
+  local file="$1" expected="$2" actual=""
+  [[ -n "$expected" ]] || fail "缺少校验和：请提供 --sha256，或把 SHA256SUMS 放在 tarball 同目录"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$file" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+  else
+    fail "需要 sha256sum 或 shasum 校验安装包"
+  fi
+  actual="${actual,,}"
+  expected="${expected,,}"
+  [[ "$actual" == "$expected" ]] || fail "SHA256 校验失败：$file（期望 $expected，实际 $actual）"
+  log "SHA256 校验通过：$(basename "$file")"
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir) INSTALL_DIR="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
-    --version) VERSION="$2"; shift 2 ;;
+    --version) VERSION_ARG="$2"; shift 2 ;;
+    --from-source) FROM_SOURCE=1; shift ;;
     --service) INSTALL_SERVICE=1; shift ;;
     --start) START_NOW=1; shift ;;
     --port) PORT="$2"; PORT_CLI_EXPLICIT=1; shift 2 ;;
@@ -104,6 +154,8 @@ while [[ $# -gt 0 ]]; do
     --data-dir) DATA_DIR="$2"; DATA_DIR_EXPLICIT=1; shift 2 ;;
     --service-name) SERVICE_NAME="$2"; shift 2 ;;
     --tarball) TARBALL="$2"; shift 2 ;;
+    --sha256) TARBALL_SHA256="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) fail "未知参数：$1（--help 查看用法）" ;;
   esac
@@ -111,6 +163,26 @@ done
 
 if [[ "$START_NOW" -eq 1 && "$INSTALL_SERVICE" -eq 0 ]]; then
   fail "--start 需要与 --service 同时使用"
+fi
+if [[ "$FROM_SOURCE" -eq 1 && -n "$TARBALL" ]]; then
+  fail "--from-source 与 --tarball 不能同时使用"
+fi
+if [[ "$FROM_SOURCE" -eq 1 && -n "$VERSION_ARG" ]]; then
+  fail "--from-source 构建当前源码，不接受 --version；请改用 git checkout"
+fi
+if [[ "$FROM_SOURCE" -eq 1 && -n "$TARBALL_SHA256" ]]; then
+  fail "--sha256 只用于 --tarball 或 Release 安装"
+fi
+
+if [[ -n "$VERSION_ARG" ]]; then
+  TAG="$(normalize_tag "$VERSION_ARG")"
+fi
+if [[ -z "$TAG" && -z "$TARBALL" && "$FROM_SOURCE" -eq 0 ]]; then
+  if [[ "$DEFAULT_RELEASE_TAG" != __WFXM_* ]]; then
+    TAG="$(normalize_tag "$DEFAULT_RELEASE_TAG")"
+  else
+    fail "此安装器未绑定 Release tag；请使用 --version <tag>，或使用 --from-source / --tarball"
+  fi
 fi
 
 # Existing configuration is authoritative over installer defaults. Explicit
@@ -131,63 +203,118 @@ WS_PORT="${WS_PORT:-3001}"
 command -v node >/dev/null 2>&1 || fail "需要 Node.js 22.x：https://nodejs.org/"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [[ "$NODE_MAJOR" == "22" ]] || fail "RC1 仅验证 Node.js 22.x，当前为 $(node -v)"
-if [[ -z "$TARBALL" ]]; then
-  command -v pnpm >/dev/null 2>&1 || fail "源码安装需要 pnpm 9.15：corepack enable && corepack prepare pnpm@9.15.0 --activate；或使用 --tarball 安装 Release 包"
-fi
 [[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_.@-]+$ ]] || fail "服务名只能包含字母、数字、点、下划线、@ 和连字符"
 if [[ "$INSTALL_SERVICE" -eq 1 && "$(id -u)" -eq 0 ]]; then
   fail "请使用普通用户安装 systemd user service，不要以 root 运行"
 fi
 
-# Tarball 与源码使用不同布局；RUNTIME_ENTRY 是实际执行的 JS 文件。
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  command -v pnpm >/dev/null 2>&1 || fail "源码安装需要 pnpm 9.15：corepack enable && corepack prepare pnpm@9.15.0 --activate"
+  SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+  [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH/../package.json" && -f "$SCRIPT_PATH/../pnpm-workspace.yaml" ]] \
+    || fail "--from-source 需要在 WFXM 源码目录中运行（scripts/install.sh）"
+else
+  command -v tar >/dev/null 2>&1 || fail "需要 tar"
+  if [[ -z "$TARBALL" ]]; then
+    command -v curl >/dev/null 2>&1 || fail "下载 Release 需要 curl"
+  fi
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  if [[ -n "$TARBALL" && ! -f "$TARBALL" ]]; then
+    fail "tarball 不存在：$TARBALL"
+  fi
+  if [[ "$FROM_SOURCE" -eq 1 ]]; then
+    log "[dry-run] 方式：源码构建"
+    log "[dry-run] 安装目录：$(cd "$SCRIPT_PATH/.." && pwd)"
+  elif [[ -n "$TARBALL" ]]; then
+    log "[dry-run] 方式：本地 tarball $TARBALL"
+    log "[dry-run] 安装目录：$INSTALL_DIR"
+  else
+    log "[dry-run] 方式：GitHub Release $TAG"
+    log "[dry-run] 下载：https://github.com/$RELEASE_REPO/releases/download/$TAG/wfxm-${TAG#v}.tgz"
+    log "[dry-run] 安装目录：$INSTALL_DIR"
+  fi
+  log "[dry-run] 启动器：$BIN_DIR/butler"
+  log "[dry-run] env：$ENV_FILE"
+  log "[dry-run] 数据目录：$DATA_DIR"
+  log "[dry-run] 端口：PORT=$PORT WS_PORT=$WS_PORT"
+  log "[dry-run] 服务：$([[ "$INSTALL_SERVICE" -eq 1 ]] && echo "systemd user ($SERVICE_NAME)" || echo "不安装")"
+  exit 0
+fi
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wfxm-install.XXXXXX")"
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 REPO_ROOT=""
 RUNTIME_ENTRY=""
-PKG_VERSION="${VERSION#v}"
-if [[ -n "$TARBALL" ]]; then
-  command -v tar >/dev/null 2>&1 || fail "需要 tar"
-  [[ -f "$TARBALL" ]] || fail "tarball 不存在：$TARBALL"
+PKG_VERSION=""
+INSTALL_METHOD=""
+
+install_staged_package() {
+  local staged="$1" old="$INSTALL_DIR/package.old"
   mkdir -p "$INSTALL_DIR"
-  tar -xzf "$TARBALL" -C "$INSTALL_DIR"
-  [[ -f "$INSTALL_DIR/package/index.js" ]] || fail "tarball 缺少 package/index.js"
+  rm -rf "$old"
+  if [[ -d "$INSTALL_DIR/package" ]]; then
+    mv "$INSTALL_DIR/package" "$old"
+  fi
+  if ! mv "$staged" "$INSTALL_DIR/package"; then
+    if [[ -d "$old" ]]; then
+      mv "$old" "$INSTALL_DIR/package"
+    fi
+    fail "安装新版本失败，已恢复上一版本"
+  fi
+  rm -rf "$old"
+}
+
+prepare_tarball() {
+  local file="$1" staging="$WORK_DIR/stage"
+  rm -rf "$staging"
+  mkdir -p "$staging"
+  tar -xzf "$file" -C "$staging"
+  [[ -f "$staging/package/index.js" ]] || fail "tarball 缺少 package/index.js"
+  PKG_VERSION="$(node -p "require('$staging/package/package.json').version")"
+  if [[ -n "$TAG" && "$PKG_VERSION" != "${TAG#v}" ]]; then
+    fail "安装包版本 $PKG_VERSION 与请求的 Release $TAG 不一致"
+  fi
+  install_staged_package "$staging/package"
+}
+
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  REPO_ROOT="$(cd "$SCRIPT_PATH/.." && pwd)"
+  cd "$REPO_ROOT"
+  log "安装依赖（frozen lockfile）"
+  pnpm install --frozen-lockfile
+  log "构建 CLI"
+  pnpm build
+  RUNTIME_ENTRY="$REPO_ROOT/cli/dist/index.js"
+  PKG_VERSION="$(node -p "require('$REPO_ROOT/package.json').version" 2>/dev/null || echo dev)"
+  INSTALL_METHOD="source"
+else
+  if [[ -n "$TARBALL" ]]; then
+    [[ -f "$TARBALL" ]] || fail "tarball 不存在：$TARBALL"
+    if [[ -z "$TARBALL_SHA256" && -f "$(dirname "$TARBALL")/SHA256SUMS" ]]; then
+      TARBALL_SHA256="$(sha_from_sums "$TARBALL" "$(dirname "$TARBALL")/SHA256SUMS")"
+    fi
+    verify_sha256 "$TARBALL" "$TARBALL_SHA256"
+    prepare_tarball "$TARBALL"
+  else
+    local_asset="wfxm-${TAG#v}.tgz"
+    base_url="https://github.com/$RELEASE_REPO/releases/download/$TAG"
+    log "下载 $base_url/$local_asset"
+    curl -fL --retry 2 -o "$WORK_DIR/$local_asset" "$base_url/$local_asset" \
+      || fail "下载失败：$base_url/$local_asset"
+    curl -fL --retry 2 -o "$WORK_DIR/SHA256SUMS" "$base_url/SHA256SUMS" \
+      || fail "下载失败：$base_url/SHA256SUMS"
+    TARBALL_SHA256="$(sha_from_sums "$WORK_DIR/$local_asset" "$WORK_DIR/SHA256SUMS")"
+    verify_sha256 "$WORK_DIR/$local_asset" "$TARBALL_SHA256"
+    prepare_tarball "$WORK_DIR/$local_asset"
+  fi
   REPO_ROOT="$INSTALL_DIR"
   RUNTIME_ENTRY="$INSTALL_DIR/package/index.js"
-  PKG_VERSION="$(node -p "require('$INSTALL_DIR/package/package.json').version")"
-  log "已解压 wfxm@$PKG_VERSION 到 $INSTALL_DIR/package"
-else
-if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH/../package.json" && -f "$SCRIPT_PATH/../pnpm-workspace.yaml" ]]; then
-  REPO_ROOT="$(cd "$SCRIPT_PATH/.." && pwd)"
+  INSTALL_METHOD="package"
 fi
 
-if [[ -z "$REPO_ROOT" ]]; then
-  command -v curl >/dev/null 2>&1 || fail "需要 curl"
-  command -v tar >/dev/null 2>&1 || fail "需要 tar"
-  mkdir -p "$INSTALL_DIR"
-  log "下载 WFXM@$VERSION 到 $INSTALL_DIR"
-  archive="$(mktemp)"
-  downloaded=0
-  for ref in "heads/$VERSION" "tags/$VERSION"; do
-    if curl -fsSL "https://codeload.github.com/XiaZiHunDun/WFXM/tar.gz/refs/$ref" -o "$archive"; then
-      downloaded=1
-      break
-    fi
-  done
-  [[ "$downloaded" -eq 1 ]] || fail "下载失败：$VERSION（检查分支/tag 是否存在）"
-  tar -xz --strip-components=1 -C "$INSTALL_DIR" -f "$archive"
-  rm -f "$archive"
-  REPO_ROOT="$INSTALL_DIR"
-fi
-
-cd "$REPO_ROOT"
-log "安装依赖（frozen lockfile）"
-pnpm install --frozen-lockfile
-log "构建 CLI"
-pnpm build
-RUNTIME_ENTRY="$REPO_ROOT/cli/dist/index.js"
-PKG_VERSION="$(node -p "require('$REPO_ROOT/package.json').version" 2>/dev/null || echo dev)"
-fi
 mkdir -p "$REPO_ROOT/backups"
-
 mkdir -p "$BIN_DIR" "$(dirname "$ENV_FILE")" "$DATA_DIR"
 MEMORY_PATH="${BUTLER_V5_MEMORY_PATH:-$(dirname "$DATA_DIR")/memory/memory.json}"
 ATTACHMENTS_DIR="${BUTLER_V5_ATTACHMENTS_DIR:-$(dirname "$DATA_DIR")/attachments}"
@@ -203,6 +330,7 @@ set -euo pipefail
 # values initialized by the installer; CLI defaults are the final fallback.
 export BUTLER_ENV_FILE="\${BUTLER_ENV_FILE:-$ENV_FILE}"
 export BUTLER_VERSION="\${BUTLER_VERSION:-$PKG_VERSION}"
+export BUTLER_INSTALL_METHOD="\${BUTLER_INSTALL_METHOD:-$INSTALL_METHOD}"
 # 服务模板以安装目录为 WorkingDirectory；手动 start 保持一致。
 # init/backup/restore 等命令仍在调用者目录执行，保留相对输入输出路径。
 if [[ "\${1:-}" == "start" ]]; then
@@ -213,7 +341,9 @@ EOF
 chmod +x "$BIN_DIR/butler"
 
 if [[ ! -f "$ENV_FILE" ]]; then
-  "$BIN_DIR/butler" init --env "$ENV_FILE" >/dev/null
+  # 把安装器已解析的路径/端口传给 init，避免模板默认值与显式参数冲突。
+  BUTLER_V5_PGLITE_DATA_DIR="$DATA_DIR" PORT="$PORT" WS_PORT="$WS_PORT" \
+    "$BIN_DIR/butler" init --env "$ENV_FILE" >/dev/null
   chmod 600 "$ENV_FILE"
   log "已生成 $ENV_FILE，请至少填写一个 LLM API key"
 else
@@ -244,16 +374,14 @@ ensure_service_template() {
     source="$(cd "$SCRIPT_PATH/.." && pwd)/$target"
   elif [[ -f "$REPO_ROOT/$target" ]]; then
     source="$REPO_ROOT/$target"
-  else
+  elif [[ -n "$TAG" ]]; then
     command -v curl >/dev/null 2>&1 || fail "缺少 $target，且没有 curl 可下载模板"
-    mkdir -p "$REPO_ROOT/$(dirname "$target")"
-    for ref in "$VERSION" "tags/$VERSION"; do
-      if curl -fsSL "https://raw.githubusercontent.com/XiaZiHunDun/WFXM/$ref/$target" -o "$REPO_ROOT/$target"; then
-        source="$REPO_ROOT/$target"
-        break
-      fi
-    done
-    [[ -n "$source" ]] || fail "无法下载服务模板 $target；请从源码目录运行安装器"
+    mkdir -p "$(dirname "$REPO_ROOT/$target")"
+    curl -fsSL "https://raw.githubusercontent.com/$RELEASE_REPO/$TAG/$target" -o "$REPO_ROOT/$target" \
+      || fail "无法下载服务模板 $target（tag $TAG）"
+    source="$REPO_ROOT/$target"
+  else
+    fail "离线安装不包含服务模板 $target；请省略 --service 或从源码目录运行"
   fi
   printf '%s\n' "$source"
 }
@@ -283,43 +411,17 @@ install_systemd() {
   log "开机后自动运行可能还需要：loginctl enable-linger $USER"
 }
 
-install_launchd() {
-  command -v launchctl >/dev/null 2>&1 || fail "未找到 launchctl"
-  local agent_dir="$HOME/Library/LaunchAgents"
-  local log_dir="$HOME/Library/Logs/butler"
-  local label="com.butler.v5"
-  local template
-  template="$(ensure_service_template deploy/launchd/com.butler.v5.plist.in)"
-  mkdir -p "$agent_dir" "$log_dir"
-  sed \
-    -e "s|__APP_DIR__|$REPO_ROOT|g" \
-    -e "s|__BIN_DIR__|$BIN_DIR|g" \
-    -e "s|__ENV_FILE__|$ENV_FILE|g" \
-    -e "s|__DATA_DIR__|$DATA_DIR|g" \
-    -e "s|__PORT__|$PORT|g" \
-    -e "s|__WS_PORT__|$WS_PORT|g" \
-    -e "s|__LOG_DIR__|$log_dir|g" \
-    -e "s|__LABEL__|$label|g" \
-    "$template" > "$agent_dir/$label.plist"
-  if [[ "$START_NOW" -eq 1 ]]; then
-    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
-    launchctl bootstrap "gui/$(id -u)" "$agent_dir/$label.plist"
-    launchctl kickstart -k "gui/$(id -u)/$label"
-    log "服务已启动：launchctl print gui/$(id -u)/$label"
-  else
-    log "已安装 $agent_dir/$label.plist；加载：launchctl bootstrap gui/$(id -u) $agent_dir/$label.plist"
-  fi
-}
-
 if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
-  case "$(uname -s)" in
-    Linux) install_systemd ;;
-    Darwin) install_launchd ;;
-    *) fail "当前系统不支持自动安装服务，请使用 Docker 或手动配置进程管理" ;;
-  esac
+  [[ "$(uname -s)" == "Linux" ]] || fail "仅支持 Linux systemd user service；当前系统为 $(uname -s)"
+  install_systemd
 fi
 
-log "安装完成：$BIN_DIR/butler"
+INSTALLED_VERSION="$(env -u BUTLER_VERSION BUTLER_ENV_FILE=/dev/null node "$RUNTIME_ENTRY" --version | tail -n 1 | tr -d '[:space:]')" \
+  || fail "安装后无法执行 wfxm --version"
+[[ "$INSTALLED_VERSION" == "$PKG_VERSION" ]] \
+  || fail "安装后版本不一致：期望 $PKG_VERSION，实际 $INSTALLED_VERSION"
+
+log "安装完成：$BIN_DIR/butler（wfxm@$PKG_VERSION，$INSTALL_METHOD）"
 "$BIN_DIR/butler" doctor --no-api || true
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
   log "请把 $BIN_DIR 加入 PATH，然后重新打开终端"

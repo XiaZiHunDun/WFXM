@@ -22,9 +22,11 @@ function fixture(version = "0.1.0-rc.1") {
   execFileSync("tar", ["-czf", join(dir, `wfxm-${version}.tgz`), "-C", join(dir, "pkg"), "package"])
   const tarball = join(dir, `wfxm-${version}.tgz`)
   writeFileSync(join(dir, "wfxm.tgz"), readFileSync(tarball))
-  for (const name of ["install.sh", ".env.example"]) {
-    writeFileSync(join(dir, name), "# fixture\n")
-  }
+  writeFileSync(
+    join(dir, "install.sh"),
+    `#!/usr/bin/env bash\nDEFAULT_RELEASE_TAG="v${version}"\n# fixture\n`,
+  )
+  writeFileSync(join(dir, ".env.example"), "# fixture\n")
   writeFileSync(
     join(dir, "sbom-cyclonedx.json"),
     JSON.stringify({
@@ -42,7 +44,12 @@ function fixture(version = "0.1.0-rc.1") {
 test("verifies matching release tarballs, checksums and package metadata", () => {
   const dir = fixture()
   const result = verifyReleaseAssets(dir, "v0.1.0-rc.1")
-  assert.deepEqual(result.verified, ["wfxm-0.1.0-rc.1.tgz", "wfxm.tgz", "sbom-cyclonedx.json"])
+  assert.deepEqual(result.verified, [
+    "wfxm-0.1.0-rc.1.tgz",
+    "wfxm.tgz",
+    "install.sh",
+    "sbom-cyclonedx.json",
+  ])
   assert.equal(result.packageVersion, "0.1.0-rc.1")
 })
 
@@ -53,6 +60,46 @@ test("rejects a tampered checksum", () => {
     `${"0".repeat(64)}  wfxm-0.1.0-rc.1.tgz\n${"0".repeat(64)}  wfxm.tgz\n`,
   )
   assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /SHA256 mismatch/)
+})
+
+test("accepts a prerelease without the stable alias", () => {
+  const dir = fixture()
+  unlinkSync(join(dir, "wfxm.tgz"))
+  const digest = createHash("sha256")
+    .update(readFileSync(join(dir, "wfxm-0.1.0-rc.1.tgz")))
+    .digest("hex")
+  writeFileSync(join(dir, "SHA256SUMS"), `${digest}  wfxm-0.1.0-rc.1.tgz\n`)
+  const result = verifyReleaseAssets(dir, "v0.1.0-rc.1")
+  assert.deepEqual(result.verified, ["wfxm-0.1.0-rc.1.tgz", "install.sh", "sbom-cyclonedx.json"])
+})
+
+test("rejects a stable release without the stable alias", () => {
+  const dir = fixture("0.2.0")
+  unlinkSync(join(dir, "wfxm.tgz"))
+  const digest = createHash("sha256")
+    .update(readFileSync(join(dir, "wfxm-0.2.0.tgz")))
+    .digest("hex")
+  writeFileSync(join(dir, "SHA256SUMS"), `${digest}  wfxm-0.2.0.tgz\n`)
+  assert.throws(() => verifyReleaseAssets(dir, "v0.2.0"), /missing release asset: wfxm.tgz/)
+})
+
+test("rejects a manifest with a mismatched asset hash", () => {
+  const dir = fixture()
+  writeFileSync(
+    join(dir, "release-manifest.json"),
+    JSON.stringify({
+      tag: "v0.1.0-rc.1",
+      version: "0.1.0-rc.1",
+      assets: { "wfxm-0.1.0-rc.1.tgz": "0".repeat(64) },
+    }),
+  )
+  assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /manifest hash mismatch/)
+})
+
+test("rejects an unrendered install.sh", () => {
+  const dir = fixture()
+  writeFileSync(join(dir, "install.sh"), 'DEFAULT_RELEASE_TAG="__WFXM_RELEASE_TAG__"\n')
+  assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /release tag/)
 })
 
 test("rejects a missing or empty SBOM", () => {
@@ -73,5 +120,6 @@ test("rejects tag/package version mismatch", () => {
   writeFileSync(join(dir, "wfxm-0.1.0-rc.1.tgz"), readFileSync(source))
   const digest = createHash("sha256").update(readFileSync(source)).digest("hex")
   writeFileSync(join(dir, "SHA256SUMS"), `${digest}  wfxm-0.1.0-rc.1.tgz\n${digest}  wfxm.tgz\n`)
+  writeFileSync(join(dir, "install.sh"), 'DEFAULT_RELEASE_TAG="v0.1.0-rc.1"\n')
   assert.throws(() => verifyReleaseAssets(dir, "v0.1.0-rc.1"), /tarball version/)
 })

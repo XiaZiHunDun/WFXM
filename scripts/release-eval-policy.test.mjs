@@ -213,20 +213,22 @@ test("CLI exits nonzero for stable missing provider and never prints a supplied 
   assert.match(run.stdout, /invalid-input/)
 })
 
-test("release workflow always aggregates outcomes and cannot silently skip real-model suites", () => {
+test("release workflow is independent of agent-eval and verifies published assets", () => {
   const workflow = readFileSync(workflowPath, "utf8")
-  assert.match(workflow, /id: preflight[\s\S]*?continue-on-error: true/)
-  assert.match(workflow, /id: final_gate[\s\S]*?if: \$\{\{ always\(\) \}\}/)
-  assert.match(workflow, /node scripts\/release-eval-policy\.mjs --final/)
-  assert.match(
-    workflow,
-    /RELEASE_EVAL_PROVIDER_DEEPSEEK_KEY_PRESENT: \$\{\{ secrets\.DEEPSEEK_API_KEY != '' \}\}/,
-  )
-  assert.match(workflow, /npm-pack:\s*\n\s*needs: \[validate, eval-gate\]/)
-  assert.match(workflow, /release:\s*\n\s*needs: \[validate, sbom, npm-pack\]/)
-  assert.doesNotMatch(workflow, /DEEPSEEK_API_KEY 未配置，跳过/)
-  assert.doesNotMatch(workflow, /RAG 门禁降级为确定性 gate/)
-  assert.doesNotMatch(workflow, /agent-eval 不可用.*不影响构建/)
+  assert.doesNotMatch(workflow, /agent-eval|release-eval-policy|eval-gate/)
+  assert.match(workflow, /verify-and-package:/)
+  assert.match(workflow, /run: pnpm verify:release/)
+  assert.match(workflow, /post-publish:/)
+  assert.match(workflow, /verify-release-assets\.mjs/)
+  assert.match(workflow, /smoke-install-tarball\.sh/)
   assert.match(workflow, /fail_on_unmatched_files: true/)
   assert.doesNotMatch(workflow, /image-build-smoke|docker\/build-push-action|ghcr\.io/)
+
+  const evalWorkflow = readFileSync(
+    fileURLToPath(new URL("../.github/workflows/eval.yml", import.meta.url)),
+    "utf8",
+  )
+  assert.match(evalWorkflow, /agent-eval/)
+  assert.match(evalWorkflow, /workflow_dispatch/)
+  assert.match(evalWorkflow, /schedule/)
 })

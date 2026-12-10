@@ -76,14 +76,21 @@ Owner ──→ 微信 iLink / CLI / HTTP / WebSocket
 
 ## 快速开始
 
-已有 Node.js 22.x 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `wfxm.tgz`，无需克隆仓库或安装 pnpm：
+已有 Node.js 22.x 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `install.sh`（已绑定该 Release 的 tag）或版本化 tarball，无需克隆仓库或安装 pnpm：
 
 ```bash
-npm install -g ./wfxm.tgz
-wfxm init             # 生成 .env，填写至少一个 LLM API key
+# 方式一：Release 安装器（自动下载并校验 SHA256SUMS）
+bash install.sh
+
+# 方式二：npm 全局安装已下载的版本化 tarball
+npm install -g ./wfxm-<version>.tgz
+
+wfxm init --interactive   # 选择模型 provider、API key、微信与图片能力
 wfxm doctor
 wfxm start
 ```
+
+> `wfxm.tgz` 是稳定版别名；预发布版本只提供 `wfxm-<version>.tgz`。
 
 ### 从源码开发
 
@@ -127,11 +134,11 @@ RC1 仅支持 Linux x86_64 + Node.js 22.x 的源码部署与 GitHub Release 部�
 #### 4. 验证
 
 ```bash
-pnpm format:check
-pnpm lint
-pnpm typecheck
-pnpm test
-bash scripts/typecheck-gate.sh
+pnpm verify:static       # 版本、格式、lint、typecheck、测试预算
+pnpm verify:unit         # 全量测试
+pnpm verify:integration  # integration + acceptance + demo E2E
+pnpm verify:package      # 打包、安装、启动、资产校验
+pnpm verify:release      # 以上四层串联
 ```
 
 ---

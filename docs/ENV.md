@@ -20,6 +20,35 @@
 - 📅 **stub**（handler 接了 env 但当前 disabled / 触发条件未达）
 - ❌ **legacy**（保留兼容；新代码勿依赖）
 
+## §0 安装引导分组（`wfxm init` / `wfxm doctor`）
+
+> 引导只覆盖"装完能启动、能对话、按需开启微信和图片能力"的变量；其余变量见后续各节。
+> `wfxm init` 默认生成非交互模板；`--interactive` 只询问 provider/key、是否启用微信、是否启用图片能力。
+> 模板与 doctor 共用 `cli/src/onboarding/config-groups.ts` 的分组，避免文档、模板和校验漂移。
+
+| 组 | 变量 | 默认 | 必填条件 | doctor 校验 |
+|---|---|---|---|---|
+| 运行 | `BUTLER_V5_DB` | `pglite` | 总是 | 枚举 |
+| 运行 | `BUTLER_V5_PGLITE_DATA_DIR` | `~/.butler/v5-data` | 非 postgres | 路径可写 |
+| 运行 | `PORT` / `WS_PORT` | `3000` / `3001` | 总是 | 1-65535 且不相同 |
+| 安全 | `BUTLER_V5_INBOUND_SHARED_SECRET` | init 自动生成 | 总是 | 非 demo 默认值 |
+| 模型 | `DEEPSEEK_API_KEY` / `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` / `ANTHROPIC_API_KEY` / `DASHSCOPE_API_KEY` | 空 | 至少一个 | 至少一个非空 |
+| 模型 | `BUTLER_V5_MODEL_PLAN` | `deepseek-flash` | 总是 | 模型名与 key 的 provider 匹配 |
+| 模型 | `BUTLER_V5_MODEL_EXEC` | 跟随 plan | 总是 | 模型名与 key 的 provider 匹配 |
+| 模型 | `BUTLER_V5_MODEL_INTAKE` | 跟随 plan | 总是 | 模型名与 key 的 provider 匹配 |
+| 图片 | `MINIMAX_VISION_MODEL` | `MiniMax-M3.1-Flash` | 启用视觉理解 | provider 有 key |
+| 图片 | `MINIMAX_IMAGE_MODEL` | `image-01` | 启用图片生成 | 需要 MiniMax key |
+| 图片 | `MINIMAX_IMAGE_ENDPOINT` | `legacy` | 启用图片生成 | `legacy` \| `h3` |
+| 图片 | `BUTLER_V5_VISION_PROVIDER` | `minimax` | 启用视觉理解 | `minimax` \| `deepseek` 且有对应 key |
+| 图片 | `DEEPSEEK_VISION_MODEL` | `deepseek-flash` | 视觉走 DeepSeek | `DEEPSEEK_API_KEY` 存在 |
+| 图片 | `BUTLER_V5_IMAGE_MAX_INPUT_BYTES` | `10485760` | 可选 | 正整数 |
+| 图片 | `BUTLER_V5_OCR_ENABLED` | `0` | 需要 OCR | 必须能构造视觉 port |
+| 微信 | `BUTLER_V5_ILINK_ENABLED` | `0` | 可选 | 布尔 |
+| 微信 | `WECHAT_TOKEN` | 空 | iLink 启用 | 非空且非开发默认值 |
+| 微信 | `WECHAT_DM_POLICY` | `allowlist` | iLink 启用 | `allowlist` \| `open` \| `disabled` |
+| 微信 | `WECHAT_ALLOWED_USERS` / `BUTLER_OWNER_WECHAT_ID` | 空 | allowlist 启用 | 至少一个非空 |
+| 路径 | `BUTLER_V5_MEMORY_PATH` / `BUTLER_V5_ATTACHMENTS_DIR` / `BUTLER_V5_ILINK_SYNC_BUF_PATH` | 派生自数据目录 | 显式数据目录时 | 父目录可写 |
+
 ## §1 Server / Working Set
 
 > DESIGN §16（单机自托管模块化单体）。DB 默认 PGlite；Postgres 为可选后端。
@@ -114,6 +143,13 @@
 | `OPENAI_API_KEY` | secret | — | OpenAI API key | `model-router.ts` | 🟡 |
 | `DEEPSEEK_API_KEY` | secret | — | DeepSeek API key | `model-router.ts` | 🟡 |
 | `DASHSCOPE_API_KEY` | secret | — | DashScope (Qwen) API key | `model-router.ts` | 🟡 |
+| `MINIMAX_VISION_MODEL` | string | `MiniMax-M3.1-Flash` | 图片理解模型（MiniMax） | [`minimax-media.ts`](../packages/adapters/src/media/minimax-media.ts) | 🟡 |
+| `MINIMAX_IMAGE_MODEL` | string | `image-01` | 图片生成模型 | `minimax-media.ts` | 🟡 |
+| `MINIMAX_IMAGE_ENDPOINT` | enum | `legacy` | `legacy` \| `h3` | `minimax-media.ts` | 🟡 |
+| `BUTLER_V5_VISION_PROVIDER` | enum | `minimax` | `minimax` \| `deepseek` | `minimax-media.ts` | 🟡 |
+| `DEEPSEEK_VISION_MODEL` | string | `deepseek-flash` | DeepSeek 视觉模型 | `minimax-media.ts` | 🟡 |
+| `BUTLER_V5_IMAGE_MAX_INPUT_BYTES` | int | `10485760` | 单张图片输入上限 | `minimax-media.ts` | 🟡 |
+| `BUTLER_V5_OCR_ENABLED` | bool | `0` | 附件 OCR；开启时必须能构造视觉 port | [`bootstrap-wiring.ts`](../apps/api/src/bootstrap/bootstrap-wiring.ts) | 🟡 |
 
 ## §7 MCP
 
@@ -371,7 +407,7 @@
 | §3 | WeChat (iLink + state) | 14 |
 | §4 | Slack | 4 |
 | §5 | Telegram | 7 |
-| §6 | LLM / Model Port + Pricing | 12 |
+| §6 | LLM / Model Port + Pricing（含图片能力） | 19 |
 | §7 | MCP | 14 |
 | §8 | Subagent | 7 |
 | §9 | Memory / Durable | 15 |
@@ -381,7 +417,7 @@
 | §13 | Sweeper / Task Run / Session Digest | 5 |
 | §14 | Dev / CI / Test / Inline Approval | 9 |
 | §15 | Tracing / OTEL / Misc | 7 |
-| **Total** | — | **132 env vars (BUTLER_V5_*)** |
+| **Total** | — | **139 env vars（含引导必要的非前缀变量）** |
 
 ## §17 跨文件指针
 
@@ -396,4 +432,4 @@
 
 ---
 
-**End of ENV.md** | D80 cycle 26 inventory batch | **132 env vars / 1 prefix (`BUTLER_V5_*`)** | 仅覆盖 v5 实读
+**End of ENV.md** | D80 cycle 26 inventory batch（2026-12-10 补充图片能力） | **139 env vars（含引导必要的非前缀变量）** | 仅覆盖 v5 实读

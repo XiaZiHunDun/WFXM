@@ -151,6 +151,7 @@ pgdata/
 backups/
 backup/
 release-assets/
+.release-assets/
 *.sqlite
 *.sqlite3
 *.sqlite3-journal

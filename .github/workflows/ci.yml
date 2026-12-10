@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  butler-v5-gate:
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -34,7 +34,6 @@ jobs:
             ${{ runner.os }}-pnpm-
 
       - name: Install dependencies
-        working-directory: .
         run: pnpm install --frozen-lockfile
 
       - name: Pre-commit + commit-msg hook sync check
@@ -69,76 +68,12 @@ jobs:
             exit 1
           fi
 
-      - name: Version consistency
-        working-directory: .
-        run: pnpm version:check
+      - name: Static verification
+        run: pnpm verify:static
 
-      - name: Release policy and asset tests
-        run: |
-          pnpm test:release-eval-policy
-          pnpm test:release-assets
-
-      - name: Format check
-        working-directory: .
-        run: pnpm format:check
-
-      - name: Lint
-        working-directory: .
-        run: pnpm lint
-
-      - name: Typecheck
-        working-directory: .
-        run: bash scripts/typecheck-gate.sh
-
-      - name: Test triage budget (internal-only assertions)
-        working-directory: .
-        run: pnpm audit:tests:ci
-
-      - name: L0 structural invariants
-        working-directory: .
-        run: pnpm vitest run tests/architecture
-
-      - name: L1 contract suites (tools / messages / state)
-        working-directory: .
-        run: pnpm vitest run tests/contracts
-
-      - name: L2 integration main chain (outcome-only)
-        working-directory: .
-        run: pnpm vitest run tests/integration
-
-      - name: Unit / contract tests (full suite)
-        working-directory: .
-        run: pnpm test
-
-      - name: WeChat acceptance harness (deterministic)
-        working-directory: .
-        run: pnpm vitest run tests/acceptance --pool=forks
-
-      - name: PGlite production startup smoke (no Postgres)
-        working-directory: .
-        run: bash scripts/cutover/smoke-pglite-startup.sh
-
-      - name: Service template smoke
-        run: bash scripts/cutover/smoke-service-templates.sh
-
-      - name: npm package install/start smoke
-        run: bash scripts/cutover/smoke-npm-package.sh
-
-      - name: Loopback smoke regression (quick, no iLink)
-        working-directory: .
-        run: bash scripts/cutover/ci-smoke-regression.sh
-
-      - name: Upload test log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: butler-v5-test-log-${{ github.run_id }}
-          path: test-output.txt
-          if-no-files-found: warn
-
-  demo-e2e:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -146,8 +81,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Setup pnpm (pinned to 9.15.0 to match dev + lockfile v9)
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 9.15.0
 
@@ -160,16 +94,49 @@ jobs:
             ${{ runner.os }}-pnpm-
 
       - name: Install dependencies
-        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit and contract tests
+        run: pnpm verify:unit
+
+      - name: Upload test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-log-${{ github.run_id }}
+          path: test-output.txt
+          if-no-files-found: warn
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright chromium
-        working-directory: .
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Demo console E2E (scripted LLM, loopback only)
-        working-directory: .
-        run: pnpm test:e2e:demo
+      - name: Integration and acceptance
+        run: pnpm verify:integration
 
       - name: Upload Playwright report on failure
         if: failure()
@@ -179,4 +146,40 @@ jobs:
           path: |
             playwright-report
             test-results
+          if-no-files-found: warn
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Package, install and release asset verification
+        run: pnpm verify:package
+
+      - name: Upload test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-test-log-${{ github.run_id }}
+          path: test-output.txt
           if-no-files-found: warn

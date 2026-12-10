@@ -43,28 +43,49 @@ export function verifyReleaseAssets(directory, tag) {
     fail(`release directory not found: ${directory}`)
   }
   const versioned = `wfxm-${version}.tgz`
-  const required = [
-    versioned,
-    "wfxm.tgz",
-    "SHA256SUMS",
-    "install.sh",
-    ".env.example",
-    "sbom-cyclonedx.json",
-  ]
+  const stable = !version.includes("-")
+  const alias = "wfxm.tgz"
+  if (stable && !existsSync(join(directory, alias))) {
+    fail(`missing release asset: ${alias}`)
+  }
+  // 稳定版必须有别名；预发布版如果带了别名也一并校验，但不强制。
+  const tarballs = [versioned, ...(existsSync(join(directory, alias)) ? [alias] : [])]
+  const required = [...tarballs, "SHA256SUMS", "install.sh", ".env.example", "sbom-cyclonedx.json"]
   for (const name of required) {
     if (!existsSync(join(directory, name))) fail(`missing release asset: ${name}`)
   }
+  const installScript = readFileSync(join(directory, "install.sh"), "utf8")
+  if (installScript.includes("__WFXM_RELEASE_TAG__")) {
+    fail("install.sh still contains the unreplaced release tag placeholder")
+  }
+  if (!installScript.includes(tag)) {
+    fail(`install.sh does not reference release tag ${tag}`)
+  }
   const expected = parseChecksums(readFileSync(join(directory, "SHA256SUMS"), "utf8"))
   const results = []
-  for (const name of [versioned, "wfxm.tgz"]) {
+  for (const name of tarballs) {
     const actual = createHash("sha256")
       .update(readFileSync(join(directory, name)))
       .digest("hex")
     if (expected.get(name) !== actual) fail(`SHA256 mismatch for ${name}`)
     results.push({ name, sha256: actual })
   }
-  if (results[0].sha256 !== results[1].sha256) {
+  if (stable && results[0].sha256 !== results[1]?.sha256) {
     fail("wfxm.tgz and versioned tarball must be identical release bytes")
+  }
+  const manifestPath = join(directory, "release-manifest.json")
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+    if (manifest.tag !== tag) fail(`manifest tag ${manifest.tag} != ${tag}`)
+    if (manifest.version !== version) {
+      fail(`manifest version ${manifest.version} != ${version}`)
+    }
+    for (const [name, expectedSha] of Object.entries(manifest.assets ?? {})) {
+      const assetPath = join(directory, name)
+      if (!existsSync(assetPath)) fail(`manifest references missing asset: ${name}`)
+      const actualSha = createHash("sha256").update(readFileSync(assetPath)).digest("hex")
+      if (actualSha !== expectedSha) fail(`manifest hash mismatch for ${name}`)
+    }
   }
   const packageJson = execFileSync(
     "tar",
@@ -112,7 +133,12 @@ export function verifyReleaseAssets(directory, tag) {
   return {
     tag,
     version,
-    verified: [...results.map((row) => row.name), "sbom-cyclonedx.json"],
+    verified: [
+      ...results.map((row) => row.name),
+      "install.sh",
+      ...(existsSync(join(directory, "release-manifest.json")) ? ["release-manifest.json"] : []),
+      "sbom-cyclonedx.json",
+    ],
     packageVersion: pkg.version,
   }
 }

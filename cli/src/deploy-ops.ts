@@ -4,6 +4,7 @@
  * 这些函数不依赖 Hono/LLM，便于在干净环境中单独测试。
  */
 import { spawnSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import {
   constants as fsConstants,
   accessSync,
@@ -24,27 +25,14 @@ import { Effect } from "effect"
 import { pickPlanLLM, resolveLLMModel } from "@butler/adapters"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { resolveButlerDbKind } from "@butler/persistence"
+import { renderEnvTemplate, type InitPreferences } from "./onboarding/config-groups.js"
+import { BUILD_VERSION, detectInstallMethod, effectiveVersion } from "./version-info.js"
 
 const DEFAULT_ENV_RELATIVE = ".env"
 const NATIVE_ENV_PATH = join(homedir(), ".config", "butler-v5", "env")
 const DEFAULT_MEMORY_PATH = join(homedir(), ".butler", "memory", "memory.json")
 const DEFAULT_ATTACHMENTS_DIR = join(".butler", "attachments")
 const LEGACY_ILINK_SYNC_PATH = join(homedir(), ".config", "butler-v5", "ilink-sync.json")
-
-const MINIMAL_ENV = `# Butler v5 最小配置（由 butler init 生成）
-BUTLER_V5_DB=pglite
-# 数据目录默认 ~/.butler/v5-data；取消下一行可自定义。
-# BUTLER_V5_PGLITE_DATA_DIR=~/.butler/v5-data
-
-# 至少配置一个模型 provider：
-DEEPSEEK_API_KEY=
-# ANTHROPIC_API_KEY=
-# MINIMAX_CN_API_KEY=
-
-# 微信 iLink（可选）：
-# BUTLER_V5_ILINK_ENABLED=1
-# WECHAT_TOKEN=
-`
 
 export type DoctorStatus = "ok" | "warn" | "fail"
 
@@ -57,6 +45,8 @@ export interface DoctorCheck {
 export interface DoctorResult {
   readonly ok: boolean
   readonly checks: readonly DoctorCheck[]
+  readonly version?: string
+  readonly installMethod?: string
 }
 
 export interface InitResult {
@@ -251,6 +241,218 @@ async function checkModelApi(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
   }
 }
 
+function envValue(env: NodeJS.ProcessEnv, key: string): string {
+  return (env[key] ?? "").trim()
+}
+
+function truthy(raw: string | undefined): boolean {
+  return ["1", "true", "yes", "on"].includes((raw ?? "").trim().toLowerCase())
+}
+
+function versionCheck(): DoctorCheck {
+  const installMethod = detectInstallMethod()
+  const current = effectiveVersion()
+  if (BUILD_VERSION === "0.0.0-dev" || BUILD_VERSION === "0.0.0") {
+    return {
+      id: "version",
+      status: "warn",
+      detail: `development build (${current}) via ${installMethod}`,
+    }
+  }
+  if (current !== BUILD_VERSION) {
+    return {
+      id: "version",
+      status: "warn",
+      detail: `BUTLER_VERSION=${current} overrides build version ${BUILD_VERSION} (${installMethod})`,
+    }
+  }
+  return { id: "version", status: "ok", detail: `${BUILD_VERSION} via ${installMethod}` }
+}
+
+/** 与 packages/ports 的模型名归属规则保持一致：前缀决定 provider。 */
+function explicitProviderOf(model: string): "deepseek" | "minimax" | undefined {
+  const normalized = model.trim().toLowerCase()
+  if (normalized.startsWith("deepseek")) return "deepseek"
+  if (normalized.startsWith("minimax") || normalized.startsWith("abab")) return "minimax"
+  return undefined
+}
+
+function modelRolesCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const roleEnv = {
+    plan: "BUTLER_V5_MODEL_PLAN",
+    exec: "BUTLER_V5_MODEL_EXEC",
+    intake: "BUTLER_V5_MODEL_INTAKE",
+  } as const
+  const details: string[] = []
+  const mismatches: string[] = []
+  for (const role of ["plan", "exec", "intake"] as const) {
+    const resolved = resolveLLMModel(env, role)
+    if (!resolved) {
+      details.push(`${role}=未配置`)
+      continue
+    }
+    details.push(`${role}=${resolved.provider}/${resolved.model}`)
+    const explicit = envValue(env, roleEnv[role])
+    const expectedProvider = explicit === "" ? undefined : explicitProviderOf(explicit)
+    if (expectedProvider !== undefined && expectedProvider !== resolved.provider) {
+      mismatches.push(
+        `${roleEnv[role]}=${explicit} 属于 ${expectedProvider}，但当前解析到 ${resolved.provider}`,
+      )
+    }
+  }
+  if (mismatches.length > 0) {
+    return { id: "model-roles", status: "fail", detail: mismatches.join("；") }
+  }
+  if (!resolveLLMModel(env, "plan")) {
+    return {
+      id: "model-roles",
+      status: "warn",
+      detail: `未配置可用模型；${details.join(", ")}`,
+    }
+  }
+  return { id: "model-roles", status: "ok", detail: details.join(", ") }
+}
+
+function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const minimaxKey = envValue(env, "MINIMAX_CN_API_KEY") || envValue(env, "MINIMAX_API_KEY")
+  const deepseekKey = envValue(env, "DEEPSEEK_API_KEY")
+  const explicitProvider = envValue(env, "BUTLER_V5_VISION_PROVIDER").toLowerCase()
+  const ocrEnabled = truthy(env["BUTLER_V5_OCR_ENABLED"])
+  const visionProvider =
+    explicitProvider === "deepseek"
+      ? "deepseek"
+      : explicitProvider === "minimax"
+        ? "minimax"
+        : minimaxKey !== ""
+          ? "minimax"
+          : deepseekKey !== ""
+            ? "deepseek"
+            : undefined
+  const visionKey = visionProvider === "deepseek" ? deepseekKey : minimaxKey
+  const visionModel =
+    envValue(env, "MINIMAX_VISION_MODEL") ||
+    (visionProvider === "deepseek"
+      ? envValue(env, "DEEPSEEK_VISION_MODEL") || "deepseek-flash"
+      : "MiniMax-M3.1-Flash")
+  const imageModel = envValue(env, "MINIMAX_IMAGE_MODEL") || "image-01"
+  const imageEndpoint =
+    envValue(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3" ? "h3" : "legacy"
+  const imageConfigured =
+    envValue(env, "MINIMAX_IMAGE_MODEL") !== "" || envValue(env, "MINIMAX_IMAGE_ENDPOINT") !== ""
+  const mediaConfigured =
+    ocrEnabled ||
+    explicitProvider !== "" ||
+    envValue(env, "MINIMAX_VISION_MODEL") !== "" ||
+    imageConfigured
+
+  if (explicitProvider === "minimax" && minimaxKey === "") {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "BUTLER_V5_VISION_PROVIDER=minimax 但未配置 MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY",
+    }
+  }
+  if (explicitProvider === "deepseek" && deepseekKey === "") {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "BUTLER_V5_VISION_PROVIDER=deepseek 但未配置 DEEPSEEK_API_KEY",
+    }
+  }
+  if (ocrEnabled && visionKey === "") {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "BUTLER_V5_OCR_ENABLED 已开启，但没有可用于图片理解的 key",
+    }
+  }
+  if (imageConfigured && minimaxKey === "") {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "图片生成需要 MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY",
+    }
+  }
+  const maxBytes = envValue(env, "BUTLER_V5_IMAGE_MAX_INPUT_BYTES")
+  if (maxBytes !== "" && (!/^\d+$/.test(maxBytes) || Number(maxBytes) <= 0)) {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "BUTLER_V5_IMAGE_MAX_INPUT_BYTES 必须是正整数",
+    }
+  }
+  if (!mediaConfigured && visionProvider === undefined) {
+    return { id: "media", status: "ok", detail: "未启用（可选）" }
+  }
+  const vision = visionProvider === undefined ? "未配置" : `${visionProvider}/${visionModel}`
+  const image = minimaxKey === "" ? "未配置" : `${imageModel} (${imageEndpoint})`
+  return { id: "media", status: "ok", detail: `vision=${vision}; image=${image}` }
+}
+
+function wechatCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  if (!truthy(env["BUTLER_V5_ILINK_ENABLED"])) {
+    return { id: "wechat", status: "ok", detail: "未启用（可选）" }
+  }
+  const token = envValue(env, "WECHAT_TOKEN")
+  const policy = (envValue(env, "WECHAT_DM_POLICY") || "allowlist").toLowerCase()
+  const allowedUsers = envValue(env, "WECHAT_ALLOWED_USERS")
+  const owner = envValue(env, "BUTLER_OWNER_WECHAT_ID")
+  const problems: string[] = []
+  if (token === "") problems.push("WECHAT_TOKEN 为空（运行 wfxm wechat-login）")
+  else if (token === "butler-dev-token") problems.push("WECHAT_TOKEN 仍是开发默认值")
+  if (policy === "allowlist" && allowedUsers === "" && owner === "") {
+    problems.push("allowlist 策略需要 WECHAT_ALLOWED_USERS 或 BUTLER_OWNER_WECHAT_ID")
+  }
+  if (problems.length > 0) {
+    return { id: "wechat", status: "fail", detail: problems.join("；") }
+  }
+  if (policy === "open") {
+    return {
+      id: "wechat",
+      status: "warn",
+      detail: "iLink 已启用，但 DM 策略为 open；建议改回 allowlist",
+    }
+  }
+  return { id: "wechat", status: "ok", detail: `iLink 已启用（DM 策略 ${policy}）` }
+}
+
+function pathsCheck(env: NodeJS.ProcessEnv, cwd: string): DoctorCheck {
+  const targets: readonly [string, string][] = [
+    ["memory", resolveMemoryPath(env, cwd)],
+    ["attachments", resolveAttachmentsDir(env, cwd)],
+    ["ilink", resolveIlinkSyncPath(env, cwd)],
+  ]
+  const problems: string[] = []
+  const details: string[] = []
+  for (const [name, path] of targets) {
+    const base = existsSync(path) ? path : nearestExistingPath(dirname(path))
+    if (isWritable(base)) details.push(`${name}=${path}`)
+    else problems.push(`${name}: ${path} 不可写`)
+  }
+  return problems.length > 0
+    ? { id: "paths", status: "fail", detail: problems.join("；") }
+    : { id: "paths", status: "ok", detail: details.join(", ") }
+}
+
+function inboundSecretCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const secret = envValue(env, "BUTLER_V5_INBOUND_SHARED_SECRET")
+  if (secret === "") {
+    return {
+      id: "inbound-secret",
+      status: "warn",
+      detail: "未设置 BUTLER_V5_INBOUND_SHARED_SECRET，将使用 demo 默认值；生产请显式设置",
+    }
+  }
+  if (secret === "test-inbound-secret-9c2f") {
+    return {
+      id: "inbound-secret",
+      status: "warn",
+      detail: "BUTLER_V5_INBOUND_SHARED_SECRET 仍是 demo 默认值；生产请更换",
+    }
+  }
+  return { id: "inbound-secret", status: "ok", detail: "已配置" }
+}
+
 export interface DoctorOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
@@ -272,13 +474,29 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
     status: supported ? "ok" : "fail",
     detail: `Node.js ${process.versions.node}${supported ? "" : " (RC1 requires 22.x)"}`,
   })
+  checks.push(versionCheck())
 
   const envFile = options.envFile ?? resolveEnvFilePath(env, cwd)
-  checks.push({
-    id: "env-file",
-    status: existsSync(envFile) ? "ok" : "warn",
-    detail: existsSync(envFile) ? envFile : `${envFile} not found (run: butler init)`,
-  })
+  if (!existsSync(envFile)) {
+    checks.push({
+      id: "env-file",
+      status: "warn",
+      detail: `${envFile} not found (run: wfxm init)`,
+    })
+  } else {
+    let mode = 0o600
+    try {
+      mode = statSync(envFile).mode & 0o777
+    } catch {
+      // 读取权限失败时只报告路径，不阻断。
+    }
+    const tooOpen = (mode & 0o077) !== 0
+    checks.push({
+      id: "env-file",
+      status: tooOpen ? "warn" : "ok",
+      detail: tooOpen ? `${envFile} (permissions ${mode.toString(8)}; expected 600)` : envFile,
+    })
+  }
 
   const kind = resolveButlerDbKind(env)
   if (kind === "postgres") {
@@ -324,12 +542,21 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
         ? `LLM key configured: ${configured.join(", ")}`
         : "no LLM API key found; server can start but model calls will fail",
   })
+  checks.push(modelRolesCheck(env))
+  checks.push(mediaCheck(env))
+  checks.push(wechatCheck(env))
+  checks.push(pathsCheck(env, cwd))
+  checks.push(inboundSecretCheck(env))
 
+  const portValue = (env["PORT"] ?? "").trim()
+  const wsPortValue = (env["WS_PORT"] ?? "").trim()
+  const samePort = portValue !== "" && portValue === wsPortValue
   checks.push({
     id: "port",
-    status: validPort(env["PORT"]) && validPort(env["WS_PORT"]) ? "ok" : "fail",
-    detail:
-      validPort(env["PORT"]) && validPort(env["WS_PORT"])
+    status: validPort(env["PORT"]) && validPort(env["WS_PORT"]) && !samePort ? "ok" : "fail",
+    detail: samePort
+      ? "PORT 与 WS_PORT 不能相同"
+      : validPort(env["PORT"]) && validPort(env["WS_PORT"])
         ? `PORT=${env["PORT"] ?? "3000"}, WS_PORT=${env["WS_PORT"] ?? "3001"}`
         : "PORT / WS_PORT must be integers between 1 and 65535",
   })
@@ -342,7 +569,12 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   const apiCheck = await checkApi(options.apiUrl)
   if (apiCheck) checks.push(apiCheck)
 
-  return { ok: checks.every((check) => check.status !== "fail"), checks }
+  return {
+    ok: checks.every((check) => check.status !== "fail"),
+    checks,
+    version: effectiveVersion(),
+    installMethod: detectInstallMethod(),
+  }
 }
 
 export interface InitOptions {
@@ -350,6 +582,7 @@ export interface InitOptions {
   readonly cwd?: string
   readonly envPath?: string
   readonly force?: boolean
+  readonly preferences?: InitPreferences
 }
 
 export function runInit(options: InitOptions = {}): InitResult {
@@ -365,15 +598,23 @@ export function runInit(options: InitOptions = {}): InitResult {
   }
 
   mkdirSync(dirname(envPath), { recursive: true, mode: 0o700 })
-  // init 只生成最小配置；完整选项见仓库 .env.example。
-  const template = MINIMAL_ENV
+
+  const merged = { ...env }
+  const dataDir = resolveDataDir(merged)
+  const port = (merged["PORT"] ?? "").trim() || "3000"
+  const wsPort = (merged["WS_PORT"] ?? "").trim() || "3001"
+  const inboundSecret =
+    (merged["BUTLER_V5_INBOUND_SHARED_SECRET"] ?? "").trim() ||
+    randomBytes(24).toString("base64url")
+  const template = renderEnvTemplate({
+    dataDir,
+    port,
+    wsPort,
+    inboundSecret,
+    ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
+  })
   writeFileSync(envPath, template, { mode: 0o600 })
   chmodSync(envPath, 0o600)
-
-  const fileValues = parseEnvFile(template)
-  const merged = { ...env }
-  applyEnvFile(merged, fileValues)
-  const dataDir = resolveDataDir(merged)
   if (dataDir !== ":memory:") mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 
   return { envPath, created: true, dataDir }

@@ -26,7 +26,7 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 
 | 你的情况 | 推荐方式 | 数据位置 | 升级方式 |
 |---|---|---|---|
-| 已有 Node.js 22.x，想不 clone 仓库试用或升级 | [GitHub Release + npm 包](#github-release--npm-包) | `~/.butler/v5-data` | 下载新的 `wfxm.tgz` 后重新 `npm install -g` |
+| 已有 Node.js 22.x，想不 clone 仓库试用或升级 | [GitHub Release + npm 包](#github-release--npm-包) | `~/.butler/v5-data` | 下载新版本 tarball（稳定版可用 `wfxm.tgz`）后重新 `npm install -g` |
 | 一台 Linux 机器，希望开机自启 | [Linux 安装脚本](#linux-安装与-systemd) + systemd | `~/.butler/v5-data` | 重新运行安装脚本，先备份 |
 | 想二次开发、改源码或调试 | [源码运行](#源码运行开发者) | `~/.butler/v5-data` | `git pull && pnpm install && pnpm build` |
 | Docker、Postgres、其他平台 | 暂不支持 | — | 使用历史配置需自行验证，不视为 RC1 交付路径 |
@@ -40,9 +40,9 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 要求 Node.js 22.x。版本统一从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 发布，**不依赖 npm registry**。每个 Release 附带：
 
 - `wfxm-<version>.tgz`：版本化 npm 安装包；
-- `wfxm.tgz`：固定文件名，便于脚本下载最新稳定版；
-- `SHA256SUMS`：两个 tarball 的校验值；
-- `.env.example`、`install.sh` 和 SBOM。
+- `wfxm.tgz`：固定文件名，仅稳定版提供，便于脚本下载最新稳定版；
+- `SHA256SUMS`：各 tarball 的校验值；
+- `.env.example`、`install.sh`（已绑定当前 Release tag）和 SBOM。
 
 包内提供 `wfxm` / `butler` 两个命令，已包含构建产物、SQL migrations 和 PGlite 运行资源，**不需要 pnpm、克隆仓库或单独安装数据库**。
 
@@ -51,13 +51,22 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 ```bash
 VERSION=v0.1.0-rc.1   # RC 为预发布版；稳定版发布前请核对 Release 页面
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
+ASSET="wfxm-${VERSION#v}.tgz"
 
-curl -fLO "$BASE/wfxm.tgz"
+curl -fLO "$BASE/$ASSET"
 curl -fLO "$BASE/SHA256SUMS"
-grep ' wfxm.tgz$' SHA256SUMS | sha256sum -c -
+grep " $ASSET$" SHA256SUMS | sha256sum -c -
 
-npm install -g ./wfxm.tgz
+npm install -g "./$ASSET"
 wfxm --version
+```
+
+稳定版也可以直接使用 `wfxm.tgz` 别名（预发布版本不提供）。或者使用 Release 自带的安装器：
+
+```bash
+curl -fLO "$BASE/install.sh"
+bash install.sh                       # 默认安装 install.sh 内嵌的 tag
+bash install.sh --version "$VERSION"  # 也可显式指定
 ```
 
 ### 初始化与启动
@@ -72,11 +81,13 @@ wfxm start
 不想全局安装时，也可以直接通过本地 tarball 使用 `npx`：
 
 ```bash
-npx --yes --package ./wfxm.tgz wfxm init
-npx --yes --package ./wfxm.tgz wfxm start
+npx --yes --package ./wfxm-<version>.tgz wfxm init
+npx --yes --package ./wfxm-<version>.tgz wfxm start
 ```
 
-升级时下载新的 `wfxm.tgz`，重新执行 `npm install -g ./wfxm.tgz`；升级前先停止服务并备份。卸载全局包使用 `npm uninstall -g wfxm`，该操作不会删除 `~/.butler` 数据。
+稳定版也可以把文件名换成 `wfxm.tgz`。
+
+升级时下载新版本的版本化 tarball（稳定版可用 `wfxm.tgz` 别名），重新执行 `npm install -g`；或直接 `bash install.sh --version <new-tag>`。升级前先停止服务并备份。卸载全局包使用 `npm uninstall -g wfxm`，该操作不会删除 `~/.butler` 数据。
 
 > 需要开机自启、崩溃重启时，使用下面的 Linux 安装脚本 + systemd，或用 npm 全局安装后自行配置服务。
 >
@@ -88,11 +99,14 @@ npx --yes --package ./wfxm.tgz wfxm start
 
 ## Linux 安装与 systemd
 
-源码/固定提交安装要求：Node.js 22.x、pnpm 9.15、curl/tar（远程安装时）。已下载的 `wfxm-<version>.tgz` 可用 `--tarball` 直接安装，不需要 pnpm 或源码构建；tarball 已包含运行入口、migrations 和 PGlite 运行资源。
+源码与 Release 是两条独立路径：
+
+- **源码**：在仓库内执行 `bash scripts/install.sh --from-source`；需要 Node.js 22.x、pnpm 9.15。
+- **Release**：使用 Release 附带的 `install.sh`，或 `--version <tag>` 从 GitHub 下载 `wfxm-<version>.tgz` 与 `SHA256SUMS` 并强制校验；不需要 pnpm，也不需要克隆仓库。
 
 ```bash
-# 安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env
-bash scripts/install.sh --dir "$HOME/.local/share/butler"
+# 源码安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env
+bash scripts/install.sh --from-source --dir "$HOME/.local/share/butler"
 
 # 编辑配置，至少填写一个模型 key
 ${EDITOR:-vi} ~/.config/butler-v5/env
@@ -100,23 +114,29 @@ ${EDITOR:-vi} ~/.config/butler-v5/env
 # 环境自检（服务未启动时 API 项为 WARN，不影响退出码）
 ~/.local/bin/butler doctor --no-api
 
-# 安装为 systemd user service（Linux）并立即启动
-bash scripts/install.sh --service --start
+# 源码安装为 systemd user service（Linux）并立即启动
+bash scripts/install.sh --from-source --service --start
 ```
 
-脚本中的历史 launchd 模板不属于支持范围；Linux 仅使用 systemd user service。
+仅支持 Linux systemd user service；macOS/Windows 不提供自动服务安装。
 
-固定版本：
+从 GitHub Release 安装固定版本（自动下载并校验 `SHA256SUMS`）：
 
 ```bash
 bash scripts/install.sh --version v0.1.0-rc.1 --dir "$HOME/.local/share/butler"
 ```
 
-本地 tarball 与隔离验收示例：
+本地 tarball 与隔离验收示例（`SHA256SUMS` 需与 tarball 同目录，或用 `--sha256` 指定）：
 
 ```bash
+VERSION=v0.1.0-rc.1
+BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
+ASSET="wfxm-${VERSION#v}.tgz"
+curl -fLO "$BASE/$ASSET"
+curl -fLO "$BASE/SHA256SUMS"
+
 bash scripts/install.sh \
-  --tarball ./wfxm-0.1.0-rc.1.tgz \
+  --tarball "./$ASSET" \
   --dir /tmp/butler-rc1/app \
   --bin-dir /tmp/butler-rc1/bin \
   --env-file /tmp/butler-rc1/config/env \
@@ -129,11 +149,11 @@ bash scripts/install.sh \
 
 安装脚本会：
 
-1. 源码安装时执行 `pnpm install --frozen-lockfile` 和 `pnpm build`；tarball 安装直接解压；
+1. Release/tarball 安装先校验 `SHA256SUMS` 再解压；源码安装执行 `pnpm install --frozen-lockfile` 和 `pnpm build`；
 2. 生成 `~/.local/bin/butler` 或 `--bin-dir` 启动器；
 3. 在配置不存在时创建权限为 `600` 的 env 文件；
-4. 可选安装自定义名称的 systemd user service；
-5. 执行 `butler doctor`（使用 `--no-api` 时不调用模型）。
+4. 校验安装后 `wfxm --version` 与请求的 tag 一致，并执行 `doctor --no-api`；
+5. 可选安装自定义名称的 systemd user service。
 
 > Linux 开机后保持用户服务运行：`loginctl enable-linger "$USER"`。
 > 服务日志：`journalctl --user -u butler -f`。
@@ -228,6 +248,7 @@ butler restore DIR          # 恢复；现有数据会改名保留
 
 ```bash
 butler backup --output "$HOME/butler-backups/pre-upgrade"  # 先停止服务
+# 安装器会校验新版本的 SHA256SUMS；版本不一致时拒绝替换
 bash scripts/install.sh --version v0.1.0-rc.2 --dir "$HOME/.local/share/butler"
 # 启动服务并检查
 butler doctor

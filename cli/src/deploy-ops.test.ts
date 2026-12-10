@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { ONBOARDING_GROUPS } from "./onboarding/config-groups.js"
 import {
   applyEnvFile,
   parseEnvFile,
@@ -107,6 +108,72 @@ describe("runInit", () => {
   })
 })
 
+describe("runInit grouped template", () => {
+  it("includes every onboarding group and a generated inbound secret", () => {
+    const root = tempDir()
+    try {
+      const result = runInit({
+        cwd: root,
+        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
+      })
+      const content = readFileSync(result.envPath, "utf8")
+      for (const group of ONBOARDING_GROUPS) {
+        for (const key of group.keys) expect(content).toContain(key)
+      }
+      expect(content).toMatch(/BUTLER_V5_INBOUND_SHARED_SECRET=.{20,}/)
+      expect(content).not.toContain("butler-dev-token")
+      expect(content).toContain("PORT=3000")
+      expect(content).toContain("WS_PORT=3001")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("honors explicit data dir and ports from the installer environment", () => {
+    const root = tempDir()
+    try {
+      const result = runInit({
+        cwd: root,
+        env: fileEnv({
+          BUTLER_V5_PGLITE_DATA_DIR: join(root, "custom-data"),
+          PORT: "3456",
+          WS_PORT: "3457",
+        }),
+      })
+      const content = readFileSync(result.envPath, "utf8")
+      expect(content).toContain(`BUTLER_V5_PGLITE_DATA_DIR=${join(root, "custom-data")}`)
+      expect(content).toContain("PORT=3456")
+      expect(content).toContain("WS_PORT=3457")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("activates provider-specific model, WeChat and media config from preferences", () => {
+    const root = tempDir()
+    try {
+      const result = runInit({
+        cwd: root,
+        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
+        preferences: {
+          modelProvider: "minimax-cn",
+          apiKey: "sk-test",
+          enableWechat: true,
+          enableMedia: true,
+        },
+      })
+      const content = readFileSync(result.envPath, "utf8")
+      expect(content).toContain("MINIMAX_CN_API_KEY=sk-test")
+      expect(content).toContain("BUTLER_V5_MODEL_PLAN=MiniMax-M3.1-Flash")
+      expect(content).toContain("BUTLER_V5_ILINK_ENABLED=1")
+      expect(content).toContain("MINIMAX_IMAGE_MODEL=image-01")
+      expect(content).toContain("BUTLER_V5_VISION_PROVIDER=minimax")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("runDoctor", () => {
   it("passes when pglite path is writable and key is configured", async () => {
     const root = tempDir()
@@ -178,6 +245,128 @@ describe("runDoctor", () => {
         apiUrl: "http://127.0.0.1:3000",
       })
       expect(result.checks.find((check) => check.id === "api")?.detail).toContain("1.2.3")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("runDoctor onboarding checks", () => {
+  function baseEnv(root: string, overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+    return fileEnv({
+      BUTLER_V5_PGLITE_DATA_DIR: join(root, "data"),
+      BUTLER_V5_MEMORY_PATH: join(root, "memory.json"),
+      BUTLER_V5_ATTACHMENTS_DIR: join(root, "attachments"),
+      BUTLER_V5_ILINK_SYNC_BUF_PATH: join(root, "ilink", "ilink-sync.json"),
+      DEEPSEEK_API_KEY: "sk-test",
+      ...overrides,
+    })
+  }
+
+  it("includes version and install method in the result", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({ cwd: root, env: baseEnv(root) })
+      expect(result.version).toBeTypeOf("string")
+      expect(["source", "package", "unknown"]).toContain(result.installMethod)
+      expect(result.checks.map((check) => check.id)).toContain("version")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("fails when WeChat is enabled without token or owner binding", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, { BUTLER_V5_ILINK_ENABLED: "1" }),
+      })
+      const wechat = result.checks.find((check) => check.id === "wechat")
+      expect(wechat?.status).toBe("fail")
+      expect(wechat?.detail).toContain("wechat-login")
+      expect(result.ok).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("passes WeChat checks after token and owner are configured", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, {
+          BUTLER_V5_ILINK_ENABLED: "1",
+          WECHAT_TOKEN: "token-from-login",
+          BUTLER_OWNER_WECHAT_ID: "owner-1",
+        }),
+      })
+      expect(result.checks.find((check) => check.id === "wechat")?.status).toBe("ok")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("fails when OCR is enabled without a usable vision key", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, { DEEPSEEK_API_KEY: "", BUTLER_V5_OCR_ENABLED: "1" }),
+      })
+      expect(result.checks.find((check) => check.id === "media")?.status).toBe("fail")
+      expect(result.ok).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("fails when an explicit MiniMax model has no MiniMax key", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, { BUTLER_V5_MODEL_PLAN: "MiniMax-M3.1-Flash" }),
+      })
+      const roles = result.checks.find((check) => check.id === "model-roles")
+      expect(roles?.status).toBe("fail")
+      expect(roles?.detail).toContain("BUTLER_V5_MODEL_PLAN")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("reports DeepSeek vision and warns on the demo inbound secret", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, { BUTLER_V5_VISION_PROVIDER: "deepseek" }),
+      })
+      expect(result.checks.find((check) => check.id === "media")?.detail).toContain(
+        "vision=deepseek/deepseek-flash",
+      )
+      expect(result.checks.find((check) => check.id === "inbound-secret")?.status).toBe("warn")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("warns when the env file is readable by group or others", async () => {
+    const root = tempDir()
+    const envPath = join(root, ".env")
+    try {
+      writeFileSync(envPath, "BUTLER_V5_DB=pglite\n")
+      chmodSync(envPath, 0o644)
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root),
+        envFile: envPath,
+      })
+      const envFile = result.checks.find((check) => check.id === "env-file")
+      expect(envFile?.status).toBe("warn")
+      expect(envFile?.detail).toContain("600")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

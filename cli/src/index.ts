@@ -4,6 +4,8 @@ import { join } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
 import { runWechatLogin } from "./wechat-login.js"
+import { promptInitPreferences } from "./onboarding/prompt.js"
+import { effectiveVersion } from "./version-info.js"
 import {
   loadProjectEnv,
   resolveEnvFilePath,
@@ -29,12 +31,7 @@ if (envFlagIndex >= 0 && process.argv[envFlagIndex + 1]) {
 }
 loadProjectEnv(process.env, process.cwd())
 
-const CLI_VERSION =
-  process.env["BUTLER_VERSION"] ??
-  (typeof __BUTLER_NPM_VERSION__ !== "undefined"
-    ? __BUTLER_NPM_VERSION__
-    : (process.env["npm_package_version"] ?? "0.0.0-dev"))
-if (!process.env["BUTLER_VERSION"]) process.env["BUTLER_VERSION"] = CLI_VERSION
+if (!process.env["BUTLER_VERSION"]) process.env["BUTLER_VERSION"] = effectiveVersion()
 
 export function describeListenError(error: unknown, host: string, port: number): string {
   const code =
@@ -51,7 +48,7 @@ export function describeListenError(error: unknown, host: string, port: number):
   return `监听失败 ${host}:${port}${code ? `（${code}）` : ""}：${message}`
 }
 
-program.name("butler").description("Butler v5 CLI").version(CLI_VERSION)
+program.name("butler").description("Butler v5 CLI").version(effectiveVersion())
 
 program
   .command("start")
@@ -123,21 +120,31 @@ program
 
 program
   .command("init")
-  .description("Create a minimal env file and PGlite data directory")
+  .description("Create a grouped env file and PGlite data directory")
   .option("--env <path>", "target env file")
   .option("--force", "overwrite an existing env file")
-  .action((opts: { env?: string; force?: boolean }) => {
+  .option("--interactive", "ask for model provider, API key, WeChat and image capability")
+  .action(async (opts: { env?: string; force?: boolean; interactive?: boolean }) => {
     prepareEnv(opts.env)
+    let preferences
+    if (opts.interactive === true) {
+      if (!process.stdin.isTTY) {
+        console.error("--interactive 需要交互式终端；非交互环境请直接编辑生成的 env 文件")
+        process.exit(1)
+      }
+      preferences = await promptInitPreferences()
+    }
     const result = runInit({
       cwd: process.cwd(),
       env: process.env,
       ...(opts.env ? { envPath: opts.env } : {}),
       ...(opts.force ? { force: true } : {}),
+      ...(preferences ? { preferences } : {}),
     })
     if (result.created) {
       console.log(`created ${result.envPath}`)
       console.log(`data dir: ${result.dataDir}`)
-      console.log("next: edit the env file and set one LLM API key, then run: butler start")
+      console.log("next: edit the env file and set one LLM API key, then run: wfxm doctor")
     } else {
       console.log(`env file already exists: ${result.envPath}`)
       console.log("use --force to replace it (existing keys will be lost)")

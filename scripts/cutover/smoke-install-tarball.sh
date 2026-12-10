@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# 用 Release 资产目录里的 tarball 走 install.sh 的离线安装路径：
+# 校验和 → 解压 → 生成 env/启动器 → 启动 → /health → 重启。
+# 全程隔离 HOME、安装目录、数据目录与端口，不影响真实 butler 服务。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ASSETS="${1:-$ROOT/.release-assets}"
+VERSION="$(node -p "require('$ROOT/package.json').version")"
+TARBALL="$ASSETS/wfxm-$VERSION.tgz"
+PORT="${SMOKE_PORT:-3060}"
+WS_PORT="${SMOKE_WS_PORT:-3061}"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/wfxm-install-smoke.XXXXXX")"
+LOG="$TMP/server.log"
+PID=""
+
+cleanup() {
+  if [[ -n "$PID" ]] && kill -0 "$PID" 2>/dev/null; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  fi
+  if command -v fuser >/dev/null 2>&1; then
+    fuser -k "${PORT}/tcp" "${WS_PORT}/tcp" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+[[ -f "$TARBALL" ]] || { echo "install-smoke: missing $TARBALL" >&2; exit 1; }
+[[ -f "$ASSETS/SHA256SUMS" ]] || { echo "install-smoke: missing $ASSETS/SHA256SUMS" >&2; exit 1; }
+
+echo "install-smoke: installing wfxm@$VERSION from tarball"
+if ! HOME="$TMP/home" bash "$ROOT/scripts/install.sh" \
+  --tarball "$TARBALL" \
+  --dir "$TMP/app" \
+  --bin-dir "$TMP/bin" \
+  --env-file "$TMP/env" \
+  --data-dir "$TMP/data" \
+  --port "$PORT" --ws-port "$WS_PORT" >"$TMP/install.log" 2>&1; then
+  cat "$TMP/install.log" >&2
+  exit 1
+fi
+
+start_server() {
+  : > "$LOG"
+  HOME="$TMP/home" \
+  NODE_ENV=production \
+  BUTLER_V5_MCP_ENABLED=0 \
+  BUTLER_V5_RUN_NOTIFY_ENABLED=0 \
+    "$TMP/bin/butler" start >"$LOG" 2>&1 &
+  PID=$!
+  for _ in $(seq 1 45); do
+    if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then return 0; fi
+    if ! kill -0 "$PID" 2>/dev/null; then
+      echo "install-smoke: server exited before healthy" >&2
+      tail -n 80 "$LOG" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "install-smoke: health timeout" >&2
+  tail -n 80 "$LOG" >&2
+  return 1
+}
+
+stop_server() {
+  kill "$PID" 2>/dev/null || true
+  wait "$PID" 2>/dev/null || true
+  PID=""
+  if command -v fuser >/dev/null 2>&1; then
+    for _ in $(seq 1 20); do
+      if ! fuser "${PORT}/tcp" >/dev/null 2>&1; then break; fi
+      fuser -k "${PORT}/tcp" "${WS_PORT}/tcp" >/dev/null 2>&1 || true
+      sleep 0.5
+    done
+  fi
+}
+
+start_server
+curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+[[ -s "$TMP/data/PG_VERSION" ]]
+stop_server
+start_server
+curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+stop_server
+
+[[ "$("$TMP/bin/butler" --version)" == "$VERSION" ]]
+echo "install-smoke: PASS (wfxm@$VERSION)"
