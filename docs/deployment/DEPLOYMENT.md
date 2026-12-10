@@ -122,6 +122,19 @@ bash scripts/install.sh --from-source --service --start
 
 仅支持 Linux systemd user service；macOS/Windows 不提供自动服务安装。
 
+### 手动管理（不依赖 systemd）
+
+不安装服务时，用 CLI 直接管理后台进程：
+
+```bash
+~/.local/bin/butler start --daemon   # 后台启动，写 PID 和日志
+~/.local/bin/butler status           # 进程 + /health
+~/.local/bin/butler stop             # SIGTERM，等待退出
+~/.local/bin/butler restart          # stop + 后台启动
+```
+
+PID 文件默认在 PGlite 数据目录旁（`dirname(BUTLER_V5_PGLITE_DATA_DIR)/butler.pid`），可用 `BUTLER_V5_PID_FILE` 覆盖；日志默认同目录 `butler.log`，可用 `BUTLER_V5_LOG_FILE` 覆盖。systemd 只是可选的 supervisor，负责开机自启和崩溃重启；安装为服务后优先使用 `systemctl --user stop/start/status`，`butler stop` 也能停止当前进程。
+
 从 GitHub Release 安装固定版本（自动下载并校验 `SHA256SUMS`）：
 
 ```bash

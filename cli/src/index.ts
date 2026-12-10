@@ -14,6 +14,17 @@ import {
   runInit,
   runRestore,
 } from "./deploy-ops.js"
+import {
+  fetchHealth,
+  getButlerStatus,
+  readPid,
+  removePidFile,
+  resolvePidFile,
+  startButlerDaemon,
+  stopButler,
+  waitForHealth,
+  writePidFile,
+} from "./runtime-control.js"
 
 declare const __BUTLER_NPM_VERSION__: string | undefined
 
@@ -54,8 +65,26 @@ program
   .command("start")
   .description("Start the v5 wiring (server)")
   .option("--env <path>", "load env file (default: .env, then ~/.config/butler-v5/env)")
-  .action(async (opts: { env?: string }) => {
+  .option("--daemon", "run in the background, write a PID file and log file")
+  .action(async (opts: { env?: string; daemon?: boolean }) => {
     prepareEnv(opts.env)
+    if (opts.daemon) {
+      const result = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
+      if (!(await waitForHealth(process.env))) {
+        console.error(`start failed; see ${result.logFile}`)
+        process.exit(1)
+      }
+      console.log(`started pid=${result.pid} pidFile=${result.pidFile} log=${result.logFile}`)
+      return
+    }
+
+    const pidFile = resolvePidFile(process.env)
+    const existing = getButlerStatus(process.env)
+    if (existing.running) {
+      console.error(`already running pid=${existing.pid} (${existing.pidFile})`)
+      process.exit(1)
+    }
+
     const { default: app, startIlinkPollerIfEnabled, __wiring__ } = await import("@butler/api")
     const { startWsServer } = await import("@butler/api/ws-routes.js")
     const port = Number(process.env["PORT"] ?? 3000)
@@ -67,55 +96,147 @@ program
     // attacker could act as any wechat user. Mirror the WS server
     // pattern (HOST env override + loopback default).
     const host = process.env["HOST"] ?? "127.0.0.1"
+    writePidFile(pidFile)
+    const cleanupPid = (): void => {
+      if (readPid(pidFile) === process.pid) removePidFile(pidFile)
+    }
     let stopIlink: (() => void) | undefined
     let stopWs: (() => Promise<void>) | undefined
-    const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
-      console.log(`v5 wiring listening on ${host}:${port}`)
+    const server = (() => {
       try {
-        const handle = startIlinkPollerIfEnabled(process.env, {
-          ...(__wiring__.attachmentService === null
-            ? {}
-            : { attachmentService: __wiring__.attachmentService }),
+        return serve({ fetch: app.fetch, port, hostname: host }, () => {
+          console.log(`v5 wiring listening on ${host}:${port}`)
+          try {
+            const handle = startIlinkPollerIfEnabled(process.env, {
+              ...(__wiring__.attachmentService === null
+                ? {}
+                : { attachmentService: __wiring__.attachmentService }),
+            })
+            stopIlink = handle?.stop
+          } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error))
+            cleanupPid()
+            server.close(() => process.exit(1))
+            return
+          }
+          // R8.x.8：WS 推送服务与 HTTP 共用进程、独立端口（WS_PORT，默认 3001）。
+          const wsPortRaw = process.env["WS_PORT"]
+          void startWsServer({
+            ...(wsPortRaw === undefined ? {} : { port: Number(wsPortRaw) }),
+            ...(process.env["WS_HOST"] === undefined ? {} : { host: process.env["WS_HOST"] }),
+          })
+            .then((wsHandle) => {
+              stopWs = wsHandle.close
+            })
+            .catch((error) => {
+              console.error(
+                describeListenError(
+                  error,
+                  process.env["WS_HOST"] ?? host,
+                  Number(process.env["WS_PORT"] ?? 3001),
+                ),
+              )
+              stopIlink?.()
+              cleanupPid()
+              server.close(() => process.exit(1))
+            })
         })
-        stopIlink = handle?.stop
       } catch (error) {
-        console.error(error instanceof Error ? error.message : String(error))
-        server.close(() => process.exit(1))
-        return
+        cleanupPid()
+        throw error
       }
-      // R8.x.8：WS 推送服务与 HTTP 共用进程、独立端口（WS_PORT，默认 3001）。
-      const wsPortRaw = process.env["WS_PORT"]
-      void startWsServer({
-        ...(wsPortRaw === undefined ? {} : { port: Number(wsPortRaw) }),
-        ...(process.env["WS_HOST"] === undefined ? {} : { host: process.env["WS_HOST"] }),
-      })
-        .then((wsHandle) => {
-          stopWs = wsHandle.close
-        })
-        .catch((error) => {
-          console.error(
-            describeListenError(
-              error,
-              process.env["WS_HOST"] ?? host,
-              Number(process.env["WS_PORT"] ?? 3001),
-            ),
-          )
-          stopIlink?.()
-          server.close(() => process.exit(1))
-        })
-    })
+    })()
     server.on("error", (error) => {
       console.error(describeListenError(error, host, port))
       stopIlink?.()
+      cleanupPid()
       process.exit(1)
     })
     const shutdown = (): void => {
       stopIlink?.()
       void stopWs?.()
+      cleanupPid()
       server.close(() => process.exit(0))
     }
     process.on("SIGINT", shutdown)
     process.on("SIGTERM", shutdown)
+  })
+
+program
+  .command("stop")
+  .description("Stop the wfxm process recorded in the env's PID file")
+  .option("--env <path>", "env file to load")
+  .option("--timeout <ms>", "milliseconds to wait for shutdown", "30000")
+  .action(async (opts: { env?: string; timeout?: string }) => {
+    prepareEnv(opts.env)
+    const timeout = Number(opts.timeout ?? "30000")
+    const result = await stopButler(process.env, Number.isFinite(timeout) ? timeout : 30_000)
+    if (result.stopped) {
+      console.log(`stopped pid=${result.pid}`)
+      return
+    }
+    if (result.reason === "not-running") {
+      console.log("not running")
+      return
+    }
+    if (result.reason === "stale") {
+      console.log(`removed stale pid file (pid=${result.pid})`)
+      return
+    }
+    console.error(
+      result.reason === "not-butler"
+        ? `refusing to stop pid=${result.pid}: not a wfxm process`
+        : `stop timed out for pid=${result.pid}`,
+    )
+    process.exit(1)
+  })
+
+program
+  .command("status")
+  .description("Show whether wfxm is running and check /health")
+  .option("--env <path>", "env file to load")
+  .option("--json", "print JSON")
+  .action(async (opts: { env?: string; json?: boolean }) => {
+    prepareEnv(opts.env)
+    const status = getButlerStatus(process.env)
+    const health = status.running ? await fetchHealth(process.env) : undefined
+    const payload = { ...status, version: effectiveVersion(), health }
+    if (opts.json) {
+      console.log(JSON.stringify(payload, null, 2))
+    } else if (!status.running) {
+      console.log("not running")
+    } else {
+      console.log(`running pid=${status.pid} pidFile=${status.pidFile}`)
+      console.log(
+        health
+          ? `health: ${health.ok ? "OK" : "FAILED"}${health.version ? ` version=${health.version}` : ""}`
+          : "health: unreachable",
+      )
+    }
+    if (!status.running || !health?.ok) process.exit(1)
+  })
+
+program
+  .command("restart")
+  .description("Stop and start wfxm in the background")
+  .option("--env <path>", "env file to load")
+  .action(async (opts: { env?: string }) => {
+    prepareEnv(opts.env)
+    const stop = await stopButler(process.env)
+    if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
+      console.error(
+        stop.reason === "not-butler"
+          ? `refusing to stop pid=${stop.pid}: not a wfxm process`
+          : `stop timed out for pid=${stop.pid}`,
+      )
+      process.exit(1)
+    }
+    const result = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
+    if (!(await waitForHealth(process.env))) {
+      console.error(`restart failed; see ${result.logFile}`)
+      process.exit(1)
+    }
+    console.log(`restarted pid=${result.pid} pidFile=${result.pidFile} log=${result.logFile}`)
   })
 
 program

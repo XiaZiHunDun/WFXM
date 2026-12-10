@@ -63,6 +63,11 @@ lab channels:
   release 3020/3021  bot 390722a3b728@im.bot  real wechat send/receive PASS
   source  3022/3023  iLink mock 9999          /admin/push -> assistant reply PASS
   onboard 3024/3025  bot 4e5e71a3547b@im.bot  wechat-login QR + send/receive PASS
+  systemd 3026/3027  butler-lab-systemd       --service install/start/stop PASS
+
+management CLI: start --daemon / status(health OK) / stop / restart PASS (source lab)
+systemd + CLI: wfxm stop -> inactive; systemctl start -> health OK; systemctl stop PASS
+real MiniMax image: model=image-01 legacy -> image/jpeg 102931 bytes PASS
 ```
 
 复现命令：
@@ -83,14 +88,15 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 | Release lab | `~/butler-lab/release` | 3020/3021 | GitHub Release tarball 安装；真实微信 bot `390722a3b728@im.bot` 收发正常 |
 | Source lab | `~/butler-lab/source` | 3022/3023 | 从 tag `v0.1.0-rc.1` clone + `--from-source`；接 9999 iLink mock，`/admin/push` → assistant 回复 |
 | 从零 onboard | `~/butler-lab/onboard` | 3024/3025 | 全新 env 模板 → doctor 警告 → DeepSeek-only 配置 → 启动；`wechat-login` 扫码生成新 bot `4e5e71a3547b@im.bot`，收发正常 |
+| systemd lab | `~/butler-lab/systemd` | 3026/3027 | 独立 `butler-lab-systemd.service`；`--service` 安装、`wfxm stop`、`systemctl start/stop` 验证 |
 
 旧部署已清理：`butler-v5-gateway.service` disabled，`butler-postgres` / `butler-wechat-mock` 容器停止，仓库 `.env` 移至 `~/butler-backups/pre-split-20261210-191449`；`~/projects/WFXM` 保持纯代码目录。
 
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
-- **真实 MiniMax 图片生成**：需要有效 key；本次验证配置解析、provider 选择和缺 key 的 FAIL。
-- **真实 systemd user service**：为避免影响本机运行中的 `butler` / `butler-v5-gateway`，只验证模板渲染，不在真实会话安装服务。
+- **真实 MiniMax 图片生成**：已用 release lab 的 `image-01` legacy 接口生成 1024x1024 JPEG（102931 bytes），保存在 `~/butler-lab/minimax-image-test.jpg`。
+- **真实 systemd user service**：已用独立 `butler-lab-systemd.service` 验证 `--service --start`、`wfxm stop`、`systemctl start/stop`；真实 `butler` / `butler-v5-gateway` 未触碰。
 - **GitHub 托管资产下载**：已由 Release run 48530357928 执行并通过。**跨版本升级**仍需 RC2+ 的真实 Release。
 - **交互式 init**：自动伪终端测试无法可靠模拟逐条输入，未作为通过项；真实终端手动验证待做。
 - **doctor 缺模型时的退出码**：仓库已增加 `doctor --require-llm`，`install.sh` 在未配置模型时退出 1 并打印下一步；该修复随 rc.2 发布，rc.1 资产仍是旧行为。
