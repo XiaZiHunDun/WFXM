@@ -235,7 +235,7 @@ export async function tryWechatMemoryCommand(args: {
       )
     }
     const saved = await store.create(created.value)
-    const baseReply = `已记录候选记忆（${shortId(saved.id)}）：${text.slice(0, 120)}${text.length > 120 ? "…" : ""}\n回复「确认记忆」后生效。`
+    const baseReply = `已记录候选记忆（${shortId(saved.id)}）：${text.slice(0, 120)}${text.length > 120 ? "…" : ""}\n回复「/确认记忆」后生效。`
     if (dedupHit.kind === "error") {
       const reply = `${baseReply}\n（注：去重检查失败：${dedupHit.reason}，记忆已保存但未做重复检查）`
       return done(reply, [
@@ -291,7 +291,7 @@ export async function tryWechatMemoryCommand(args: {
       memoryId: saved.id,
       project: active,
     })
-    const baseReply = `已记录纠错候选（${shortId(saved.id)}）：${text.slice(0, 120)}${text.length > 120 ? "…" : ""}\n回复「确认记忆」后生效。`
+    const baseReply = `已记录纠错候选（${shortId(saved.id)}）：${text.slice(0, 120)}${text.length > 120 ? "…" : ""}\n回复「/确认记忆」后生效。`
     if (dedupHit.kind === "error") {
       return done(
         `${baseReply}\n（注：去重检查失败：${dedupHit.reason}，纠错已保存但未做重复检查）`,
@@ -349,11 +349,14 @@ export async function tryWechatMemoryCommand(args: {
     return done(lines.join("\n"), ["wechat-memory: list"])
   }
 
-  if (trimmed.startsWith("/确认记忆")) {
+  // 候选提示文案是“回复「/确认记忆」”，但用户经常直接回“确认记忆”。
+  // 两种写法都必须落到命令处理器，否则 LLM 会回“已生效”造成假成功。
+  const naturalConfirm = /^(?:\/确认记忆|确认记忆)(?:\s+([\s\S]*?))?\s*[。！!]?\s*$/u.exec(trimmed)
+  if (naturalConfirm) {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
     }
-    const tokenRaw = trimmed.slice("/确认记忆".length).trim()
+    const tokenRaw = (naturalConfirm[1] ?? "").trim()
     const candidates = await store.listBySubject({ subject, status: "candidate", limit: 20 })
 
     const legacyConfirm = async (record: (typeof candidates)[number] | undefined) => {

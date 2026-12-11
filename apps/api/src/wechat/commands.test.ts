@@ -366,6 +366,60 @@ describe("memory candidate review", () => {
     expect(result?.reply).toContain(`已确认记忆 ${s1.id.slice(0, 8)}`)
   })
 
+  it("confirms the newest candidate via natural-language 确认记忆", async () => {
+    const a = createDurableMemoryRecord({
+      subject: "owner-NL",
+      content: "自然语言确认",
+      sourceKind: "owner",
+      status: "candidate",
+    })
+    if (!a.ok) throw new Error("seed")
+    const s1 = await store().create(a.value)
+
+    const result = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-NL",
+      content: "确认记忆",
+      env: h.env,
+    })
+    expect(result?.reply).toContain(`已确认记忆 ${s1.id.slice(0, 8)}`)
+    const confirmed = await store().listBySubject({
+      subject: "owner-NL",
+      status: "confirmed",
+      limit: 5,
+    })
+    expect(confirmed.map((item) => item.id)).toContain(s1.id)
+  })
+
+  it("confirms by short id via natural-language 确认记忆 <id>", async () => {
+    const a = createDurableMemoryRecord({
+      subject: "owner-NL2",
+      content: "自然语言指定",
+      sourceKind: "owner",
+      status: "candidate",
+    })
+    if (!a.ok) throw new Error("seed")
+    const s1 = await store().create(a.value)
+
+    const result = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-NL2",
+      content: `确认记忆 ${s1.id.slice(0, 8)}。`,
+      env: h.env,
+    })
+    expect(result?.reply).toContain(`已确认记忆 ${s1.id.slice(0, 8)}`)
+  })
+
+  it("does not hijack 确认记忆一下 as a command", async () => {
+    const result = await tryWechatMemoryCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-NL3",
+      content: "确认记忆一下",
+      env: h.env,
+    })
+    expect(result).toBeNull()
+  })
+
   it("/确认记忆 with only a comma falls back to the newest candidate", async () => {
     const a = createDurableMemoryRecord({
       subject: "owner-A",
