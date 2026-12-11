@@ -1,6 +1,6 @@
 {
   "name": "butler-v5",
-  "version": "0.1.0-rc.4",
+  "version": "0.1.0-rc.5",
   "private": true,
   "description": "Butler v5 — 函数式架构微信编码管家（TypeScript + pnpm monorepo）",
   "packageManager": "pnpm@9.15.0",
