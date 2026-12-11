@@ -4,6 +4,23 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.8] — 2026-12-11
+
+### 安装与配置
+
+- env 模板重排为「运行 / 安全 / 模型 / 图片 / 路径 / 微信」：模型一节列出支持的 provider（DeepSeek、MiniMax 国内/国际、Anthropic、DashScope）、对应 key、模型名示例和兼容网关；图片一节只保留与所选 provider 一致的配置，不再留空值占位。
+- `butler setup` 只配置微信（扫码 / 已有 token / 关闭）；模型和图片能力改为在 env 第 3、4 节手动填写。模型未填时向导保存微信配置并打印下一步，不再以自检失败收场。
+- 扫码写入的微信凭据合并为一个中文分组块，去掉 `Native iLink credentials` 歧义标题；重写时清除旧的微信键和注释占位，避免重复键。
+- 安装器在向导结束后重新校验模型配置；未配置时不再误报服务已启动。
+- 图片理解默认复用主模型同家的视觉模型（主模型是 MiniMax / Claude 时无需再单独配置）；只有主模型通道不带视觉时才需显式指定 `BUTLER_V5_VISION_PROVIDER`。图片生成仍需单独配置 MiniMax key。
+- README、DEPLOYMENT、ENV 补充 provider 支持范围与微信必填项表格。
+
+### 多模态
+
+- 微信入站图片在管家层直通：iLink poller 上报图片附件 id，API 读取后以 base64 多模态块随当前轮发给支持视觉的主模型（MiniMax / Claude 等），不再强制先走 `image_understand`。
+- 纯文本主模型（如 DeepSeek）行为不变：对话只发文本，仍由 `image_understand` 工具兜底；任务层（子代理）始终保留该工具。
+- 图片 base64 仅在当前模型调用内存在，写入会话前剥离，不落库、不进入历史摘要。
+
 ## [0.1.0-rc.7] — 2026-12-11
 
 ### 安装与运维
