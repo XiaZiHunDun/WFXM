@@ -69,7 +69,7 @@
     "@butler/domain": "workspace:*",
     "@butler/pi-agent": "workspace:*",
     "@butler/ports": "workspace:*",
-    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-ai": "1.8.0",
     "@playwright/mcp": "0.0.86"
   },
   "devDependencies": {
