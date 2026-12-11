@@ -136,6 +136,19 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 
 补充（rc.3 之后）：`doctor` 的 `llm` 检查曾把仅用于图片的 MiniMax key 也列为 LLM key；已修复为只统计模型角色使用的 provider，并在详情中标注“仅图片能力”，将进入下一补丁版本。
 
+## rc.4 一键安装与配置向导（2026-12-11）
+
+- `install.sh` 改为单一安装根（默认 `~/butler-lab`）：`bin/`、`env`、`data/`、`versions/`、`current`、`downloads/` 全部派生；安装与升级共用同一入口，新增 `butler setup` 四组配置向导。
+- 本地隔离验证（独立 `HOME`、安装目录、数据目录和端口）：
+  - 全新安装：3000 被占用时自动顺延到 3001/3002 并写回 env；生成版本化目录、`current` 与启动器；未配置时提示 `butler setup`。
+  - 升级：重跑安装命令，先停止旧实例再安装并自动重启，env / data / 端口保留，`/health` 返回 `0.1.0-rc.4`。
+  - 回滚：构造版本不一致的坏包，安装器检测到期望 rc.4 / 实际 rc.3 后把 `current` 切回上一版本并以 1 退出。
+  - 旧布局：模拟 `~/.local/share/butler` + `~/.local/bin` + `~/.config/butler-v5/env`，安装器自动识别、迁移 `package/` 到 `versions/` 并保留原路径，停旧启新成功。
+  - `butler setup`：PTY 下验证「已有 token」写入（token / owner / allowlist）、管家模型 key、任务层 `-` 跟随管家模型、图片理解 + 生成 key；`--no-start` 只写配置；非 TTY 明确拒绝。
+- 本地门禁：`pnpm verify:static` 与 `pnpm verify:package`（资产打包、npm 包、install.sh 冒烟、服务模板、资产校验）全部 PASS；CLI 类型检查与新向导单测 PASS。
+- GitHub Release `v0.1.0-rc.4` 已发布（run `48697337097`）。`validate` / `sbom` / `verify-and-package` success；`release` 作业在重复上传 `release-manifest.json` 时命中 GitHub API 404，导致 manifest 缺失、`post-publish` 跳过。已手动补齐 manifest，并执行等价的发布后校验：`verify-release-assets.mjs` PASS，`smoke-install-tarball.sh` 从已发布资产安装并启动 PASS。
+- 已将 release 作业改为 `gh release create/upload --clobber` 的幂等实现，并在上传后逐项确认资产齐全；该修复随下一个 release 生效。
+
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。

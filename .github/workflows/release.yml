@@ -176,21 +176,38 @@ jobs:
             echo "CycloneDX SBOM attached below for supply chain verification."
           } > RELEASE_NOTES.md
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.validate.outputs.tag }}
-          name: "WFXM ${{ needs.validate.outputs.version }}"
-          body_path: RELEASE_NOTES.md
-          files: |
-            sbom/*.json
-            release-assets/*.tgz
-            release-assets/SHA256SUMS
-            release-assets/install.sh
-            release-assets/env.example
-            release-assets/release-manifest.json
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: ${{ contains(needs.validate.outputs.tag, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          PRERELEASE_ARGS=()
+          if [[ "$TAG" == *-* ]]; then PRERELEASE_ARGS+=(--prerelease); fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "WFXM $VERSION" --notes-file RELEASE_NOTES.md "${PRERELEASE_ARGS[@]}"
+          else
+            gh release create "$TAG" --title "WFXM $VERSION" --notes-file RELEASE_NOTES.md "${PRERELEASE_ARGS[@]}"
+          fi
+
+          # --clobber 让重跑发布作业保持幂等，避免 action 重复上传同名资产后 404。
+          gh release upload "$TAG" \
+            sbom/*.json \
+            release-assets/*.tgz \
+            release-assets/SHA256SUMS \
+            release-assets/install.sh \
+            release-assets/env.example \
+            release-assets/release-manifest.json \
+            --clobber
+
+          # 逐项确认资产齐全，避免出现半成品发布。
+          for file in sbom/*.json release-assets/*.tgz release-assets/SHA256SUMS \
+            release-assets/install.sh release-assets/env.example release-assets/release-manifest.json; do
+            name="$(basename "$file")"
+            gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name" \
+              || { echo "missing release asset: $name" >&2; exit 1; }
+          done
 
   # 发布后从 GitHub 下载真实资产再验一遍：版本、校验和、安装器 tag、安装启动。
   post-publish:
