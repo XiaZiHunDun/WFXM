@@ -186,7 +186,13 @@ export async function collectSetupAnswers(
     (finalManager === undefined ? "" : DEFAULT_PLAN_MODEL[finalManager])
   io.print("")
   io.print("[3/4] 任务层模型")
-  io.print(`  当前：${envTrim(current["BUTLER_V5_MODEL_EXEC"]) || "未单独配置（复用管家模型）"}`)
+  const currentExec = envTrim(current["BUTLER_V5_MODEL_EXEC"])
+  const keepLabel = currentExec || "未单独配置（复用管家模型）"
+  io.print(
+    managerProvider !== "keep" && finalPlan !== "" && finalPlan !== currentExec
+      ? `  当前：${keepLabel}；回车将改为 ${finalPlan}`
+      : `  当前：${keepLabel}`,
+  )
   io.print(
     `  回车保留；输入 - 跟随管家模型${finalPlan === "" ? "" : `（${finalPlan}）`}；或直接输入模型名`,
   )

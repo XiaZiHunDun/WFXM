@@ -154,13 +154,12 @@ set_env_value() {
       if (re.test(line)) { found = true; return key + "=" + value }
       return line
     })
-    if (!found) {
-      while (out.length > 0 && out[out.length - 1].trim() === "") out.pop()
-      out.push(key + "=" + value)
-    }
+    if (!found) out.push(key + "=" + value)
+    // 去掉写作时累积的空行，避免每次升级 env 末尾增长。
+    while (out.length > 0 && out[out.length - 1].trim() === "") out.pop()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const tmp = file + ".tmp." + process.pid
-    fs.writeFileSync(tmp, out.join("\n") + "\n", { mode: 0o600 })
+    fs.writeFileSync(tmp, out.length === 0 ? "" : out.join("\n") + "\n", { mode: 0o600 })
     fs.renameSync(tmp, file)
     fs.chmodSync(file, 0o600)
   '

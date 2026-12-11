@@ -149,6 +149,19 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 - GitHub Release `v0.1.0-rc.4` 已发布（run `48697337097`）。`validate` / `sbom` / `verify-and-package` success；`release` 作业在重复上传 `release-manifest.json` 时命中 GitHub API 404，导致 manifest 缺失、`post-publish` 跳过。已手动补齐 manifest，并执行等价的发布后校验：`verify-release-assets.mjs` PASS，`smoke-install-tarball.sh` 从已发布资产安装并启动 PASS。
 - 已将 release 作业改为 `gh release create/upload --clobber` 的幂等实现，并在上传后逐项确认资产齐全；该修复随下一个 release 生效。
 
+### rc.4 发布后双路径实测（2026-12-11）
+
+两条路径都在隔离目录用独立端口实测，真实实例（3020，bot A）未触碰，测毕停止并删除临时目录。
+
+- **源码部署**：`bash scripts/install.sh --from-source --dir /tmp/...`。TTY 下构建后自动进入 `butler setup`；四组问答按「关闭微信 → DeepSeek → 任务层回车 → 图片理解 + 生成」走完，`doctor` 全项 OK，服务在 3001/3002（3000 被占用，自动顺延）启动，`/health` 返回 `0.1.0-rc.4`。目录结构为 `bin/`、`env`(600)、`data/`、`versions/`、`current`、`downloads/`。
+- **Release 部署**：下载已发布 `install.sh`（内嵌 tag `v0.1.0-rc.4`），`bash install.sh --dir /tmp/...`。自动下载 tgz 并校验 SHA256，TTY 下自动进入向导；按「已有 token → MiniMax 国内 → 任务层回车 → 图片理解」配置后 `doctor` 全项 OK，端口自动顺延到 3003/3004，iLink poller 启动（`dmPolicy=allowlist`）。
+- **功能**：两条路径各发一次真实入站（`x-inbound-secret`）均 HTTP 201；源码实例用 DeepSeek 回复“OK”，Release 实例用 MiniMax-M3.1-Flash 回复“OK”；源码实例 `image_generate` 真实调用 MiniMax 成功，产物 `1024x1024` JPEG 写入 `<root>/outputs/images/`。
+- **升级**：同一命令重跑，两条路径都先停旧实例、保留 env/data、同版本重装并自动重启，`/health` 正常，非 TTY 下不会再次进入向导。
+- **非交互**：`--no-setup` 与无 TTY 安装都打印下一步 `butler setup` 并保持服务未启动。
+- **二次运行向导**：回车保留路径可用，展示当前值、写前备份 env、自检通过后重启。
+- 本轮修复：`install.sh` 的 `set_env_value` 每次升级会在 env 末尾累积 2 个空行（每次写入都多一个换行），已改为写前裁剪尾部空行；`butler setup` 第 3 步在切换管家模型后仍显示旧任务模型，已改为提示「当前：旧值；回车将改为 新值」。
+- 已知缺口（未改逻辑）：切换管家模型但图片能力选「保持现状」时，原 provider 的 vision 配置会失去 key，`doctor` 以 `media: BUTLER_V5_VISION_PROVIDER=deepseek 但未配置 DEEPSEEK_API_KEY` 拦截并提示修复；向导无法在「已有 MiniMax key」时替换该 key，只能手改 env。
+
 ## 真实环境项与已知限制
 
 - **微信真实通道**：已在 Release lab 与从零 onboard 实例完成真实收发；扫码登录流程已验证。
