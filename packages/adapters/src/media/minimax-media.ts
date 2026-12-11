@@ -12,6 +12,7 @@ import type {
   ImageUnderstandingPort,
 } from "@butler/ports/core/media.js"
 import { postJsonWithRetry } from "../llm/http-retry.js"
+import { modelSupportsImageInput } from "../model-router.js"
 
 export interface MediaAdapters {
   readonly vision?: ImageUnderstandingPort
@@ -72,8 +73,13 @@ function resolveVisionProvider(env: NodeJS.ProcessEnv, hasMiniMax: boolean): Vis
   if (explicit === "deepseek") return "deepseek"
   if (explicit === "minimax") return "minimax"
   // 主模型本身是视觉模型时优先复用同一家，避免再单独维护一套视觉配置。
-  const plan = envTrim(env, "BUTLER_V5_MODEL_PLAN").toLowerCase()
-  if ((plan.startsWith("minimax") || plan.startsWith("abab")) && hasMiniMax) return "minimax"
+  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
+  if (planModel !== "") {
+    if (modelSupportsImageInput("minimax", planModel) && hasMiniMax) return "minimax"
+    if (modelSupportsImageInput("deepseek", planModel) && envTrim(env, "DEEPSEEK_API_KEY") !== "") {
+      return "deepseek"
+    }
+  }
   // 默认 MiniMax；没有 MiniMax key 时回落到 DeepSeek。
   return hasMiniMax || envTrim(env, "DEEPSEEK_API_KEY") === "" ? "minimax" : "deepseek"
 }
@@ -81,16 +87,15 @@ function resolveVisionProvider(env: NodeJS.ProcessEnv, hasMiniMax: boolean): Vis
 function resolveVisionModel(env: NodeJS.ProcessEnv, provider: VisionProvider): string {
   const plan = envTrim(env, "BUTLER_V5_MODEL_PLAN")
   if (provider === "deepseek") {
+    // 不能无条件复用 plan：deepseek-v4-pro 等纯文本模型不接受图片输入。
     return (
       envTrim(env, "DEEPSEEK_VISION_MODEL") ||
-      (plan.toLowerCase().startsWith("deepseek") ? plan : "deepseek-flash")
+      (plan !== "" && modelSupportsImageInput("deepseek", plan) ? plan : "deepseek-flash")
     )
   }
   return (
     envTrim(env, "MINIMAX_VISION_MODEL") ||
-    (plan.toLowerCase().startsWith("minimax") || plan.toLowerCase().startsWith("abab")
-      ? plan
-      : "MiniMax-M3.1-Flash")
+    (plan !== "" && modelSupportsImageInput("minimax", plan) ? plan : "MiniMax-M3.1-Flash")
   )
 }
 

@@ -464,6 +464,47 @@ describe("runDoctor onboarding checks", () => {
     }
   })
 
+  it("fails when the configured vision model is text-only", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, {
+          BUTLER_V5_VISION_PROVIDER: "deepseek",
+          DEEPSEEK_VISION_MODEL: "deepseek-v4-pro",
+        }),
+      })
+      const media = result.checks.find((check) => check.id === "media")
+      expect(media?.status).toBe("fail")
+      expect(media?.detail).toContain("deepseek-flash")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("reports plan-vision=on for deepseek-flash and off for deepseek-v4-pro", async () => {
+    const root = tempDir()
+    try {
+      const on = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, { BUTLER_V5_MODEL_PLAN: "deepseek-flash" }),
+      })
+      expect(on.checks.find((check) => check.id === "media")?.detail).toContain("plan-vision=on")
+
+      const off = await runDoctor({
+        cwd: root,
+        env: baseEnv(root, {
+          BUTLER_V5_MODEL_PLAN: "deepseek-v4-pro",
+          BUTLER_V5_VISION_PROVIDER: "minimax",
+          MINIMAX_CN_API_KEY: "mm-key",
+        }),
+      })
+      expect(off.checks.find((check) => check.id === "media")?.detail).toContain("plan-vision=off")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("warns when the env file is readable by group or others", async () => {
     const root = tempDir()
     const envPath = join(root, ".env")

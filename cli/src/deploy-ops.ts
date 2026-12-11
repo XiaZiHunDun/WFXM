@@ -22,7 +22,13 @@ import {
 } from "node:fs"
 import { homedir } from "node:os"
 import { Effect } from "effect"
-import { pickPlanLLM, resolveLLMModel } from "@butler/adapters"
+import {
+  modelSupportsImageInput,
+  pickPlanLLM,
+  planModelSupportsImages,
+  planVisionInputMode,
+  resolveLLMModel,
+} from "@butler/adapters"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { resolveButlerDbKind } from "@butler/persistence"
 import { renderEnvTemplate, type InitPreferences } from "./onboarding/config-groups.js"
@@ -344,6 +350,9 @@ function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
     explicitProvider !== "" ||
     envValue(env, "MINIMAX_VISION_MODEL") !== "" ||
     imageConfigured
+  const plan = resolveLLMModel(env, "plan")
+  const planVision = planModelSupportsImages(env)
+  const planVisionDetail = `plan-vision=${planVision ? "on" : "off"} (${planVisionInputMode(env)})`
 
   if (explicitProvider === "minimax" && minimaxKey === "") {
     return {
@@ -381,12 +390,39 @@ function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
       detail: "BUTLER_V5_IMAGE_MAX_INPUT_BYTES 必须是正整数",
     }
   }
+  // 视觉工具必须用真正支持图片输入的模型；不能因为 plan 是 DeepSeek 就复用 v4-pro。
+  if (
+    visionProvider !== undefined &&
+    visionKey !== "" &&
+    !modelSupportsImageInput(visionProvider, visionModel)
+  ) {
+    const hint =
+      visionProvider === "deepseek"
+        ? "DEEPSEEK_VISION_MODEL=deepseek-flash"
+        : "MINIMAX_VISION_MODEL=MiniMax-M3.1-Flash"
+    return {
+      id: "media",
+      status: "fail",
+      detail: `视觉模型 ${visionProvider}/${visionModel} 不支持图片输入；请设置 ${hint} 或调整 BUTLER_V5_VISION_PROVIDER`,
+    }
+  }
   if (!mediaConfigured && visionProvider === undefined) {
-    return { id: "media", status: "ok", detail: "未启用（可选）" }
+    if (plan !== undefined && !planVision) {
+      return {
+        id: "media",
+        status: "warn",
+        detail: `图片输入不可用：主模型 ${plan.provider}/${plan.model} 不支持视觉，且未配置视觉 provider；${planVisionDetail}`,
+      }
+    }
+    return { id: "media", status: "ok", detail: `未启用（可选）；${planVisionDetail}` }
   }
   const vision = visionProvider === undefined ? "未配置" : `${visionProvider}/${visionModel}`
   const image = minimaxKey === "" ? "未配置" : `${imageModel} (${imageEndpoint})`
-  return { id: "media", status: "ok", detail: `vision=${vision}; image=${image}` }
+  return {
+    id: "media",
+    status: "ok",
+    detail: `vision=${vision}; image=${image}; ${planVisionDetail}`,
+  }
 }
 
 function wechatCheck(env: NodeJS.ProcessEnv): DoctorCheck {

@@ -28,7 +28,7 @@
 > 模板与 doctor 共用 `cli/src/onboarding/config-groups.ts` 的分组，避免文档、模板和校验漂移。
 >
 > 最小可启动配置是“一个 provider key + 管家模型”；任务层模型、微信和图片能力都是可选增强。
-> 图片理解：管家层主模型本身支持视觉时（MiniMax / Claude 等），用户发来的图片会作为多模态消息直接发送，无需额外配置；主模型是 DeepSeek 等纯文本通道时对话只发文本，需要显式设置 `BUTLER_V5_VISION_PROVIDER` 与对应的 `*_VISION_MODEL`，模型会改用 `image_understand` 工具。任务层（子代理）始终保留 `image_understand` 工具。图片生成目前仅 MiniMax，必须单独配置 MiniMax key。
+> 图片理解按「模型」判断而非 provider：`deepseek-flash`、MiniMax、Claude、qwen-vl 支持图片输入；`deepseek-v4-pro` / `deepseek-chat` / `deepseek-reasoner` 等纯文本模型不支持。支持时用户发来的图片直接作为多模态消息发给主模型；不支持时对话只发文本，需要显式设置 `BUTLER_V5_VISION_PROVIDER` 与对应的 `*_VISION_MODEL`，模型改用 `image_understand` 工具。模型名识别不准时用 `BUTLER_V5_PLAN_VISION_INPUT=auto|on|off` 强制开关。任务层（子代理）始终保留 `image_understand` 工具。图片生成目前仅 MiniMax，必须单独配置 MiniMax key。
 
 支持的模型 provider（选一家填写；模型名按前缀路由）：
 
@@ -52,11 +52,12 @@
 | 模型 | `BUTLER_V5_MODEL_PLAN` | `deepseek-flash` | 总是 | 模型名与 key 的 provider 匹配 |
 | 模型 | `BUTLER_V5_MODEL_EXEC` | 跟随 plan | 可选，缺省跟随 plan | 模型名与 key 的 provider 匹配 |
 | 模型 | `BUTLER_V5_MODEL_INTAKE` | 跟随 plan | 可选，缺省跟随 plan | 模型名与 key 的 provider 匹配 |
-| 图片 | `MINIMAX_VISION_MODEL` | `MiniMax-M3.1-Flash` | 启用视觉理解 | provider 有 key |
+| 图片 | `BUTLER_V5_PLAN_VISION_INPUT` | `auto` | 可选 | `auto` \| `on` \| `off`；on 时强制图片直发主模型 |
+| 图片 | `MINIMAX_VISION_MODEL` | `MiniMax-M3.1-Flash` | 启用视觉理解 | provider 有 key，且模型支持图片输入 |
 | 图片 | `MINIMAX_IMAGE_MODEL` | `image-01` | 启用图片生成 | 需要 MiniMax key |
 | 图片 | `MINIMAX_IMAGE_ENDPOINT` | `legacy` | 启用图片生成 | `legacy` \| `h3` |
 | 图片 | `BUTLER_V5_VISION_PROVIDER` | `minimax` | 启用视觉理解 | `minimax` \| `deepseek` 且有对应 key |
-| 图片 | `DEEPSEEK_VISION_MODEL` | `deepseek-flash` | 视觉走 DeepSeek | `DEEPSEEK_API_KEY` 存在 |
+| 图片 | `DEEPSEEK_VISION_MODEL` | `deepseek-flash` | 视觉走 DeepSeek | `DEEPSEEK_API_KEY` 存在，且模型支持图片输入（勿填 `deepseek-v4-pro`） |
 | 图片 | `BUTLER_V5_IMAGE_MAX_INPUT_BYTES` | `10485760` | 可选 | 正整数 |
 | 图片 | `BUTLER_V5_OCR_ENABLED` | `0` | 需要 OCR | 必须能构造视觉 port |
 | 微信 | `BUTLER_V5_ILINK_ENABLED` | `0` | 可选 | 布尔 |
@@ -162,8 +163,9 @@
 | `MINIMAX_VISION_MODEL` | string | 跟随主模型或 `MiniMax-M3.1-Flash` | 图片理解模型（MiniMax） | [`minimax-media.ts`](../packages/adapters/src/media/minimax-media.ts) | 🟡 |
 | `MINIMAX_IMAGE_MODEL` | string | `image-01` | 图片生成模型 | `minimax-media.ts` | 🟡 |
 | `MINIMAX_IMAGE_ENDPOINT` | enum | `legacy` | `legacy` \| `h3` | `minimax-media.ts` | 🟡 |
+| `BUTLER_V5_PLAN_VISION_INPUT` | enum | `auto` | 管家模型图片直通开关：`auto` \| `on` \| `off` | [`model-router.ts`](../packages/adapters/src/model-router.ts) | 🟡 |
 | `BUTLER_V5_VISION_PROVIDER` | enum | `minimax` | `minimax` \| `deepseek` | `minimax-media.ts` | 🟡 |
-| `DEEPSEEK_VISION_MODEL` | string | `deepseek-flash` | DeepSeek 视觉模型 | `minimax-media.ts` | 🟡 |
+| `DEEPSEEK_VISION_MODEL` | string | `deepseek-flash` | DeepSeek 视觉模型（必须支持图片输入） | `minimax-media.ts` | 🟡 |
 | `BUTLER_V5_IMAGE_MAX_INPUT_BYTES` | int | `10485760` | 单张图片输入上限 | `minimax-media.ts` | 🟡 |
 | `BUTLER_V5_OCR_ENABLED` | bool | `0` | 附件 OCR；开启时必须能构造视觉 port | [`bootstrap-wiring.ts`](../apps/api/src/bootstrap/bootstrap-wiring.ts) | 🟡 |
 

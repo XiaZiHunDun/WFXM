@@ -121,6 +121,28 @@ describe("createMediaAdapters", () => {
     expect(calls[0]?.url).toBe("https://deepseek.test/v1/chat/completions")
   })
 
+  it("DeepSeek 视觉模型不复用纯文本主模型", () => {
+    const adapters = createMediaAdapters({
+      env: {
+        BUTLER_V5_VISION_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "test-key",
+        BUTLER_V5_MODEL_PLAN: "deepseek-v4-pro",
+      },
+    })
+    expect(adapters.vision?.model).toBe("deepseek-flash")
+  })
+
+  it("DeepSeek 视觉模型复用支持视觉的主模型", () => {
+    const adapters = createMediaAdapters({
+      env: {
+        BUTLER_V5_VISION_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "test-key",
+        BUTLER_V5_MODEL_PLAN: "deepseek-v4-flash",
+      },
+    })
+    expect(adapters.vision?.model).toBe("deepseek-v4-flash")
+  })
+
   it("legacy 图片生成解析 image_base64", async () => {
     const { fetchImpl, calls } = captureFetch({
       data: { image_base64: "aGVsbG8=" },

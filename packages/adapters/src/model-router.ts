@@ -114,28 +114,57 @@ export function pickIntakeLLM(env: NodeJS.ProcessEnv = process.env): LLMAdapter 
   return r ? buildAdapter(r, env) : undefined
 }
 
+/** 管家层图片直通开关：auto=按模型名判断，on/off=强制开关。 */
+export type PlanVisionInputMode = "auto" | "on" | "off"
+
+export function planVisionInputMode(env: NodeJS.ProcessEnv = process.env): PlanVisionInputMode {
+  const raw = envTrim(env, "BUTLER_V5_PLAN_VISION_INPUT").toLowerCase()
+  if (raw === "on" || raw === "true" || raw === "1") return "on"
+  if (raw === "off" || raw === "false" || raw === "0") return "off"
+  return "auto"
+}
+
+/**
+ * 已知模型名是否原生支持图片输入。
+ *
+ * 能力是「模型」不是「provider」：DeepSeek 的 deepseek-flash 支持视觉，
+ * 而 deepseek-v4-pro / deepseek-chat / deepseek-reasoner 只支持文本。
+ * 未知模型一律按不支持处理，可通过 BUTLER_V5_PLAN_VISION_INPUT=on 覆盖。
+ */
+export function modelSupportsImageInput(
+  provider: ResolvedModel["provider"],
+  model: string,
+): boolean {
+  const id = model.trim().toLowerCase()
+  switch (provider) {
+    case "minimax":
+      return id.startsWith("minimax") || id.startsWith("abab")
+    case "anthropic":
+      // Anthropic 官方通道默认 claude-*，原生支持 base64 image 块。
+      return id.includes("claude")
+    case "dashscope":
+      return id.includes("vl") || id.includes("omni")
+    case "deepseek":
+      // deepseek-flash / deepseek-v4-flash 支持图片；pro/chat/reasoner 不支持。
+      if (id.includes("flash")) return true
+      if (id.includes("pro") || id.includes("chat") || id.includes("reasoner")) return false
+      return false
+  }
+}
+
 /**
  * 管家层（plan）主模型能否直接读取图片。
  *
- * 能直读时，入站图片以多模态块直接发给主模型，不需要再绕
- * `image_understand` 工具；DeepSeek 文本通道仍走工具兜底。
- * 任务层不受此开关影响（仍保留图片工具）。
+ * 优先读 `BUTLER_V5_PLAN_VISION_INPUT`（on/off），未设置时按模型名判断。
+ * 能直读时入站图片以多模态块直接发给主模型，不再绕 `image_understand`；
+ * 不能直读时仍走图片工具，任务层始终保留该工具。
  */
 export function planModelSupportsImages(env: NodeJS.ProcessEnv = process.env): boolean {
+  const mode = planVisionInputMode(env)
+  if (mode === "on") return true
+  if (mode === "off") return false
   const resolved = resolveModelForRole(env, "plan")
-  if (!resolved) return false
-  const model = resolved.model.toLowerCase()
-  switch (resolved.provider) {
-    case "minimax":
-      return model.startsWith("minimax") || model.startsWith("abab")
-    case "anthropic":
-      // Anthropic 官方通道默认 claude-*，原生支持 base64 image 块。
-      return model.includes("claude")
-    case "dashscope":
-      return model.includes("vl") || model.includes("omni")
-    case "deepseek":
-      return false
-  }
+  return resolved === undefined ? false : modelSupportsImageInput(resolved.provider, resolved.model)
 }
 
 export function pickLLMForRole(

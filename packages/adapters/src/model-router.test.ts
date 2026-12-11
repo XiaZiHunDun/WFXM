@@ -38,11 +38,31 @@ describe("model-router", () => {
       ).toBe(true)
     })
 
-    it("rejects DeepSeek text-only plan models", () => {
+    it("accepts deepseek-flash but rejects deepseek text-only models", () => {
       expect(
         planModelSupportsImages({
           DEEPSEEK_API_KEY: "sk-ds",
-          BUTLER_V5_MODEL_PLAN: "deepseek-chat",
+          BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+        }),
+      ).toBe(true)
+      for (const model of ["deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"]) {
+        expect(
+          planModelSupportsImages({
+            DEEPSEEK_API_KEY: "sk-ds",
+            BUTLER_V5_MODEL_PLAN: model,
+          }),
+        ).toBe(false)
+      }
+    })
+
+    it("honors the explicit BUTLER_V5_PLAN_VISION_INPUT override", () => {
+      const base = { DEEPSEEK_API_KEY: "sk-ds", BUTLER_V5_MODEL_PLAN: "deepseek-v4-pro" }
+      expect(planModelSupportsImages({ ...base, BUTLER_V5_PLAN_VISION_INPUT: "on" })).toBe(true)
+      expect(
+        planModelSupportsImages({
+          DEEPSEEK_API_KEY: "sk-ds",
+          BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+          BUTLER_V5_PLAN_VISION_INPUT: "off",
         }),
       ).toBe(false)
     })

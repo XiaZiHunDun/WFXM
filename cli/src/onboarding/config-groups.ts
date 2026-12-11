@@ -156,14 +156,16 @@ function mediaSection(preferences: InitPreferences): string[] {
   const imageKey = (preferences.imageApiKey ?? "").trim()
   const intro = [
     "# 图片能力默认关闭；取消注释并填写即启用。",
-    "# 图片理解优先复用主模型同家的视觉模型：主模型是 MiniMax 时无需再配 VISION_*。",
-    "# 主模型是 DeepSeek / Anthropic 时对话通道只发文本，需显式设置 BUTLER_V5_VISION_PROVIDER 与对应 VISION_MODEL。",
+    "# 图片理解按模型判断：deepseek-flash / MiniMax / Claude 等支持图片输入，deepseek-v4-pro 等纯文本模型不支持。",
+    "# 支持视觉时图片直接作为多模态消息发给主模型；不支持时改用 image_understand 工具（任务层始终用工具）。",
+    "# 识别不准可用 BUTLER_V5_PLAN_VISION_INPUT=on/off 强制；VISION_MODEL 不要填纯文本模型。",
     "# 图片生成目前只支持 MiniMax，必须单独配置 MiniMax key；与图片理解可以分开。",
   ]
 
   if (!enabled) {
     return [
       ...intro,
+      "# BUTLER_V5_PLAN_VISION_INPUT=auto",
       "# BUTLER_V5_VISION_PROVIDER=minimax",
       "# MINIMAX_VISION_MODEL=",
       "# DEEPSEEK_VISION_MODEL=deepseek-flash",
@@ -178,6 +180,7 @@ function mediaSection(preferences: InitPreferences): string[] {
     return [
       ...intro,
       "# 已启用 MiniMax 图片理解与生成：理解复用主模型（VISION_MODEL 留空即跟随），生成复用同一个 key。",
+      "# BUTLER_V5_PLAN_VISION_INPUT=auto",
       "BUTLER_V5_VISION_PROVIDER=minimax",
       "# MINIMAX_VISION_MODEL=",
       "MINIMAX_IMAGE_MODEL=image-01",
@@ -191,7 +194,9 @@ function mediaSection(preferences: InitPreferences): string[] {
   if (provider === "deepseek") {
     return [
       ...intro,
-      "# 当前用 DeepSeek 做图片理解；若该端点不接受图片输入，把 VISION_PROVIDER 改成 minimax 并填 MiniMax key。",
+      "# 当前用 DeepSeek 做图片理解；deepseek-flash 支持图片，deepseek-v4-pro 等纯文本模型不支持。",
+      "# 若该端点不接受图片输入，把 VISION_PROVIDER 改成 minimax 并填 MiniMax key。",
+      "# BUTLER_V5_PLAN_VISION_INPUT=auto",
       "BUTLER_V5_VISION_PROVIDER=deepseek",
       "DEEPSEEK_VISION_MODEL=deepseek-flash",
       "# MINIMAX_VISION_MODEL=",
