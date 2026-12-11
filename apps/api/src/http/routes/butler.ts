@@ -30,10 +30,7 @@ import {
   type ButlerRuntimeProvider,
 } from "../../butler/runtime-provider.js"
 import { resolveWechatInboundProjectId } from "../../wechat/active-project.js"
-import {
-  loadInboundImageData,
-  type InboundAttachmentRef,
-} from "../../wechat/attachment-service.js"
+import { loadInboundImageData, type InboundAttachmentRef } from "../../wechat/attachment-service.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 
 export { parseProjectRoots }

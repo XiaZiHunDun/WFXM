@@ -136,9 +136,7 @@ function toOpenAITools(tools: readonly LLMTool[]): readonly OpenAITool[] {
  * 把多模态文本 + 图片块序列化成 OpenAI content 数组；图片用 data URL。
  * 没有图片块时返回纯文本，保持旧请求体不变。
  */
-function toOpenAIContent(
-  message: LLMMessage,
-): string | readonly OpenAIContentPart[] {
+function toOpenAIContent(message: LLMMessage): string | readonly OpenAIContentPart[] {
   const parts = message.contentParts
   if (parts === undefined || parts.length === 0) return message.content
   const out: OpenAIContentPart[] = []
