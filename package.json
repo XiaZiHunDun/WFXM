@@ -76,6 +76,7 @@
     "smoke:service-templates": "bash scripts/cutover/smoke-service-templates.sh",
     "smoke:npm-package": "bash scripts/cutover/smoke-npm-package.sh",
     "smoke:install-tarball": "bash scripts/cutover/smoke-install-tarball.sh .release-assets",
+    "smoke:upgrade-rollback": "bash scripts/cutover/smoke-upgrade-rollback.sh",
     "lint": "eslint packages/ apps/ tests/ --ext .ts --max-warnings 0",
     "lint:fix": "eslint packages/ apps/ tests/ --ext .ts --fix",
     "typecheck": "pnpm -r typecheck",

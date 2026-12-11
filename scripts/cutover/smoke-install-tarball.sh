@@ -37,6 +37,8 @@ DEEPSEEK_API_KEY=sk-test
 BUTLER_V5_MODEL_PLAN=deepseek-v4-flash
 BUTLER_V5_MODEL_EXEC=deepseek-v4-flash
 BUTLER_V5_MODEL_INTAKE=deepseek-v4-flash
+BUTLER_V5_INBOUND_SHARED_SECRET=install-smoke-secret
+BUTLER_V5_ILINK_ENABLED=0
 EOF
 chmod 600 "$TMP/env"
 
@@ -89,6 +91,17 @@ stop_server() {
 
 start_server
 curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+
+echo "install-smoke: doctor --require-llm"
+"$TMP/bin/butler" doctor --env "$TMP/env" --require-llm >/dev/null
+
+echo "install-smoke: inbound request"
+curl -fsS -X POST "http://127.0.0.1:$PORT/v1/wechat/inbound" \
+  -H 'content-type: application/json' \
+  -H 'x-inbound-secret: install-smoke-secret' \
+  -d '{"apiVersion":"v1","fromUserId":"install-smoke-user","content":"/projects","messageId":"install-smoke-1"}' \
+  >/dev/null
+
 [[ -s "$TMP/data/PG_VERSION" ]]
 stop_server
 start_server

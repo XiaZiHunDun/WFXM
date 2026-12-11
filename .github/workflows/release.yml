@@ -116,6 +116,10 @@ jobs:
       - name: Verify release candidate
         run: pnpm verify:release
 
+      # 真实网关 + 离线 LLM fixture 的多能力回归；与 CI 同一条脚本。
+      - name: Gateway smoke regression
+        run: bash scripts/cutover/ci-smoke-regression.sh
+
       - name: Assert packaged release assets
         run: |
           test -f ".release-assets/wfxm-${{ needs.validate.outputs.version }}.tgz"
@@ -246,3 +250,51 @@ jobs:
         run: node scripts/verify-release-assets.mjs downloaded "${{ needs.validate.outputs.tag }}"
       - name: Install and start from downloaded tarball
         run: bash scripts/cutover/smoke-install-tarball.sh downloaded
+
+  # 发布后升级/回滚复验：N-1 安装 → 写数据 → 升级到 N → 断言 → 恢复数据并回滚到 N-1。
+  upgrade-rollback:
+    needs: [validate, release]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve previous release tag
+        id: prev
+        run: |
+          CURRENT="${{ needs.validate.outputs.tag }}"
+          PREV=$(git tag --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' \
+            | grep -Fxv "$CURRENT" | head -1 || true)
+          if [[ -z "$PREV" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "no previous RC release; skipping upgrade smoke"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download current and previous release assets
+        if: steps.prev.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p current-assets prev-assets
+          gh release download "${{ needs.validate.outputs.tag }}" --dir current-assets
+          gh release download "${{ steps.prev.outputs.tag }}" --dir prev-assets
+
+      - name: Upgrade and rollback smoke
+        if: steps.prev.outputs.skip == 'false'
+        run: |
+          bash scripts/cutover/smoke-upgrade-rollback.sh \
+            prev-assets "${{ steps.prev.outputs.tag }}" \
+            current-assets "${{ needs.validate.outputs.tag }}"

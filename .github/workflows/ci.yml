@@ -148,6 +148,35 @@ jobs:
             test-results
           if-no-files-found: warn
 
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 真实网关 + 离线 LLM fixture：WS、微信命令、项目面、任务、记忆、文档 ingest。
+      - name: Gateway smoke regression
+        run: bash scripts/cutover/ci-smoke-regression.sh
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 35
