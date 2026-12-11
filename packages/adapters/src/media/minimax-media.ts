@@ -71,8 +71,27 @@ function resolveVisionProvider(env: NodeJS.ProcessEnv, hasMiniMax: boolean): Vis
   const explicit = envTrim(env, "BUTLER_V5_VISION_PROVIDER").toLowerCase()
   if (explicit === "deepseek") return "deepseek"
   if (explicit === "minimax") return "minimax"
+  // 主模型本身是视觉模型时优先复用同一家，避免再单独维护一套视觉配置。
+  const plan = envTrim(env, "BUTLER_V5_MODEL_PLAN").toLowerCase()
+  if ((plan.startsWith("minimax") || plan.startsWith("abab")) && hasMiniMax) return "minimax"
   // 默认 MiniMax；没有 MiniMax key 时回落到 DeepSeek。
   return hasMiniMax || envTrim(env, "DEEPSEEK_API_KEY") === "" ? "minimax" : "deepseek"
+}
+
+function resolveVisionModel(env: NodeJS.ProcessEnv, provider: VisionProvider): string {
+  const plan = envTrim(env, "BUTLER_V5_MODEL_PLAN")
+  if (provider === "deepseek") {
+    return (
+      envTrim(env, "DEEPSEEK_VISION_MODEL") ||
+      (plan.toLowerCase().startsWith("deepseek") ? plan : "deepseek-flash")
+    )
+  }
+  return (
+    envTrim(env, "MINIMAX_VISION_MODEL") ||
+    (plan.toLowerCase().startsWith("minimax") || plan.toLowerCase().startsWith("abab")
+      ? plan
+      : "MiniMax-M3.1-Flash")
+  )
 }
 
 function resolveConfig(env: NodeJS.ProcessEnv): MediaConfig {
@@ -95,11 +114,7 @@ function resolveConfig(env: NodeJS.ProcessEnv): MediaConfig {
     minimaxKey,
     minimaxBaseUrl,
     visionProvider,
-    visionModel:
-      envTrim(env, "MINIMAX_VISION_MODEL") ||
-      (visionProvider === "deepseek"
-        ? envTrim(env, "DEEPSEEK_VISION_MODEL") || "deepseek-flash"
-        : "MiniMax-M3.1-Flash"),
+    visionModel: resolveVisionModel(env, visionProvider),
     visionBaseUrl: visionProvider === "deepseek" ? deepseekBaseUrl : minimaxBaseUrl,
     visionKey: visionProvider === "deepseek" ? envTrim(env, "DEEPSEEK_API_KEY") : minimaxKey,
     imageModel: envTrim(env, "MINIMAX_IMAGE_MODEL") || "image-01",

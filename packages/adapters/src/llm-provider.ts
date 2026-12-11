@@ -1,6 +1,14 @@
 import type { Effect } from "effect"
 
 /**
+ * 多模态内容块。`content` 仍是纯文本摘要（历史、日志、token 估算都用它）；
+ * `contentParts` 只在需要把当前轮图片直通给模型时出现，不落库。
+ */
+export type LLMContentPart =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly mimeType: string; readonly data: string }
+
+/**
  * Minimal LLM message shape shared by all adapters.
  *
  * R8.x.4: extended with optional tool-call fields so the butler loop can
@@ -15,6 +23,11 @@ import type { Effect } from "effect"
 export interface LLMMessage {
   readonly role: "user" | "assistant" | "system" | "tool"
   readonly content: string
+  /**
+   * 可选的多模态内容块；存在且非空时适配器优先按块序列化。
+   * `content` 必须同时保留同样含义的纯文本，供缺少多模态能力的调用方降级。
+   */
+  readonly contentParts?: readonly LLMContentPart[]
   /**
    * For assistant messages: the tool calls the model wanted to make
    * (echoed back so the model sees its own tool_use in the next turn).
@@ -34,6 +47,22 @@ export interface LLMMessage {
    * OpenAI ignores it.
    */
   readonly toolName?: string
+}
+
+/**
+ * 取消息的纯文本表示。历史摘要、日志和 token 估算统一走这里，
+ * 避免多模态消息把 base64 当成文本统计。
+ */
+export function messageText(message: {
+  readonly content: string
+  readonly contentParts?: readonly LLMContentPart[]
+}): string {
+  return message.content
+}
+
+/** 当前轮需要直通给模型的图片块数量（用于粗略 token 估算）。 */
+export function countImageParts(parts: readonly LLMContentPart[] | undefined): number {
+  return parts === undefined ? 0 : parts.filter((part) => part.type === "image").length
 }
 
 /**

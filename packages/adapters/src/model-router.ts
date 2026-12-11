@@ -114,6 +114,30 @@ export function pickIntakeLLM(env: NodeJS.ProcessEnv = process.env): LLMAdapter 
   return r ? buildAdapter(r, env) : undefined
 }
 
+/**
+ * 管家层（plan）主模型能否直接读取图片。
+ *
+ * 能直读时，入站图片以多模态块直接发给主模型，不需要再绕
+ * `image_understand` 工具；DeepSeek 文本通道仍走工具兜底。
+ * 任务层不受此开关影响（仍保留图片工具）。
+ */
+export function planModelSupportsImages(env: NodeJS.ProcessEnv = process.env): boolean {
+  const resolved = resolveModelForRole(env, "plan")
+  if (!resolved) return false
+  const model = resolved.model.toLowerCase()
+  switch (resolved.provider) {
+    case "minimax":
+      return model.startsWith("minimax") || model.startsWith("abab")
+    case "anthropic":
+      // Anthropic 官方通道默认 claude-*，原生支持 base64 image 块。
+      return model.includes("claude")
+    case "dashscope":
+      return model.includes("vl") || model.includes("omni")
+    case "deepseek":
+      return false
+  }
+}
+
 export function pickLLMForRole(
   env: NodeJS.ProcessEnv = process.env,
   role: ModelRole = "plan",

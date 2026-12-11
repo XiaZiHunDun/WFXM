@@ -6,7 +6,9 @@
  * run the same C pipeline (auth → normalize → butler.handle → present).
  */
 import type { Context, Hono } from "hono"
+import { planModelSupportsImages } from "@butler/adapters"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
+import type { ButlerContentPart } from "@butler/ports/core/butler-session.js"
 import type { ChannelPort } from "@butler/ports/core/channel.js"
 import type { ChannelProfile } from "@butler/runtime/butler/presentation-pipeline.js"
 import type { ButlerTurnResult } from "@butler/runtime/butler/butler-runtime.js"
@@ -28,9 +30,33 @@ import {
   type ButlerRuntimeProvider,
 } from "../../butler/runtime-provider.js"
 import { resolveWechatInboundProjectId } from "../../wechat/active-project.js"
+import {
+  loadInboundImageData,
+  type InboundAttachmentRef,
+} from "../../wechat/attachment-service.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 
 export { parseProjectRoots }
+
+/** 解析入站 `attachments` 字段；只接受带 id 的对象，其余忽略。 */
+function parseInboundAttachments(raw: unknown): readonly InboundAttachmentRef[] {
+  if (!Array.isArray(raw)) return []
+  const out: InboundAttachmentRef[] = []
+  for (const item of raw) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const id = typeof record["id"] === "string" ? record["id"].trim() : ""
+    if (id === "") continue
+    const mimeType = typeof record["mimeType"] === "string" ? record["mimeType"] : undefined
+    const name = typeof record["name"] === "string" ? record["name"] : undefined
+    out.push({
+      id,
+      ...(mimeType === undefined ? {} : { mimeType }),
+      ...(name === undefined ? {} : { name }),
+    })
+  }
+  return out
+}
 
 export interface ButlerRoutesOptions {
   readonly env?: NodeJS.ProcessEnv
@@ -139,6 +165,11 @@ export async function handleButlerInboundHttp(
     conversationId?: unknown
     activeTaskId?: string
     approvalPayload?: string
+    /**
+     * 入站附件（图片理解直通）。元素形如 `{ id, mimeType?, name? }`，
+     * 由 iLink poller 在媒体入库后附带。
+     */
+    attachments?: unknown
     /** Accepted for gateway compatibility; the C runtime has no run budget. */
     budget?: unknown
   }
@@ -173,6 +204,7 @@ export async function handleButlerInboundHttp(
     return c.text(normalized.error.reason, 400)
   }
   const inbound = normalized.value
+  const attachments = parseInboundAttachments(body.attachments)
   const receiptStore = deps.receiptStore ?? deps.wiring.inboundReceiptStore
   const receiptChannel = deps.receiptChannel ?? "wechat"
   const requireReceiptStore = deps.requireReceiptStore ?? deps.wiring.version === "v5"
@@ -184,6 +216,7 @@ export async function handleButlerInboundHttp(
     content: approvalPayload === undefined ? inbound.content : null,
     approvalPayload: approvalPayload ?? null,
     activeTaskId: typeof body.activeTaskId === "string" ? body.activeTaskId : null,
+    attachments: attachments.map((attachment) => attachment.id),
     shape: options.shape ?? "butler",
   })
   let owner: string | null = null
@@ -296,6 +329,29 @@ export async function handleButlerInboundHttp(
       channelKind: "wechat",
       address: inbound.subject,
     })
+    // 管家层主模型能直读图片时，把当前轮图片作为多模态块一起发送；
+    // 不支持视觉的主模型（如 DeepSeek 文本通道）继续走 image_understand 工具。
+    const directImages =
+      approvalPayload === undefined && planModelSupportsImages(env)
+        ? await loadInboundImageData({
+            service: deps.wiring.attachmentService,
+            attachments,
+            env,
+          })
+        : []
+    const contentParts: readonly ButlerContentPart[] | undefined =
+      directImages.length === 0
+        ? undefined
+        : [
+            ...(inbound.content.trim() === ""
+              ? []
+              : [{ type: "text" as const, text: inbound.content }]),
+            ...directImages.map((image) => ({
+              type: "image" as const,
+              mimeType: image.mimeType,
+              data: image.data,
+            })),
+          ]
     const outcome = await handleButlerInbound({
       butler: runtime.butler,
       channel,
@@ -305,6 +361,7 @@ export async function handleButlerInboundHttp(
         userId: inbound.subject,
         projectId: inbound.projectId,
         content: approvalPayload === undefined ? inbound.content : "",
+        ...(contentParts === undefined ? {} : { contentParts }),
         ...(approvalPayload === undefined ? {} : { approvalPayload }),
         ...(body.messageId === undefined ? {} : { messageId: body.messageId }),
         ...(typeof body.activeTaskId === "string" ? { activeTaskId: body.activeTaskId } : {}),

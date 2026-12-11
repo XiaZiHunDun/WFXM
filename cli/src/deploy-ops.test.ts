@@ -218,7 +218,7 @@ describe("runInit grouped template", () => {
       })
       const content = readFileSync(result.envPath, "utf8")
       expect(content).toContain("BUTLER_V5_MODEL_EXEC=deepseek-flash")
-      expect(content).toContain("图片生成需要单独的 MiniMax key")
+      expect(content).toContain("图片生成需要额外的 MiniMax key")
       expect(content).toContain("# MINIMAX_IMAGE_MODEL=image-01")
     } finally {
       rmSync(root, { recursive: true, force: true })

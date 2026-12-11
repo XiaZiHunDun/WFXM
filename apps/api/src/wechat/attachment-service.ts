@@ -258,6 +258,103 @@ export function createAttachmentService(options: AttachmentServiceOptions): Atta
   }
 }
 
+const DEFAULT_MAX_INBOUND_IMAGES = 4
+const DEFAULT_MAX_INBOUND_IMAGE_BYTES = 10 * 1024 * 1024
+const DIRECT_IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
+
+/** 入站附件引用：只带 id 与提示信息，图片字节由服务端读取。 */
+export interface InboundAttachmentRef {
+  readonly id: string
+  readonly mimeType?: string
+  readonly name?: string
+}
+
+export interface InboundImageData {
+  readonly mimeType: string
+  readonly data: string
+}
+
+function resolveMaxInboundImageBytes(env: NodeJS.ProcessEnv): number {
+  const raw = (env["BUTLER_V5_IMAGE_MAX_INPUT_BYTES"] ?? "").trim()
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_INBOUND_IMAGE_BYTES
+}
+
+/** 用文件头纠正扩展名推断的 mime，避免把 webp 当 jpeg 发给模型。 */
+function detectImageMime(bytes: Buffer, fallback: string): string {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
+    return "image/png"
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg"
+  }
+  if (bytes.length >= 6 && bytes.subarray(0, 3).toString("ascii") === "GIF") {
+    return "image/gif"
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp"
+  }
+  return DIRECT_IMAGE_MIME.has(fallback) ? fallback : "image/jpeg"
+}
+
+/**
+ * 把入站附件 id 读成可直通给模型的图片数据（base64）。
+ *
+ * 只处理图片附件；超过张数/大小、类型不支持或读取失败都会被跳过，
+ * 调用方仍保留文本兜底（`[图片] ... attachmentId=`）。
+ */
+export async function loadInboundImageData(args: {
+  readonly service: AttachmentService | null | undefined
+  readonly attachments: readonly InboundAttachmentRef[] | undefined
+  readonly env?: NodeJS.ProcessEnv
+  readonly maxImages?: number
+  readonly logger?: { warn(message: string, extra?: unknown): void }
+}): Promise<readonly InboundImageData[]> {
+  if (args.service === null || args.service === undefined) return []
+  if (args.attachments === undefined || args.attachments.length === 0) return []
+  const env = args.env ?? process.env
+  const maxImages = args.maxImages ?? DEFAULT_MAX_INBOUND_IMAGES
+  const maxBytes = resolveMaxInboundImageBytes(env)
+  const seen = new Set<string>()
+  const out: InboundImageData[] = []
+  for (const attachment of args.attachments) {
+    if (out.length >= maxImages) break
+    const id = attachment.id.trim()
+    if (id === "" || seen.has(id)) continue
+    seen.add(id)
+    let loaded: Awaited<ReturnType<AttachmentService["read"]>>
+    try {
+      loaded = await args.service.read(id)
+    } catch (error) {
+      // 非 UUID / 存储层异常都只跳过这一张图，不能让整轮消息失败。
+      args.logger?.warn("[inbound-image] attachment read failed", { attachmentId: id, error })
+      continue
+    }
+    if (loaded === null) {
+      args.logger?.warn("[inbound-image] attachment not found", { attachmentId: id })
+      continue
+    }
+    if (loaded.record.kind !== "image") continue
+    if (loaded.bytes.byteLength > maxBytes) {
+      args.logger?.warn("[inbound-image] attachment exceeds size limit", {
+        attachmentId: id,
+        bytes: loaded.bytes.byteLength,
+        maxBytes,
+      })
+      continue
+    }
+    const fallback = (loaded.record.mimeType.split(";")[0] ?? "").trim().toLowerCase()
+    const mimeType = detectImageMime(loaded.bytes, fallback)
+    if (!DIRECT_IMAGE_MIME.has(mimeType)) continue
+    out.push({ mimeType, data: loaded.bytes.toString("base64") })
+  }
+  return out
+}
+
 /** 附件解析文本注入消息时的摘要。 */
 export function formatAttachmentInline(record: AttachmentRecord, inlineChars: number): string {
   const mimeType = (record.mimeType.split(";")[0] ?? "").trim().toLowerCase()

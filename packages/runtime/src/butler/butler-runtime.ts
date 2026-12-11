@@ -16,6 +16,7 @@ import type {
   RecalledUserMemory,
 } from "@butler/ports/core/butler-memory.js"
 import type {
+  ButlerContentPart,
   ButlerMessage,
   ButlerSessionRecord,
   ButlerSessionSearchHit,
@@ -131,6 +132,11 @@ export interface ButlerTurnInput {
    */
   readonly projectAuthoritative?: boolean
   readonly content: string
+  /**
+   * 当轮多模态内容（入站图片直通）。只是内存态：`content` 仍带纯文本摘要，
+   * 会话持久化前会剥离内容块，避免 base64 落库。
+   */
+  readonly contentParts?: readonly ButlerContentPart[]
   /** Task awaiting approval; enables the 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
   /** Inbound message id; the idempotency key for task dispatch. */
@@ -213,6 +219,13 @@ interface RuleOutcome {
   readonly taskId?: string
 }
 
+/** 持久化前剥离当轮多模态内容，避免 base64 进入会话存储。 */
+function stripContentParts(message: ButlerMessage): ButlerMessage {
+  if (message.contentParts === undefined) return message
+  const { contentParts: _ignored, ...rest } = message
+  return rest
+}
+
 export class ButlerRuntime {
   private readonly store: ButlerSessionStore
   private readonly sessions = new Map<string, ButlerSessionRecord>()
@@ -246,7 +259,13 @@ export class ButlerRuntime {
       ? input.projectId
       : (session.projectId ?? input.projectId)
     const traces: string[] = []
-    const userMessage: ButlerMessage = { role: "user", content: input.content }
+    const userMessage: ButlerMessage = {
+      role: "user",
+      content: input.content,
+      ...(input.contentParts === undefined || input.contentParts.length === 0
+        ? {}
+        : { contentParts: input.contentParts }),
+    }
     const pre = await this.options.preTurn?.(input).catch((error: unknown) => {
       this.logger.warn(`[butler] ${input.conversationId} pre-turn handler failed`, error)
       return null
@@ -585,7 +604,8 @@ export class ButlerRuntime {
   ): Promise<void> {
     const next: ButlerSessionRecord = {
       ...session,
-      messages: [...session.messages, ...messages],
+      // 多模态内容块只在当前调用轮有效；base64 不写入会话存储。
+      messages: [...session.messages, ...messages.map(stripContentParts)],
       updatedAt: now,
     }
     this.sessions.set(next.conversationId, next)

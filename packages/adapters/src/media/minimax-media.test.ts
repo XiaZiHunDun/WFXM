@@ -76,6 +76,27 @@ describe("createMediaAdapters", () => {
     expect(imagePart.image_url.url.startsWith("data:image/jpeg;base64,")).toBe(true)
   })
 
+  it("主模型是 MiniMax 时图片理解复用主模型", () => {
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_CN_API_KEY: "test-key",
+        BUTLER_V5_MODEL_PLAN: "MiniMax-M9-Custom",
+      },
+    })
+    expect(adapters.vision?.model).toBe("MiniMax-M9-Custom")
+  })
+
+  it("显式 MINIMAX_VISION_MODEL 优先于主模型", () => {
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_CN_API_KEY: "test-key",
+        BUTLER_V5_MODEL_PLAN: "MiniMax-M9-Custom",
+        MINIMAX_VISION_MODEL: "MiniMax-Vision-Explicit",
+      },
+    })
+    expect(adapters.vision?.model).toBe("MiniMax-Vision-Explicit")
+  })
+
   it("可切换到 DeepSeek 视觉模型", async () => {
     const { fetchImpl, calls } = captureFetch({
       choices: [{ message: { content: "ok" } }],

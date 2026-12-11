@@ -6,6 +6,7 @@ import {
   execModelTrace,
   resolveLLMModel,
   pickIntakeLLM,
+  planModelSupportsImages,
 } from "./model-router.js"
 import type * as OpenAICompatible from "./llm/openai-compatible.js"
 
@@ -18,6 +19,39 @@ import { makeOpenAICompatibleAdapter } from "./llm/openai-compatible.js"
 const emptyEnv: NodeJS.ProcessEnv = {}
 
 describe("model-router", () => {
+  describe("planModelSupportsImages", () => {
+    it("accepts MiniMax plan models", () => {
+      expect(
+        planModelSupportsImages({
+          MINIMAX_API_KEY: "sk-mm",
+          BUTLER_V5_MODEL_PLAN: "MiniMax-M3",
+        }),
+      ).toBe(true)
+    })
+
+    it("accepts claude plan models", () => {
+      expect(
+        planModelSupportsImages({
+          ANTHROPIC_API_KEY: "sk-anthropic",
+          ANTHROPIC_MODEL: "claude-sonnet-4-20250514",
+        }),
+      ).toBe(true)
+    })
+
+    it("rejects DeepSeek text-only plan models", () => {
+      expect(
+        planModelSupportsImages({
+          DEEPSEEK_API_KEY: "sk-ds",
+          BUTLER_V5_MODEL_PLAN: "deepseek-chat",
+        }),
+      ).toBe(false)
+    })
+
+    it("returns false when no plan model is configured", () => {
+      expect(planModelSupportsImages({})).toBe(false)
+    })
+  })
+
   it("pickPlanLLM prefers DeepSeek when configured", () => {
     const adapter = pickPlanLLM({
       DEEPSEEK_API_KEY: "sk-ds",

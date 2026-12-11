@@ -1,11 +1,13 @@
 import { Effect, Stream } from "effect"
 import type {
   LLMAssistantResponse,
+  LLMContentPart,
   LLMMessage,
   LLMTool,
   LLMToolCall,
   LLMStopReason,
 } from "../llm-provider.js"
+import { countImageParts, messageText } from "../llm-provider.js"
 import { postJsonWithRetry } from "./http-retry.js"
 
 interface AnthropicConfig {
@@ -30,14 +32,22 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000
 const OUTPUT_RESERVE_TOKENS = 1024
 const MIN_OUTPUT_TOKENS = 512
 
-/** 粗略 token 估算：优先真实 usage，缺失时按 chars/4。 */
+/** 粗略 token 估算：文本按 chars/4，图片按固定 1600 tokens/张。 */
 export function estimateInputTokens(
-  messages: readonly { readonly content: string }[],
+  messages: readonly {
+    readonly content: string
+    readonly contentParts?: readonly LLMContentPart[]
+  }[],
   tools?: readonly unknown[],
 ): number {
-  const textChars = messages.reduce((total, message) => total + message.content.length, 0)
+  let textChars = 0
+  let imageTokens = 0
+  for (const message of messages) {
+    textChars += messageText(message).length
+    imageTokens += countImageParts(message.contentParts) * 1600
+  }
   const toolChars = tools === undefined ? 0 : JSON.stringify(tools).length
-  return Math.ceil((textChars + toolChars) / 4)
+  return Math.ceil((textChars + toolChars) / 4) + imageTokens
 }
 
 /** `maxTokens = min(请求值, 上下文窗口 - 估算输入 - reserve)`，并保留下限。 */
@@ -62,6 +72,14 @@ interface AnthropicRequestMessage {
 
 type AnthropicContentBlock =
   | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "image"
+      readonly source: {
+        readonly type: "base64"
+        readonly media_type: string
+        readonly data: string
+      }
+    }
   | {
       readonly type: "tool_use"
       readonly id: string
@@ -154,6 +172,8 @@ function toAnthropicTools(tools: readonly LLMTool[]): readonly AnthropicTool[] {
  *   - assistant.toolCalls   → assistant message with tool_use blocks
  *                              (and an optional text block if content is non-empty)
  *   - everything else        → plain { role, content: string }
+ *
+ * user 消息带 `contentParts` 时序列化为 text + image 块（base64 source）。
  */
 function toAnthropicMessages(messages: readonly LLMMessage[]): readonly AnthropicRequestMessage[] {
   const out: AnthropicRequestMessage[] = []
@@ -165,7 +185,7 @@ function toAnthropicMessages(messages: readonly LLMMessage[]): readonly Anthropi
           {
             type: "tool_result",
             tool_use_id: m.toolCallId ?? "",
-            content: m.content,
+            content: messageText(m),
           },
         ],
       })
@@ -173,8 +193,8 @@ function toAnthropicMessages(messages: readonly LLMMessage[]): readonly Anthropi
     }
     if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
       const blocks: AnthropicContentBlock[] = []
-      if (m.content.length > 0) {
-        blocks.push({ type: "text", text: m.content })
+      if (messageText(m).length > 0) {
+        blocks.push({ type: "text", text: messageText(m) })
       }
       for (const tc of m.toolCalls) {
         blocks.push({
@@ -185,6 +205,25 @@ function toAnthropicMessages(messages: readonly LLMMessage[]): readonly Anthropi
         })
       }
       out.push({ role: "assistant", content: blocks })
+      continue
+    }
+    if (m.contentParts !== undefined && m.contentParts.length > 0) {
+      const blocks: AnthropicContentBlock[] = []
+      for (const part of m.contentParts) {
+        if (part.type === "text") {
+          blocks.push({ type: "text", text: part.text })
+        } else {
+          blocks.push({
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: part.mimeType,
+              data: part.data,
+            },
+          })
+        }
+      }
+      out.push({ role: m.role, content: blocks })
       continue
     }
     out.push({ role: m.role, content: m.content })

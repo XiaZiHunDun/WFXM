@@ -6,6 +6,7 @@ import type {
   LLMToolCall,
   LLMStopReason,
 } from "../llm-provider.js"
+import { messageText } from "../llm-provider.js"
 import { postJsonWithRetry } from "./http-retry.js"
 
 interface OpenAICompatibleConfig {
@@ -30,10 +31,17 @@ interface OpenAICompatibleConfig {
  */
 interface OpenAIRequestMessage {
   readonly role: "user" | "assistant" | "system" | "tool"
-  readonly content: string | null
+  readonly content: string | null | readonly OpenAIContentPart[]
   readonly tool_calls?: readonly OpenAIToolCallRequest[]
   readonly tool_call_id?: string
 }
+
+type OpenAIContentPart =
+  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "image_url"
+      readonly image_url: { readonly url: string }
+    }
 
 interface OpenAIToolCallRequest {
   readonly id: string
@@ -125,24 +133,49 @@ function toOpenAITools(tools: readonly LLMTool[]): readonly OpenAITool[] {
 }
 
 /**
+ * 把多模态文本 + 图片块序列化成 OpenAI content 数组；图片用 data URL。
+ * 没有图片块时返回纯文本，保持旧请求体不变。
+ */
+function toOpenAIContent(
+  message: LLMMessage,
+): string | readonly OpenAIContentPart[] {
+  const parts = message.contentParts
+  if (parts === undefined || parts.length === 0) return message.content
+  const out: OpenAIContentPart[] = []
+  for (const part of parts) {
+    if (part.type === "text") {
+      out.push({ type: "text", text: part.text })
+    } else {
+      out.push({
+        type: "image_url",
+        image_url: { url: `data:${part.mimeType};base64,${part.data}` },
+      })
+    }
+  }
+  return out
+}
+
+/**
  * Convert provider-agnostic `LLMMessage`s into OpenAI's request shape.
  *   - assistant messages with toolCalls  → tool_calls field (stringified args)
  *   - role:"tool" messages                → tool_call_id field, content as the result
  *   - everything else                     → plain { role, content }
+ *
+ * user 消息带 `contentParts` 时序列化为 text + image_url 数组。
  */
 function toOpenAIMessages(messages: readonly LLMMessage[]): readonly OpenAIRequestMessage[] {
   return messages.map((m) => {
     if (m.role === "tool") {
       return {
         role: "tool",
-        content: m.content,
+        content: messageText(m),
         tool_call_id: m.toolCallId ?? "",
       }
     }
     if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
       return {
         role: "assistant",
-        content: m.content.length > 0 ? m.content : null,
+        content: messageText(m).length > 0 ? messageText(m) : null,
         tool_calls: m.toolCalls.map((tc) => ({
           id: tc.id,
           type: "function" as const,
@@ -153,7 +186,7 @@ function toOpenAIMessages(messages: readonly LLMMessage[]): readonly OpenAIReque
         })),
       }
     }
-    return { role: m.role, content: m.content }
+    return { role: m.role, content: toOpenAIContent(m) }
   })
 }
 

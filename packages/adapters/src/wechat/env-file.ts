@@ -9,13 +9,23 @@ export type WechatEnvCreds = {
   readonly ownerUserId?: string
 }
 
+/** 由扫码流程整体接管的键；重写前先从原文件移除，避免重复或新旧值并存。 */
 const MANAGED_KEYS = new Set([
   "WECHAT_TOKEN",
   "WECHAT_ACCOUNT_ID",
   "WECHAT_BASE_URL",
   "BUTLER_V5_ILINK_ENABLED",
   "BUTLER_OWNER_WECHAT_ID",
+  "WECHAT_DM_POLICY",
 ])
+
+const ACTIVE_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/
+const COMMENTED_LINE = /^\s*#\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/
+
+function activeValue(raw: string, key: string): string {
+  const match = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*?)\\s*$`, "m").exec(raw)
+  return (match?.[1] ?? "").replace(/^(['"])(.*)\1$/, "$2").trim()
+}
 
 export function upsertWechatEnvFile(path: string, creds: WechatEnvCreds): void {
   let raw = ""
@@ -24,35 +34,40 @@ export function upsertWechatEnvFile(path: string, creds: WechatEnvCreds): void {
   } catch {
     raw = ""
   }
-  const existingOwner = /^\s*(?:export\s+)?BUTLER_OWNER_WECHAT_ID\s*=\s*(.*?)\s*$/m.exec(raw)?.[1]
+
+  const existingOwner = activeValue(raw, "BUTLER_OWNER_WECHAT_ID")
   const owners = new Set(
-    `${existingOwner ?? ""},${creds.ownerUserId ?? ""}`
+    `${existingOwner},${creds.ownerUserId ?? ""}`
       .split(/[,\s]+/)
-      .map((id) => id.replace(/^(['"])(.*)\1$/, "$2"))
+      .map((id) => id.trim())
       .filter(Boolean),
   )
+  // 用户显式设置过 DM 策略就保留，否则启用 owner 后默认 allowlist。
+  const existingPolicy = activeValue(raw, "WECHAT_DM_POLICY")
+  const dmPolicy = existingPolicy !== "" ? existingPolicy : owners.size > 0 ? "allowlist" : ""
+
   const keep: string[] = []
   for (const line of raw.split(/\r?\n/)) {
-    const stripped = line.trim()
-    const key = stripped.includes("=") && !stripped.startsWith("#") ? stripped.split("=", 1)[0] : ""
-    if (key && MANAGED_KEYS.has(key)) continue
+    const key = ACTIVE_LINE.exec(line)?.[1] ?? COMMENTED_LINE.exec(line)?.[1] ?? ""
+    if (key !== "" && MANAGED_KEYS.has(key)) continue
     keep.push(line)
   }
-  while (keep.length > 0 && keep[keep.length - 1] === "") {
+  while (keep.length > 0 && keep[keep.length - 1]?.trim() === "") {
     keep.pop()
   }
+
   const block = [
     "",
-    "# Native iLink credentials (butler wechat-login)",
+    "# ── 微信 iLink 凭据（butler wechat-login 自动写入；改动后重启生效）──",
+    "# 必填：WECHAT_TOKEN；BUTLER_OWNER_WECHAT_ID 用于识别主人，DM allowlist 时必需。",
     "BUTLER_V5_ILINK_ENABLED=1",
     `WECHAT_TOKEN=${creds.token}`,
-    `WECHAT_ACCOUNT_ID=${creds.accountId}`,
-    `WECHAT_BASE_URL=${creds.baseUrl}`,
-    ...(owners.size > 0 ? [`BUTLER_OWNER_WECHAT_ID=${[...owners].join(",")}`] : []),
-    ...(creds.ownerUserId && !/^\s*(?:export\s+)?WECHAT_DM_POLICY\s*=/m.test(raw)
-      ? ["WECHAT_DM_POLICY=allowlist"]
-      : []),
+    ...(creds.accountId === "" ? [] : [`WECHAT_ACCOUNT_ID=${creds.accountId}`]),
+    ...(creds.baseUrl === "" ? [] : [`WECHAT_BASE_URL=${creds.baseUrl}`]),
+    ...(owners.size === 0 ? [] : [`BUTLER_OWNER_WECHAT_ID=${[...owners].join(",")}`]),
+    ...(dmPolicy === "" ? [] : [`WECHAT_DM_POLICY=${dmPolicy}`]),
   ]
+
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${[...keep, ...block].join("\n")}\n`, { encoding: "utf8", mode: 0o600 })
 }

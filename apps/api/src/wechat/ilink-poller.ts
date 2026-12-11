@@ -50,12 +50,27 @@ export type IlinkPollState = {
   readonly seenIds: Set<string>
 }
 
+/** 入站媒体附件：让 API 层能按 id 读取图片并直通给模型。 */
+export interface IlinkInboundAttachment {
+  readonly id: string
+  readonly mimeType?: string
+  readonly name?: string
+}
+
+export type IlinkEnrichResult =
+  | string
+  | {
+      readonly text: string
+      readonly attachments?: readonly IlinkInboundAttachment[]
+    }
+
 export type IlinkCycleDeps = {
   readonly getUpdates: (syncBuf: string) => Promise<ILinkResult<Record<string, unknown>>>
   readonly postInbound: (input: {
     readonly fromUserId: string
     readonly content: string
     readonly messageId: string
+    readonly attachments?: readonly IlinkInboundAttachment[]
   }) => Promise<ILinkResult<string>>
   readonly sendMessage: (input: {
     readonly to: string
@@ -71,7 +86,7 @@ export type IlinkCycleDeps = {
   readonly allowedUserIds?: readonly string[]
   readonly dropGroups?: boolean
   readonly persistSyncBuf?: (syncBuf: string) => void
-  readonly enrichInbound?: (msg: unknown, content: string) => Promise<string>
+  readonly enrichInbound?: (msg: unknown, content: string) => Promise<IlinkEnrichResult>
   /** Operator-visible diagnostic line for inbound receipt / drop / send failure. */
   readonly log?: (msg: string) => void
 }
@@ -200,13 +215,16 @@ export async function runIlinkPollCycle(
       }
     }
     processed += 1
-    const content = deps.enrichInbound
+    const enriched = deps.enrichInbound
       ? await deps.enrichInbound(msg, inbound.content)
       : inbound.content
+    const content = typeof enriched === "string" ? enriched : enriched.text
+    const attachments = typeof enriched === "string" ? undefined : enriched.attachments
     const reply = await deps.postInbound({
       fromUserId: inbound.fromUserId,
       content,
       messageId: inbound.messageId,
+      ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
     })
     if (!reply.ok) {
       deps.log?.(`[ilink-poller] inbound failed: ${reply.reason}`)
@@ -266,7 +284,12 @@ export async function runIlinkPollCycle(
 async function postInboundHttp(
   inboundUrl: string,
   timeoutMs: number,
-  input: { readonly fromUserId: string; readonly content: string; readonly messageId: string },
+  input: {
+    readonly fromUserId: string
+    readonly content: string
+    readonly messageId: string
+    readonly attachments?: readonly IlinkInboundAttachment[]
+  },
   fetchImpl: typeof fetch,
 ): Promise<ILinkResult<string>> {
   const ctrl = new AbortController()
@@ -287,6 +310,9 @@ async function postInboundHttp(
         fromUserId: input.fromUserId,
         content: input.content,
         messageId: input.messageId,
+        ...(input.attachments === undefined || input.attachments.length === 0
+          ? {}
+          : { attachments: input.attachments }),
         projectId: resolveWechatInboundProjectId(input.fromUserId, undefined, process.env),
       }),
       signal: ctrl.signal,
@@ -399,12 +425,15 @@ function startIlinkPoller(
           dropGroups: config.dropGroups,
           persistSyncBuf: (syncBuf) => saveSyncBuf(config.syncBufPath, syncBuf),
           log: (msg) => logger.warn(msg),
-          enrichInbound: (msg, content) => {
+          enrichInbound: async (msg, content) => {
             const rec =
               msg !== null && typeof msg === "object" && !Array.isArray(msg)
                 ? (msg as Record<string, unknown>)
                 : undefined
-            return enrichIlinkInboundContent(rec?.["item_list"], content, {
+            // 图片附件随入站体一起上报，API 层可直通给支持视觉的管家模型；
+            // 其他媒体仍只注入文本摘要。
+            const attachments: IlinkInboundAttachment[] = []
+            const text = await enrichIlinkInboundContent(rec?.["item_list"], content, {
               cacheDir: config.mediaCacheDir,
               cdnBaseUrl: config.cdnBaseUrl,
               fetch: fetchImpl,
@@ -414,10 +443,11 @@ function startIlinkPoller(
                 const service = opts.attachmentService
                 if (!service) return undefined
                 const name = fileName ?? basename(path)
+                const mimeType = mimeForIlinkMedia(kind, name)
                 const saved = await service.ingest({
                   subject: "owner",
                   filename: name,
-                  mimeType: mimeForIlinkMedia(kind, name),
+                  mimeType,
                   bytes,
                   provenance: { channel: "wechat", note: path },
                   allowUnknown: true,
@@ -428,11 +458,15 @@ function startIlinkPoller(
                 }
                 // 媒体已落入 artifacts/upload，删除临时缓存，避免双份长期占用。
                 await unlink(path).catch(() => undefined)
+                if (kind === "image") {
+                  attachments.push({ id: saved.record.id, mimeType, name })
+                }
                 const inlineChars = resolveAttachmentLimits(process.env).inlineChars
                 const text = formatAttachmentInline(saved.record, inlineChars)
                 return text ? { text } : undefined
               },
             })
+            return { text, ...(attachments.length === 0 ? {} : { attachments }) }
           },
         },
         state,

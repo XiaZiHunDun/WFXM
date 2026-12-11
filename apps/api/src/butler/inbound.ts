@@ -15,6 +15,7 @@ import type {
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import { presentOutbound } from "./presentation-outbound.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import type { ButlerContentPart } from "@butler/ports/core/butler-session.js"
 import type { ChannelPort, ChannelRecipient } from "@butler/ports/core/channel.js"
 
 export interface ButlerInboundInput {
@@ -22,6 +23,8 @@ export interface ButlerInboundInput {
   readonly userId: string
   readonly projectId?: string
   readonly content: string
+  /** 当轮入站图片等多模态内容；仅内存态，不落库。 */
+  readonly contentParts?: readonly ButlerContentPart[]
   /** Task awaiting approval in this conversation; enables 确认 / 拒绝 rules. */
   readonly activeTaskId?: string
   /** Inbound message id, used for idempotent task dispatch. */
@@ -178,6 +181,7 @@ export async function handleButlerInbound(args: {
           ? {}
           : { projectId: input.projectId, projectAuthoritative: true }),
         content: input.content,
+        ...(input.contentParts === undefined ? {} : { contentParts: input.contentParts }),
         ...(input.activeTaskId === undefined ? {} : { activeTaskId: input.activeTaskId }),
         ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
       })

@@ -289,7 +289,7 @@ program
 
 program
   .command("setup")
-  .description("交互式配置微信、管家/任务模型和图片能力，随后自检并启动服务")
+  .description("交互式配置微信（扫码或填入 token）；模型与图片能力请编辑 env")
   .option("--env <path>", "env file to update (default: .env, then ~/.config/butler-v5/env)")
   .option("--no-start", "write the config only; do not start or restart the service")
   .action(async (opts: { env?: string; start?: boolean }) => {
@@ -334,6 +334,19 @@ program
       console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
     }
     if (!doctor.ok) {
+      const missingModel = doctor.checks.some(
+        (check) => check.id === "llm" && check.status !== "ok",
+      )
+      if (missingModel) {
+        console.log("")
+        console.log(`微信配置已保存；还缺模型配置。请编辑 ${envPath} 第 3 节：`)
+        console.log(
+          "  1) 填写一个 provider key（DeepSeek / MiniMax 国内或国际 / Anthropic / DashScope）",
+        )
+        console.log("  2) 把 BUTLER_V5_MODEL_PLAN 改成同一家的模型名（示例见该节注释）")
+        console.log("  完成后运行：butler doctor --no-api && butler start --daemon")
+        return
+      }
       console.error("配置已保存，但自检未通过；修复后运行 butler restart。")
       process.exit(1)
     }
@@ -369,10 +382,10 @@ program
     const vision = (after["BUTLER_V5_VISION_PROVIDER"] ?? "").trim()
     const image = (after["MINIMAX_IMAGE_MODEL"] ?? "").trim()
     console.log("")
-    console.log("配置完成：")
+    console.log("配置完成（模型与图片能力以 env 第 3、4 节为准）：")
     console.log(`  微信：${wechat}`)
     console.log(
-      `  管家模型：${provider ? PROVIDER_LABEL[provider] : "未配置"} / ${(after["BUTLER_V5_MODEL_PLAN"] ?? "").trim() || "默认"}`,
+      `  管家模型：${provider ? PROVIDER_LABEL[provider] : "未配置（编辑 env 第 3 节）"} / ${(after["BUTLER_V5_MODEL_PLAN"] ?? "").trim() || "默认"}`,
     )
     console.log(`  任务层模型：${(after["BUTLER_V5_MODEL_EXEC"] ?? "").trim() || "跟随管家模型"}`)
     console.log(

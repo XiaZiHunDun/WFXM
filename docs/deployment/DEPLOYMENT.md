@@ -74,14 +74,13 @@ curl -fsSL "$BASE/install.sh" | bash -s -- --dir "$HOME/butler-lab"
 ~/butler-lab/bin/butler setup
 ```
 
-向导只问四组必要配置；已有值会作为默认值，回车即保留：
+向导只配置微信；已有值会作为默认值，回车即保留：
 
-1. **微信**：保持 / 扫码登录 / 填入已有 token（升级场景）/ 关闭；
-2. **管家模型**：provider 与 API key；
-3. **任务层模型**：回车保留，`-` 表示跟随管家模型，也可直接输入模型名；
-4. **图片能力**：关闭 / 图片理解 / 图片理解 + 图片生成。
+1. **微信**：保持 / 扫码登录 / 填入已有 token（升级场景）/ 关闭。
 
-写入前会备份原 env（`env.bak-<timestamp>`）并原子替换；随后自动执行 `doctor`，通过后重启服务并等待 `/health`。重复运行只需修改变化的项。
+模型、任务层模型和图片能力不在向导里，直接编辑 `env` 第 3、4 节（每项都有示例和必填说明）。模型还没填时，向导会保存微信配置并提示到 env 第 3 节补齐，不会把它误报成启动成功。
+
+写入前会备份原 env（`env.bak-<timestamp>`）并原子替换；模型配置完成后自动执行 `doctor`，通过后重启服务并等待 `/health`。重复运行只需修改变化的项。
 
 ```bash
 # 只写配置、不启动或重启服务
@@ -124,9 +123,24 @@ bash scripts/install.sh --from-source --dir "$HOME/butler-lab" --service --start
 
 ### 最小配置与可选增强
 
-- **必需**：一个模型 provider key + 管家模型（`setup` 会一并写入）。
-- **可选增强**：微信、任务层模型、图片理解 / 生成。`butler setup` 会逐项询问，回车保留当前值。
+- **必需**：一个模型 provider key + 管家模型（`env` 第 3 节）。
+- **配置方式**：安装向导只处理微信（扫码或填入已有 token）；模型、任务层模型和图片能力直接编辑 `env`，第 3、4 节有逐项说明与示例。
+- **可选增强**：微信、任务层模型、图片理解 / 生成。
 - **其他**：数据库、路径、端口有默认值；端口被占用时安装器会自动顺延并写回 env；systemd、MCP、Langfuse 等均非必需。
+
+模型支持范围（只需选一家填写；模型名按前缀路由，避免把模型名发给错误的 provider）：
+
+| provider | API key | 模型名示例 | 兼容网关 |
+|---|---|---|---|
+| DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-flash` | `DEEPSEEK_BASE_URL` |
+| MiniMax 国内 | `MINIMAX_CN_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
+| MiniMax 国际 | `MINIMAX_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
+| Anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | `ANTHROPIC_BASE_URL` |
+| DashScope（通义千问） | `DASHSCOPE_API_KEY` | `qwen-turbo` | — |
+
+`BUTLER_V5_MODEL_PLAN` 填管家模型；`BUTLER_V5_MODEL_EXEC` / `BUTLER_V5_MODEL_INTAKE` 留空即跟随管家模型。兼容网关必须是 OpenAI / Anthropic 兼容端点，当前没有为任意 provider 做通用协议转换。
+
+图片能力：理解默认复用主模型（主模型是 MiniMax 时无需另配视觉模型）；主模型是 DeepSeek / Anthropic 时对话通道只发文本，需显式设置 `BUTLER_V5_VISION_PROVIDER` 与对应 `*_VISION_MODEL`。图片生成目前只支持 MiniMax，必须单独配置 MiniMax key。
 
 仅支持 Linux systemd user service；macOS/Windows 不提供自动服务安装。
 
@@ -187,10 +201,28 @@ bash scripts/install.sh \
 
 ## 微信接入与 owner 绑定
 
-在与 `butler start`、systemd `EnvironmentFile` 相同的 env 文件上执行：
+微信有两种配置方式，二选一：
+
+- **扫码（推荐）**：运行 `butler setup`（安装时也会自动进入）或 `butler wechat-login`，按终端提示扫码。
+- **手动填写（升级 / 迁移）**：在 `env` 第 6 节填写下列键，必填项已标注。最少需要：
+  `BUTLER_V5_ILINK_ENABLED=1`、`WECHAT_TOKEN`，以及 `WECHAT_DM_POLICY=allowlist` 时的 `BUTLER_OWNER_WECHAT_ID`。
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `BUTLER_V5_ILINK_ENABLED` | 是 | 固定 `1` 才启用微信 |
+| `WECHAT_TOKEN` | 是 | 旧部署的 bot token，可从旧 env 复制 |
+| `BUTLER_OWNER_WECHAT_ID` | allowlist 时必填 | 主人微信 ID；owner 审批与告警也用它 |
+| `WECHAT_DM_POLICY` | 否 | `allowlist`（默认）/ `open`（仅隔离测试）/ `disabled` |
+| `WECHAT_ALLOWED_USERS` | 否 | 追加其他授权用户（逗号分隔） |
+| `WECHAT_ACCOUNT_ID` | 否 | 扫码自动写入；手填可留空 |
+| `WECHAT_BASE_URL` | 否 | 默认 `https://ilinkai.weixin.qq.com`，仅 mock / 私有化需要改 |
+| `WECHAT_GROUP_POLICY` | 否 | 默认忽略群消息，`open` 才处理 |
+
+扫码流程：
 
 ```bash
-butler wechat-login --env ~/.config/butler-v5/env
+butler setup --env ~/butler-lab/env          # 向导只问微信；模型请编辑 env
+# 或：butler wechat-login --env ~/butler-lab/env
 ```
 
 1. 用专用测试微信扫描终端二维码；二维码只显示在本机终端，不要截图提交到仓库或报告。

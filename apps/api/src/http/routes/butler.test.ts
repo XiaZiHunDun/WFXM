@@ -51,13 +51,20 @@ function fakeAssembly(tasks?: ButlerTaskPort): ButlerAssembly {
 
 function makeApp(
   createAssembly: () => ButlerAssembly,
-  options: { receiptStore?: InboundReceiptStore } = {},
+  options: {
+    receiptStore?: InboundReceiptStore
+    env?: NodeJS.ProcessEnv
+    attachmentService?: Wiring["attachmentService"]
+  } = {},
 ): Hono {
   const app = new Hono()
   const wiring = {
     ...(options.receiptStore === undefined ? {} : { inboundReceiptStore: options.receiptStore }),
+    ...(options.attachmentService === undefined
+      ? {}
+      : { attachmentService: options.attachmentService }),
   } as Wiring
-  registerButlerRoutes(app, wiring, { env, createAssembly })
+  registerButlerRoutes(app, wiring, { env: options.env ?? env, createAssembly })
   return app
 }
 
@@ -146,6 +153,96 @@ describe("registerButlerRoutes", () => {
       route: "agent",
       sent: true,
     })
+  })
+
+  it("passes inbound images to a vision-capable plan model without persisting base64", async () => {
+    const store = new MemoryButlerSessionStore()
+    const seen: {
+      role: string
+      content: string
+      contentParts?: readonly { type: string; mimeType?: string }[]
+    }[][] = []
+    const assembly: ButlerAssembly = {
+      butler: new ButlerRuntime({
+        model: {
+          async complete({ messages }) {
+            seen.push(messages)
+            return { content: "看到图片了" }
+          },
+        },
+        store,
+        clock: () => "2026-11-17T10:00:00.000Z",
+      }),
+      tasks: null as never,
+      runner: null as never,
+    }
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const app = makeApp(() => assembly, {
+      env: {
+        ...env,
+        MINIMAX_API_KEY: "sk-mm",
+        BUTLER_V5_MODEL_PLAN: "MiniMax-M3",
+      },
+      attachmentService: {
+        async read(attachmentId: string) {
+          if (attachmentId !== "att-1") return null
+          return {
+            record: {
+              id: "att-1",
+              subject: "owner",
+              filename: "photo.png",
+              mimeType: "image/png",
+              byteSize: png.byteLength,
+              kind: "image" as const,
+              storagePath: "att-1/photo.png",
+              extractedText: "",
+              parseStatus: "metadata_only" as const,
+              parseError: null,
+              provenance: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+            bytes: Buffer.from(png),
+          }
+        },
+      } as unknown as Wiring["attachmentService"],
+    })
+    const res = await post(app, {
+      apiVersion: "v1",
+      fromUserId: "u1",
+      conversationId: "c1",
+      content: "这张图是什么？",
+      attachments: [{ id: "att-1", mimeType: "image/png", name: "photo.png" }],
+    })
+    expect(res.status).toBe(200)
+
+    const user = seen[0]?.find((message) => message.role === "user")
+    expect(user?.contentParts).toEqual([
+      { type: "text", text: "这张图是什么？" },
+      { type: "image", mimeType: "image/png", data: Buffer.from(png).toString("base64") },
+    ])
+    const saved = await store.load("c1")
+    expect(saved?.messages.every((message) => message.contentParts === undefined)).toBe(true)
+  })
+
+  it("ignores inbound images when the plan model is text-only", async () => {
+    const assembly = fakeAssembly()
+    const app = makeApp(() => assembly, {
+      env: { ...env, DEEPSEEK_API_KEY: "sk-ds", BUTLER_V5_MODEL_PLAN: "deepseek-chat" },
+      attachmentService: {
+        async read() {
+          throw new Error("should not read attachments for a text-only plan model")
+        },
+      } as unknown as Wiring["attachmentService"],
+    })
+    const res = await post(app, {
+      apiVersion: "v1",
+      fromUserId: "u1",
+      conversationId: "c1",
+      content: "[图片] photo.png attachmentId=att-1",
+      attachments: [{ id: "att-1", mimeType: "image/png", name: "photo.png" }],
+    })
+    expect(res.status).toBe(200)
   })
 
   it("routes an approval payload to the task layer", async () => {

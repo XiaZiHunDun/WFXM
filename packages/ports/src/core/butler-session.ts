@@ -7,6 +7,14 @@
 
 export type ButlerRole = "system" | "user" | "assistant" | "tool"
 
+/**
+ * 多模态内容块。`content` 仍是纯文本摘要；`contentParts` 仅在当轮
+ * 把图片直通给模型时出现，持久化前会被剥离（base64 不落库）。
+ */
+export type ButlerContentPart =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly mimeType: string; readonly data: string }
+
 export interface ButlerToolCall {
   readonly id: string
   readonly name: string
@@ -16,6 +24,8 @@ export interface ButlerToolCall {
 export interface ButlerMessage {
   readonly role: ButlerRole
   readonly content: string
+  /** 当轮多模态内容（图片直通）；不写入会话存储。 */
+  readonly contentParts?: readonly ButlerContentPart[]
   readonly toolCalls?: readonly ButlerToolCall[]
   readonly toolCallId?: string
   readonly toolName?: string

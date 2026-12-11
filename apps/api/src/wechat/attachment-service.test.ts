@@ -9,6 +9,7 @@ import { createArtifactService } from "../artifacts/artifact-service.js"
 import {
   createAttachmentService,
   formatAttachmentInline,
+  loadInboundImageData,
   resolveAttachmentRootDir,
 } from "./attachment-service.js"
 
@@ -184,6 +185,70 @@ describe("createAttachmentService", () => {
     } finally {
       rmSync(artifactsRoot, { recursive: true, force: true })
     }
+  })
+
+  it("loads inbound image attachments as base64 with detected mime", async () => {
+    const service = createAttachmentService({ store, rootDir: root, env: {} })
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const image = await service.ingest({
+      subject: "owner",
+      filename: "photo.png",
+      mimeType: "image/png",
+      bytes: png,
+    })
+    const text = await service.ingest({
+      subject: "owner",
+      filename: "notes.txt",
+      mimeType: "text/plain",
+      bytes: enc("hi"),
+    })
+    if (!image.ok || !text.ok) throw new Error("ingest failed")
+
+    const loaded = await loadInboundImageData({
+      service,
+      attachments: [
+        { id: image.record.id, mimeType: "image/png", name: "photo.png" },
+        { id: text.record.id, name: "notes.txt" },
+        { id: "missing-id" },
+      ],
+      env: {},
+    })
+    expect(loaded).toHaveLength(1)
+    expect(loaded[0]?.mimeType).toBe("image/png")
+    expect(loaded[0]?.data).toBe(Buffer.from(png).toString("base64"))
+  })
+
+  it("caps inbound images and skips oversize bytes", async () => {
+    const service = createAttachmentService({ store, rootDir: root, env: {} })
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const first = await service.ingest({
+      subject: "owner",
+      filename: "a.png",
+      mimeType: "image/png",
+      bytes: png,
+    })
+    const second = await service.ingest({
+      subject: "owner",
+      filename: "b.png",
+      mimeType: "image/png",
+      bytes: png,
+    })
+    if (!first.ok || !second.ok) throw new Error("ingest failed")
+
+    const capped = await loadInboundImageData({
+      service,
+      attachments: [{ id: first.record.id }, { id: second.record.id }],
+      env: {},
+      maxImages: 1,
+    })
+    expect(capped).toHaveLength(1)
+
+    const oversize = await loadInboundImageData({
+      service,
+      attachments: [{ id: first.record.id }],
+      env: { BUTLER_V5_IMAGE_MAX_INPUT_BYTES: "4" },
+    })
+    expect(oversize).toHaveLength(0)
   })
 
   it("cleans up the file when the DB write fails", async () => {

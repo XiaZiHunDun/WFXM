@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest"
-import { detectManagerProvider, setupEnvUpdates, type SetupAnswers } from "./setup.js"
+import {
+  collectSetupAnswers,
+  detectManagerProvider,
+  setupEnvUpdates,
+  type SetupAnswers,
+  type SetupIo,
+} from "./setup.js"
+
+function fakeIo(inputs: readonly string[], hidden: readonly string[] = []): SetupIo {
+  const answers = [...inputs]
+  const secrets = [...hidden]
+  return {
+    ask: async () => answers.shift() ?? "",
+    askHidden: async () => secrets.shift() ?? "",
+    print: () => {},
+  }
+}
 
 const baseAnswers: SetupAnswers = {
   wechatMode: "keep",
   wechatToken: "",
   wechatOwner: "",
-  managerProvider: "keep",
-  managerApiKey: "",
-  execInput: "",
-  mediaMode: "keep",
-  visionProvider: "minimax",
-  visionKey: "",
-  minimaxKey: "",
 }
 
 describe("detectManagerProvider", () => {
@@ -26,6 +35,23 @@ describe("detectManagerProvider", () => {
     expect(detectManagerProvider({ BUTLER_V5_MODEL_PLAN: "deepseek-flash" })).toBe("deepseek")
     expect(detectManagerProvider({ MINIMAX_API_KEY: "m" })).toBe("minimax-intl")
     expect(detectManagerProvider({})).toBeUndefined()
+  })
+})
+
+describe("collectSetupAnswers", () => {
+  it("asks only about WeChat and keeps the current config on enter", async () => {
+    const answers = await collectSetupAnswers(fakeIo([""]), {})
+    expect(answers).toEqual({ wechatMode: "keep", wechatToken: "", wechatOwner: "" })
+  })
+
+  it("collects an existing token and owner for upgrades", async () => {
+    const answers = await collectSetupAnswers(fakeIo(["3", "owner-1"], ["tok"]), {})
+    expect(answers).toEqual({ wechatMode: "token", wechatToken: "tok", wechatOwner: "owner-1" })
+  })
+
+  it("never asks for model or image settings", async () => {
+    const answers = await collectSetupAnswers(fakeIo([""]), {})
+    expect(Object.keys(answers).sort()).toEqual(["wechatMode", "wechatOwner", "wechatToken"])
   })
 })
 
@@ -49,94 +75,33 @@ describe("setupEnvUpdates", () => {
     })
   })
 
-  it("clears other provider keys when switching the manager provider", () => {
+  it("keeps an explicit DM policy when filling an existing token", () => {
     const updates = setupEnvUpdates(
-      {
-        ...baseAnswers,
-        managerProvider: "deepseek",
-        managerApiKey: "sk-new",
-      },
-      { ANTHROPIC_API_KEY: "old", MINIMAX_CN_API_KEY: "mini" },
+      { ...baseAnswers, wechatMode: "token", wechatToken: "tok" },
+      { WECHAT_DM_POLICY: "open" },
     )
-    expect(updates).toMatchObject({
-      DEEPSEEK_API_KEY: "sk-new",
-      ANTHROPIC_API_KEY: "",
-      MINIMAX_CN_API_KEY: "",
-      BUTLER_V5_MODEL_PLAN: "deepseek-flash",
-      BUTLER_V5_MODEL_EXEC: "deepseek-flash",
-      BUTLER_V5_MODEL_INTAKE: "deepseek-flash",
+    expect(updates).not.toHaveProperty("WECHAT_DM_POLICY")
+  })
+
+  it("only enables iLink for QR login", () => {
+    expect(setupEnvUpdates({ ...baseAnswers, wechatMode: "qr" }, {})).toEqual({
+      BUTLER_V5_ILINK_ENABLED: "1",
     })
   })
 
-  it("treats - as follow the manager model", () => {
-    const updates = setupEnvUpdates(
-      { ...baseAnswers, managerProvider: "minimax-cn", execInput: "-" },
-      { MINIMAX_CN_API_KEY: "m" },
-    )
-    expect(updates["BUTLER_V5_MODEL_EXEC"]).toBe("MiniMax-M3.1-Flash")
-  })
-
-  it("uses a custom exec model as-is", () => {
-    const updates = setupEnvUpdates(
-      { ...baseAnswers, execInput: "deepseek-pro" },
-      { BUTLER_V5_MODEL_PLAN: "deepseek-flash", DEEPSEEK_API_KEY: "sk" },
-    )
-    expect(updates["BUTLER_V5_MODEL_EXEC"]).toBe("deepseek-pro")
-  })
-
-  it("clears image config when disabled", () => {
-    const updates = setupEnvUpdates({ ...baseAnswers, mediaMode: "off" }, {})
-    expect(updates).toMatchObject({
-      BUTLER_V5_VISION_PROVIDER: "",
-      MINIMAX_VISION_MODEL: "",
-      MINIMAX_IMAGE_MODEL: "",
-      MINIMAX_IMAGE_ENDPOINT: "",
-      BUTLER_V5_OCR_ENABLED: "0",
+  it("disables WeChat without touching other keys", () => {
+    expect(setupEnvUpdates({ ...baseAnswers, wechatMode: "off" }, {})).toEqual({
+      BUTLER_V5_ILINK_ENABLED: "0",
     })
   })
 
-  it("configures vision + generation with the existing MiniMax key", () => {
+  it("does not write model or media keys from the wizard", () => {
     const updates = setupEnvUpdates(
-      { ...baseAnswers, mediaMode: "generation", visionProvider: "minimax" },
-      { MINIMAX_CN_API_KEY: "mini", MINIMAX_VISION_MODEL: "custom-vision" },
-    )
-    expect(updates).toMatchObject({
-      BUTLER_V5_VISION_PROVIDER: "minimax",
-      MINIMAX_VISION_MODEL: "custom-vision",
-      MINIMAX_IMAGE_MODEL: "image-01",
-      MINIMAX_IMAGE_ENDPOINT: "legacy",
-    })
-  })
-
-  it("stores a new MiniMax key for generation in the CN slot by default", () => {
-    const updates = setupEnvUpdates(
-      {
-        ...baseAnswers,
-        mediaMode: "generation",
-        visionProvider: "minimax",
-        visionKey: "mini-new",
-      },
+      { ...baseAnswers, wechatMode: "token", wechatToken: "tok", wechatOwner: "owner" },
       {},
     )
-    expect(updates["MINIMAX_CN_API_KEY"]).toBe("mini-new")
-  })
-
-  it("uses DeepSeek vision without leaving MiniMax vision keys active", () => {
-    const updates = setupEnvUpdates(
-      {
-        ...baseAnswers,
-        mediaMode: "vision",
-        visionProvider: "deepseek",
-        visionKey: "ds-key",
-      },
-      { MINIMAX_VISION_MODEL: "MiniMax-M3.1-Flash" },
-    )
-    expect(updates).toMatchObject({
-      BUTLER_V5_VISION_PROVIDER: "deepseek",
-      DEEPSEEK_VISION_MODEL: "deepseek-flash",
-      MINIMAX_VISION_MODEL: "",
-      DEEPSEEK_API_KEY: "ds-key",
-      MINIMAX_IMAGE_MODEL: "",
-    })
+    expect(updates).not.toHaveProperty("DEEPSEEK_API_KEY")
+    expect(updates).not.toHaveProperty("BUTLER_V5_MODEL_PLAN")
+    expect(updates).not.toHaveProperty("MINIMAX_IMAGE_MODEL")
   })
 })

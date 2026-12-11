@@ -24,10 +24,23 @@
 
 > 引导只覆盖"装完能启动、能对话、按需开启微信和图片能力"的变量；其余变量见后续各节。
 > `wfxm init` 默认生成非交互模板；`--interactive` 询问 provider/key、可选的任务层模型、是否启用微信、是否启用图片能力，以及可选的 MiniMax 图片生成 key。
+> `butler setup` 只配置微信（扫码或填入已有 token）；模型、任务层模型和图片能力改为直接编辑 env 第 3、4 节，模板内有逐项示例。
 > 模板与 doctor 共用 `cli/src/onboarding/config-groups.ts` 的分组，避免文档、模板和校验漂移。
 >
 > 最小可启动配置是“一个 provider key + 管家模型”；任务层模型、微信和图片能力都是可选增强。
-> 图片理解与生成可分开配置：理解可用 DeepSeek 或 MiniMax，生成目前仅 MiniMax。
+> 图片理解：管家层主模型本身支持视觉时（MiniMax / Claude 等），用户发来的图片会作为多模态消息直接发送，无需额外配置；主模型是 DeepSeek 等纯文本通道时对话只发文本，需要显式设置 `BUTLER_V5_VISION_PROVIDER` 与对应的 `*_VISION_MODEL`，模型会改用 `image_understand` 工具。任务层（子代理）始终保留 `image_understand` 工具。图片生成目前仅 MiniMax，必须单独配置 MiniMax key。
+
+支持的模型 provider（选一家填写；模型名按前缀路由）：
+
+| provider | API key | 模型名示例 | 兼容网关 |
+|---|---|---|---|
+| DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-flash` | `DEEPSEEK_BASE_URL` |
+| MiniMax 国内 | `MINIMAX_CN_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
+| MiniMax 国际 | `MINIMAX_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
+| Anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | `ANTHROPIC_BASE_URL` |
+| DashScope（通义千问） | `DASHSCOPE_API_KEY` | `qwen-turbo` | — |
+
+> 模型名以 `deepseek` 开头路由到 DeepSeek，以 `minimax` / `abab` 开头路由到 MiniMax；其余名称按已配置的 key 归属选择。兼容网关必须是 OpenAI / Anthropic 兼容端点。
 
 | 组 | 变量 | 默认 | 必填条件 | doctor 校验 |
 |---|---|---|---|---|
@@ -146,7 +159,7 @@
 | `OPENAI_API_KEY` | secret | — | OpenAI API key | `model-router.ts` | 🟡 |
 | `DEEPSEEK_API_KEY` | secret | — | DeepSeek API key | `model-router.ts` | 🟡 |
 | `DASHSCOPE_API_KEY` | secret | — | DashScope (Qwen) API key | `model-router.ts` | 🟡 |
-| `MINIMAX_VISION_MODEL` | string | `MiniMax-M3.1-Flash` | 图片理解模型（MiniMax） | [`minimax-media.ts`](../packages/adapters/src/media/minimax-media.ts) | 🟡 |
+| `MINIMAX_VISION_MODEL` | string | 跟随主模型或 `MiniMax-M3.1-Flash` | 图片理解模型（MiniMax） | [`minimax-media.ts`](../packages/adapters/src/media/minimax-media.ts) | 🟡 |
 | `MINIMAX_IMAGE_MODEL` | string | `image-01` | 图片生成模型 | `minimax-media.ts` | 🟡 |
 | `MINIMAX_IMAGE_ENDPOINT` | enum | `legacy` | `legacy` \| `h3` | `minimax-media.ts` | 🟡 |
 | `BUTLER_V5_VISION_PROVIDER` | enum | `minimax` | `minimax` \| `deepseek` | `minimax-media.ts` | 🟡 |

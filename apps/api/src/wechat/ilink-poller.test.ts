@@ -537,6 +537,62 @@ describe("runIlinkPollCycle", () => {
     expect(inboundCalls[0]).toContain("/tmp/ilink-media/x.jpg")
   })
 
+  it("forwards structured image attachments from enrichInbound to the inbound API", async () => {
+    const inboundCalls: {
+      content: string
+      attachments?: readonly { id: string; mimeType?: string; name?: string }[]
+    }[] = []
+    const stats = await runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "b-img",
+            msgs: [
+              {
+                msg_id: "img-2",
+                from_user_id: "u-wx",
+                item_list: [
+                  {
+                    type: 2,
+                    image_item: {
+                      media: { full_url: "https://novac2c.cdn.wechat.qq.com/c2c/y.bin" },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        postInbound: async (input) => {
+          inboundCalls.push(input)
+          return { ok: true, value: "看到了" }
+        },
+        sendMessage: async () => ({ ok: true, value: {} }),
+        accountId: "bot-self",
+        dmPolicy: "open",
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async () => undefined,
+        enrichInbound: async () => ({
+          text: "[图片] photo.png attachmentId=att-9",
+          attachments: [{ id: "att-9", mimeType: "image/png", name: "photo.png" }],
+        }),
+      },
+      { syncBuf: "", seenIds: new Set() },
+    )
+    expect(stats.processed).toBe(1)
+    expect(inboundCalls).toEqual([
+      {
+        fromUserId: "u-wx",
+        content: "[图片] photo.png attachmentId=att-9",
+        messageId: "img-2",
+        attachments: [{ id: "att-9", mimeType: "image/png", name: "photo.png" }],
+      },
+    ])
+  })
+
   it("persists the new cursor so a reconnect resumes instead of replaying (断线重连)", async () => {
     const persisted: string[] = []
     const state: IlinkPollState = { syncBuf: "cursor-old", seenIds: new Set() }

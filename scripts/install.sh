@@ -704,7 +704,7 @@ wait_health() {
 run_setup() {
   local args=(--env "$ENV_FILE")
   if [[ "$INSTALL_SERVICE" -eq 1 ]]; then args+=(--no-start); fi
-  log "进入配置向导：微信 → 管家模型 → 任务层模型 → 图片能力"
+  log "进入微信配置向导（扫码或填入已有 token；模型与图片请在 env 第 3、4 节填写）"
   if "$BIN_DIR/butler" setup "${args[@]}" < /dev/tty; then
     SETUP_RAN=1
   else
@@ -732,7 +732,7 @@ if [[ "$CONFIGURED" -eq 0 ]]; then
   if [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
     run_setup
   else
-    log "尚未配置模型；安装完成后运行：$BIN_DIR/butler setup"
+    log "尚未配置模型：请编辑 $ENV_FILE 第 3 节填写；微信可运行：$BIN_DIR/butler setup"
   fi
 fi
 
@@ -752,7 +752,12 @@ elif [[ "$SETUP_RAN" -eq 0 && ( "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ) ]];
     warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon"
   fi
 elif [[ "$SETUP_RAN" -eq 1 ]]; then
-  STARTED=1
+  # 向导只配置微信；模型仍需在 env 中填写。未配置时不假装服务已启动。
+  if is_configured; then
+    STARTED=1
+  else
+    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon"
+  fi
 fi
 
 if [[ "$STARTED" -eq 1 ]] && ! wait_health; then
@@ -777,7 +782,11 @@ if [[ "$STARTED" -eq 1 ]]; then
   log "  日志：$DATA_PARENT/butler.log"
 else
   log "  服务：未启动"
-  log "  下一步：$BIN_DIR/butler setup"
+  if is_configured; then
+    log "  下一步：$BIN_DIR/butler start --daemon"
+  else
+    log "  下一步：编辑 $ENV_FILE 第 3 节填写模型 key，然后：$BIN_DIR/butler doctor --no-api"
+  fi
 fi
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
   log "提示：把 $BIN_DIR 加入 PATH 后可直接使用 butler"

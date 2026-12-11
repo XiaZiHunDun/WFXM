@@ -327,6 +327,79 @@ describe("LLM adapters", () => {
     expect(sent[2]?.tool_call_id).toBe("tc_1")
   })
 
+  // ── 多模态直通：当前轮图片 → provider 原生图片块 ──────────────
+
+  it("anthropic serializes contentParts into text + base64 image blocks", async () => {
+    let capturedBody: Record<string, unknown> = {}
+    const fetchMock = vi.fn(async (_url: unknown, init: unknown) => {
+      capturedBody = JSON.parse((init as { body: string }).body) as Record<string, unknown>
+      return new Response(
+        JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }),
+        { status: 200 },
+      )
+    })
+    const adapter = makeAnthropicAdapter({
+      apiKey: "k",
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    await Effect.runPromise(
+      adapter.complete([
+        {
+          role: "user",
+          content: "这张图是什么？",
+          contentParts: [
+            { type: "text", text: "这张图是什么？" },
+            { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+          ],
+        },
+      ]),
+    )
+    const sent = capturedBody["messages"] as { role: string; content: unknown }[]
+    expect(sent[0]?.role).toBe("user")
+    expect(sent[0]?.content).toEqual([
+      { type: "text", text: "这张图是什么？" },
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" },
+      },
+    ])
+  })
+
+  it("openai-compatible serializes contentParts into text + image_url data URL", async () => {
+    let capturedBody: Record<string, unknown> = {}
+    const fetchMock = vi.fn(async (_url: unknown, init: unknown) => {
+      capturedBody = JSON.parse((init as { body: string }).body) as Record<string, unknown>
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+        }),
+        { status: 200 },
+      )
+    })
+    const adapter = makeOpenAICompatibleAdapter({
+      apiKey: "k",
+      baseUrl: "https://api.example.com",
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    await Effect.runPromise(
+      adapter.complete([
+        {
+          role: "user",
+          content: "这张图是什么？",
+          contentParts: [
+            { type: "text", text: "这张图是什么？" },
+            { type: "image", mimeType: "image/jpeg", data: "aGVsbG8=" },
+          ],
+        },
+      ]),
+    )
+    const sent = capturedBody["messages"] as { role: string; content: unknown }[]
+    expect(sent[0]?.content).toEqual([
+      { type: "text", text: "这张图是什么？" },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,aGVsbG8=" } },
+    ])
+  })
+
   it("anthropic complete returns error when fetch fails", async () => {
     const fetchMock = vi.fn(async () => Promise.reject(new Error("network-down")))
     const adapter = makeAnthropicAdapter({
