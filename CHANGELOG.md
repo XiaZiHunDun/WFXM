@@ -4,6 +4,10 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+### 修复
+
+- `butler setup` 全部保持现状时，每次运行仍会在 `env` 末尾追加一个空行（`updateEnvContent` 保留了 split 产生的空尾巴）。现在统一裁剪尾部空行，重复运行配置字节不变。
+
 ## [0.1.0-rc.6] — 2026-12-11
 
 ### 修复

@@ -58,6 +58,8 @@ export function updateEnvContent(
     for (const [key, value] of pending) out.push(`${key}=${value}`)
   }
 
+  // 原文件以换行结尾时 split 会产生一个空尾巴；不裁剪就会每次写入多一个空行。
+  while (out.length > 0 && (out[out.length - 1] ?? "").trim() === "") out.pop()
   return `${out.join("\n")}\n`
 }
 

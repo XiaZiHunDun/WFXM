@@ -58,6 +58,15 @@ describe("writeEnvFileValues", () => {
   })
 })
 
+describe("updateEnvContent idempotency", () => {
+  it("keeps the file byte-identical when setup reuses existing values", () => {
+    const base = "PORT=3000\nDEEPSEEK_API_KEY=sk-test\n"
+    let next = base
+    for (let i = 0; i < 3; i += 1) next = updateEnvContent(next, {})
+    expect(next).toBe(base)
+  })
+})
+
 describe("applyEnvValues", () => {
   it("sets non-empty values and removes empty ones", () => {
     const env: NodeJS.ProcessEnv = { OLD: "keep" }
