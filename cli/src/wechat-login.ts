@@ -59,6 +59,32 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
+ * 在终端用半块字符渲染二维码（白底黑块），SSH 连到服务器也能直接扫。
+ * 每个字符格覆盖两行模块：█ 全黑、▀ 上半、▄ 下半、空格全白。
+ */
+function renderTerminalQr(text: string): string {
+  const qr = QRCode.create(text, { errorCorrectionLevel: "M" })
+  const size = qr.modules.size
+  const data = qr.modules.data
+  const quiet = 4
+  const width = size + quiet * 2
+  const isDark = (x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < size && y < size && data[y * size + x] === 1
+  const lines: string[] = []
+  for (let y = 0; y < width; y += 2) {
+    let row = ""
+    for (let x = 0; x < width; x += 1) {
+      const top = isDark(x - quiet, y - quiet)
+      const bottom = isDark(x - quiet, y + 1 - quiet)
+      row += top && bottom ? "█" : top ? "▀" : bottom ? "▄" : " "
+    }
+    lines.push(row)
+  }
+  // 强制白底黑块：深色主题下反色会让手机扫不出来。
+  return `\u001b[47m\u001b[30m\n${lines.join("\n")}\n\u001b[0m`
+}
+
+/**
  * 把二维码渲染到 env 同目录的 PNG：终端里只有一条链接，既不可直接扫，
  * 也容易错过服务端约 2 分钟的有效期；落盘后打开图片即可扫码。
  */
@@ -107,7 +133,8 @@ export async function runWechatLogin(
   if (!first.ok) return first
   let qrcode = first.qrcode
   log("请使用微信扫描以下二维码：")
-  log(first.qrUrl)
+  log(renderTerminalQr(first.qrUrl))
+  log(`二维码链接：${first.qrUrl}`)
   await persistQrImage(opts.envPath, first.qrUrl, log)
   log("二维码有效期由微信服务端决定（实测约 2 分钟），过期会自动刷新，最多 3 次。")
 
@@ -137,7 +164,8 @@ export async function runWechatLogin(
       qrcode = next.qrcode
       currentBase = baseUrl
       log("二维码已过期，已自动刷新，请扫描新的二维码：")
-      log(next.qrUrl)
+      log(renderTerminalQr(next.qrUrl))
+      log(`二维码链接：${next.qrUrl}`)
       await persistQrImage(opts.envPath, next.qrUrl, log)
       continue
     }

@@ -46,6 +46,8 @@ describe("runWechatLogin", () => {
     expect(result).toEqual({ ok: true, accountId: "bot-acc" })
     expect(logs.join("\n")).toContain("https://scan.example/qr")
     expect(logs.join("\n")).toContain("二维码已保存")
+    // 终端二维码：ANSI 白底黑块，SSH 下可直接扫
+    expect(logs.join("\n")).toContain("\u001b[47m\u001b[30m")
     const qrPath = join(dir, "wechat-login-qr.png")
     expect(existsSync(qrPath)).toBe(true)
     expect(statSync(qrPath).size).toBeGreaterThan(0)
