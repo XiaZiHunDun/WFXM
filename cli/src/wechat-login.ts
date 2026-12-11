@@ -98,7 +98,9 @@ async function persistQrImage(
     await QRCode.toFile(qrPath, qrUrl, { type: "png", width: 512, margin: 1 })
     log(`二维码已保存：${qrPath}（可直接打开图片扫码）`)
   } catch (err: unknown) {
-    log(`二维码图片保存失败：${err instanceof Error ? err.message : String(err)}（可改用上面的链接）`)
+    log(
+      `二维码图片保存失败：${err instanceof Error ? err.message : String(err)}（可改用上面的链接）`,
+    )
   }
 }
 
