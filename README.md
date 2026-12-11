@@ -76,21 +76,22 @@ Owner ──→ 微信 iLink / CLI / HTTP / WebSocket
 
 ## 快速开始
 
-已有 Node.js 22.x 时，可从 [GitHub Releases](https://github.com/XiaZiHunDun/WFXM/releases) 下载 `install.sh`（已绑定该 Release 的 tag）或版本化 tarball，无需克隆仓库或安装 pnpm：
+已有 Node.js 22.x 时，无需克隆仓库或安装 pnpm：
 
 ```bash
-# 方式一：Release 安装器（自动下载并校验 SHA256SUMS）
-bash install.sh
+# 一行安装到 ~/butler-lab（下载、校验、清理旧进程、选择空闲端口）
+VERSION=v0.1.0-rc.4
+BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
+curl -fsSL "$BASE/install.sh" | bash -s -- --dir "$HOME/butler-lab"
 
-# 方式二：npm 全局安装已下载的版本化 tarball
-npm install -g ./wfxm-<version>.tgz
-
-wfxm init --interactive   # 选择模型 provider、API key、微信与图片能力
-wfxm doctor
-wfxm start
+# 安装后自动进入配置向导；也可以随时重新运行
+~/butler-lab/bin/butler setup     # 微信 / 管家模型 / 任务层模型 / 图片能力
+~/butler-lab/bin/butler status    # 进程 + /health
 ```
 
-> `wfxm.tgz` 是稳定版别名；预发布版本只提供 `wfxm-<version>.tgz`。
+升级只需重新执行同一条安装命令；配置与数据原地保留，失败时回滚到上一版本。
+
+> 也可以用 `npm install -g ./wfxm-<version>.tgz` 后直接运行 `butler setup`。`wfxm.tgz` 是稳定版别名；预发布版本只提供 `wfxm-<version>.tgz`。
 
 ### 从源码开发
 

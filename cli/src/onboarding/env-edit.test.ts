@@ -1,0 +1,68 @@
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { applyEnvValues, updateEnvContent, writeEnvFileValues } from "./env-edit.js"
+
+describe("updateEnvContent", () => {
+  const base = [
+    "# 示例配置",
+    "PORT=3000",
+    "# DEEPSEEK_API_KEY=",
+    "BUTLER_V5_MODEL_PLAN=deepseek-flash",
+    "",
+  ].join("\n")
+
+  it("replaces active assignments and keeps comments", () => {
+    const next = updateEnvContent(base, {
+      PORT: "3100",
+      BUTLER_V5_MODEL_PLAN: "MiniMax-M3.1-Flash",
+    })
+    expect(next).toContain("PORT=3100")
+    expect(next).toContain("BUTLER_V5_MODEL_PLAN=MiniMax-M3.1-Flash")
+    expect(next).toContain("# 示例配置")
+  })
+
+  it("turns a commented placeholder into an active key", () => {
+    const next = updateEnvContent(base, { DEEPSEEK_API_KEY: "sk-test" })
+    expect(next).toContain("\nDEEPSEEK_API_KEY=sk-test\n")
+    expect(next).not.toContain("# DEEPSEEK_API_KEY=")
+  })
+
+  it("appends unknown keys once and keeps export prefixes", () => {
+    const next = updateEnvContent("export PORT=3000\n", {
+      MINIMAX_IMAGE_MODEL: "image-01",
+    })
+    expect(next).toContain("export PORT=3000")
+    expect(next).toContain("MINIMAX_IMAGE_MODEL=image-01")
+    expect(next.match(/MINIMAX_IMAGE_MODEL=/g)).toHaveLength(1)
+  })
+
+  it("writes empty values instead of deleting the key", () => {
+    const next = updateEnvContent("WECHAT_TOKEN=old\n", { WECHAT_TOKEN: "" })
+    expect(next).toContain("WECHAT_TOKEN=\n")
+  })
+})
+
+describe("writeEnvFileValues", () => {
+  it("backs up the previous env and keeps 600 permissions", () => {
+    const dir = mkdtempSync(join(tmpdir(), "butler-setup-env-"))
+    const envPath = join(dir, "env")
+    writeFileSync(envPath, "PORT=3000\n", { mode: 0o600 })
+    const result = writeEnvFileValues(envPath, { PORT: "3200" })
+    expect(readFileSync(envPath, "utf8")).toContain("PORT=3200")
+    expect(result.backupPath).toBeDefined()
+    expect(readFileSync(result.backupPath ?? "", "utf8")).toContain("PORT=3000")
+    expect(statSync(envPath).mode & 0o777).toBe(0o600)
+    expect(readdirSync(dir).some((name) => name.includes(".tmp-"))).toBe(false)
+  })
+})
+
+describe("applyEnvValues", () => {
+  it("sets non-empty values and removes empty ones", () => {
+    const env: NodeJS.ProcessEnv = { OLD: "keep" }
+    applyEnvValues(env, { OLD: "", NEW: "value" })
+    expect(env["OLD"]).toBeUndefined()
+    expect(env["NEW"]).toBe("value")
+  })
+})

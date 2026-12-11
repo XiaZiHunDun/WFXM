@@ -1,13 +1,23 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI entrypoint: stdout/stderr is the product interface */
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
 import { runWechatLogin } from "./wechat-login.js"
 import { promptInitPreferences } from "./onboarding/prompt.js"
+import { applyEnvValues, writeEnvFileValues } from "./onboarding/env-edit.js"
+import {
+  PROVIDER_LABEL,
+  collectSetupAnswers,
+  createSetupIo,
+  detectManagerProvider,
+  setupEnvUpdates,
+} from "./onboarding/setup.js"
 import { effectiveVersion } from "./version-info.js"
 import {
   loadProjectEnv,
+  parseEnvFile,
   resolveEnvFilePath,
   runBackup,
   runDoctor,
@@ -274,6 +284,109 @@ program
     } else {
       console.log(`env file already exists: ${result.envPath}`)
       console.log("use --force to replace it (existing keys will be lost)")
+    }
+  })
+
+program
+  .command("setup")
+  .description("交互式配置微信、管家/任务模型和图片能力，随后自检并启动服务")
+  .option("--env <path>", "env file to update (default: .env, then ~/.config/butler-v5/env)")
+  .option("--no-start", "write the config only; do not start or restart the service")
+  .action(async (opts: { env?: string; start?: boolean }) => {
+    prepareEnv(opts.env)
+    if (!process.stdin.isTTY) {
+      console.error("butler setup 需要交互式终端；非交互环境请直接编辑 env 文件")
+      process.exit(1)
+    }
+    const envPath = resolveEnvFilePath(process.env, process.cwd())
+    if (!existsSync(envPath)) {
+      const created = runInit({ cwd: process.cwd(), env: process.env, envPath })
+      console.log(`created ${created.envPath}`)
+    }
+
+    const current = parseEnvFile(readFileSync(envPath, "utf8"))
+    const answers = await collectSetupAnswers(createSetupIo(), current)
+    const updates = setupEnvUpdates(answers, current)
+
+    if (answers.wechatMode === "qr") {
+      // 先启用 iLink，扫码成功后再由 wechat-login 写入 token 与 owner。
+      applyEnvValues(process.env, { BUTLER_V5_ILINK_ENABLED: "1" })
+      const existingToken = (current["WECHAT_TOKEN"] ?? "").trim()
+      const login = await runWechatLogin({
+        envPath,
+        ...(existingToken === "" ? {} : { localTokens: [existingToken] }),
+      })
+      if (!login.ok) console.error(`微信扫码登录未完成：${login.reason}`)
+    }
+
+    const write = writeEnvFileValues(envPath, updates)
+    applyEnvValues(process.env, updates)
+    // 扫码写入的 token 不在 updates 中：重新读取 env 覆盖进程环境。
+    applyEnvValues(process.env, parseEnvFile(readFileSync(envPath, "utf8")))
+    if (write.backupPath) console.log(`已备份原配置：${write.backupPath}`)
+    console.log(`配置已写入 ${envPath}`)
+
+    const doctor = await runDoctor({ cwd: process.cwd(), env: process.env })
+    for (const check of doctor.checks) {
+      console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
+    }
+    if (!doctor.ok) {
+      console.error("配置已保存，但自检未通过；修复后运行 butler restart。")
+      process.exit(1)
+    }
+
+    let started: { pid: number; logFile: string } | undefined
+    if (opts.start !== false) {
+      const status = getButlerStatus(process.env)
+      if (status.running) {
+        const stopped = await stopButler(process.env)
+        if (!stopped.stopped && stopped.reason !== "not-running" && stopped.reason !== "stale") {
+          console.error(`停止旧进程失败（pid=${stopped.pid ?? "?"}）`)
+          process.exit(1)
+        }
+      }
+      const result = startButlerDaemon(process.env, { envFile: envPath })
+      if (!(await waitForHealth(process.env))) {
+        console.error(`服务启动失败；日志：${result.logFile}`)
+        process.exit(1)
+      }
+      started = { pid: result.pid, logFile: result.logFile }
+    }
+
+    const after = parseEnvFile(readFileSync(envPath, "utf8"))
+    const wechatEnabled = ["1", "true", "yes", "on"].includes(
+      (after["BUTLER_V5_ILINK_ENABLED"] ?? "").trim().toLowerCase(),
+    )
+    const wechat = !wechatEnabled
+      ? "未启用"
+      : (after["WECHAT_TOKEN"] ?? "").trim() === ""
+        ? "已启用（token 缺失）"
+        : "已启用"
+    const provider = detectManagerProvider(after)
+    const vision = (after["BUTLER_V5_VISION_PROVIDER"] ?? "").trim()
+    const image = (after["MINIMAX_IMAGE_MODEL"] ?? "").trim()
+    console.log("")
+    console.log("配置完成：")
+    console.log(`  微信：${wechat}`)
+    console.log(
+      `  管家模型：${provider ? PROVIDER_LABEL[provider] : "未配置"} / ${(after["BUTLER_V5_MODEL_PLAN"] ?? "").trim() || "默认"}`,
+    )
+    console.log(`  任务层模型：${(after["BUTLER_V5_MODEL_EXEC"] ?? "").trim() || "跟随管家模型"}`)
+    console.log(
+      `  图片能力：${vision === "" ? "未启用" : `${vision}${image === "" ? "（仅理解）" : " + 图片生成"}`}`,
+    )
+    if (started) {
+      const host = process.env["HOST"] ?? "127.0.0.1"
+      const port = process.env["PORT"] ?? "3000"
+      console.log(`  服务：running pid=${started.pid} http://${host}:${port}`)
+      console.log(`  日志：${started.logFile}`)
+    } else {
+      const running = getButlerStatus(process.env)
+      console.log(
+        running.running
+          ? `  服务：running pid=${running.pid}（配置已更新，重启后生效：butler restart）`
+          : "  服务：未启动（butler start --daemon）",
+      )
     }
   })
 

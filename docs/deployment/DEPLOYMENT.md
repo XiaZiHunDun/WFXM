@@ -46,48 +46,54 @@ RC1 是首个预发布版本，没有旧公开版本可保证升级；从 RC2 �
 
 包内提供 `wfxm` / `butler` 两个命令，已包含构建产物、SQL migrations 和 PGlite 运行资源，**不需要 pnpm、克隆仓库或单独安装数据库**。
 
-### 下载、校验、安装
+### 一条命令安装（推荐）
 
 ```bash
-VERSION=v0.1.0-rc.1   # RC 为预发布版；稳定版发布前请核对 Release 页面
+VERSION=v0.1.0-rc.4
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
-ASSET="wfxm-${VERSION#v}.tgz"
-
-curl -fLO "$BASE/$ASSET"
-curl -fLO "$BASE/SHA256SUMS"
-grep " $ASSET$" SHA256SUMS | sha256sum -c -
-
-npm install -g "./$ASSET"
-wfxm --version
+curl -fsSL "$BASE/install.sh" | bash -s -- --dir "$HOME/butler-lab"
 ```
 
-稳定版也可以直接使用 `wfxm.tgz` 别名（预发布版本不提供）。或者使用 Release 自带的安装器：
+安装器会下载并校验 `SHA256SUMS`、按版本安装到 `<dir>/versions/<version>`、切换 `<dir>/current`、停止同一目录的旧实例、选择空闲端口，并生成 `<dir>/env`、`<dir>/data/` 与 `<dir>/bin/butler`。终端下会自动进入配置向导；非交互环境会打印下一步命令。
+
+```text
+~/butler-lab/
+  bin/butler          启动器（start / stop / status / restart / setup）
+  env                 配置（600；升级时保留）
+  data/               PGlite、memory、attachments、PID 与日志
+  versions/<version>  按版本安装
+  current -> versions/<version>
+  downloads/          离线安装包与 SHA256SUMS
+```
+
+也可以只手工安装 tarball（例如先 `npm install -g ./wfxm-<version>.tgz`），然后运行 `butler setup`。
+
+### 配置向导
 
 ```bash
-curl -fLO "$BASE/install.sh"
-bash install.sh                       # 默认安装 install.sh 内嵌的 tag
-bash install.sh --version "$VERSION"  # 也可显式指定
+~/butler-lab/bin/butler setup
 ```
 
-### 初始化与启动
+向导只问四组必要配置；已有值会作为默认值，回车即保留：
+
+1. **微信**：保持 / 扫码登录 / 填入已有 token（升级场景）/ 关闭；
+2. **管家模型**：provider 与 API key；
+3. **任务层模型**：回车保留，`-` 表示跟随管家模型，也可直接输入模型名；
+4. **图片能力**：关闭 / 图片理解 / 图片理解 + 图片生成。
+
+写入前会备份原 env（`env.bak-<timestamp>`）并原子替换；随后自动执行 `doctor`，通过后重启服务并等待 `/health`。重复运行只需修改变化的项。
 
 ```bash
-# 生成配置（默认写入当前目录 .env），填写至少一个模型 key
-wfxm init
-wfxm doctor
-wfxm start
+# 只写配置、不启动或重启服务
+~/butler-lab/bin/butler setup --no-start
+
+# 非交互环境直接编辑配置
+${EDITOR:-vi} ~/butler-lab/env
 ```
 
-不想全局安装时，也可以直接通过本地 tarball 使用 `npx`：
+> `wfxm.tgz` 是稳定版别名；预发布版本只提供 `wfxm-<version>.tgz`。
 
-```bash
-npx --yes --package ./wfxm-<version>.tgz wfxm init
-npx --yes --package ./wfxm-<version>.tgz wfxm start
-```
-
-稳定版也可以把文件名换成 `wfxm.tgz`。
-
-升级时下载新版本的版本化 tarball（稳定版可用 `wfxm.tgz` 别名），重新执行 `npm install -g`；或直接 `bash install.sh --version <new-tag>`。升级前先停止服务并备份。卸载全局包使用 `npm uninstall -g wfxm`，该操作不会删除 `~/.butler` 数据。
+升级只需重新执行同一条安装命令：安装器会停止同一目录的旧实例、保留 env 与 data，安装失败时把 `current` 切回上一版本。
 
 > 需要开机自启、崩溃重启时，使用下面的 Linux 安装脚本 + systemd，或用 npm 全局安装后自行配置服务。
 >
@@ -101,35 +107,26 @@ npx --yes --package ./wfxm-<version>.tgz wfxm start
 
 源码与 Release 是两条独立路径：
 
-- **源码**：在仓库内执行 `bash scripts/install.sh --from-source`；需要 Node.js 22.x、pnpm 9.15。
-- **Release**：使用 Release 附带的 `install.sh`，或 `--version <tag>` 从 GitHub 下载 `wfxm-<version>.tgz` 与 `SHA256SUMS` 并强制校验；不需要 pnpm，也不需要克隆仓库。
+- **Release**：上面的 `curl ... install.sh`，无需 pnpm 或克隆仓库。
+- **源码**：在仓库内执行 `bash scripts/install.sh --from-source --dir ~/butler-lab`；需要 Node.js 22.x、pnpm 9.15。
 
 ```bash
-# 源码安装到 ~/.local/share/butler，并生成 ~/.config/butler-v5/env。
-# 安装器最后执行 doctor --require-llm：没有可用模型时会打印下一步并退出 1，
-# 这是“文件已就绪但服务尚不可用”的预期状态，不是安装损坏。
-bash scripts/install.sh --from-source --dir "$HOME/.local/share/butler"
+# 源码安装到 ~/butler-lab；终端下自动进入配置向导。
+bash scripts/install.sh --from-source --dir "$HOME/butler-lab"
 
-# 编辑配置：至少填写一个模型 key 和管家模型；
-# 任务模型、微信、图片能力都是可选增强。
-${EDITOR:-vi} ~/.config/butler-v5/env
-
-# 配置完成后重新自检；通过后再启动服务
-~/.local/bin/butler doctor --no-api --require-llm
+# 也可以稍后单独运行配置向导与自检。
+~/butler-lab/bin/butler setup
+~/butler-lab/bin/butler doctor --no-api --require-llm
 
 # 源码安装为 systemd user service（Linux）并立即启动
-bash scripts/install.sh --from-source --service --start
+bash scripts/install.sh --from-source --dir "$HOME/butler-lab" --service --start
 ```
 
 ### 最小配置与可选增强
 
-- **必需**：一个模型 provider key + `BUTLER_V5_MODEL_PLAN`。
-- **建议完整配置**：
-  - 微信：`BUTLER_V5_ILINK_ENABLED=1`，然后运行 `wfxm wechat-login` 扫码。
-  - 管家模型：`BUTLER_V5_MODEL_PLAN`。
-  - 任务模型：`BUTLER_V5_MODEL_EXEC`，留空时复用管家模型；也可以单独指定。
-  - 图片能力：图片理解可用 DeepSeek 或 MiniMax；图片生成目前仅 MiniMax，需要单独的 MiniMax key。
-- **其他**：数据库、路径、端口有默认值；systemd、MCP、Langfuse 等均非必需。
+- **必需**：一个模型 provider key + 管家模型（`setup` 会一并写入）。
+- **可选增强**：微信、任务层模型、图片理解 / 生成。`butler setup` 会逐项询问，回车保留当前值。
+- **其他**：数据库、路径、端口有默认值；端口被占用时安装器会自动顺延并写回 env；systemd、MCP、Langfuse 等均非必需。
 
 仅支持 Linux systemd user service；macOS/Windows 不提供自动服务安装。
 
@@ -138,10 +135,10 @@ bash scripts/install.sh --from-source --service --start
 不安装服务时，用 CLI 直接管理后台进程：
 
 ```bash
-~/.local/bin/butler start --daemon   # 后台启动，写 PID 和日志
-~/.local/bin/butler status           # 进程 + /health
-~/.local/bin/butler stop             # SIGTERM，等待退出
-~/.local/bin/butler restart          # stop + 后台启动
+~/butler-lab/bin/butler start --daemon   # 后台启动，写 PID 和日志
+~/butler-lab/bin/butler status           # 进程 + /health
+~/butler-lab/bin/butler stop             # SIGTERM，等待退出
+~/butler-lab/bin/butler restart          # stop + 后台启动
 ```
 
 PID 文件默认在 PGlite 数据目录旁（`dirname(BUTLER_V5_PGLITE_DATA_DIR)/butler.pid`），可用 `BUTLER_V5_PID_FILE` 覆盖；日志默认同目录 `butler.log`，可用 `BUTLER_V5_LOG_FILE` 覆盖。systemd 只是可选的 supervisor，负责开机自启和崩溃重启；安装为服务后优先使用 `systemctl --user stop/start/status`，`butler stop` 也能停止当前进程。
@@ -149,13 +146,13 @@ PID 文件默认在 PGlite 数据目录旁（`dirname(BUTLER_V5_PGLITE_DATA_DIR)
 从 GitHub Release 安装固定版本（自动下载并校验 `SHA256SUMS`）：
 
 ```bash
-bash scripts/install.sh --version v0.1.0-rc.2 --dir "$HOME/.local/share/butler"
+bash scripts/install.sh --version v0.1.0-rc.4 --dir "$HOME/butler-lab"
 ```
 
 本地 tarball 与隔离验收示例（`SHA256SUMS` 需与 tarball 同目录，或用 `--sha256` 指定）：
 
 ```bash
-VERSION=v0.1.0-rc.2
+VERSION=v0.1.0-rc.4
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
 ASSET="wfxm-${VERSION#v}.tgz"
 curl -fLO "$BASE/$ASSET"
@@ -163,24 +160,26 @@ curl -fLO "$BASE/SHA256SUMS"
 
 bash scripts/install.sh \
   --tarball "./$ASSET" \
-  --dir /tmp/butler-rc2/app \
-  --bin-dir /tmp/butler-rc2/bin \
-  --env-file /tmp/butler-rc2/config/env \
-  --data-dir /tmp/butler-rc2/data \
-  --service-name butler-rc2-test \
-  --port 31080 --ws-port 31081 --service --start
+  --dir /tmp/butler-rc4 \
+  --service-name butler-rc4-test \
+  --port 31080 --ws-port 31081 --no-setup
 ```
 
-无论是否显式传入 `--data-dir`，安装器都会为尚未配置的 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR` 和 `BUTLER_V5_ILINK_SYNC_BUF_PATH` 写入数据目录旁的绝对路径；已有 env 值和外部注入值不会被覆盖。这样服务（以安装目录为工作目录）与 `doctor`（在调用者目录执行）会读写同一位置。自定义 `--env-file` 的备份/恢复也应通过同一启动器或显式 `--env` 执行，避免命令行落到另一套默认状态。
+隔离验收时 `--dir` 已经派生 bin/env/data，无需再逐个指定；只有需要把文件放到不同位置时才使用 `--bin-dir` / `--env-file` / `--data-dir`。
+
+无论是否显式传入 `--data-dir`，安装器都会为尚未配置的 `BUTLER_V5_MEMORY_PATH`、`BUTLER_V5_ATTACHMENTS_DIR` 和 `BUTLER_V5_ILINK_SYNC_BUF_PATH` 写入数据目录旁的绝对路径；已有 env 值和外部注入值不会被覆盖。这样服务（以安装目录为工作目录）与 `doctor`（在调用者目录执行）会读写同一位置。
 
 安装脚本会：
 
-1. Release/tarball 安装先校验 `SHA256SUMS` 再解压；源码安装执行 `pnpm install --frozen-lockfile` 和 `pnpm build`；
-2. 生成 `~/.local/bin/butler` 或 `--bin-dir` 启动器；
-3. 在配置不存在时创建权限为 `600` 的 env 文件；
-4. 校验安装后 `wfxm --version` 与请求的 tag 一致，并执行 `doctor --no-api`；
-5. 可选安装自定义名称的 systemd user service。
+1. 下载 Release 或读取本地 tarball，先校验 `SHA256SUMS`；源码安装执行 `pnpm install --frozen-lockfile` 和 `pnpm build`；
+2. 停止同一安装目录的旧实例（校验 PID 身份，先 SIGTERM 后强制结束），并在检测到 systemd 服务时先停止服务；
+3. 按版本安装到 `<dir>/versions/<version>`，原子切换 `<dir>/current`；安装失败时回滚到上一版本；
+4. 端口沿用 env；被其他进程占用时自动选择空闲端口并写回 env；
+5. 生成 `<dir>/bin/butler` 启动器，在配置不存在时创建权限为 `600` 的 env 文件；
+6. 校验安装后 `--version` 与请求的 tag 一致；已配置时自动重启服务，未配置时进入 `butler setup`（可用 `--no-setup` 跳过）。
 
+> 旧版布局（`~/.local/share/butler` + `~/.local/bin` + `~/.config/butler-v5/env`）仍可原地升级：不传 `--dir` 时安装器会自动识别并保留原路径，把旧 `package/` 迁移到 `versions/` 后再安装新版本。
+>
 > Linux 开机后保持用户服务运行：`loginctl enable-linger "$USER"`。
 > 服务日志：`journalctl --user -u butler -f`。
 
