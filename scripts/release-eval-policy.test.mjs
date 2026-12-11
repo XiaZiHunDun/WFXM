@@ -221,7 +221,10 @@ test("release workflow is independent of agent-eval and verifies published asset
   assert.match(workflow, /post-publish:/)
   assert.match(workflow, /verify-release-assets\.mjs/)
   assert.match(workflow, /smoke-install-tarball\.sh/)
-  assert.match(workflow, /fail_on_unmatched_files: true/)
+  // 发布上传已改为 gh 幂等实现：--clobber 覆盖同名资产，并逐项核对资产齐全。
+  assert.match(workflow, /gh release create/)
+  assert.match(workflow, /gh release upload[\s\S]*?--clobber/)
+  assert.match(workflow, /missing release asset/)
   assert.doesNotMatch(workflow, /image-build-smoke|docker\/build-push-action|ghcr\.io/)
 
   const evalWorkflow = readFileSync(

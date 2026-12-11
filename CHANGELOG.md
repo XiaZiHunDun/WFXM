@@ -16,6 +16,7 @@ All notable changes to Butler v5 are documented here.
 
 - 重跑安装（升级）时 `env` 末尾会累积空行：`set_env_value` 写前裁剪尾部空行，重复升级不再改动配置内容。
 - `butler setup` 第 3 步在切换管家模型后仍显示旧任务模型，容易误解「回车保留」的结果；现在提示「当前：旧值；回车将改为 新值」。
+- 发布流程改为 `gh release upload --clobber` 幂等上传后，`release-eval-policy` 单测仍断言旧的 action 上传参数，导致发布门禁误报；已同步为校验幂等上传与资产齐全检查。
 
 ## [0.1.0-rc.4] — 2026-12-11
 
