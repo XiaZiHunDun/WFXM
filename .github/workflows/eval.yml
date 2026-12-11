@@ -22,20 +22,20 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout WFXM
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Checkout agent-eval
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: XiaZiHunDun/agent-eval
           path: agent-eval
           ref: ${{ inputs.agent_eval_ref || vars.AGENT_EVAL_REF || '7b0e5f426710d3c4efc097618c5e15a0803e6ba9' }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.0
 
