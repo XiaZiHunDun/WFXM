@@ -4,6 +4,16 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.4] — 2026-12-11
+
+### 安装与配置
+
+- 新增 `butler setup`：四组配置向导（微信扫码 / 已有 token、管家模型、任务层模型、图片能力），已有值回车保留；写入前备份 env 并原子替换，随后自动 `doctor`、重启服务并等待 `/health`。`init --interactive` 保持兼容。
+- `install.sh` 改为单一安装根（默认 `~/butler-lab`）：`bin/`、`env`、`data/`、`versions/`、`current`、`downloads/` 全部派生自根目录。
+- 安装与升级共用同一入口：自动停止同目录旧实例（优先停止 systemd 服务；校验 PID 身份后 SIGTERM，超时强制结束）；端口被占用时自动顺延并写回 env。
+- 按版本安装并原子切换 `current`，安装失败回滚上一版本；检测到旧版 `~/.local/share/butler` 布局时原地迁移 `package/` 到 `versions/`，并保留原 env / bin / data 路径。
+- 安装完成后：已配置且原服务在运行会自动恢复；未配置且处于终端时自动进入 `butler setup`，否则打印下一步命令。新增 `--no-setup` 跳过向导。
+
 ### 修复
 
 - `doctor` 的 `llm` 检查只统计模型角色实际使用的 provider；仅用于图片能力的 MiniMax key 不再被误报为 LLM key，并在详情中单独标注。
