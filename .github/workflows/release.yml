@@ -191,15 +191,27 @@ jobs:
             gh release create "$TAG" --title "WFXM $VERSION" --notes-file RELEASE_NOTES.md "${PRERELEASE_ARGS[@]}"
           fi
 
-          # --clobber 让重跑发布作业保持幂等，避免 action 重复上传同名资产后 404。
-          gh release upload "$TAG" \
-            sbom/*.json \
-            release-assets/*.tgz \
-            release-assets/SHA256SUMS \
-            release-assets/install.sh \
-            release-assets/env.example \
-            release-assets/release-manifest.json \
-            --clobber
+          # 逐个上传并重试：GitHub 在 --clobber 删除同名资产后立刻重传，
+          # 偶尔仍返回 422 "already exists"，所以先显式删除再上传，最多重试 3 次。
+          upload_asset() {
+            local file="$1" name attempt
+            name="$(basename "$file")"
+            for attempt in 1 2 3; do
+              gh release delete-asset "$TAG" "$name" --yes >/dev/null 2>&1 || true
+              if gh release upload "$TAG" "$file" --clobber; then
+                return 0
+              fi
+              echo "upload $name failed (attempt $attempt), retrying..." >&2
+              sleep 3
+            done
+            echo "failed to upload release asset: $name" >&2
+            return 1
+          }
+
+          for file in sbom/*.json release-assets/*.tgz release-assets/SHA256SUMS \
+            release-assets/install.sh release-assets/env.example release-assets/release-manifest.json; do
+            upload_asset "$file"
+          done
 
           # 逐项确认资产齐全，避免出现半成品发布。
           for file in sbom/*.json release-assets/*.tgz release-assets/SHA256SUMS \

@@ -179,3 +179,17 @@ bash scripts/install.sh --from-source --bin-dir /tmp/wfxm-bin \
 3. **文件体积门禁**：合并 `updateHostBinding` 的重复分支、压缩审批回复构造，并把冻结基线更新为 `pi-task-runner.ts` 1576 行、`butler-runtime.ts` 1875 行；仍要求只减不增。
 
 复验结果：`pnpm verify:release` PASS；全量测试 3187 passed / 5 skipped。
+
+## 0.1.0-rc.5（2026-12-11）
+
+发布地址：https://github.com/XiaZiHunDun/WFXM/releases/tag/v0.1.0-rc.5
+
+包含内容：终端二维码渲染（SSH 可扫）、扫码 2 分钟有效期提示、升级时 env 空行修复、`butler setup` 第 3 步提示修复。
+
+验证（手工执行）：
+
+1. `gh release download v0.1.0-rc.5` 后用 `scripts/verify-release-assets.mjs` 校验：tgz / install.sh / manifest / SBOM 全部匹配，包版本 `0.1.0-rc.5`。
+2. 用发布版 `install.sh` 全新安装到临时目录（`--no-setup --port 3240`）：安装成功，`butler --version` 为 `0.1.0-rc.5`，产物内已含 `wechat-login-qr.png` 逻辑。
+3. 用发布版 `install.sh` 升级既有 `~/butler-lab` 实例：停旧实例 → 保留 env/data → 安装 rc.5 → 自动重启；`status` 为 running，`/health` 返回 `version=0.1.0-rc.5`。
+
+已知问题：本次 tag 的 release 作业在 `gh release upload --clobber` 上传 `release-manifest.json` 时收到 GitHub 422（同名资产已存在），但 6 个资产实际均已落盘且校验通过；`post-publish` 因此被跳过，上述第 1–3 步即为等价人工验收。workflow 已改为逐资产「先删除再上传 + 重试 3 次」，下个版本生效。
