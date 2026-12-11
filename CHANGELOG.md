@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.6] — 2026-12-11
+
+### 修复
+
+- 已绑定的微信再次扫码时，iLink 返回 `binded_redirect`（不会下发新 token）；旧实现把它当成等待状态，`butler setup` 会一直挂住。现在显式识别该状态，提示「已绑定，沿用现有 token」并继续，不再卡死或误报登录失败。
+- 向导中该情形输出中性提示（`微信：该微信已绑定此机器人，无需重新扫码，沿用现有 token。`），并补了适配器与登录流程单测。
+
 ## [0.1.0-rc.5] — 2026-12-11
 
 ### 安装与配置
