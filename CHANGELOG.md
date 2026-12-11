@@ -4,6 +4,14 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.9] — 2026-12-11
+
+### 修复
+
+- 图片直通能力按模型名判断而非 provider：`deepseek-flash` 支持图片输入，`deepseek-v4-pro` / `deepseek-chat` / `deepseek-reasoner` 不支持；新增 `BUTLER_V5_PLAN_VISION_INPUT=auto|on|off` 强制开关。
+- 视觉工具不再把纯文本主模型当作视觉模型：`DEEPSEEK_VISION_MODEL` 留空时默认 `deepseek-flash`，避免 `deepseek-v4-pro` 被当作视觉模型调用。
+- doctor 增加 `plan-vision` 状态，并校验视觉模型是否真的支持图片输入；主模型不支持视觉且未配置视觉 provider 时给出告警。
+
 ## [0.1.0-rc.8] — 2026-12-11
 
 ### 安装与配置
