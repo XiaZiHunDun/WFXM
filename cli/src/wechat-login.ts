@@ -1,4 +1,6 @@
 import { chmodSync, copyFileSync, existsSync, statSync } from "node:fs"
+import { dirname, join } from "node:path"
+import QRCode from "qrcode"
 import {
   DEFAULT_ILINK_BASE_URL,
   ilinkGetBotQr,
@@ -56,6 +58,24 @@ function delay(ms: number): Promise<void> {
   })
 }
 
+/**
+ * 把二维码渲染到 env 同目录的 PNG：终端里只有一条链接，既不可直接扫，
+ * 也容易错过服务端约 2 分钟的有效期；落盘后打开图片即可扫码。
+ */
+async function persistQrImage(
+  envPath: string,
+  qrUrl: string,
+  log: (msg: string) => void,
+): Promise<void> {
+  const qrPath = join(dirname(envPath), "wechat-login-qr.png")
+  try {
+    await QRCode.toFile(qrPath, qrUrl, { type: "png", width: 512, margin: 1 })
+    log(`二维码已保存：${qrPath}（可直接打开图片扫码）`)
+  } catch (err: unknown) {
+    log(`二维码图片保存失败：${err instanceof Error ? err.message : String(err)}（可改用上面的链接）`)
+  }
+}
+
 export async function runWechatLogin(
   opts: WechatLoginOpts,
 ): Promise<
@@ -88,6 +108,8 @@ export async function runWechatLogin(
   let qrcode = first.qrcode
   log("请使用微信扫描以下二维码：")
   log(first.qrUrl)
+  await persistQrImage(opts.envPath, first.qrUrl, log)
+  log("二维码有效期由微信服务端决定（实测约 2 分钟），过期会自动刷新，最多 3 次。")
 
   const deadline = now() + (opts.timeoutMs ?? 480_000)
   const pollMs = opts.pollMs ?? 1_000
@@ -116,6 +138,7 @@ export async function runWechatLogin(
       currentBase = baseUrl
       log("二维码已过期，已自动刷新，请扫描新的二维码：")
       log(next.qrUrl)
+      await persistQrImage(opts.envPath, next.qrUrl, log)
       continue
     }
     if (action.kind === "confirmed") {

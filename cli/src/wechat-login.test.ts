@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -38,6 +45,10 @@ describe("runWechatLogin", () => {
     })
     expect(result).toEqual({ ok: true, accountId: "bot-acc" })
     expect(logs.join("\n")).toContain("https://scan.example/qr")
+    expect(logs.join("\n")).toContain("二维码已保存")
+    const qrPath = join(dir, "wechat-login-qr.png")
+    expect(existsSync(qrPath)).toBe(true)
+    expect(statSync(qrPath).size).toBeGreaterThan(0)
     expect(logs.join("\n")).not.toContain("tok-acc")
     expect(logs.join("\n")).not.toContain("bot-acc")
     expect(readFileSync(envPath, "utf8")).toContain("WECHAT_TOKEN=tok-acc")

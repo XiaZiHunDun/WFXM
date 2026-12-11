@@ -17,10 +17,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@butler/api": "workspace:*",
     "@butler/adapters": "workspace:*",
+    "@butler/api": "workspace:*",
     "@butler/persistence": "workspace:*",
     "@hono/node-server": "^1.13.0",
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }

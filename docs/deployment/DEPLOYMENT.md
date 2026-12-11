@@ -194,6 +194,8 @@ butler wechat-login --env ~/.config/butler-v5/env
 ```
 
 1. 用专用测试微信扫描终端二维码；二维码只显示在本机终端，不要截图提交到仓库或报告。
+   终端同时把二维码渲染成 PNG（env 同目录的 `wechat-login-qr.png`，512×512）并打印路径，可直接打开图片扫码；
+   服务端二维码约 2 分钟过期，过期会自动刷新（最多 3 次），每次都重新落盘同一路径。
 2. 确认后命令会保存 bot token、account ID，并将扫码确认用户写入 `BUTLER_OWNER_WECHAT_ID`。
 3. 新绑定默认 `WECHAT_DM_POLICY=allowlist`；重启对应服务：`systemctl --user restart butler`。
 4. 从 owner 账号发送文本，再验证审批和完成通知。
