@@ -238,6 +238,7 @@ export type QrStatusAction =
   | { readonly kind: "wait" }
   | { readonly kind: "scaned" }
   | { readonly kind: "expired" }
+  | { readonly kind: "binded" }
   | { readonly kind: "redirect"; readonly host: string }
   | {
       readonly kind: "confirmed"
@@ -253,6 +254,9 @@ export function interpretQrStatus(response: Record<string, unknown>): QrStatusAc
     return { kind: "redirect", host: String(response["redirect_host"] ?? "") }
   }
   if (status === "expired") return { kind: "expired" }
+  // 已绑定过的微信扫码只会被引导到对话页，不会返回 bot_token；
+  // 之前落到 wait 分支会让安装向导一直挂着，这里显式识别。
+  if (status === "binded_redirect") return { kind: "binded" }
   if (status === "scaned") return { kind: "scaned" }
   if (status === "confirmed") {
     return {

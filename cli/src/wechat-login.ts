@@ -108,7 +108,7 @@ export async function runWechatLogin(
   opts: WechatLoginOpts,
 ): Promise<
   | { readonly ok: true; readonly accountId: string }
-  | { readonly ok: false; readonly reason: string }
+  | { readonly ok: false; readonly reason: string; readonly code?: "binded" }
 > {
   const log =
     opts.log ??
@@ -170,6 +170,11 @@ export async function runWechatLogin(
       log(`二维码链接：${next.qrUrl}`)
       await persistQrImage(opts.envPath, next.qrUrl, log)
       continue
+    }
+    if (action.kind === "binded") {
+      log("该微信已经绑定过此机器人，扫码只会跳转到对话页，不会重新授权。")
+      log("已有配置时在向导里选择「保持现状」即可；确实要重新绑定，请在微信中删除该机器人后重试。")
+      return { ok: false, code: "binded", reason: "该微信已绑定此机器人，无需重新扫码" }
     }
     if (action.kind === "confirmed") {
       if (!action.accountId || !action.token) {

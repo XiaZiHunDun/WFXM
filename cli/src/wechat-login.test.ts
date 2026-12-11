@@ -12,6 +12,34 @@ import { describe, expect, it, vi } from "vitest"
 import { runWechatLogin } from "./wechat-login.js"
 
 describe("runWechatLogin", () => {
+  it("stops with a clear message when the wechat account is already binded", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "butler-v5-login-binded-"))
+    const envPath = join(dir, "env")
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      if (String(url).includes("get_bot_qrcode")) {
+        return new Response(
+          JSON.stringify({ qrcode: "hex-b", qrcode_img_content: "https://scan.example/qr" }),
+          { status: 200 },
+        )
+      }
+      return new Response(JSON.stringify({ status: "binded_redirect" }), { status: 200 })
+    })
+    const logs: string[] = []
+    const result = await runWechatLogin({
+      envPath,
+      fetch: fetchMock as unknown as typeof fetch,
+      timeoutMs: 5_000,
+      pollMs: 1,
+      sleep: async () => undefined,
+      log: (msg) => logs.push(msg),
+    })
+    expect(result.ok).toBe(false)
+    expect(result.ok === false && result.code).toBe("binded")
+    expect(result.ok === false && result.reason).toContain("已绑定")
+    expect(logs.join("\n")).toContain("保持现状")
+    expect(existsSync(envPath)).toBe(false)
+  })
+
   it("writes env after QR confirmed", async () => {
     const dir = mkdtempSync(join(tmpdir(), "butler-v5-login-"))
     const envPath = join(dir, "env")

@@ -316,7 +316,10 @@ program
         envPath,
         ...(existingToken === "" ? {} : { localTokens: [existingToken] }),
       })
-      if (!login.ok) console.error(`微信扫码登录未完成：${login.reason}`)
+      if (!login.ok) {
+        if (login.code === "binded") console.log(`微信：${login.reason}，沿用现有 token。`)
+        else console.error(`微信扫码登录未完成：${login.reason}`)
+      }
     }
 
     const write = writeEnvFileValues(envPath, updates)

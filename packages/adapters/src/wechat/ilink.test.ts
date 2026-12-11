@@ -129,6 +129,13 @@ describe("iLink HTTP client", () => {
 })
 
 describe("iLink QR status", () => {
+  it("treats binded_redirect as an explicit binded status instead of waiting", () => {
+    // 已绑定的微信再次扫码只会被引导到对话页，状态不会变成 confirmed；
+    // 首页实现会把它当成 wait 一直挂住，安装向导因此卡死。
+    const action = interpretQrStatus({ status: "binded_redirect" })
+    expect(action.kind).toBe("binded")
+  })
+
   it("reads confirmed credentials from get_qrcode_status", () => {
     // D72 T3 (audit #18 SEC-002): bot_token is now wrapped in Secret<>.
     // The test asserts the wrapper shape (constructor is private — callers
