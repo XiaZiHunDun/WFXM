@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -55,6 +62,27 @@ describe("writeEnvFileValues", () => {
     expect(readFileSync(result.backupPath ?? "", "utf8")).toContain("PORT=3000")
     expect(statSync(envPath).mode & 0o777).toBe(0o600)
     expect(readdirSync(dir).some((name) => name.includes(".tmp-"))).toBe(false)
+  })
+})
+
+describe("writeEnvFileValues backup retention", () => {
+  it("keeps the newest 3 automatic backups and leaves manual ones alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "butler-setup-env-retention-"))
+    const envPath = join(dir, "env")
+    writeFileSync(envPath, "PORT=3000\n", { mode: 0o600 })
+    for (let i = 1; i <= 5; i += 1) {
+      writeEnvFileValues(envPath, { PORT: String(3000 + i) })
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    writeFileSync(join(dir, "env.bak-manual"), "PORT=keep\n")
+
+    const automatic = readdirSync(dir)
+      .filter((name) => /^env\.bak-\d{4}-\d{2}-\d{2}T/.test(name))
+      .sort()
+    expect(automatic).toHaveLength(3)
+    expect(readFileSync(join(dir, automatic[0] ?? ""), "utf8")).toContain("PORT=3002")
+    expect(readFileSync(join(dir, automatic[2] ?? ""), "utf8")).toContain("PORT=3004")
+    expect(existsSync(join(dir, "env.bak-manual"))).toBe(true)
   })
 })
 

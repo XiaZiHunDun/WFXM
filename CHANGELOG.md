@@ -4,6 +4,14 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.7] — 2026-12-11
+
+### 安装与运维
+
+- 升级成功后只保留 `versions/` 下 current 指向的版本和最近安装的另一个版本，其余旧版本自动删除，安装目录不再随每次升级线性膨胀。
+- `butler setup` 的 env 自动备份只保留最近 3 份（`env.bak-<时间戳>`），手工命名的备份不受影响。
+- 启动 daemon 前检查 `butler.log`：超过 10MB 轮转为 `.1`，最多保留两份，避免长期运行写满磁盘。
+
 ### 修复
 
 - `butler setup` 全部保持现状时，每次运行仍会在 `env` 末尾追加一个空行（`updateEnvContent` 保留了 split 产生的空尾巴）。现在统一裁剪尾部空行，重复运行配置字节不变。

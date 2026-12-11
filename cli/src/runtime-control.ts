@@ -4,6 +4,8 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs"
@@ -121,6 +123,50 @@ export async function stopButler(
   return { stopped: false, pid, reason: "timeout" }
 }
 
+/** 单份日志超过该大小就在启动前轮转，避免长期运行把磁盘写满。 */
+export const LOG_ROTATE_BYTES = 10 * 1024 * 1024
+export const LOG_ROTATE_KEEP = 2
+
+/** 把超限日志改名为 .1，旧的 .1 顺延为 .2，超出保留份数的直接删除。 */
+export function rotateLogFile(
+  logFile: string,
+  maxBytes = LOG_ROTATE_BYTES,
+  keep = LOG_ROTATE_KEEP,
+): string | undefined {
+  if (!existsSync(logFile)) return undefined
+  let size: number
+  try {
+    size = statSync(logFile).size
+  } catch {
+    return undefined
+  }
+  if (size < maxBytes) return undefined
+
+  for (let index = keep; index >= 1; index -= 1) {
+    const from = `${logFile}.${index}`
+    if (!existsSync(from)) continue
+    if (index === keep) {
+      try {
+        unlinkSync(from)
+      } catch {
+        // 删除失败时保留旧文件，最多多占一份空间。
+      }
+      continue
+    }
+    try {
+      renameSync(from, `${logFile}.${index + 1}`)
+    } catch {
+      // 下一页已被并发写入方占用时跳过。
+    }
+  }
+  try {
+    renameSync(logFile, `${logFile}.1`)
+  } catch {
+    return undefined
+  }
+  return `${logFile}.1`
+}
+
 export function startButlerDaemon(
   env: NodeJS.ProcessEnv,
   options: { envFile?: string } = {},
@@ -135,6 +181,7 @@ export function startButlerDaemon(
   const pidFile = resolvePidFile(env)
   const logFile = (env["BUTLER_V5_LOG_FILE"] ?? "").trim() || join(dirname(pidFile), "butler.log")
   mkdirSync(dirname(logFile), { recursive: true })
+  rotateLogFile(logFile)
   const logFd = openSync(logFile, "a", 0o600)
   try {
     const args = ["start"]

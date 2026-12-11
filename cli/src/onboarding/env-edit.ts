@@ -10,10 +10,12 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
-import { dirname } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 const ACTIVE_LINE = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/
 const COMMENTED_LINE = /^(\s*#\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/
@@ -63,11 +65,37 @@ export function updateEnvContent(
   return `${out.join("\n")}\n`
 }
 
+/** 保留最近几份自动备份；手工命名的 env.bak-* 不在清理范围内。 */
+const ENV_BACKUP_KEEP = 3
+const ENV_BACKUP_NAME = /\.bak-\d{4}-\d{2}-\d{2}T[\d-]+Z$/
+
+function pruneEnvBackups(envPath: string): void {
+  const dir = dirname(envPath)
+  const prefix = `${basename(envPath)}.bak-`
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  const backups = names
+    .filter((name) => name.startsWith(prefix) && ENV_BACKUP_NAME.test(name))
+    .sort()
+  for (const name of backups.slice(0, Math.max(0, backups.length - ENV_BACKUP_KEEP))) {
+    try {
+      unlinkSync(join(dir, name))
+    } catch {
+      // 并发 setup 可能已删除同一份备份。
+    }
+  }
+}
+
 function backupEnvFile(envPath: string): string | undefined {
   if (!existsSync(envPath)) return undefined
   const backupPath = `${envPath}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`
   copyFileSync(envPath, backupPath)
   chmodSync(backupPath, 0o600)
+  pruneEnvBackups(envPath)
   return backupPath
 }
 

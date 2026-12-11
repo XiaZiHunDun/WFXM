@@ -7,6 +7,7 @@ import {
   readPid,
   removePidFile,
   resolvePidFile,
+  rotateLogFile,
   stopButler,
   writePidFile,
 } from "./runtime-control.js"
@@ -38,6 +39,28 @@ describe("resolvePidFile", () => {
   it("defaults to ~/.butler/butler.pid", () => {
     const file = resolvePidFile({})
     expect(file.endsWith(join(".butler", "butler.pid"))).toBe(true)
+  })
+})
+
+describe("rotateLogFile", () => {
+  it("leaves a log below the threshold untouched", () => {
+    const logFile = join(tempDir(), "butler.log")
+    writeFileSync(logFile, "small\n")
+    expect(rotateLogFile(logFile, 1024)).toBeUndefined()
+    expect(readFileSync(logFile, "utf8")).toBe("small\n")
+    expect(existsSync(`${logFile}.1`)).toBe(false)
+  })
+
+  it("shifts rotated files and keeps at most two", () => {
+    const logFile = join(tempDir(), "butler.log")
+    writeFileSync(logFile, "new\n")
+    writeFileSync(`${logFile}.1`, "old1\n")
+    writeFileSync(`${logFile}.2`, "old2\n")
+    expect(rotateLogFile(logFile, 1, 2)).toBe(`${logFile}.1`)
+    expect(existsSync(logFile)).toBe(false)
+    expect(readFileSync(`${logFile}.1`, "utf8")).toBe("new\n")
+    expect(readFileSync(`${logFile}.2`, "utf8")).toBe("old1\n")
+    expect(existsSync(`${logFile}.3`)).toBe(false)
   })
 })
 

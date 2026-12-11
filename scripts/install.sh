@@ -555,6 +555,30 @@ fail_install() {
   fail "$1"
 }
 
+# 安装成功后只保留 current 指向的版本和最近安装的另一个版本，避免 versions/ 无限膨胀。
+prune_old_versions() {
+  [[ -d "$VERSIONS_DIR" ]] || return 0
+  local current_real entry kept_other="" removed=0
+  current_real="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
+  [[ -n "$current_real" && -d "$current_real" ]] || return 0
+  while IFS= read -r entry; do
+    [[ -d "$entry" ]] || continue
+    [[ "$(readlink -f "$entry")" == "$current_real" ]] && continue
+    if [[ -z "$kept_other" ]]; then
+      kept_other="$entry"
+      continue
+    fi
+    if rm -rf "$entry"; then
+      removed=$((removed + 1))
+    else
+      warn "旧版本清理失败：$entry"
+    fi
+  done < <(ls -1dt "$VERSIONS_DIR"/*/ 2>/dev/null || true)
+  if [[ "$removed" -gt 0 ]]; then
+    log "清理旧版本 $removed 个（保留 $(basename "$current_real") 与 $(basename "${kept_other:-无}")）"
+  fi
+}
+
 verify_version() {
   local actual
   actual="$(env -u BUTLER_VERSION BUTLER_ENV_FILE=/dev/null node "$CURRENT_LINK/index.js" --version 2>/dev/null | tail -n 1 | tr -d '[:space:]')" || return 1
@@ -740,6 +764,8 @@ INSTALLED_VERSION="$(env -u BUTLER_VERSION BUTLER_ENV_FILE=/dev/null node "$CURR
   || fail_install "安装后无法执行 wfxm --version"
 [[ "$INSTALLED_VERSION" == "$PKG_VERSION" ]] \
   || fail_install "安装后版本不一致：期望 $PKG_VERSION，实际 $INSTALLED_VERSION"
+
+prune_old_versions
 
 log "安装完成：$BIN_DIR/butler（wfxm@$PKG_VERSION，$INSTALL_METHOD）"
 log "  安装目录：$ROOT"
