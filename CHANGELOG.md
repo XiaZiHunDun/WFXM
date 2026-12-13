@@ -4,6 +4,19 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.11] — 2026-12-14
+
+### 发布与部署保障
+
+- 新增[稳定部署保障方案](docs/deployment/STABLE-DEPLOYMENT-ASSURANCE.md)：验证矩阵、L0–L4 保障分层、发布后 30 分钟检查与回滚步骤。
+- CI 与 Release 增加网关冒烟回归：真实网关 + 离线 LLM fixture，覆盖 WS、微信命令、项目面、任务、记忆与文档 ingest；此前该脚本只能手动运行。
+- 安装冒烟从「能启动」扩展为「能启动 + 配置正确 + 能收消息」：新增 `doctor --require-llm`、`/v1/wechat/inbound` 入站请求与重启后校验。
+- 新增 N-1 → N 升级与回滚冒烟：安装上一版本写入 durable memory，升级后断言 env 与数据保留，再恢复备份回滚并启动；Release 发布后自动执行。
+
+### 安装与配置
+
+- env 模板微信段落区分必填与选填：必填 `BUTLER_V5_ILINK_ENABLED`、`WECHAT_TOKEN`，allowlist 策略下需 `BUTLER_OWNER_WECHAT_ID` 或 `WECHAT_ALLOWED_USERS`；其余标明选填与默认值。
+
 ## [0.1.0-rc.10] — 2026-12-11
 
 ### 修复
