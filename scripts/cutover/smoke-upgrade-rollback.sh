@@ -145,6 +145,25 @@ install_version "$CUR_TARBALL" "$CUR_VERSION"
 }
 start_server "$CUR_VERSION"
 assert_memory "$CUR_VERSION upgrade"
+# 升级后必须仍然保留用户配置，并生成结构化配置入口。
+[[ -f "$APP_DIR/config.yaml" ]] || {
+  echo "upgrade-smoke: config.yaml missing after upgrade" >&2
+  exit 1
+}
+[[ -f "$APP_DIR/credentials.yaml" ]] || {
+  echo "upgrade-smoke: credentials.yaml missing after upgrade" >&2
+  exit 1
+}
+[[ "$(stat -c %a "$APP_DIR/credentials.yaml")" == "600" ]] || {
+  echo "upgrade-smoke: credentials.yaml must be 0600" >&2
+  exit 1
+}
+grep -q "deepseek-v4-flash" "$APP_DIR/config.yaml" || {
+  echo "upgrade-smoke: model config not migrated into config.yaml" >&2
+  exit 1
+}
+HOME="$TMP/home" "$BIN_DIR/butler" config show --json \
+  --config "$APP_DIR/config.yaml" --env "$ENV_FILE" >/dev/null
 stop_server
 echo "upgrade-smoke: upgrade PASS ($PREV_VERSION -> $CUR_VERSION)"
 

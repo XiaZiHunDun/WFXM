@@ -36,6 +36,6 @@ describe("resolvePiModelFromEnv", () => {
   })
 
   it("fails clearly when no model provider is configured", () => {
-    expect(() => resolvePiModelFromEnv({})).toThrow(/At least one DeepSeek/)
+    expect(() => resolvePiModelFromEnv({})).toThrow(/未配置可用模型/)
   })
 })

@@ -31,7 +31,20 @@ import {
 } from "@butler/adapters"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { resolveButlerDbKind } from "@butler/persistence"
-import { renderEnvTemplate, type InitPreferences } from "./onboarding/config-groups.js"
+import { parseModelRuntime } from "@butler/ports/core/model-runtime.js"
+import {
+  CREDENTIALS_FILE_NAME,
+  LOCAL_CONFIG_FILE_NAME,
+  loadConfig,
+  migrateLegacyEnv,
+  projectConfig,
+  renderConfigYaml,
+  renderCredentialsYaml,
+  resolveConfigLocation,
+  type Credentials,
+  type WfxmConfig,
+} from "./config/index.js"
+import { buildInitConfig, type InitSelection } from "./onboarding/prompt.js"
 import { BUILD_VERSION, detectInstallMethod, effectiveVersion } from "./version-info.js"
 
 const DEFAULT_ENV_RELATIVE = ".env"
@@ -320,6 +333,48 @@ function modelRolesCheck(env: NodeJS.ProcessEnv): DoctorCheck {
 }
 
 function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const runtime = parseModelRuntime(env)
+  const plan = resolveLLMModel(env, "plan")
+  const planVision = planModelSupportsImages(env)
+  const planVisionDetail = `plan-vision=${planVision ? "on" : "off"} (${planVisionInputMode(env)})`
+  const maxBytes = envValue(env, "BUTLER_V5_IMAGE_MAX_INPUT_BYTES")
+  if (maxBytes !== "" && (!/^\d+$/.test(maxBytes) || Number(maxBytes) <= 0)) {
+    return {
+      id: "media",
+      status: "fail",
+      detail: "BUTLER_V5_IMAGE_MAX_INPUT_BYTES 必须是正整数",
+    }
+  }
+
+  // 新配置：vision / image 显式指定 provider + model。
+  if (runtime !== undefined && (runtime.vision !== undefined || runtime.image !== undefined)) {
+    const problems: string[] = []
+    const details: string[] = []
+    if (runtime.vision !== undefined) {
+      const spec = runtime.providers[runtime.vision.provider]
+      details.push(`vision=${runtime.vision.provider}/${runtime.vision.model}`)
+      if (spec === undefined || spec.apiKey === "") {
+        problems.push(`视觉 provider「${runtime.vision.provider}」缺少 apiKey`)
+      } else if (!modelSupportsImageInput(runtime.vision.provider, runtime.vision.model, env)) {
+        problems.push(
+          `视觉模型 ${runtime.vision.provider}/${runtime.vision.model} 未声明图片输入能力（在 providers.models[].input 加 image）`,
+        )
+      }
+    }
+    if (runtime.image !== undefined) {
+      const spec = runtime.providers[runtime.image.provider]
+      details.push(`image=${runtime.image.provider}/${runtime.image.model}`)
+      if (spec === undefined || spec.apiKey === "") {
+        problems.push(`图片生成 provider「${runtime.image.provider}」缺少 apiKey`)
+      }
+    }
+    if (problems.length > 0) {
+      return { id: "media", status: "fail", detail: problems.join("；") }
+    }
+    return { id: "media", status: "ok", detail: `${details.join("; ")}; ${planVisionDetail}` }
+  }
+
+  // 旧 env 行为（未使用新配置时）。
   const minimaxKey = envValue(env, "MINIMAX_CN_API_KEY") || envValue(env, "MINIMAX_API_KEY")
   const deepseekKey = envValue(env, "DEEPSEEK_API_KEY")
   const explicitProvider = envValue(env, "BUTLER_V5_VISION_PROVIDER").toLowerCase()
@@ -350,9 +405,6 @@ function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
     explicitProvider !== "" ||
     envValue(env, "MINIMAX_VISION_MODEL") !== "" ||
     imageConfigured
-  const plan = resolveLLMModel(env, "plan")
-  const planVision = planModelSupportsImages(env)
-  const planVisionDetail = `plan-vision=${planVision ? "on" : "off"} (${planVisionInputMode(env)})`
 
   if (explicitProvider === "minimax" && minimaxKey === "") {
     return {
@@ -382,19 +434,11 @@ function mediaCheck(env: NodeJS.ProcessEnv): DoctorCheck {
       detail: "图片生成需要 MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY",
     }
   }
-  const maxBytes = envValue(env, "BUTLER_V5_IMAGE_MAX_INPUT_BYTES")
-  if (maxBytes !== "" && (!/^\d+$/.test(maxBytes) || Number(maxBytes) <= 0)) {
-    return {
-      id: "media",
-      status: "fail",
-      detail: "BUTLER_V5_IMAGE_MAX_INPUT_BYTES 必须是正整数",
-    }
-  }
   // 视觉工具必须用真正支持图片输入的模型；不能因为 plan 是 DeepSeek 就复用 v4-pro。
   if (
     visionProvider !== undefined &&
     visionKey !== "" &&
-    !modelSupportsImageInput(visionProvider, visionModel)
+    !modelSupportsImageInput(visionProvider, visionModel, env)
   ) {
     const hint =
       visionProvider === "deepseek"
@@ -493,6 +537,8 @@ export interface DoctorOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
   readonly envFile?: string
+  /** 显式 config.yaml 路径。 */
+  readonly configPath?: string
   readonly apiUrl?: string
   readonly checkModelApi?: boolean
   /** 安装器使用：缺少 LLM key 或模型角色时直接失败，而不是仅告警。 */
@@ -500,9 +546,94 @@ export interface DoctorOptions {
   readonly modelProbe?: () => Promise<DoctorCheck>
 }
 
+function configCheck(loaded: ReturnType<typeof loadConfig>): DoctorCheck {
+  const errors = loaded.issues.filter((issue) => issue.level === "error")
+  const warnings = loaded.issues.filter((issue) => issue.level === "warning")
+  if (errors.length > 0) {
+    return {
+      id: "config",
+      status: "fail",
+      detail: errors
+        .map((issue) => `${issue.path === "" ? "config" : issue.path}: ${issue.message}`)
+        .join("；"),
+    }
+  }
+  if (!loaded.found) {
+    return {
+      id: "config",
+      status: "warn",
+      detail: `未找到配置文件（查找位置 ${loaded.location.primaryConfig}）；运行 wfxm init 生成`,
+    }
+  }
+  const files = loaded.configFiles.join(", ")
+  if (warnings.length > 0) {
+    return {
+      id: "config",
+      status: "warn",
+      detail: `${files}；${warnings.map((issue) => issue.message).join("；")}`,
+    }
+  }
+  return { id: "config", status: "ok", detail: files }
+}
+
+function credentialsCheck(loaded: ReturnType<typeof loadConfig>): DoctorCheck {
+  if (loaded.credentialsFiles.length === 0) {
+    return {
+      id: "credentials",
+      status: "warn",
+      detail: `未找到 ${CREDENTIALS_FILE_NAME}；密钥可写在环境变量或 config.yaml（不推荐）`,
+    }
+  }
+  const problems: string[] = []
+  for (const file of loaded.credentialsFiles) {
+    let mode = 0o600
+    try {
+      mode = statSync(file).mode & 0o777
+    } catch {
+      // 读取失败只报告路径。
+    }
+    if ((mode & 0o077) !== 0) problems.push(`${file} 权限 ${mode.toString(8)}（应为 600）`)
+  }
+  return problems.length > 0
+    ? { id: "credentials", status: "warn", detail: problems.join("；") }
+    : { id: "credentials", status: "ok", detail: loaded.credentialsFiles.join(", ") }
+}
+
+function providersCheck(loaded: ReturnType<typeof loadConfig>): DoctorCheck {
+  const entries = Object.entries(loaded.config.providers)
+  if (entries.length === 0) {
+    return { id: "providers", status: "warn", detail: "未声明任何 provider" }
+  }
+  const details: string[] = []
+  const missing: string[] = []
+  for (const [id, spec] of entries) {
+    const hasKey = (spec.apiKey ?? "").trim() !== ""
+    details.push(`${id}${hasKey ? "" : "（缺 key）"}`)
+    if (!hasKey) missing.push(id)
+  }
+  return missing.length > 0
+    ? {
+        id: "providers",
+        status: "warn",
+        detail: `${details.join(", ")}；缺少 key 的 provider 不会被使用`,
+      }
+    : { id: "providers", status: "ok", detail: details.join(", ") }
+}
+
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResult> {
-  const env = options.env ?? process.env
   const cwd = options.cwd ?? process.cwd()
+  const baseEnv = options.env ?? process.env
+  const loaded = loadConfig({
+    env: baseEnv,
+    cwd,
+    ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
+  })
+  const env: NodeJS.ProcessEnv = { ...baseEnv }
+  // 新配置是唯一用户入口：这里把 YAML 投影进 env（只填空值），
+  // 后续检查与运行时使用完全一致的视图。
+  if (loaded.found) {
+    applyEnvFile(env, projectConfig(loaded.config, { env }).values)
+  }
   const checks: DoctorCheck[] = []
 
   const major = Number(process.versions.node.split(".")[0] ?? 0)
@@ -513,27 +644,32 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
     detail: `Node.js ${process.versions.node}${supported ? "" : " (RC1 requires 22.x)"}`,
   })
   checks.push(versionCheck())
-
-  const envFile = options.envFile ?? resolveEnvFilePath(env, cwd)
-  if (!existsSync(envFile)) {
-    checks.push({
-      id: "env-file",
-      status: "warn",
-      detail: `${envFile} not found (run: wfxm init)`,
-    })
+  checks.push(configCheck(loaded))
+  if (loaded.found) {
+    checks.push(credentialsCheck(loaded))
+    checks.push(providersCheck(loaded))
   } else {
-    let mode = 0o600
-    try {
-      mode = statSync(envFile).mode & 0o777
-    } catch {
-      // 读取权限失败时只报告路径，不阻断。
+    const envFile = options.envFile ?? resolveEnvFilePath(env, cwd)
+    if (!existsSync(envFile)) {
+      checks.push({
+        id: "env-file",
+        status: "warn",
+        detail: `${envFile} not found (run: wfxm init)`,
+      })
+    } else {
+      let mode = 0o600
+      try {
+        mode = statSync(envFile).mode & 0o777
+      } catch {
+        // 读取权限失败时只报告路径，不阻断。
+      }
+      const tooOpen = (mode & 0o077) !== 0
+      checks.push({
+        id: "env-file",
+        status: tooOpen ? "warn" : "ok",
+        detail: tooOpen ? `${envFile} (permissions ${mode.toString(8)}; expected 600)` : envFile,
+      })
     }
-    const tooOpen = (mode & 0o077) !== 0
-    checks.push({
-      id: "env-file",
-      status: tooOpen ? "warn" : "ok",
-      detail: tooOpen ? `${envFile} (permissions ${mode.toString(8)}; expected 600)` : envFile,
-    })
   }
 
   const kind = resolveButlerDbKind(env)
@@ -566,46 +702,70 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
 
   // 图片能力可以单独配置 MiniMax key；llm 检查只统计模型角色实际使用的
   // provider，避免把仅用于图片的 key 误报成 LLM key。
-  const keyProviders: ReadonlyArray<readonly [string, string]> = [
-    ["DEEPSEEK_API_KEY", "deepseek"],
-    ["ANTHROPIC_API_KEY", "anthropic"],
-    ["MINIMAX_CN_API_KEY", "minimax"],
-    ["MINIMAX_API_KEY", "minimax"],
-    ["DASHSCOPE_API_KEY", "dashscope"],
-  ]
-  const configured = keyProviders.filter(([name]) => (env[name] ?? "").trim() !== "")
-  const roleProviders = new Set<string>()
-  for (const role of ["plan", "exec", "intake"] as const) {
-    const provider = resolveLLMModel(env, role)?.provider
-    if (provider !== undefined) roleProviders.add(provider)
-  }
-  const roleKeys = configured
-    .filter(([, provider]) => roleProviders.size === 0 || roleProviders.has(provider))
-    .map(([name]) => name)
-  const mediaOnlyKeys = configured
-    .filter(([, provider]) => roleProviders.size > 0 && !roleProviders.has(provider))
-    .map(([name]) => name)
-  if (roleKeys.length > 0) {
-    checks.push({
-      id: "llm",
-      status: "ok",
-      detail:
-        mediaOnlyKeys.length > 0
-          ? `LLM key configured: ${roleKeys.join(", ")}；仅图片能力: ${mediaOnlyKeys.join(", ")}`
-          : `LLM key configured: ${roleKeys.join(", ")}`,
-    })
-  } else if (configured.length > 0) {
-    checks.push({
-      id: "llm",
-      status: "warn",
-      detail: `configured keys are not used by model roles: ${configured.map(([name]) => name).join(", ")}`,
-    })
+  const runtime = parseModelRuntime(env)
+  const runtimeRoles = runtime === undefined ? [] : Object.entries(runtime.roles)
+  if (runtime !== undefined && runtimeRoles.length > 0) {
+    const missing = runtimeRoles
+      .filter(([, ref]) => (runtime.providers[ref.provider]?.apiKey ?? "").trim() === "")
+      .map(([role, ref]) => `${role}=${ref.provider}/${ref.model}`)
+    checks.push(
+      missing.length > 0
+        ? {
+            id: "llm",
+            status: "fail",
+            detail: `以下角色缺少 provider key：${missing.join("；")}`,
+          }
+        : {
+            id: "llm",
+            status: "ok",
+            detail: runtimeRoles
+              .map(([role, ref]) => `${role}=${ref.provider}/${ref.model}`)
+              .join(", "),
+          },
+    )
   } else {
-    checks.push({
-      id: "llm",
-      status: "warn",
-      detail: "no LLM API key found; server can start but model calls will fail",
-    })
+    const keyProviders: ReadonlyArray<readonly [string, string]> = [
+      ["DEEPSEEK_API_KEY", "deepseek"],
+      ["ANTHROPIC_API_KEY", "anthropic"],
+      ["MINIMAX_CN_API_KEY", "minimax"],
+      ["MINIMAX_API_KEY", "minimax"],
+      ["DASHSCOPE_API_KEY", "dashscope"],
+      ["OPENAI_API_KEY", "openai"],
+    ]
+    const configured = keyProviders.filter(([name]) => (env[name] ?? "").trim() !== "")
+    const roleProviders = new Set<string>()
+    for (const role of ["plan", "exec", "intake"] as const) {
+      const provider = resolveLLMModel(env, role)?.provider
+      if (provider !== undefined) roleProviders.add(provider)
+    }
+    const roleKeys = configured
+      .filter(([, provider]) => roleProviders.size === 0 || roleProviders.has(provider))
+      .map(([name]) => name)
+    const mediaOnlyKeys = configured
+      .filter(([, provider]) => roleProviders.size > 0 && !roleProviders.has(provider))
+      .map(([name]) => name)
+    if (roleKeys.length > 0) {
+      checks.push({
+        id: "llm",
+        status: "ok",
+        detail:
+          mediaOnlyKeys.length > 0
+            ? `LLM key configured: ${roleKeys.join(", ")}；仅图片能力: ${mediaOnlyKeys.join(", ")}`
+            : `LLM key configured: ${roleKeys.join(", ")}`,
+      })
+    } else if (configured.length > 0) {
+      checks.push({
+        id: "llm",
+        status: "warn",
+        detail: `configured keys are not used by model roles: ${configured.map(([name]) => name).join(", ")}`,
+      })
+    } else {
+      checks.push({
+        id: "llm",
+        status: "warn",
+        detail: "no LLM API key found; server can start but model calls will fail",
+      })
+    }
   }
   checks.push(modelRolesCheck(env))
   checks.push(mediaCheck(env))
@@ -658,44 +818,166 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
 export interface InitOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
-  readonly envPath?: string
+  /** 目标 config.yaml；缺省为用户级 ~/.config/wfxm/config.yaml。 */
+  readonly configPath?: string
+  readonly credentialsPath?: string
+  /** 是否写到当前目录（./wfxm.yaml）。 */
+  readonly local?: boolean
   readonly force?: boolean
-  readonly preferences?: InitPreferences
+  /** 交互向导的答案；缺省从 env 迁移。 */
+  readonly selection?: InitSelection
 }
 
+export interface InitResult {
+  readonly configPath: string
+  readonly credentialsPath: string
+  /** 兼容旧调用方：等价于 configPath。 */
+  readonly envPath: string
+  readonly created: boolean
+  readonly dataDir: string
+}
+
+/** 数据目录旁的固定路径，避免服务与 doctor 因工作目录不同而读写不同位置。 */
+function withDerivedPaths(config: WfxmConfig, dataDir: string): WfxmConfig {
+  if (dataDir === ":memory:") return config
+  const base = dirname(dataDir)
+  return {
+    ...config,
+    paths: {
+      memory: config.paths.memory ?? join(base, "memory", "memory.json"),
+      attachments: config.paths.attachments ?? join(base, "attachments"),
+      ilinkSync: config.paths.ilinkSync ?? join(base, "ilink", "ilink-sync.json"),
+    },
+  }
+}
+
+function writeSecretFile(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(path, content, { mode: 0o600 })
+  chmodSync(path, 0o600)
+}
+
+/** 从已合并的配置里回收凭据（用于 setup/migrate 重写 credentials.yaml）。 */
+export function credentialsFromConfig(config: WfxmConfig): Credentials {
+  const providers: Record<string, { apiKey: string }> = {}
+  for (const [id, spec] of Object.entries(config.providers)) {
+    if ((spec.apiKey ?? "").trim() !== "") providers[id] = { apiKey: spec.apiKey as string }
+  }
+  return {
+    providers,
+    ...(config.wechat.token === undefined || config.wechat.token === ""
+      ? {}
+      : { wechat: { token: config.wechat.token } }),
+    ...(config.server.inboundSecret === undefined || config.server.inboundSecret === ""
+      ? {}
+      : { server: { inboundSecret: config.server.inboundSecret } }),
+  }
+}
+
+/** 写回 config.yaml + credentials.yaml（供 setup / migrate / config set 使用）。 */
+export function saveConfig(options: {
+  readonly config: WfxmConfig
+  readonly credentials: Credentials
+  readonly configPath: string
+  readonly credentialsPath: string
+}): { readonly configPath: string; readonly credentialsPath: string } {
+  writeSecretFile(options.configPath, renderConfigYaml(options.config))
+  writeSecretFile(options.credentialsPath, renderCredentialsYaml(options.credentials))
+  return { configPath: options.configPath, credentialsPath: options.credentialsPath }
+}
+
+export interface AppliedConfig {
+  readonly loaded: ReturnType<typeof loadConfig>
+  /** 是否读到了配置文件（决定是否投影）。 */
+  readonly applied: boolean
+  readonly issues: readonly {
+    readonly level: "error" | "warning"
+    readonly path: string
+    readonly message: string
+  }[]
+}
+
+/**
+ * CLI 通用入口：加载 config.yaml 并投影到 process.env（只填空值）。
+ * 没有配置文件时保持旧 env 行为，返回 applied=false。
+ */
+export function loadAndApplyConfig(options: {
+  readonly env?: NodeJS.ProcessEnv
+  readonly cwd?: string
+  readonly configPath?: string
+  /** true = 用配置值覆盖现有 env（配置刚被改写时使用）。 */
+  readonly override?: boolean
+}): AppliedConfig {
+  const env = options.env ?? process.env
+  const cwd = options.cwd ?? process.cwd()
+  const loaded = loadConfig({
+    env,
+    cwd,
+    ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
+  })
+  if (loaded.found) {
+    const projected = projectConfig(loaded.config, { env }).values
+    if (options.override === true) Object.assign(env, projected)
+    else applyEnvFile(env, projected)
+  }
+  return { loaded, applied: loaded.found, issues: loaded.issues }
+}
+
+/**
+ * 生成 config.yaml + credentials.yaml。
+ *
+ * - 有 `selection`（交互向导）→ 按答案生成；
+ * - 没有 → 从当前 env 迁移（等价 `wfxm migrate`，便于 CI / 升级）。
+ */
 export function runInit(options: InitOptions = {}): InitResult {
   const env = options.env ?? process.env
   const cwd = options.cwd ?? process.cwd()
-  // init 始终写入当前目录的 .env；只有显式 --env-file 才写其他位置。
-  const envPath = options.envPath
-    ? resolve(cwd, expandHome(options.envPath))
-    : join(cwd, DEFAULT_ENV_RELATIVE)
+  const explicit =
+    options.configPath ?? (options.local === true ? join(cwd, LOCAL_CONFIG_FILE_NAME) : undefined)
+  const location = resolveConfigLocation(env, cwd, explicit)
+  const configPath = location.primaryConfig
+  const credentialsPath = options.credentialsPath
+    ? resolve(cwd, expandHome(options.credentialsPath))
+    : location.primaryCredentials
+  const dataDir = resolveDataDir(env)
 
-  if (existsSync(envPath) && options.force !== true) {
-    return { envPath, created: false, dataDir: resolveDataDir(env) }
+  if (existsSync(configPath) && options.force !== true) {
+    return { configPath, credentialsPath, envPath: configPath, created: false, dataDir }
   }
 
-  mkdirSync(dirname(envPath), { recursive: true, mode: 0o700 })
-
-  const merged = { ...env }
-  const dataDir = resolveDataDir(merged)
-  const port = (merged["PORT"] ?? "").trim() || "3000"
-  const wsPort = (merged["WS_PORT"] ?? "").trim() || "3001"
+  const port = Number((env["PORT"] ?? "").trim() || 3000)
+  const wsPort = Number((env["WS_PORT"] ?? "").trim() || 3001)
   const inboundSecret =
-    (merged["BUTLER_V5_INBOUND_SHARED_SECRET"] ?? "").trim() ||
-    randomBytes(24).toString("base64url")
-  const template = renderEnvTemplate({
-    dataDir,
-    port,
-    wsPort,
-    inboundSecret,
-    ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
-  })
-  writeFileSync(envPath, template, { mode: 0o600 })
-  chmodSync(envPath, 0o600)
+    (env["BUTLER_V5_INBOUND_SHARED_SECRET"] ?? "").trim() || randomBytes(24).toString("base64url")
+
+  let config: WfxmConfig
+  let credentials: Credentials
+  if (options.selection !== undefined) {
+    const built = buildInitConfig(options.selection, {
+      dataDir,
+      port: Number.isFinite(port) ? port : 3000,
+      wsPort: Number.isFinite(wsPort) ? wsPort : 3001,
+      inboundSecret,
+    })
+    config = built.config
+    credentials = built.credentials
+  } else {
+    const migrated = migrateLegacyEnv(env)
+    config = migrated.config
+    credentials = {
+      ...migrated.credentials,
+      server: {
+        inboundSecret: migrated.credentials.server?.inboundSecret ?? inboundSecret,
+      },
+    }
+  }
+
+  config = withDerivedPaths(config, dataDir)
+  writeSecretFile(configPath, renderConfigYaml(config))
+  writeSecretFile(credentialsPath, renderCredentialsYaml(credentials))
   if (dataDir !== ":memory:") mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 
-  return { envPath, created: true, dataDir }
+  return { configPath, credentialsPath, envPath: configPath, created: true, dataDir }
 }
 
 function timestampFor(date: Date): string {

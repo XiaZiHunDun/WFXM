@@ -18,6 +18,61 @@ import { makeOpenAICompatibleAdapter } from "./llm/openai-compatible.js"
 
 const emptyEnv: NodeJS.ProcessEnv = {}
 
+/** 配置投影：任意 OpenAI/Anthropic 兼容网关 + 模型能力声明。 */
+function runtimeEnv(overrides: Record<string, unknown> = {}): NodeJS.ProcessEnv {
+  return {
+    BUTLER_V5_MODEL_CONFIG: JSON.stringify({
+      providers: {
+        "company-gw": {
+          api: "openai",
+          baseUrl: "https://gw.example.com/v1",
+          apiKey: "gw-1",
+          models: [
+            { id: "company-large", input: ["text"] },
+            { id: "company-vl", input: ["text", "image"] },
+          ],
+        },
+      },
+      roles: { plan: { provider: "company-gw", model: "company-large" } },
+      planVisionInput: "auto",
+      ...overrides,
+    }),
+  }
+}
+
+describe("config-driven providers", () => {
+  it("resolves a custom OpenAI-compatible gateway without any vendor key", () => {
+    const env = runtimeEnv()
+    expect(resolveLLMModel(env, "plan")).toEqual({
+      provider: "company-gw",
+      model: "company-large",
+    })
+    pickPlanLLM(env)
+    expect(makeOpenAICompatibleAdapter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiKey: "gw-1",
+        baseUrl: "https://gw.example.com",
+        model: "company-large",
+      }),
+    )
+  })
+
+  it("reads image capability from models[].input instead of guessing names", () => {
+    const textOnly = runtimeEnv()
+    expect(planModelSupportsImages(textOnly)).toBe(false)
+
+    const vision = runtimeEnv({
+      roles: { plan: { provider: "company-gw", model: "company-vl" } },
+    })
+    expect(planModelSupportsImages(vision)).toBe(true)
+  })
+
+  it("lets an explicit planVisionInput=on override an unknown model", () => {
+    const env = runtimeEnv({ planVisionInput: "on" })
+    expect(planModelSupportsImages(env)).toBe(true)
+  })
+})
+
 describe("model-router", () => {
   describe("planModelSupportsImages", () => {
     it("accepts MiniMax plan models", () => {

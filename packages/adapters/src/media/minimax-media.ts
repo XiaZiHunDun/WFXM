@@ -1,16 +1,25 @@
 /**
- * MiniMax / DeepSeek 图片能力适配器。
+ * 图片能力适配器。
  *
- * - 图片理解：OpenAI 兼容 chat/completions，图片以 data URL 传入。
- * - 图片生成：MiniMax legacy `/v1/image_generation` 或 H3 `/v1/images/generations`。
+ * 配置驱动：`model.vision` / `model.image` 指定 provider + model，
+ * provider 的 api/baseUrl/key 来自 config.yaml 投影（`BUTLER_V5_MODEL_CONFIG`）。
  *
- * 全部 HTTP 走 `postJsonWithRetry`，apps 层只消费端口，不感知协议细节。
+ * - 图片理解：OpenAI 兼容 chat/completions 或 Anthropic messages（base64 image）
+ * - 图片生成：MiniMax legacy / H3，以及通用 OpenAI `/v1/images/generations`
+ *
+ * 未配置新视图时回落到旧的 env 行为（MiniMax / DeepSeek）。
  */
 import type {
   ImageBytes,
   ImageGenerationPort,
   ImageUnderstandingPort,
 } from "@butler/ports/core/media.js"
+import {
+  parseModelRuntime,
+  type ModelRuntime,
+  type ResolvedProviderRuntime,
+} from "@butler/ports/core/model-runtime.js"
+import { presetBaseUrl, stripV1 } from "@butler/ports/core/model-presets.js"
 import { postJsonWithRetry } from "../llm/http-retry.js"
 import { modelSupportsImageInput } from "../model-router.js"
 
@@ -27,24 +36,37 @@ export interface MediaAdapterOptions {
   readonly retryDelayMs?: number
 }
 
-type VisionProvider = "minimax" | "deepseek"
-type ImageEndpoint = "legacy" | "h3"
+interface VisionTarget {
+  readonly provider: string
+  readonly api: "openai" | "anthropic"
+  readonly baseUrl: string
+  readonly apiKey: string
+  readonly model: string
+}
+
+type ImageKind = "minimax-legacy" | "minimax-h3" | "openai"
+
+interface ImageTarget {
+  readonly provider: string
+  readonly kind: ImageKind
+  readonly baseUrl: string
+  readonly apiKey: string
+  readonly model: string
+}
 
 interface MediaConfig {
-  readonly minimaxKey: string
-  readonly minimaxBaseUrl: string
-  readonly visionProvider: VisionProvider
-  readonly visionModel: string
-  readonly visionBaseUrl: string
-  readonly visionKey: string
-  readonly imageModel: string
-  readonly imageEndpoint: ImageEndpoint
+  readonly vision?: VisionTarget
+  readonly image?: ImageTarget
 }
 
 interface ChatCompletionResponse {
   readonly choices?: readonly {
     readonly message?: { readonly content?: unknown }
   }[]
+}
+
+interface AnthropicMessagesResponse {
+  readonly content?: readonly { readonly type?: string; readonly text?: string }[]
 }
 
 interface LegacyImageResponse {
@@ -65,41 +87,44 @@ function envTrim(env: NodeJS.ProcessEnv, key: string): string {
 }
 
 function normalizeBaseUrl(raw: string): string {
-  return raw.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  return stripV1(raw)
 }
 
-function resolveVisionProvider(env: NodeJS.ProcessEnv, hasMiniMax: boolean): VisionProvider {
-  const explicit = envTrim(env, "BUTLER_V5_VISION_PROVIDER").toLowerCase()
-  if (explicit === "deepseek") return "deepseek"
-  if (explicit === "minimax") return "minimax"
-  // 主模型本身是视觉模型时优先复用同一家，避免再单独维护一套视觉配置。
-  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
-  if (planModel !== "") {
-    if (modelSupportsImageInput("minimax", planModel) && hasMiniMax) return "minimax"
-    if (modelSupportsImageInput("deepseek", planModel) && envTrim(env, "DEEPSEEK_API_KEY") !== "") {
-      return "deepseek"
-    }
+function runtimeVisionTarget(runtime: ModelRuntime | undefined): VisionTarget | undefined {
+  const ref = runtime?.vision
+  if (ref === undefined) return undefined
+  const spec: ResolvedProviderRuntime | undefined = runtime?.providers[ref.provider]
+  const baseUrl = normalizeBaseUrl(spec?.baseUrl ?? presetBaseUrl(ref.provider) ?? "")
+  if (spec === undefined || baseUrl === "" || spec.apiKey === "") return undefined
+  return {
+    provider: ref.provider,
+    api: spec.api,
+    baseUrl,
+    apiKey: spec.apiKey,
+    model: ref.model,
   }
-  // 默认 MiniMax；没有 MiniMax key 时回落到 DeepSeek。
-  return hasMiniMax || envTrim(env, "DEEPSEEK_API_KEY") === "" ? "minimax" : "deepseek"
 }
 
-function resolveVisionModel(env: NodeJS.ProcessEnv, provider: VisionProvider): string {
-  const plan = envTrim(env, "BUTLER_V5_MODEL_PLAN")
-  if (provider === "deepseek") {
-    // 不能无条件复用 plan：deepseek-v4-pro 等纯文本模型不接受图片输入。
-    return (
-      envTrim(env, "DEEPSEEK_VISION_MODEL") ||
-      (plan !== "" && modelSupportsImageInput("deepseek", plan) ? plan : "deepseek-flash")
-    )
-  }
-  return (
-    envTrim(env, "MINIMAX_VISION_MODEL") ||
-    (plan !== "" && modelSupportsImageInput("minimax", plan) ? plan : "MiniMax-M3.1-Flash")
-  )
+function runtimeImageTarget(
+  runtime: ModelRuntime | undefined,
+  env: NodeJS.ProcessEnv,
+): ImageTarget | undefined {
+  const ref = runtime?.image
+  if (ref === undefined) return undefined
+  const spec: ResolvedProviderRuntime | undefined = runtime?.providers[ref.provider]
+  const baseUrl = normalizeBaseUrl(spec?.baseUrl ?? presetBaseUrl(ref.provider) ?? "")
+  if (spec === undefined || baseUrl === "" || spec.apiKey === "") return undefined
+  const minimax = ref.provider.startsWith("minimax")
+  const kind: ImageKind = minimax
+    ? envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3"
+      ? "minimax-h3"
+      : "minimax-legacy"
+    : "openai"
+  return { provider: ref.provider, kind, baseUrl, apiKey: spec.apiKey, model: ref.model }
 }
 
-function resolveConfig(env: NodeJS.ProcessEnv): MediaConfig {
+/** 旧 env 行为（MiniMax / DeepSeek），仅在未投影新配置时生效。 */
+function legacyMediaConfig(env: NodeJS.ProcessEnv): MediaConfig {
   const cnKey = envTrim(env, "MINIMAX_CN_API_KEY")
   const intlKey = envTrim(env, "MINIMAX_API_KEY")
   const minimaxKey = cnKey || intlKey
@@ -109,21 +134,80 @@ function resolveConfig(env: NodeJS.ProcessEnv): MediaConfig {
       envTrim(env, "BUTLER_WECHAT_MINIMAX_API_HOST") ||
       defaultBase,
   )
-  const visionProvider = resolveVisionProvider(env, minimaxKey !== "")
+  const explicitVision = envTrim(env, "BUTLER_V5_VISION_PROVIDER").toLowerCase()
+  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
+  const deepseekKey = envTrim(env, "DEEPSEEK_API_KEY")
   const deepseekBaseUrl = normalizeBaseUrl(
     envTrim(env, "DEEPSEEK_BASE_URL") || "https://api.deepseek.com",
   )
-  const imageEndpoint =
-    envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3" ? "h3" : "legacy"
+
+  const useDeepSeek =
+    explicitVision === "deepseek"
+      ? true
+      : explicitVision === "minimax"
+        ? false
+        : planModel !== "" && deepseekKey !== ""
+          ? modelSupportsImageInput("deepseek", planModel, env) && minimaxKey === ""
+          : minimaxKey === "" && deepseekKey !== ""
+
+  const vision: VisionTarget | undefined = useDeepSeek
+    ? deepseekKey === ""
+      ? undefined
+      : {
+          provider: "deepseek",
+          api: "openai",
+          baseUrl: deepseekBaseUrl,
+          apiKey: deepseekKey,
+          model:
+            envTrim(env, "DEEPSEEK_VISION_MODEL") ||
+            (planModel !== "" && modelSupportsImageInput("deepseek", planModel, env)
+              ? planModel
+              : "deepseek-flash"),
+        }
+    : minimaxKey === ""
+      ? undefined
+      : {
+          provider: "minimax",
+          api: "openai",
+          baseUrl: minimaxBaseUrl,
+          apiKey: minimaxKey,
+          model:
+            envTrim(env, "MINIMAX_VISION_MODEL") ||
+            (planModel !== "" && modelSupportsImageInput("minimax", planModel, env)
+              ? planModel
+              : "MiniMax-M3.1-Flash"),
+        }
+
+  const imageModel = envTrim(env, "MINIMAX_IMAGE_MODEL")
+  const image: ImageTarget | undefined =
+    minimaxKey === ""
+      ? undefined
+      : {
+          provider: "minimax",
+          kind:
+            envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3"
+              ? "minimax-h3"
+              : "minimax-legacy",
+          baseUrl: minimaxBaseUrl,
+          apiKey: minimaxKey,
+          model: imageModel || "image-01",
+        }
   return {
-    minimaxKey,
-    minimaxBaseUrl,
-    visionProvider,
-    visionModel: resolveVisionModel(env, visionProvider),
-    visionBaseUrl: visionProvider === "deepseek" ? deepseekBaseUrl : minimaxBaseUrl,
-    visionKey: visionProvider === "deepseek" ? envTrim(env, "DEEPSEEK_API_KEY") : minimaxKey,
-    imageModel: envTrim(env, "MINIMAX_IMAGE_MODEL") || "image-01",
-    imageEndpoint,
+    ...(vision === undefined ? {} : { vision }),
+    ...(image === undefined ? {} : { image }),
+  }
+}
+
+function resolveConfig(env: NodeJS.ProcessEnv): MediaConfig {
+  const runtime = parseModelRuntime(env)
+  if (runtime === undefined) return legacyMediaConfig(env)
+  const vision = runtimeVisionTarget(runtime)
+  const image = runtimeImageTarget(runtime, env)
+  // 只配了角色模型、没配 vision/image 时，沿用旧行为补齐（MiniMax/DeepSeek）。
+  if (vision === undefined && image === undefined) return legacyMediaConfig(env)
+  return {
+    ...(vision === undefined ? {} : { vision }),
+    ...(image === undefined ? {} : { image }),
   }
 }
 
@@ -183,26 +267,70 @@ function createVisionPort(
   maxRetries: number,
   retryDelayMs: number,
 ): ImageUnderstandingPort | undefined {
-  if (config.visionKey === "") return undefined
+  const target = config.vision
+  if (target === undefined) return undefined
   return {
-    model: config.visionModel,
+    model: target.model,
     async understand(input) {
+      if (target.api === "anthropic") {
+        const content: unknown[] = []
+        for (const image of input.images) {
+          content.push({
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: image.mimeType,
+              data: toBase64(image.bytes),
+            },
+          })
+        }
+        content.push({ type: "text", text: input.prompt })
+        const res = await postJsonWithRetry({
+          provider: target.provider,
+          fetch: fetchImpl,
+          url: `${target.baseUrl}/v1/messages`,
+          init: {
+            method: "POST",
+            headers: {
+              "x-api-key": target.apiKey,
+              "anthropic-version": "2023-06-01",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              model: target.model,
+              max_tokens: 1024,
+              messages: [{ role: "user", content }],
+            }),
+          },
+          timeoutMs,
+          maxRetries,
+          retryDelayMs,
+        })
+        const data = (await res.json()) as AnthropicMessagesResponse
+        const text = (data.content ?? [])
+          .filter((block) => block.type === "text")
+          .map((block) => block.text ?? "")
+          .join("\n")
+        if (text.trim() === "") throw new Error("图片理解返回为空")
+        return { text, model: target.model }
+      }
+
       const content: unknown[] = [{ type: "text", text: input.prompt }]
       for (const image of input.images) {
         content.push({ type: "image_url", image_url: { url: toDataUrl(image) } })
       }
       const res = await postJsonWithRetry({
-        provider: "minimax-media",
+        provider: target.provider,
         fetch: fetchImpl,
-        url: `${config.visionBaseUrl}/v1/chat/completions`,
+        url: `${target.baseUrl}/v1/chat/completions`,
         init: {
           method: "POST",
           headers: {
-            authorization: `Bearer ${config.visionKey}`,
+            authorization: `Bearer ${target.apiKey}`,
             "content-type": "application/json",
           },
           body: JSON.stringify({
-            model: config.visionModel,
+            model: target.model,
             messages: [{ role: "user", content }],
             max_tokens: 1024,
           }),
@@ -214,7 +342,7 @@ function createVisionPort(
       const data = (await res.json()) as ChatCompletionResponse
       const text = joinTextContent(data.choices?.[0]?.message?.content)
       if (text.trim() === "") throw new Error("图片理解返回为空")
-      return { text, model: config.visionModel }
+      return { text, model: target.model }
     },
   }
 }
@@ -226,16 +354,60 @@ function createImagePort(
   maxRetries: number,
   retryDelayMs: number,
 ): ImageGenerationPort | undefined {
-  if (config.minimaxKey === "") return undefined
+  const target = config.image
+  if (target === undefined) return undefined
   return {
-    model: config.imageModel,
+    model: target.model,
     async generate(input) {
-      if (input.reference !== undefined && config.imageEndpoint === "h3") {
+      if (input.reference !== undefined && target.kind === "minimax-h3") {
         throw new Error("H3 图片接口暂不支持参考图")
       }
-      if (config.imageEndpoint === "h3") {
+
+      if (target.kind === "openai") {
         const body: Record<string, unknown> = {
-          model: config.imageModel,
+          model: target.model,
+          prompt: input.prompt,
+          n: input.count ?? 1,
+          response_format: "b64_json",
+        }
+        if (input.width !== undefined && input.height !== undefined) {
+          body["size"] = `${input.width}x${input.height}`
+        } else if (input.aspectRatio !== undefined) {
+          body["size"] = input.aspectRatio
+        }
+        const res = await postJsonWithRetry({
+          provider: target.provider,
+          fetch: fetchImpl,
+          url: `${target.baseUrl}/v1/images/generations`,
+          init: {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${target.apiKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(body),
+          },
+          timeoutMs,
+          maxRetries,
+          retryDelayMs,
+        })
+        const data = (await res.json()) as H3ImageResponse
+        if (data.error?.message !== undefined) throw new Error(data.error.message)
+        const images: ImageBytes[] = []
+        for (const item of data.data ?? []) {
+          if (item.b64_json !== undefined) {
+            images.push({ bytes: decodeBase64(item.b64_json), mimeType: "image/png" })
+          } else if (item.url !== undefined) {
+            images.push(await downloadImage(fetchImpl, item.url, timeoutMs))
+          }
+        }
+        if (images.length === 0) throw new Error("图片生成未返回图片")
+        return { model: target.model, images }
+      }
+
+      if (target.kind === "minimax-h3") {
+        const body: Record<string, unknown> = {
+          model: target.model,
           prompt: input.prompt,
           n: input.count ?? 1,
           response_format: "b64_json",
@@ -246,13 +418,13 @@ function createImagePort(
           body["size"] = `${input.width}x${input.height}`
         }
         const res = await postJsonWithRetry({
-          provider: "minimax-media",
+          provider: target.provider,
           fetch: fetchImpl,
-          url: `${config.minimaxBaseUrl}/v1/images/generations`,
+          url: `${target.baseUrl}/v1/images/generations`,
           init: {
             method: "POST",
             headers: {
-              authorization: `Bearer ${config.minimaxKey}`,
+              authorization: `Bearer ${target.apiKey}`,
               "content-type": "application/json",
             },
             body: JSON.stringify(body),
@@ -273,11 +445,11 @@ function createImagePort(
           }
         }
         if (images.length === 0) throw new Error("图片生成未返回图片")
-        return { model: config.imageModel, images }
+        return { model: target.model, images }
       }
 
       const body: Record<string, unknown> = {
-        model: config.imageModel,
+        model: target.model,
         prompt: input.prompt,
         response_format: "base64",
         n: input.count ?? 1,
@@ -292,13 +464,13 @@ function createImagePort(
         body["subject_reference"] = [{ type: "character", image_file: toDataUrl(input.reference) }]
       }
       const res = await postJsonWithRetry({
-        provider: "minimax-media",
+        provider: target.provider,
         fetch: fetchImpl,
-        url: `${config.minimaxBaseUrl}/v1/image_generation`,
+        url: `${target.baseUrl}/v1/image_generation`,
         init: {
           method: "POST",
           headers: {
-            authorization: `Bearer ${config.minimaxKey}`,
+            authorization: `Bearer ${target.apiKey}`,
             "content-type": "application/json",
           },
           body: JSON.stringify(body),
@@ -323,7 +495,7 @@ function createImagePort(
         }
       }
       if (images.length === 0) throw new Error("图片生成未返回图片")
-      return { model: config.imageModel, images }
+      return { model: target.model, images }
     },
   }
 }

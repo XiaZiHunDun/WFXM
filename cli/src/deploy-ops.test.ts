@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ONBOARDING_GROUPS } from "./onboarding/config-groups.js"
 import {
   applyEnvFile,
   parseEnvFile,
@@ -86,44 +93,35 @@ describe("resolveEnvFilePath", () => {
 })
 
 describe("runInit", () => {
-  it("creates env file with 0600 and data directory", () => {
+  it("creates config.yaml + credentials.yaml with 0600 and data directory", () => {
     const root = tempDir()
     const data = join(root, "data")
-    const envPath = join(root, ".env")
+    const configPath = join(root, "wfxm.yaml")
     try {
-      const result = runInit({
-        cwd: root,
-        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: data }),
+      const env = fileEnv({
+        BUTLER_V5_PGLITE_DATA_DIR: data,
+        DEEPSEEK_API_KEY: "sk-test",
+        BUTLER_V5_MODEL_PLAN: "deepseek-flash",
       })
+      const result = runInit({ cwd: root, env, configPath })
       expect(result.created).toBe(true)
-      expect(result.envPath).toBe(envPath)
-      expect(readFileSync(envPath, "utf8")).toContain("BUTLER_V5_DB=pglite")
+      expect(result.configPath).toBe(configPath)
+      expect(statSync(configPath).mode & 0o777).toBe(0o600)
+      expect(statSync(result.credentialsPath).mode & 0o777).toBe(0o600)
+
+      const config = readFileSync(configPath, "utf8")
+      expect(config).toContain("database: pglite")
+      expect(config).toContain("provider: deepseek")
+      expect(config).toContain("model: deepseek-flash")
+      expect(config).toContain(`dataDir: ${data}`)
+      expect(config).not.toContain("sk-test")
+
+      const credentials = readFileSync(result.credentialsPath, "utf8")
+      expect(credentials).toContain("sk-test")
+      expect(credentials).toContain("inboundSecret")
       expect(() => readFileSync(join(data, "PG_VERSION"))).toThrow()
 
-      const again = runInit({ cwd: root, env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: data }) })
-      expect(again.created).toBe(false)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe("runInit grouped template", () => {
-  it("includes every onboarding group and a generated inbound secret", () => {
-    const root = tempDir()
-    try {
-      const result = runInit({
-        cwd: root,
-        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
-      })
-      const content = readFileSync(result.envPath, "utf8")
-      for (const group of ONBOARDING_GROUPS) {
-        for (const key of group.keys) expect(content).toContain(key)
-      }
-      expect(content).toMatch(/BUTLER_V5_INBOUND_SHARED_SECRET=.{20,}/)
-      expect(content).not.toContain("butler-dev-token")
-      expect(content).toContain("PORT=3000")
-      expect(content).toContain("WS_PORT=3001")
+      expect(runInit({ cwd: root, env, configPath }).created).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -134,92 +132,71 @@ describe("runInit grouped template", () => {
     try {
       const result = runInit({
         cwd: root,
+        configPath: join(root, "wfxm.yaml"),
         env: fileEnv({
           BUTLER_V5_PGLITE_DATA_DIR: join(root, "custom-data"),
           PORT: "3456",
           WS_PORT: "3457",
         }),
       })
-      const content = readFileSync(result.envPath, "utf8")
-      expect(content).toContain(`BUTLER_V5_PGLITE_DATA_DIR=${join(root, "custom-data")}`)
-      expect(content).toContain("PORT=3456")
-      expect(content).toContain("WS_PORT=3457")
-      // 路径固定为数据目录旁的绝对路径，避免 attachments 随 cwd 漂移。
-      expect(content).toContain(`BUTLER_V5_MEMORY_PATH=${join(root, "memory", "memory.json")}`)
-      expect(content).toContain(`BUTLER_V5_ATTACHMENTS_DIR=${join(root, "attachments")}`)
-      expect(content).toContain(
-        `BUTLER_V5_ILINK_SYNC_BUF_PATH=${join(root, "ilink", "ilink-sync.json")}`,
-      )
+      const config = readFileSync(result.configPath, "utf8")
+      expect(config).toContain("port: 3456")
+      expect(config).toContain("wsPort: 3457")
+      expect(config).toContain("memory: ")
+      expect(config).toContain("attachments: ")
+      expect(config).toContain("ilinkSync: ")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
 
-  it("activates provider-specific model, WeChat and media config from preferences", () => {
+  it("writes provider, models and media capabilities from the wizard selection", () => {
     const root = tempDir()
     try {
       const result = runInit({
         cwd: root,
+        configPath: join(root, "wfxm.yaml"),
         env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
-        preferences: {
-          modelProvider: "minimax-cn",
+        selection: {
+          providerId: "minimax",
           apiKey: "sk-test",
+          planModel: "MiniMax-M3.1-Flash",
+          visionMode: "reuse-plan",
+          imageModel: "image-01",
           enableWechat: true,
-          enableMedia: true,
         },
       })
-      const content = readFileSync(result.envPath, "utf8")
-      expect(content).toContain("MINIMAX_CN_API_KEY=sk-test")
-      expect(content).toContain("BUTLER_V5_MODEL_PLAN=MiniMax-M3.1-Flash")
-      expect(content).toContain("BUTLER_V5_ILINK_ENABLED=1")
-      expect(content).toContain("MINIMAX_IMAGE_MODEL=image-01")
-      expect(content).toContain("BUTLER_V5_VISION_PROVIDER=minimax")
+      const config = readFileSync(result.configPath, "utf8")
+      expect(config).toContain("provider: minimax")
+      expect(config).toContain("model: MiniMax-M3.1-Flash")
+      expect(config).toContain("model: image-01")
+      expect(config).toContain("enabled: true")
+      expect(readFileSync(result.credentialsPath, "utf8")).toContain("sk-test")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
 
-  it("supports a separate task model and a MiniMax image generation key", () => {
+  it("supports a separate task model", () => {
     const root = tempDir()
     try {
       const result = runInit({
         cwd: root,
+        configPath: join(root, "wfxm.yaml"),
         env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
-        preferences: {
-          modelProvider: "deepseek",
+        selection: {
+          providerId: "deepseek",
           apiKey: "sk-model",
+          planModel: "deepseek-flash",
           execModel: "deepseek-reasoner",
-          enableMedia: true,
-          imageApiKey: "mm-image",
+          visionMode: "off",
+          enableWechat: false,
         },
       })
-      const content = readFileSync(result.envPath, "utf8")
-      expect(content).toContain("BUTLER_V5_MODEL_PLAN=deepseek-flash")
-      expect(content).toContain("BUTLER_V5_MODEL_EXEC=deepseek-reasoner")
-      expect(content).toContain("MINIMAX_CN_API_KEY=mm-image")
-      expect(content).toContain("MINIMAX_IMAGE_MODEL=image-01")
-      expect(content).toContain("DEEPSEEK_VISION_MODEL=deepseek-flash")
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  it("defaults the task model to the butler model and explains image generation", () => {
-    const root = tempDir()
-    try {
-      const result = runInit({
-        cwd: root,
-        env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
-        preferences: {
-          modelProvider: "deepseek",
-          apiKey: "sk-model",
-          enableMedia: true,
-        },
-      })
-      const content = readFileSync(result.envPath, "utf8")
-      expect(content).toContain("BUTLER_V5_MODEL_EXEC=deepseek-flash")
-      expect(content).toContain("图片生成需要额外的 MiniMax key")
-      expect(content).toContain("# MINIMAX_IMAGE_MODEL=image-01")
+      const config = readFileSync(result.configPath, "utf8")
+      expect(config).toContain("model: deepseek-flash")
+      expect(config).toContain("model: deepseek-reasoner")
+      expect(config).not.toContain("image:")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

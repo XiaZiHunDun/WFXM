@@ -16,13 +16,37 @@
  * 仅依赖 TypeScript 内置类型 + `NodeJS.ProcessEnv`；0 class / 0 fetch / 0 db /
  * 0 adapters import（满足 D31 §7 thin-barrel + interface-only + 依赖方向向内）。
  */
+import { parseModelRuntime } from "./model-runtime.js"
+
 export type ModelRole = "plan" | "exec" | "intake"
 
-export type LlmProviderId = "anthropic" | "deepseek" | "minimax" | "dashscope"
+/**
+ * provider id。内置预设（deepseek / minimax / anthropic / dashscope / openai …）
+ * 与用户在 config.yaml 里自定义的任意网关 id 都走同一个字符串类型。
+ */
+export type LlmProviderId = string
 
 export interface ResolvedModel {
   readonly provider: LlmProviderId
   readonly model: string
+}
+
+/**
+ * 配置投影优先：config.yaml → `BUTLER_V5_MODEL_CONFIG` → 角色 provider/model。
+ *
+ * 这是新配置入口的解析路径：只要 provider 在该视图里声明过就采用它，
+ * 不再按厂商 key 猜；这样任意 OpenAI/Anthropic 兼容网关都能工作。
+ */
+function resolveFromRuntime(
+  env: Readonly<NodeJS.ProcessEnv>,
+  role: ModelRole,
+): ResolvedModel | undefined {
+  const runtime = parseModelRuntime(env)
+  if (runtime === undefined) return undefined
+  const ref = runtime.roles[role]
+  if (ref === undefined) return undefined
+  if (runtime.providers[ref.provider] === undefined) return undefined
+  return { provider: ref.provider, model: ref.model }
 }
 
 function envTrim(env: Readonly<NodeJS.ProcessEnv>, key: string): string {
@@ -182,6 +206,8 @@ export function resolveModelForRole(
   env: Readonly<NodeJS.ProcessEnv>,
   role: ModelRole = "plan",
 ): ResolvedModel | undefined {
+  const fromConfig = resolveFromRuntime(env, role)
+  if (fromConfig !== undefined) return fromConfig
   switch (role) {
     case "exec":
       return resolveExec(env)

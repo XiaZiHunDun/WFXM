@@ -20,9 +20,11 @@
     "@butler/adapters": "workspace:*",
     "@butler/api": "workspace:*",
     "@butler/persistence": "workspace:*",
+    "@butler/ports": "workspace:*",
     "@hono/node-server": "^1.13.0",
     "commander": "^12.1.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.6"

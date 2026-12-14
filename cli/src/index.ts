@@ -1,21 +1,17 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI entrypoint: stdout/stderr is the product interface */
 import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
+import { loadConfig, resolveConfigLocation, migrateLegacyEnv } from "./config/index.js"
 import { runWechatLogin } from "./wechat-login.js"
-import { promptInitPreferences } from "./onboarding/prompt.js"
-import { applyEnvValues, writeEnvFileValues } from "./onboarding/env-edit.js"
-import {
-  PROVIDER_LABEL,
-  collectSetupAnswers,
-  createSetupIo,
-  detectManagerProvider,
-  setupEnvUpdates,
-} from "./onboarding/setup.js"
+import { promptInitSelection } from "./onboarding/prompt.js"
+import { applyWechatAnswers, collectSetupAnswers, createSetupIo } from "./onboarding/setup.js"
 import { effectiveVersion } from "./version-info.js"
 import {
+  credentialsFromConfig,
+  loadAndApplyConfig,
   loadProjectEnv,
   parseEnvFile,
   resolveEnvFilePath,
@@ -23,6 +19,7 @@ import {
   runDoctor,
   runInit,
   runRestore,
+  saveConfig,
 } from "./deploy-ops.js"
 import {
   fetchHealth,
@@ -40,17 +37,37 @@ declare const __BUTLER_NPM_VERSION__: string | undefined
 
 const program = new Command()
 
-function prepareEnv(env?: string): void {
+/**
+ * 统一入口：--env 指向旧 env（CI/兼容），--config 指向新 config.yaml。
+ * 两者都给时，env 只用于覆盖，config 是主配置。
+ */
+function prepareEnv(env?: string, configPath?: string): void {
   if (env) process.env["BUTLER_ENV_FILE"] = env
+  if (configPath) process.env["WFXM_CONFIG"] = resolve(configPath)
   loadProjectEnv(process.env, process.cwd())
+  const applied = loadAndApplyConfig({
+    env: process.env,
+    cwd: process.cwd(),
+    ...(configPath === undefined ? {} : { configPath }),
+  })
+  for (const issue of applied.issues) {
+    if (issue.level === "error") {
+      console.error(`配置错误 ${issue.path === "" ? "config" : issue.path}: ${issue.message}`)
+    }
+  }
 }
 
-// 所有子命令（含 wechat-login / memory / task）统一加载 env。
+// 所有子命令（含 wechat-login / memory / task）统一加载 env 与配置。
 const envFlagIndex = process.argv.indexOf("--env")
 if (envFlagIndex >= 0 && process.argv[envFlagIndex + 1]) {
   process.env["BUTLER_ENV_FILE"] = process.argv[envFlagIndex + 1]
 }
+const configFlagIndex = process.argv.indexOf("--config")
+if (configFlagIndex >= 0 && process.argv[configFlagIndex + 1]) {
+  process.env["WFXM_CONFIG"] = process.argv[configFlagIndex + 1]
+}
 loadProjectEnv(process.env, process.cwd())
+loadAndApplyConfig({ env: process.env, cwd: process.cwd() })
 
 if (!process.env["BUTLER_VERSION"]) process.env["BUTLER_VERSION"] = effectiveVersion()
 
@@ -75,9 +92,10 @@ program
   .command("start")
   .description("Start the v5 wiring (server)")
   .option("--env <path>", "load env file (default: .env, then ~/.config/butler-v5/env)")
+  .option("--config <path>", "config.yaml 路径")
   .option("--daemon", "run in the background, write a PID file and log file")
-  .action(async (opts: { env?: string; daemon?: boolean }) => {
-    prepareEnv(opts.env)
+  .action(async (opts: { env?: string; config?: string; daemon?: boolean }) => {
+    prepareEnv(opts.env, opts.config)
     if (opts.daemon) {
       const result = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
       if (!(await waitForHealth(process.env))) {
@@ -176,9 +194,10 @@ program
   .command("stop")
   .description("Stop the wfxm process recorded in the env's PID file")
   .option("--env <path>", "env file to load")
+  .option("--config <path>", "config.yaml 路径")
   .option("--timeout <ms>", "milliseconds to wait for shutdown", "30000")
-  .action(async (opts: { env?: string; timeout?: string }) => {
-    prepareEnv(opts.env)
+  .action(async (opts: { env?: string; config?: string; timeout?: string }) => {
+    prepareEnv(opts.env, opts.config)
     const timeout = Number(opts.timeout ?? "30000")
     const result = await stopButler(process.env, Number.isFinite(timeout) ? timeout : 30_000)
     if (result.stopped) {
@@ -205,9 +224,10 @@ program
   .command("status")
   .description("Show whether wfxm is running and check /health")
   .option("--env <path>", "env file to load")
+  .option("--config <path>", "config.yaml 路径")
   .option("--json", "print JSON")
-  .action(async (opts: { env?: string; json?: boolean }) => {
-    prepareEnv(opts.env)
+  .action(async (opts: { env?: string; config?: string; json?: boolean }) => {
+    prepareEnv(opts.env, opts.config)
     const status = getButlerStatus(process.env)
     const health = status.running ? await fetchHealth(process.env) : undefined
     const payload = { ...status, version: effectiveVersion(), health }
@@ -230,8 +250,9 @@ program
   .command("restart")
   .description("Stop and start wfxm in the background")
   .option("--env <path>", "env file to load")
-  .action(async (opts: { env?: string }) => {
-    prepareEnv(opts.env)
+  .option("--config <path>", "config.yaml 路径")
+  .action(async (opts: { env?: string; config?: string }) => {
+    prepareEnv(opts.env, opts.config)
     const stop = await stopButler(process.env)
     if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
       console.error(
@@ -251,100 +272,283 @@ program
 
 program
   .command("init")
-  .description("Create a grouped env file and PGlite data directory")
-  .option("--env <path>", "target env file")
-  .option("--force", "overwrite an existing env file")
-  .option(
-    "--interactive",
-    "ask for model provider, API key, task model, WeChat and image capability",
-  )
-  .action(async (opts: { env?: string; force?: boolean; interactive?: boolean }) => {
-    prepareEnv(opts.env)
-    let preferences
-    if (opts.interactive === true) {
-      if (!process.stdin.isTTY) {
-        console.error("--interactive 需要交互式终端；非交互环境请直接编辑生成的 env 文件")
+  .description("生成 config.yaml + credentials.yaml（默认交互；--yes 从现有 env 迁移）")
+  .option("--config <path>", "config.yaml 路径（默认 ~/.config/wfxm/config.yaml）")
+  .option("--credentials <path>", "credentials.yaml 路径（默认与 config 同目录）")
+  .option("--local", "写到当前目录 ./wfxm.yaml")
+  .option("--yes", "不交互，按现有环境变量生成（CI / 自动化）")
+  .option("--force", "覆盖已有配置")
+  .option("--no-doctor", "生成后不运行自检")
+  .action(
+    async (opts: {
+      config?: string
+      credentials?: string
+      local?: boolean
+      yes?: boolean
+      force?: boolean
+      doctor?: boolean
+    }) => {
+      prepareEnv(undefined, opts.config)
+      const interactive = opts.yes !== true
+      if (interactive && !process.stdin.isTTY) {
+        console.error("当前不是交互式终端：请加 --yes 按现有环境变量生成，或先完成环境变量配置")
         process.exit(1)
       }
-      preferences = await promptInitPreferences()
-    }
-    const result = runInit({
-      cwd: process.cwd(),
-      env: process.env,
-      ...(opts.env ? { envPath: opts.env } : {}),
-      ...(opts.force ? { force: true } : {}),
-      ...(preferences ? { preferences } : {}),
-    })
-    if (result.created) {
-      console.log(`created ${result.envPath}`)
-      console.log(`data dir: ${result.dataDir}`)
+      const selection = interactive ? await promptInitSelection() : undefined
+      const result = runInit({
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+        ...(opts.credentials === undefined ? {} : { credentialsPath: opts.credentials }),
+        ...(opts.local === true ? { local: true } : {}),
+        ...(opts.force === true ? { force: true } : {}),
+        ...(selection === undefined ? {} : { selection }),
+      })
+      if (!result.created) {
+        console.log(`配置已存在：${result.configPath}`)
+        console.log("使用 --force 覆盖（会丢失现有配置）")
+        return
+      }
+      console.log(`created ${result.configPath}`)
+      console.log(`credentials ${result.credentialsPath}`)
+      console.log(`data dir ${result.dataDir}`)
+      if (opts.doctor === false) return
+      const doctor = await runDoctor({
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+      })
+      for (const check of doctor.checks) {
+        console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
+      }
       console.log(
-        "next: 检查模型、微信和图片配置；任务层模型与图片能力可单独配置，然后运行: wfxm doctor",
+        doctor.ok ? "doctor: OK" : "doctor: FAILED（按上面提示修改配置后重跑 wfxm doctor）",
       )
-    } else {
-      console.log(`env file already exists: ${result.envPath}`)
-      console.log("use --force to replace it (existing keys will be lost)")
+      if (!doctor.ok) process.exitCode = 1
+    },
+  )
+
+program
+  .command("config")
+  .description("查看生效配置与文件位置")
+  .argument("<action>", "show | path")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--env <path>", "env file to load (CI / 覆盖)")
+  .option("--json", "show 时输出 JSON（密钥已脱敏）")
+  .action(async (action: string, opts: { config?: string; env?: string; json?: boolean }) => {
+    prepareEnv(opts.env, opts.config)
+    const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+    if (action === "path") {
+      console.log(`config: ${location.primaryConfig}`)
+      console.log(`credentials: ${location.primaryCredentials}`)
+      if (location.configFiles.length > 0) console.log(`loaded: ${location.configFiles.join(", ")}`)
+      return
+    }
+    if (action !== "show") {
+      console.error("action must be show | path")
+      process.exit(1)
+    }
+    const loaded = loadConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
+    const redacted = {
+      files: loaded.configFiles,
+      providers: Object.fromEntries(
+        Object.entries(loaded.config.providers).map(([id, spec]) => [
+          id,
+          {
+            api: spec.api,
+            baseUrl: spec.baseUrl,
+            apiKey: (spec.apiKey ?? "") === "" ? "" : "***",
+            models: spec.models?.map((model) => model.id) ?? [],
+          },
+        ]),
+      ),
+      model: loaded.config.model,
+      server: {
+        ...loaded.config.server,
+        inboundSecret: loaded.config.server.inboundSecret === undefined ? undefined : "***",
+      },
+      wechat: {
+        ...loaded.config.wechat,
+        token: loaded.config.wechat.token === undefined ? undefined : "***",
+      },
+      paths: loaded.config.paths,
+      issues: loaded.issues,
+    }
+    if (opts.json) {
+      console.log(JSON.stringify(redacted, null, 2))
+      return
+    }
+    if (!loaded.found) {
+      console.log("未找到配置文件；运行 wfxm init 生成")
+    }
+    console.log(`config: ${location.primaryConfig}`)
+    console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
+    for (const role of ["plan", "exec", "intake", "vision", "image"] as const) {
+      const ref = loaded.config.model[role]
+      if (ref !== undefined) console.log(`${role}: ${ref.provider}/${ref.model}`)
+    }
+    console.log(`planVisionInput: ${loaded.config.model.planVisionInput}`)
+    console.log(
+      `server: ${loaded.config.server.host}:${loaded.config.server.port} (ws ${loaded.config.server.wsPort})`,
+    )
+    console.log(`wechat: ${loaded.config.wechat.enabled ? "启用" : "未启用"}`)
+    for (const issue of loaded.issues) {
+      console.log(`${issue.level.toUpperCase()} ${issue.path}: ${issue.message}`)
     }
   })
 
 program
+  .command("migrate")
+  .description("把旧 .env 一次性迁移为 config.yaml + credentials.yaml")
+  .option("--from-env <path>", "旧 env 文件（默认按 .env → ~/.config/butler-v5/env 查找）")
+  .option("--config <path>", "目标 config.yaml")
+  .option("--credentials <path>", "目标 credentials.yaml")
+  .option("--force", "覆盖已有配置")
+  .action(
+    async (opts: { fromEnv?: string; config?: string; credentials?: string; force?: boolean }) => {
+      prepareEnv(opts.fromEnv, opts.config)
+      const envPath = opts.fromEnv ? opts.fromEnv : resolveEnvFilePath(process.env, process.cwd())
+      if (!existsSync(envPath)) {
+        console.error(`旧 env 文件不存在：${envPath}；用 --from-env <path> 指定`)
+        process.exit(1)
+      }
+      const migrated = migrateLegacyEnv(process.env)
+      if (migrated.applied.length === 0) {
+        console.error(`没有可迁移的配置项：${envPath}`)
+        process.exit(1)
+      }
+      const written = runInit({
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+        ...(opts.credentials === undefined ? {} : { credentialsPath: opts.credentials }),
+        ...(opts.force === true ? { force: true } : {}),
+      })
+      if (!written.created) {
+        console.log(`配置已存在：${written.configPath}（使用 --force 覆盖）`)
+        return
+      }
+      console.log(`source env: ${envPath}`)
+      console.log(`created ${written.configPath}`)
+      console.log(`credentials ${written.credentialsPath}`)
+      console.log(`migrated keys: ${migrated.applied.join(", ")}`)
+      if (migrated.unmapped.length > 0) {
+        console.log("")
+        console.log("以下键未迁移，仍可通过环境变量或 config.yaml 的 runtime.env 使用：")
+        for (const key of migrated.unmapped) console.log(`  - ${key}`)
+      }
+    },
+  )
+
+program
   .command("setup")
-  .description("交互式配置微信（扫码或填入 token）；模型与图片能力请编辑 env")
-  .option("--env <path>", "env file to update (default: .env, then ~/.config/butler-v5/env)")
+  .description("交互式配置微信（扫码或填入 token）；模型与图片能力在 config.yaml")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--credentials <path>", "credentials.yaml 路径")
   .option("--no-start", "write the config only; do not start or restart the service")
-  .action(async (opts: { env?: string; start?: boolean }) => {
-    prepareEnv(opts.env)
+  .action(async (opts: { config?: string; credentials?: string; start?: boolean }) => {
+    prepareEnv(undefined, opts.config)
     if (!process.stdin.isTTY) {
-      console.error("butler setup 需要交互式终端；非交互环境请直接编辑 env 文件")
+      console.error("butler setup 需要交互式终端；非交互环境请直接编辑 config.yaml")
       process.exit(1)
     }
-    const envPath = resolveEnvFilePath(process.env, process.cwd())
-    if (!existsSync(envPath)) {
-      const created = runInit({ cwd: process.cwd(), env: process.env, envPath })
-      console.log(`created ${created.envPath}`)
+    const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+    const credentialsPath = opts.credentials ? opts.credentials : location.primaryCredentials
+    let loaded = loadConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
+    if (!loaded.found) {
+      const created = runInit({
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+        ...(opts.credentials === undefined ? {} : { credentialsPath: opts.credentials }),
+      })
+      console.log(`created ${created.configPath}`)
+      loaded = loadConfig({
+        env: process.env,
+        cwd: process.cwd(),
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+      })
     }
 
-    const current = parseEnvFile(readFileSync(envPath, "utf8"))
-    const answers = await collectSetupAnswers(createSetupIo(), current)
-    const updates = setupEnvUpdates(answers, current)
+    const answers = await collectSetupAnswers(createSetupIo(), loaded.config.wechat)
 
+    let scannedToken = ""
+    let scannedAccount = ""
+    let scannedOwner = ""
     if (answers.wechatMode === "qr") {
-      // 先启用 iLink，扫码成功后再由 wechat-login 写入 token 与 owner。
-      applyEnvValues(process.env, { BUTLER_V5_ILINK_ENABLED: "1" })
-      const existingToken = (current["WECHAT_TOKEN"] ?? "").trim()
+      const { mkdtempSync, rmSync } = await import("node:fs")
+      const { tmpdir } = await import("node:os")
+      const dir = mkdtempSync(join(tmpdir(), "wfxm-wechat-login-"))
+      const tempEnv = join(dir, "env")
+      const existingToken = (loaded.config.wechat.token ?? "").trim()
       const login = await runWechatLogin({
-        envPath,
+        envPath: tempEnv,
         ...(existingToken === "" ? {} : { localTokens: [existingToken] }),
       })
-      if (!login.ok) {
-        if (login.code === "binded") console.log(`微信：${login.reason}，沿用现有 token。`)
-        else console.error(`微信扫码登录未完成：${login.reason}`)
+      if (login.ok) {
+        const values = parseEnvFile(readFileSync(tempEnv, "utf8"))
+        scannedToken = (values["WECHAT_TOKEN"] ?? "").trim()
+        scannedAccount = (values["WECHAT_ACCOUNT_ID"] ?? "").trim()
+        scannedOwner = (values["BUTLER_OWNER_WECHAT_ID"] ?? "").trim()
+      } else if (login.code === "binded") {
+        console.log(`微信：${login.reason}，沿用现有 token。`)
+      } else {
+        console.error(`微信扫码登录未完成：${login.reason}`)
       }
+      rmSync(dir, { recursive: true, force: true })
     }
 
-    const write = writeEnvFileValues(envPath, updates)
-    applyEnvValues(process.env, updates)
-    // 扫码写入的 token 不在 updates 中：重新读取 env 覆盖进程环境。
-    applyEnvValues(process.env, parseEnvFile(readFileSync(envPath, "utf8")))
-    if (write.backupPath) console.log(`已备份原配置：${write.backupPath}`)
-    console.log(`配置已写入 ${envPath}`)
+    const merged =
+      scannedToken === ""
+        ? answers
+        : {
+            ...answers,
+            wechatMode: "token" as const,
+            wechatToken: scannedToken,
+            wechatOwner: scannedOwner,
+          }
+    const applied = applyWechatAnswers(loaded.config, credentialsFromConfig(loaded.config), merged)
+    const wechatConfig =
+      scannedAccount === ""
+        ? applied.config.wechat
+        : { ...applied.config.wechat, accountId: scannedAccount }
+    const saved = saveConfig({
+      config: { ...applied.config, wechat: wechatConfig },
+      credentials: applied.credentials,
+      configPath: location.primaryConfig,
+      credentialsPath,
+    })
+    console.log(`配置已写入 ${saved.configPath} / ${saved.credentialsPath}`)
+    loadAndApplyConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+      override: true,
+    })
 
-    const doctor = await runDoctor({ cwd: process.cwd(), env: process.env })
+    const doctor = await runDoctor({
+      cwd: process.cwd(),
+      env: process.env,
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
     for (const check of doctor.checks) {
       console.log(`${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.detail}`)
     }
     if (!doctor.ok) {
-      const missingModel = doctor.checks.some(
-        (check) => check.id === "llm" && check.status !== "ok",
-      )
-      if (missingModel) {
+      if (doctor.checks.some((check) => check.id === "llm" && check.status !== "ok")) {
         console.log("")
-        console.log(`微信配置已保存；还缺模型配置。请编辑 ${envPath} 第 3 节：`)
         console.log(
-          "  1) 填写一个 provider key（DeepSeek / MiniMax 国内或国际 / Anthropic / DashScope）",
+          `微信配置已保存；还缺模型配置。请编辑 ${saved.configPath} 的 providers / model。`,
         )
-        console.log("  2) 把 BUTLER_V5_MODEL_PLAN 改成同一家的模型名（示例见该节注释）")
-        console.log("  完成后运行：butler doctor --no-api && butler start --daemon")
+        console.log("完成后运行：wfxm doctor --no-api && wfxm start --daemon")
         return
       }
       console.error("配置已保存，但自检未通过；修复后运行 butler restart。")
@@ -361,7 +565,7 @@ program
           process.exit(1)
         }
       }
-      const result = startButlerDaemon(process.env, { envFile: envPath })
+      const result = startButlerDaemon(process.env)
       if (!(await waitForHealth(process.env))) {
         console.error(`服务启动失败；日志：${result.logFile}`)
         process.exit(1)
@@ -369,27 +573,18 @@ program
       started = { pid: result.pid, logFile: result.logFile }
     }
 
-    const after = parseEnvFile(readFileSync(envPath, "utf8"))
-    const wechatEnabled = ["1", "true", "yes", "on"].includes(
-      (after["BUTLER_V5_ILINK_ENABLED"] ?? "").trim().toLowerCase(),
-    )
-    const wechat = !wechatEnabled
-      ? "未启用"
-      : (after["WECHAT_TOKEN"] ?? "").trim() === ""
-        ? "已启用（token 缺失）"
-        : "已启用"
-    const provider = detectManagerProvider(after)
-    const vision = (after["BUTLER_V5_VISION_PROVIDER"] ?? "").trim()
-    const image = (after["MINIMAX_IMAGE_MODEL"] ?? "").trim()
     console.log("")
-    console.log("配置完成（模型与图片能力以 env 第 3、4 节为准）：")
-    console.log(`  微信：${wechat}`)
+    console.log("配置完成：")
     console.log(
-      `  管家模型：${provider ? PROVIDER_LABEL[provider] : "未配置（编辑 env 第 3 节）"} / ${(after["BUTLER_V5_MODEL_PLAN"] ?? "").trim() || "默认"}`,
+      `  微信：${wechatConfig.enabled ? (wechatConfig.token ? "已启用" : "已启用（token 缺失）") : "未启用"}`,
     )
-    console.log(`  任务层模型：${(after["BUTLER_V5_MODEL_EXEC"] ?? "").trim() || "跟随管家模型"}`)
+    const plan = loaded.config.model.plan
+    console.log(`  管家模型：${plan === undefined ? "未配置" : `${plan.provider}/${plan.model}`}`)
     console.log(
-      `  图片能力：${vision === "" ? "未启用" : `${vision}${image === "" ? "（仅理解）" : " + 图片生成"}`}`,
+      `  任务层模型：${loaded.config.model.exec === undefined ? "跟随管家模型" : `${loaded.config.model.exec.provider}/${loaded.config.model.exec.model}`}`,
+    )
+    console.log(
+      `  图片能力：${loaded.config.model.image === undefined ? (loaded.config.model.vision === undefined ? "未启用" : "仅图片理解") : "理解 + 生成"}`,
     )
     if (started) {
       const host = process.env["HOST"] ?? "127.0.0.1"
@@ -410,6 +605,7 @@ program
   .command("doctor")
   .description("Check local deployment prerequisites and optional API health")
   .option("--env <path>", "env file to load")
+  .option("--config <path>", "config.yaml 路径")
   .option("--api <url>", "also check a running API (default current PORT)")
   .option("--no-api", "skip the running API check")
   .option("--check-model-api", "make one minimal real model request (may incur cost)")
@@ -418,12 +614,13 @@ program
   .action(
     async (opts: {
       env?: string
+      config?: string
       api?: string | boolean
       checkModelApi?: boolean
       requireLlm?: boolean
       json?: boolean
     }) => {
-      prepareEnv(opts.env)
+      prepareEnv(opts.env, opts.config)
       const apiUrl =
         opts.api === false
           ? undefined
@@ -435,6 +632,7 @@ program
         env: process.env,
         checkModelApi: opts.checkModelApi === true,
         requireLLM: opts.requireLlm === true,
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
         ...(apiUrl ? { apiUrl } : {}),
       })
       if (opts.json) {
@@ -456,17 +654,26 @@ program
   .option("--api <url>", "API base URL used for running-state check")
   .option("--force", "skip the running API check (not recommended)")
   .option("--env <path>", "env file to load")
-  .action(async (opts: { output?: string; api?: string; force?: boolean; env?: string }) => {
-    prepareEnv(opts.env)
-    const result = await runBackup({
-      cwd: process.cwd(),
-      env: process.env,
-      ...(opts.output ? { output: opts.output } : {}),
-      ...(opts.api ? { apiUrl: opts.api } : {}),
-      ...(opts.force ? { force: true } : {}),
-    })
-    console.log(`backup complete: ${result.backupDir}`)
-  })
+  .option("--config <path>", "config.yaml 路径")
+  .action(
+    async (opts: {
+      output?: string
+      api?: string
+      force?: boolean
+      env?: string
+      config?: string
+    }) => {
+      prepareEnv(opts.env, opts.config)
+      const result = await runBackup({
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.output ? { output: opts.output } : {}),
+        ...(opts.api ? { apiUrl: opts.api } : {}),
+        ...(opts.force ? { force: true } : {}),
+      })
+      console.log(`backup complete: ${result.backupDir}`)
+    },
+  )
 
 program
   .command("restore")
@@ -475,35 +682,87 @@ program
   .option("--api <url>", "API base URL used for running-state check")
   .option("--force", "skip the running API check (not recommended)")
   .option("--env <path>", "env file to load")
-  .action(async (dir: string, opts: { api?: string; force?: boolean; env?: string }) => {
-    prepareEnv(opts.env)
-    const result = await runRestore({
-      backupDir: dir,
-      cwd: process.cwd(),
-      env: process.env,
-      ...(opts.api ? { apiUrl: opts.api } : {}),
-      ...(opts.force ? { force: true } : {}),
-    })
-    console.log(`restore complete: ${result.restoredFrom}`)
-    if (result.previousPath) console.log(`previous data kept at: ${result.previousPath}`)
-  })
+  .option("--config <path>", "config.yaml 路径")
+  .action(
+    async (dir: string, opts: { api?: string; force?: boolean; env?: string; config?: string }) => {
+      prepareEnv(opts.env, opts.config)
+      const result = await runRestore({
+        backupDir: dir,
+        cwd: process.cwd(),
+        env: process.env,
+        ...(opts.api ? { apiUrl: opts.api } : {}),
+        ...(opts.force ? { force: true } : {}),
+      })
+      console.log(`restore complete: ${result.restoredFrom}`)
+      if (result.previousPath) console.log(`previous data kept at: ${result.previousPath}`)
+    },
+  )
 
 program
   .command("wechat-login")
-  .description("Scan iLink QR and save WECHAT_TOKEN to the selected env file")
+  .description("扫码登录 iLink，并把 token 写入 credentials.yaml（无配置时回退到 env 文件）")
   .option("--env <path>", "env file to update (default: .env, then ~/.config/butler-v5/env)")
-  .action(async (opts: { env?: string }) => {
-    prepareEnv(opts.env)
-    const envPath = resolveEnvFilePath(process.env, process.cwd())
-    const result = await runWechatLogin({
-      envPath,
+  .option("--config <path>", "config.yaml 路径")
+  .action(async (opts: { env?: string; config?: string }) => {
+    prepareEnv(opts.env, opts.config)
+    const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+    if (location.configFiles.length === 0) {
+      // 兼容：没有 config.yaml 时仍写旧 env 文件。
+      const envPath = resolveEnvFilePath(process.env, process.cwd())
+      const result = await runWechatLogin({
+        envPath,
+        ...(process.env["WECHAT_BASE_URL"] ? { baseUrl: process.env["WECHAT_BASE_URL"] } : {}),
+        ...(process.env["WECHAT_TOKEN"] ? { localTokens: [process.env["WECHAT_TOKEN"]] } : {}),
+      })
+      if (!result.ok) {
+        console.error(result.reason)
+        process.exit(1)
+      }
+      return
+    }
+
+    const { mkdtempSync, rmSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const dir = mkdtempSync(join(tmpdir(), "wfxm-wechat-login-"))
+    const tempEnv = join(dir, "env")
+    const login = await runWechatLogin({
+      envPath: tempEnv,
       ...(process.env["WECHAT_BASE_URL"] ? { baseUrl: process.env["WECHAT_BASE_URL"] } : {}),
       ...(process.env["WECHAT_TOKEN"] ? { localTokens: [process.env["WECHAT_TOKEN"]] } : {}),
     })
-    if (!result.ok) {
-      console.error(result.reason)
+    if (!login.ok) {
+      rmSync(dir, { recursive: true, force: true })
+      console.error(login.reason)
       process.exit(1)
     }
+    const values = parseEnvFile(readFileSync(tempEnv, "utf8"))
+    rmSync(dir, { recursive: true, force: true })
+    const loaded = loadConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
+    const token = (values["WECHAT_TOKEN"] ?? "").trim()
+    const accountId = (values["WECHAT_ACCOUNT_ID"] ?? "").trim()
+    const ownerId = (values["BUTLER_OWNER_WECHAT_ID"] ?? "").trim()
+    const saved = saveConfig({
+      config: {
+        ...loaded.config,
+        wechat: {
+          ...loaded.config.wechat,
+          enabled: true,
+          ...(accountId === "" ? {} : { accountId }),
+          ...(ownerId === "" ? {} : { ownerId }),
+        },
+      },
+      credentials: {
+        ...credentialsFromConfig(loaded.config),
+        ...(token === "" ? {} : { wechat: { token } }),
+      },
+      configPath: location.primaryConfig,
+      credentialsPath: location.primaryCredentials,
+    })
+    console.log(`已写入 ${saved.credentialsPath}（不打印 token）。重启服务后生效。`)
   })
 
 program

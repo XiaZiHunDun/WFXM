@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
+import type { Credentials, WechatConfig, WfxmConfig } from "../config/index.js"
 import {
+  applyWechatAnswers,
   collectSetupAnswers,
-  detectManagerProvider,
-  setupEnvUpdates,
   type SetupAnswers,
   type SetupIo,
 } from "./setup.js"
@@ -23,85 +23,91 @@ const baseAnswers: SetupAnswers = {
   wechatOwner: "",
 }
 
-describe("detectManagerProvider", () => {
-  it("prefers Anthropic, then model-name ownership, then available keys", () => {
-    expect(detectManagerProvider({ ANTHROPIC_API_KEY: "a" })).toBe("anthropic")
-    expect(
-      detectManagerProvider({
-        BUTLER_V5_MODEL_PLAN: "MiniMax-M3.1-Flash",
-        MINIMAX_CN_API_KEY: "m",
-      }),
-    ).toBe("minimax-cn")
-    expect(detectManagerProvider({ BUTLER_V5_MODEL_PLAN: "deepseek-flash" })).toBe("deepseek")
-    expect(detectManagerProvider({ MINIMAX_API_KEY: "m" })).toBe("minimax-intl")
-    expect(detectManagerProvider({})).toBeUndefined()
-  })
-})
+function wechat(overrides: Partial<WechatConfig> = {}): WechatConfig {
+  return {
+    enabled: false,
+    baseUrl: "https://ilinkai.weixin.qq.com",
+    dmPolicy: "allowlist",
+    groupPolicy: "disabled",
+    allowedUsers: [],
+    ...overrides,
+  }
+}
+
+function config(overrides: Partial<WechatConfig> = {}): WfxmConfig {
+  return {
+    version: 1,
+    server: {
+      host: "127.0.0.1",
+      port: 3000,
+      wsHost: "127.0.0.1",
+      wsPort: 3001,
+      dataDir: "~/.butler/v5-data",
+      database: "pglite",
+    },
+    providers: { deepseek: { apiKey: "sk-1" } },
+    model: { plan: { provider: "deepseek", model: "deepseek-flash" }, planVisionInput: "auto" },
+    wechat: wechat(overrides),
+    paths: {},
+    runtime: { env: {} },
+  }
+}
 
 describe("collectSetupAnswers", () => {
   it("asks only about WeChat and keeps the current config on enter", async () => {
-    const answers = await collectSetupAnswers(fakeIo([""]), {})
+    const answers = await collectSetupAnswers(fakeIo([""]), wechat())
     expect(answers).toEqual({ wechatMode: "keep", wechatToken: "", wechatOwner: "" })
   })
 
   it("collects an existing token and owner for upgrades", async () => {
-    const answers = await collectSetupAnswers(fakeIo(["3", "owner-1"], ["tok"]), {})
+    const answers = await collectSetupAnswers(fakeIo(["3", "owner-1"], ["tok"]), wechat())
     expect(answers).toEqual({ wechatMode: "token", wechatToken: "tok", wechatOwner: "owner-1" })
   })
 
   it("never asks for model or image settings", async () => {
-    const answers = await collectSetupAnswers(fakeIo([""]), {})
+    const answers = await collectSetupAnswers(fakeIo([""]), wechat())
     expect(Object.keys(answers).sort()).toEqual(["wechatMode", "wechatOwner", "wechatToken"])
   })
 })
 
-describe("setupEnvUpdates", () => {
+describe("applyWechatAnswers", () => {
+  const credentials: Credentials = { providers: { deepseek: { apiKey: "sk-1" } } }
+
   it("keeps existing config when every answer is keep", () => {
-    expect(
-      setupEnvUpdates(baseAnswers, { PORT: "3000", BUTLER_V5_MODEL_PLAN: "deepseek-flash" }),
-    ).toEqual({})
+    const result = applyWechatAnswers(
+      config({ enabled: true, token: "tok" }),
+      credentials,
+      baseAnswers,
+    )
+    expect(result.config.wechat.enabled).toBe(true)
+    expect(result.credentials.wechat?.token).toBe("tok")
   })
 
-  it("writes an existing token without asking for QR", () => {
-    const updates = setupEnvUpdates(
-      { ...baseAnswers, wechatMode: "token", wechatToken: "tok", wechatOwner: "owner-1" },
-      {},
-    )
-    expect(updates).toMatchObject({
-      BUTLER_V5_ILINK_ENABLED: "1",
-      WECHAT_TOKEN: "tok",
-      WECHAT_DM_POLICY: "allowlist",
-      BUTLER_OWNER_WECHAT_ID: "owner-1",
+  it("writes an existing token to credentials", () => {
+    const result = applyWechatAnswers(config(), credentials, {
+      ...baseAnswers,
+      wechatMode: "token",
+      wechatToken: "tok",
+      wechatOwner: "owner-1",
     })
-  })
-
-  it("keeps an explicit DM policy when filling an existing token", () => {
-    const updates = setupEnvUpdates(
-      { ...baseAnswers, wechatMode: "token", wechatToken: "tok" },
-      { WECHAT_DM_POLICY: "open" },
-    )
-    expect(updates).not.toHaveProperty("WECHAT_DM_POLICY")
+    expect(result.config.wechat.enabled).toBe(true)
+    expect(result.config.wechat.ownerId).toBe("owner-1")
+    expect(result.credentials.wechat?.token).toBe("tok")
+    expect(result.credentials.providers["deepseek"]?.apiKey).toBe("sk-1")
   })
 
   it("only enables iLink for QR login", () => {
-    expect(setupEnvUpdates({ ...baseAnswers, wechatMode: "qr" }, {})).toEqual({
-      BUTLER_V5_ILINK_ENABLED: "1",
-    })
+    const result = applyWechatAnswers(config(), credentials, { ...baseAnswers, wechatMode: "qr" })
+    expect(result.config.wechat.enabled).toBe(true)
+    expect(result.credentials.wechat).toBeUndefined()
   })
 
-  it("disables WeChat without touching other keys", () => {
-    expect(setupEnvUpdates({ ...baseAnswers, wechatMode: "off" }, {})).toEqual({
-      BUTLER_V5_ILINK_ENABLED: "0",
+  it("disables WeChat without touching other settings", () => {
+    const result = applyWechatAnswers(config({ enabled: true, dmPolicy: "open" }), credentials, {
+      ...baseAnswers,
+      wechatMode: "off",
     })
-  })
-
-  it("does not write model or media keys from the wizard", () => {
-    const updates = setupEnvUpdates(
-      { ...baseAnswers, wechatMode: "token", wechatToken: "tok", wechatOwner: "owner" },
-      {},
-    )
-    expect(updates).not.toHaveProperty("DEEPSEEK_API_KEY")
-    expect(updates).not.toHaveProperty("BUTLER_V5_MODEL_PLAN")
-    expect(updates).not.toHaveProperty("MINIMAX_IMAGE_MODEL")
+    expect(result.config.wechat.enabled).toBe(false)
+    expect(result.config.wechat.dmPolicy).toBe("open")
   })
 })
