@@ -53,7 +53,7 @@ import {
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
 
-const DEFAULT_MAX_ITERATIONS = 3
+const DEFAULT_MAX_ITERATIONS = 5
 const DEFAULT_MAX_TOOL_CALLS = 8
 
 /**
@@ -1079,6 +1079,8 @@ export class ButlerRuntime {
     let decision: ButlerDecision | undefined
     /** Latest `send_wechat_file` failure; overrides a fake "sent" reply. */
     let deliveryError: string | undefined
+    /** 至少有一次 `send_wechat_file` 成功：用于迭代耗尽时的收尾文案。 */
+    let delivered = false
 
     for (let iteration = 0; iteration < maxIterations; iteration += 1) {
       traces.push(`agent:iteration:${iteration + 1}`)
@@ -1148,6 +1150,7 @@ export class ButlerRuntime {
           deliveryError = outcome.failed
             ? outcome.output.trimStart().replace(/^\[error\]\s*/, "")
             : undefined
+          delivered = delivered || !outcome.failed
         }
         if (outcome.taskId) taskId = outcome.taskId
         if (outcome.decision) decision = outcome.decision
@@ -1161,8 +1164,9 @@ export class ButlerRuntime {
     }
 
     if (!reply) {
-      reply = "这轮处理步骤较多，我先停在这里。你可以继续追问或让我重试。"
-      traces.push("agent:iteration-limit")
+      // 媒体已发出时不能说“步骤较多”，否则主人会以为没发成功。
+      reply = delivered ? "已发送。" : "这轮处理步骤较多，我先停在这里。你可以继续追问或让我重试。"
+      traces.push(delivered ? "agent:iteration-limit-delivered" : "agent:iteration-limit")
     }
     // 媒体外发失败必须让主人看到真实原因，绝不能沿用模型的“已发送”。
     if (deliveryError !== undefined) {

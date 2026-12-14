@@ -439,6 +439,42 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("agent:delivery-failed")
   })
 
+  it("迭代耗尽但媒体已送达时收尾为“已发送”，不让主人以为没发出去", async () => {
+    // 模型每一轮都只想再发一次文件，始终不给最终文本。
+    const model = fakeModel(
+      Array.from({ length: 8 }, (_, index) => ({
+        content: "",
+        toolCalls: [{ id: `call-${index}`, name: "send_wechat_file", args: { path: "a.png" } }],
+      })),
+    )
+    const runtime = new ButlerRuntime({
+      model,
+      extraTools: () => [
+        {
+          spec: {
+            name: "send_wechat_file",
+            description: "send a file",
+            parameters: { type: "object", properties: {} },
+          },
+          async execute() {
+            return "已发送图片 a.png"
+          },
+        },
+      ],
+      clock,
+    })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "把图发我",
+    })
+    expect(result.reply).toBe("已发送。")
+    expect(result.traces).toContain("agent:iteration-limit-delivered")
+    expect(result.traces).not.toContain("agent:iteration-limit")
+    expect(model.requests.length).toBeGreaterThanOrEqual(4)
+  })
+
   it("notifies onApprovalSettled when approval closes the task", async () => {
     const tasks = fakeTasks([{ taskId: "t1", projectId: "p1", status: "paused" }])
     const rawApprove = tasks.approve.bind(tasks)
