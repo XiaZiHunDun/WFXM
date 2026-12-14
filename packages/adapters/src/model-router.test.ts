@@ -73,6 +73,60 @@ describe("config-driven providers", () => {
   })
 })
 
+describe("provider 的 chat 路径", () => {
+  function providerEnv(provider: string, model: string): NodeJS.ProcessEnv {
+    return {
+      BUTLER_V5_MODEL_CONFIG: JSON.stringify({
+        providers: {
+          [provider]: { api: "openai", apiKey: "sk-x", models: [{ id: model, input: ["text"] }] },
+        },
+        roles: { plan: { provider, model } },
+        planVisionInput: "auto",
+      }),
+    }
+  }
+
+  async function requestUrl(env: NodeJS.ProcessEnv): Promise<string> {
+    const urls: string[] = []
+    vi.stubGlobal("fetch", async (input: unknown) => {
+      urls.push(String(input))
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+    try {
+      const adapter = pickPlanLLM(env)
+      if (adapter === undefined) throw new Error("adapter 未构造")
+      const { Effect } = await import("effect")
+      await Effect.runPromise(adapter.complete([{ role: "user", content: "hi" }]))
+      return urls[0] ?? ""
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+
+  it("Gemini 的 chat 请求落在 /v1beta/openai 下", async () => {
+    expect(await requestUrl(providerEnv("google", "gemini-2.5-flash"))).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    )
+  })
+
+  it("智谱的 chat 请求落在 /api/paas/v4 下", async () => {
+    expect(await requestUrl(providerEnv("zhipu", "glm-4-plus"))).toBe(
+      "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    )
+  })
+
+  it("常规 provider 仍用 /v1/chat/completions", async () => {
+    expect(await requestUrl(providerEnv("deepseek", "deepseek-flash"))).toBe(
+      "https://api.deepseek.com/v1/chat/completions",
+    )
+  })
+})
+
 describe("model-router", () => {
   describe("planModelSupportsImages", () => {
     it("accepts MiniMax plan models", () => {

@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.17] — 2026-12-14
+
+### 修复
+
+- 切到 Google Gemini / 智谱 GLM 时聊天必定 404：两个厂商的 OpenAI 兼容端点不在 `/v1` 下（Gemini 是 `/v1beta/openai`、智谱是 `/api/paas/v4`），此前硬拼 `/v1/chat/completions`。现在按 provider 声明自己的 chat 路径，其余 provider 与会话保持 `/v1/chat/completions`。
+- 智谱 `cogview-3-flash` 图片生成同样改为 `/api/paas/v4/images/generations`；媒体端口（图片理解/生成）与聊天共用同一套路径规则。
+
 ## [0.1.0-rc.16] — 2026-12-14
 
 ### 修复

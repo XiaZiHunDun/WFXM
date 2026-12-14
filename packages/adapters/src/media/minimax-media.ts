@@ -19,7 +19,12 @@ import {
   type ModelRuntime,
   type ResolvedProviderRuntime,
 } from "@butler/ports/core/model-runtime.js"
-import { presetBaseUrl, stripV1 } from "@butler/ports/core/model-presets.js"
+import {
+  presetBaseUrl,
+  presetChatPath,
+  presetImagePath,
+  stripV1,
+} from "@butler/ports/core/model-presets.js"
 import { postJsonWithRetry } from "../llm/http-retry.js"
 import { modelSupportsImageInput } from "../model-router.js"
 
@@ -358,7 +363,7 @@ function createVisionPort(
       const res = await postJsonWithRetry({
         provider: target.provider,
         fetch: fetchImpl,
-        url: `${target.baseUrl}/v1/chat/completions`,
+        url: `${target.baseUrl}${presetChatPath(target.provider) ?? "/v1/chat/completions"}`,
         init: {
           method: "POST",
           headers: {
@@ -414,7 +419,7 @@ function createImagePort(
         const res = await postJsonWithRetry({
           provider: target.provider,
           fetch: fetchImpl,
-          url: `${target.baseUrl}/v1/images/generations`,
+          url: `${target.baseUrl}${presetImagePath(target.provider) ?? "/v1/images/generations"}`,
           init: {
             method: "POST",
             headers: {
@@ -459,7 +464,7 @@ function createImagePort(
         const res = await postJsonWithRetry({
           provider: target.provider,
           fetch: fetchImpl,
-          url: `${target.baseUrl}/v1/images/generations`,
+          url: `${target.baseUrl}${presetImagePath(target.provider) ?? "/v1/images/generations"}`,
           init: {
             method: "POST",
             headers: {

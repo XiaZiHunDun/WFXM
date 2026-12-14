@@ -8,6 +8,7 @@ import {
   modelNameSupportsImage,
   presetApiKey,
   presetBaseUrl,
+  presetChatPath,
   presetModelInput,
   stripV1,
 } from "@butler/ports/core/model-presets.js"
@@ -59,11 +60,13 @@ function buildFromRuntime(
   // 只有 DeepSeek 需要 thinking 之类的请求扩展；自定义网关不加厂商私有字段。
   const requestExtras =
     r.provider === "deepseek" ? buildDeepSeekRequestExtras(env, r.model) : undefined
+  const chatPath = presetChatPath(r.provider)
   return makeOpenAICompatibleAdapter({
     apiKey: spec.apiKey,
     baseUrl: openAiCompatibleBaseUrl(baseUrl),
     model: r.model,
     ...(requestExtras !== undefined ? { requestExtras } : {}),
+    ...(chatPath === undefined ? {} : { chatPath }),
   })
 }
 
@@ -130,10 +133,12 @@ function buildAdapter(r: ResolvedModel, env: NodeJS.ProcessEnv): LLMAdapter | un
       baseUrl: openAiCompatibleBaseUrl(baseUrl),
     })
   }
+  const chatPath = presetChatPath(r.provider)
   return makeOpenAICompatibleAdapter({
     apiKey,
     baseUrl: openAiCompatibleBaseUrl(baseUrl),
     model: r.model,
+    ...(chatPath === undefined ? {} : { chatPath }),
   })
 }
 

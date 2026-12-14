@@ -16,6 +16,8 @@ interface OpenAICompatibleConfig {
   readonly fetch?: typeof fetch
   /** Merged into chat/completions JSON body (e.g. DeepSeek thinking toggle). */
   readonly requestExtras?: Readonly<Record<string, unknown>>
+  /** chat 路径后缀；默认 `/v1/chat/completions`（Gemini / 智谱不在 /v1 下）。 */
+  readonly chatPath?: string
   /** 单次请求超时；默认见 http-retry。 */
   readonly timeoutMs?: number
   /** 5xx / 超时重试次数；默认见 http-retry。 */
@@ -298,7 +300,7 @@ export function makeOpenAICompatibleAdapter(config: OpenAICompatibleConfig) {
     const res = await postJsonWithRetry({
       provider: "openai-compatible",
       fetch: fetchImpl,
-      url: `${config.baseUrl}/v1/chat/completions`,
+      url: `${config.baseUrl}${config.chatPath ?? "/v1/chat/completions"}`,
       init: {
         method: "POST",
         headers: {

@@ -19,6 +19,15 @@ export interface ProviderPreset {
   readonly models: readonly ProviderModelSpec[]
   /** 该 provider 的图片生成模型（用于 doctor 与模板示例）。 */
   readonly imageModels?: readonly string[]
+  /**
+   * OpenAI 兼容 chat 路径后缀，默认 `/v1/chat/completions`。
+   *
+   * 少数厂商的兼容端点不在 `/v1` 下（Gemini 在 `/v1beta/openai`、
+   * 智谱在 `/api/paas/v4`），硬拼 `/v1` 会 404，所以这里按 provider 声明。
+   */
+  readonly chatPath?: string
+  /** OpenAI 兼容图片路径后缀，默认 `/v1/images/generations`。 */
+  readonly imagePath?: string
 }
 
 const TEXT: readonly ModelInput[] = ["text"]
@@ -134,6 +143,9 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     api: "openai",
     baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     apiKeyEnv: ["ZHIPU_API_KEY"],
+    // 智谱兼容端点在 /api/paas/v4 下，没有 /v1 段。
+    chatPath: "/chat/completions",
+    imagePath: "/images/generations",
     models: [model("glm-4-plus"), model("glm-4v-plus", TEXT_IMAGE), model("glm-4-flash")],
     imageModels: ["cogview-3-flash"],
   },
@@ -143,6 +155,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     api: "openai",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     apiKeyEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    // Gemini 的 OpenAI 兼容端点是 /v1beta/openai，没有再套一层 /v1。
+    chatPath: "/chat/completions",
     models: [model("gemini-2.5-pro", TEXT_IMAGE), model("gemini-2.5-flash", TEXT_IMAGE)],
   },
   {
@@ -287,6 +301,16 @@ export function inferProviderForModel(
 /** 把 baseUrl 规范化为「不带 /v1 后缀」的形式，便于拼各路径。 */
 export function stripV1(baseUrl: string): string {
   return baseUrl.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+}
+
+/** provider 的 OpenAI 兼容 chat 路径；未声明时沿用 `/v1/chat/completions`。 */
+export function presetChatPath(id: string): string | undefined {
+  return PRESET_BY_ID.get(id)?.chatPath
+}
+
+/** provider 的 OpenAI 兼容图片路径；未声明时沿用 `/v1/images/generations`。 */
+export function presetImagePath(id: string): string | undefined {
+  return PRESET_BY_ID.get(id)?.imagePath
 }
 
 /** 把 baseUrl 规范化为「以 /v1 结尾」的形式。 */
