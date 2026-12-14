@@ -1,7 +1,7 @@
 # 稳定部署保障方案
 
-> 日期：2026-12-12
-> 当前部署：`0.1.0-rc.10`（Release 安装，`~/butler-lab`，真实 iLink）
+> 日期：2026-12-14
+> 当前部署：`0.1.0-rc.11`（Release 安装，`~/butler-lab`，真实 iLink）
 > 关联：[RELEASE-VERIFICATION.md](RELEASE-VERIFICATION.md) · [DEPLOYMENT.md](DEPLOYMENT.md) · [ENV.md](../ENV.md) · [release.yml](../../.github/workflows/release.yml)
 
 ## 1. 结论
@@ -10,7 +10,7 @@
 
 - rc.9：Release 从 0、源码从 0、模拟器全能力、真实微信均验证过
 - rc.10：原地升级、doctor、自然语言“确认记忆”、真实 iLink 连接已验证
-- rc.10：未重新执行“从 0 + 全量功能回归”，依赖 rc.9 结果与 CI 安装冒烟兜底
+- rc.11：新门禁（CI/Release 冒烟 + 升级回滚）随发布自动执行；lab 机器按新流程升级并完成 30 分钟发布后检查（真实微信收发通过）
 
 成熟度评估：**Level 5 / 6**。安装、配置门禁、功能验证、CI/Release 冒烟与自动升级回滚已具备；剩余 env 漂移检测与长期 soak。
 
@@ -129,3 +129,23 @@ curl -s http://127.0.0.1:3001/health
 - `bash scripts/cutover/ci-smoke-regression.sh`：PASS
 - `bash scripts/cutover/smoke-install-tarball.sh /tmp/wfxm-assets-rc10`：PASS
 - `bash scripts/cutover/smoke-upgrade-rollback.sh /tmp/wfxm-assets-rc9 v0.1.0-rc.9 /tmp/wfxm-assets-rc10 v0.1.0-rc.10`：PASS
+
+## 9. 发布后检查记录
+
+### rc.11（2026-12-14，lab 机器 `~/butler-lab`）
+
+Release run [49180853017](https://github.com/XiaZiHunDun/WFXM/actions/runs/49180853017) 全绿：`verify-and-package` 内网关冒烟 PASS、`post-publish` 安装冒烟 PASS、`upgrade-rollback` 自动执行 rc.10 → rc.11 升级与回滚 PASS。
+
+按新流程升级 lab 机器并执行发布后检查：
+
+| 检查项 | 结果 |
+|---|---|
+| 原地升级 rc.10 → rc.11 | `install.sh --tarball` 升级成功，保留 `versions/0.1.0-rc.10` 供回滚 |
+| env 未被改写 | 升级前后 sha256 均 `4b7b48dc…` |
+| 数据保留 | `ilink-sync.json` sha256 不变（`54663852…`），数据目录 28M，DB check up |
+| doctor | 12 项全绿（node/version/env-file/database/llm/model-roles/media/wechat/paths/inbound-secret/port/api） |
+| 真实微信收发 | 收到「在吗」→ 1 次 `llm_call` ok（deepseek-flash，2454 in / 8 out，252ms）→ 用户确认收到回复；`send failed` 0 |
+| 30 分钟监控 | 30/30 次采样 `health=ok version=0.1.0-rc.11`、进程存活、`error/fatal` 0、iLink poller 仅升级前后各启动 1 次（无抖动重启） |
+| 回滚就绪 | `data.bak.rc10-20261214`、`env.bak.rc10-20261214`、`versions/0.1.0-rc.10` |
+
+监控原始采样：`/tmp/wfxm-rc11-monitor.log`。
