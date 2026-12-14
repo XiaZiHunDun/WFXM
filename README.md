@@ -146,6 +146,11 @@ node cli/dist/index.js setup
 node cli/dist/index.js model show
 node cli/dist/index.js model list minimax     # 该 provider 已适配的模型
 node cli/dist/index.js model set plan minimax/MiniMax-M4
+node cli/dist/index.js model set plan minimax/MiniMax-M4 --api-key <key>   # 换服务商时顺手写 key
+node cli/dist/index.js model set plan deepseek/private-preview --force     # 私有模型名
+
+# 检查是否有新版本（升级仍走 install.sh 原地升级）
+node cli/dist/index.js update
 ```
 
 RC1 仅支持 Linux x86_64 + Node.js 22.x 的源码部署与 GitHub Release 部署；systemd 配置见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。Docker 与其他平台暂不支持，历史文件仅供自行参考。

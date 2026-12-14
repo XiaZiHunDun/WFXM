@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { normalizeConfig } from "./config/index.js"
-import { applyModelRef, describeModelRoles, isModelRole, parseModelRefInput } from "./model-cmd.js"
+import {
+  applyModelRef,
+  availableModels,
+  describeModelRoles,
+  isModelRole,
+  parseModelRefInput,
+} from "./model-cmd.js"
 
 function baseConfig() {
   const { config } = normalizeConfig({
@@ -76,22 +82,44 @@ describe("applyModelRef", () => {
     expect(result.warnings.join()).toContain("已按预设补上 provider")
   })
 
-  it("不在目录里的模型只提示不阻断", () => {
+  it("同 provider 内换模型走目录校验，写错直接拒绝并列出候选", () => {
+    expect(() =>
+      applyModelRef(baseConfig(), "plan", { provider: "deepseek", model: "deepseek-nope" }),
+    ).toThrow(/已适配列表/)
+
     const result = applyModelRef(baseConfig(), "plan", {
       provider: "deepseek",
-      model: "deepseek-private-preview",
+      model: "deepseek-chat",
     })
+    expect(result.config.model.plan).toEqual({ provider: "deepseek", model: "deepseek-chat" })
+    expect(result.warnings).toEqual([])
+  })
+
+  it("--force 才允许写入私有模型名", () => {
+    const result = applyModelRef(
+      baseConfig(),
+      "plan",
+      { provider: "deepseek", model: "deepseek-private-preview" },
+      { forceModel: true },
+    )
     expect(result.config.model.plan).toEqual({
       provider: "deepseek",
       model: "deepseek-private-preview",
     })
-    expect(result.warnings.join()).toContain("不在")
+    expect(result.warnings.join()).toContain("--force")
   })
 
   it("未知 provider 直接报错", () => {
     expect(() =>
       applyModelRef(baseConfig(), "plan", { provider: "no-such-gw", model: "x" }),
     ).toThrow(/未知 provider/)
+  })
+})
+
+describe("availableModels", () => {
+  it("优先用配置里声明的模型，否则回退到预设目录", () => {
+    expect(availableModels(baseConfig(), "deepseek")).toEqual(["deepseek-flash", "deepseek-chat"])
+    expect(availableModels(baseConfig(), "minimax")).toContain("MiniMax-M4")
   })
 })
 

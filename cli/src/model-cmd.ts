@@ -32,8 +32,15 @@ export function parseModelRefInput(
 
 export interface ApplyModelRefResult {
   readonly config: WfxmConfig
-  /** 需要提示用户的点（模型不在目录、自动补了 provider 声明等）。 */
+  /** 需要提示用户的点（自动补了 provider 声明等）。 */
   readonly warnings: readonly string[]
+}
+
+/** 某 provider 可用（已适配）的模型名；配置里声明过就以配置为准。 */
+export function availableModels(config: WfxmConfig, providerId: string): readonly string[] {
+  const declared = config.providers[providerId]?.models?.map((item) => item.id) ?? []
+  if (declared.length > 0) return declared
+  return findPreset(providerId)?.models.map((item) => item.id) ?? []
 }
 
 /**
@@ -41,12 +48,14 @@ export interface ApplyModelRefResult {
  *
  * - provider 未在 `providers` 声明时：内置 provider 自动按预设补全；
  *   未知 provider 直接报错（需要用户自己给出 baseUrl）。
- * - 模型不在预设目录里只提示，不阻断（允许私有模型名）。
+ * - 同一 provider 内换模型：默认要求模型在已适配列表里，写错会列出候选并拒绝；
+ *   `forceModel` 可强制写入私有模型名。
  */
 export function applyModelRef(
   config: WfxmConfig,
   role: ModelRoleName,
   ref: { readonly provider: string; readonly model: string },
+  options: { readonly forceModel?: boolean } = {},
 ): ApplyModelRefResult {
   const warnings: string[] = []
   const raw = JSON.parse(JSON.stringify(config)) as Record<string, unknown>
@@ -72,22 +81,16 @@ export function applyModelRef(
           }),
     }
     warnings.push(`已按预设补上 provider「${ref.provider}」声明（api=${preset.api}）`)
-  } else {
-    const models = declared["models"]
-    const ids = Array.isArray(models)
-      ? models
-          .map((item) =>
-            item !== null && typeof item === "object"
-              ? String((item as { id?: unknown }).id ?? "")
-              : "",
-          )
-          .filter((id) => id !== "")
-      : []
-    const preset = findPreset(ref.provider)
-    const known = ids.length > 0 ? ids : (preset?.models.map((item) => item.id) ?? [])
-    if (known.length > 0 && !known.includes(ref.model)) {
-      warnings.push(`「${ref.model}」不在 ${ref.provider} 的已适配列表，将按自定义模型名写入`)
-    }
+  }
+  const known = availableModels(config, ref.provider)
+  if (known.length > 0 && !known.includes(ref.model) && options.forceModel !== true) {
+    throw new Error(
+      `「${ref.model}」不在 ${ref.provider} 的已适配列表：${known.join(", ")}\n` +
+        "确认要用私有模型名时加 --force；或运行 wfxm model list <provider> 查看目录",
+    )
+  }
+  if (known.length > 0 && !known.includes(ref.model)) {
+    warnings.push(`「${ref.model}」不在目录，已按自定义模型名写入（--force）`)
   }
   raw["providers"] = providers
   const model = { ...((raw["model"] ?? {}) as Record<string, unknown>) }

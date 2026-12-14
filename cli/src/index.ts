@@ -21,6 +21,8 @@ import {
   collectSetupAnswers,
   createSetupIo,
 } from "./onboarding/setup.js"
+import { askHidden } from "./onboarding/prompt-io.js"
+import { checkForUpdate, guessInstallDir } from "./update-check.js"
 import { effectiveVersion } from "./version-info.js"
 import {
   credentialsFromConfig,
@@ -434,92 +436,167 @@ program
   .argument("[action]", "show | list | set", "show")
   .argument("[args...]", "list: [provider]；set: <role> <provider>/<model>")
   .option("--config <path>", "config.yaml 路径")
+  .option("--api-key <key>", "为目标 provider 写入 API key（换服务商时需要）")
+  .option("--force", "允许写入不在目录里的私有模型名")
   .option("--no-restart", "只写配置，不重启服务")
-  .action(async (action: string, args: string[], opts: { config?: string; restart?: boolean }) => {
-    prepareEnv(undefined, opts.config)
-    const loaded = loadConfig({
-      env: process.env,
-      cwd: process.cwd(),
-      ...(opts.config === undefined ? {} : { configPath: opts.config }),
-    })
-    if (action === "list") {
-      const wanted = (args[0] ?? "").trim()
-      if (wanted === "") {
-        for (const preset of PROVIDER_PRESETS) console.log(`${preset.id}\t${preset.label}`)
-        return
-      }
-      const preset = findPreset(wanted)
-      if (preset === undefined) {
-        console.error(`未知 provider：${wanted}`)
-        process.exit(1)
-      }
-      console.log(`${preset.label}（${preset.id}）api=${preset.api} baseUrl=${preset.baseUrl}`)
-      for (const model of preset.models) {
-        const tag = model.input?.includes("image") === true ? "（支持图片）" : ""
-        console.log(`  ${model.id}${tag}`)
-      }
-      for (const model of preset.imageModels ?? []) console.log(`  ${model}（图片生成）`)
-      return
-    }
-    if (action === "set") {
-      const role = (args[0] ?? "").trim()
-      const target = (args[1] ?? "").trim()
-      if (!isModelRole(role)) {
-        console.error(`用法：wfxm model set <${MODEL_ROLES.join("|")}> <provider>/<model>`)
-        process.exit(1)
-      }
-      const ref = parseModelRefInput(target)
-      if (ref === undefined) {
-        console.error("模型写法应为 <provider>/<model>，例如 deepseek/deepseek-flash")
-        process.exit(1)
-      }
-      let applied
-      try {
-        applied = applyModelRef(loaded.config, role, ref)
-      } catch (error) {
-        console.error(error instanceof Error ? error.message : String(error))
-        process.exit(1)
-      }
-      for (const warning of applied.warnings) console.log(`warn: ${warning}`)
-      const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
-      const saved = saveConfig({
-        config: applied.config,
-        credentials: credentialsFromConfig(loaded.config),
-        configPath: location.primaryConfig,
-        credentialsPath: location.primaryCredentials,
+  .action(
+    async (
+      action: string,
+      args: string[],
+      opts: { config?: string; restart?: boolean; apiKey?: string; force?: boolean },
+    ) => {
+      prepareEnv(undefined, opts.config)
+      const loaded = loadConfig({
+        env: process.env,
+        cwd: process.cwd(),
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
       })
-      console.log(`${role} -> ${ref.provider}/${ref.model}`)
-      console.log(`配置已写入 ${saved.configPath}`)
-      if (opts.restart === false) {
-        console.log("未重启服务；改动将在下次启动生效")
+      if (action === "list") {
+        const wanted = (args[0] ?? "").trim()
+        if (wanted === "") {
+          for (const preset of PROVIDER_PRESETS) console.log(`${preset.id}\t${preset.label}`)
+          return
+        }
+        const preset = findPreset(wanted)
+        if (preset === undefined) {
+          console.error(`未知 provider：${wanted}`)
+          process.exit(1)
+        }
+        console.log(`${preset.label}（${preset.id}）api=${preset.api} baseUrl=${preset.baseUrl}`)
+        for (const model of preset.models) {
+          const tag = model.input?.includes("image") === true ? "（支持图片）" : ""
+          console.log(`  ${model.id}${tag}`)
+        }
+        for (const model of preset.imageModels ?? []) console.log(`  ${model}（图片生成）`)
         return
       }
-      const stop = await stopButler(process.env)
-      if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
-        console.error(`停止服务失败（${stop.reason}），改动已保存，请手动重启`)
+      if (action === "set") {
+        const role = (args[0] ?? "").trim()
+        const target = (args[1] ?? "").trim()
+        if (!isModelRole(role)) {
+          console.error(`用法：wfxm model set <${MODEL_ROLES.join("|")}> <provider>/<model>`)
+          process.exit(1)
+        }
+        const ref = parseModelRefInput(target)
+        if (ref === undefined) {
+          console.error("模型写法应为 <provider>/<model>，例如 deepseek/deepseek-flash")
+          process.exit(1)
+        }
+        let applied
+        try {
+          applied = applyModelRef(loaded.config, role, ref, {
+            ...(opts.force === true ? { forceModel: true } : {}),
+          })
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error))
+          process.exit(1)
+        }
+        for (const warning of applied.warnings) console.log(`warn: ${warning}`)
+
+        // 换服务商时常见坑：新 provider 没有 key，重启后一切正常但消息全失败。
+        const credentials = credentialsFromConfig(loaded.config)
+        const existingKey = (loaded.config.providers[ref.provider]?.apiKey ?? "").trim()
+        let apiKey = (opts.apiKey ?? "").trim()
+        if (apiKey === "" && existingKey === "" && process.stdin.isTTY) {
+          console.log(`provider「${ref.provider}」还没有 API key（换服务商需要它才能调通）`)
+          apiKey = (await askHidden("  API key（输入不回显，回车跳过稍后再补）：")).trim()
+        }
+        let savedCredentials = credentials
+        if (apiKey !== "") {
+          savedCredentials = {
+            ...credentials,
+            providers: { ...credentials.providers, [ref.provider]: { apiKey } },
+          }
+        } else if (existingKey === "") {
+          const presetKeyEnv = findPreset(ref.provider)?.apiKeyEnv[0]
+          console.log(
+            `warn: provider「${ref.provider}」仍没有 API key：doctor 会报 FAIL，可写入 credentials.yaml` +
+              (presetKeyEnv === undefined ? "" : ` 或用环境变量 ${presetKeyEnv}`),
+          )
+        }
+
+        const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+        const saved = saveConfig({
+          config: applied.config,
+          credentials: savedCredentials,
+          configPath: location.primaryConfig,
+          credentialsPath: location.primaryCredentials,
+        })
+        console.log(`${role} -> ${ref.provider}/${ref.model}`)
+        console.log(`配置已写入 ${saved.configPath}`)
+        if (opts.restart === false) {
+          console.log("未重启服务；改动将在下次启动生效")
+          return
+        }
+        if (existingKey === "" && apiKey === "") {
+          // 缺 key 时重启只会让线上消息全失败，保留旧进程更安全。
+          console.log("未重启服务：该 provider 还缺 API key，补好后运行 bin/butler restart")
+          return
+        }
+        const stop = await stopButler(process.env)
+        if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
+          console.error(`停止服务失败（${stop.reason}），改动已保存，请手动重启`)
+          process.exit(1)
+        }
+        const started = startButlerDaemon(process.env)
+        if (!(await waitForHealth(process.env))) {
+          console.error(`重启后未通过健康检查；日志 ${started.logFile}`)
+          process.exit(1)
+        }
+        console.log(`已重启 pid=${started.pid} log=${started.logFile}`)
+        return
+      }
+      if (action !== "show") {
+        console.error(`未知动作：${action}（可用 show | list | set）`)
         process.exit(1)
       }
-      const started = startButlerDaemon(process.env)
-      if (!(await waitForHealth(process.env))) {
-        console.error(`重启后未通过健康检查；日志 ${started.logFile}`)
-        process.exit(1)
+      if (!loaded.found) {
+        console.log("未找到配置文件；运行 wfxm init 生成")
       }
-      console.log(`已重启 pid=${started.pid} log=${started.logFile}`)
-      return
-    }
-    if (action !== "show") {
-      console.error(`未知动作：${action}（可用 show | list | set）`)
-      process.exit(1)
-    }
-    if (!loaded.found) {
-      console.log("未找到配置文件；运行 wfxm init 生成")
-    }
-    console.log(`config: ${loaded.configFiles.join(" → ") || "(none)"}`)
-    console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
-    for (const item of describeModelRoles(loaded.config)) {
+      console.log(`config: ${loaded.configFiles.join(" → ") || "(none)"}`)
+      console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
+      for (const item of describeModelRoles(loaded.config)) {
+        console.log(
+          `${item.role}: ${item.ref === undefined ? "(未配置)" : `${item.ref.provider}/${item.ref.model}`}`,
+        )
+      }
+    },
+  )
+
+program
+  .command("update")
+  .description("检查是否有新版本；升级仍用 install.sh 原地升级（配置与数据保留）")
+  .option("--repo <owner/repo>", "GitHub 仓库", "XiaZiHunDun/WFXM")
+  .option("--json", "输出 JSON")
+  .action(async (opts: { repo?: string; json?: boolean }) => {
+    const repo = (opts.repo ?? "XiaZiHunDun/WFXM").trim()
+    try {
+      const result = await checkForUpdate({ current: effectiveVersion(), repo })
+      const installDir = guessInstallDir(process.argv[1])
+      if (opts.json) {
+        console.log(JSON.stringify({ ...result, installDir }, null, 2))
+        return
+      }
+      console.log(`当前版本：${result.current}`)
+      if (result.latest === undefined) {
+        console.log("未获取到 Release 列表（仓库可能还没有发布）")
+        return
+      }
+      const track = result.latest.prerelease ? "（预发布）" : ""
+      console.log(`最新版本：${result.latest.tag}${track}`)
+      if (!result.hasUpdate) {
+        console.log("已是最新版本")
+        return
+      }
+      const target = installDir === undefined ? "--dir <你的安装目录>" : `--dir ${installDir}`
+      console.log("升级（原地保留配置与数据；升级前会备份）：")
       console.log(
-        `${item.role}: ${item.ref === undefined ? "(未配置)" : `${item.ref.provider}/${item.ref.model}`}`,
+        `  curl -fsSL https://github.com/${repo}/releases/download/${result.latest.tag}/install.sh | bash -s -- ${target}`,
       )
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error))
+      console.error("可手动访问 https://github.com/" + repo + "/releases 检查版本")
+      process.exit(1)
     }
   })
 

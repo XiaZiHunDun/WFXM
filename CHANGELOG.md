@@ -4,6 +4,17 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.19] — 2026-12-14
+
+### 新增
+
+- `wfxm update`：对比本机版本与 GitHub 最新 Release，直接给出原地升级命令（`--json` 便于脚本化，`--repo` 可换仓库）。升级本身仍由 `install.sh` 完成，配置与数据保留。
+
+### 变更
+
+- `wfxm model set` 收紧同 provider 换模型：模型不在已适配目录时列出候选并拒绝写入，确认要用私有模型名需加 `--force`。
+- `wfxm model set` 换服务商时支持 `--api-key`，或在交互终端里直接输入并写入 `credentials.yaml`；缺 key 时只写配置、不重启服务，避免把正在用的实例打成所有消息失败。
+
 ## [0.1.0-rc.18] — 2026-12-14
 
 ### 新增
