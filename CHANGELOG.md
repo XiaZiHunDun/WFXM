@@ -4,6 +4,12 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.21] — 2026-12-15
+
+### 修复
+
+- 聊天的工具循环缺少“最后一轮收口”：`conversation-loop`（任务执行）早就会在末轮提示模型「不要再调工具、直接给结论」，但管家层 `butler-runtime` 没有，导致多工具流程（出图、语音、连续诊断）把轮次用满后只回一句“步骤较多”。现在末轮注入同样的收口提示，并记 `agent:final-iteration` trace。
+
 ## [0.1.0-rc.20] — 2026-12-14
 
 ### 修复

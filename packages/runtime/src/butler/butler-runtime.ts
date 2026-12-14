@@ -54,6 +54,9 @@ import {
 } from "@butler/domain/observability/error-codes.js"
 
 const DEFAULT_MAX_ITERATIONS = 5
+/** 最后一轮的系统提示：逼模型收口成文本，别再调工具。 */
+const FINAL_ITERATION_NUDGE =
+  "这是本轮的最后一轮：不要再调用工具，请直接给出结论，并说明已经完成的操作。"
 const DEFAULT_MAX_TOOL_CALLS = 8
 
 /**
@@ -1084,6 +1087,11 @@ export class ButlerRuntime {
 
     for (let iteration = 0; iteration < maxIterations; iteration += 1) {
       traces.push(`agent:iteration:${iteration + 1}`)
+      // 最后一轮提前叫停工具，避免「图片发出去了却只回一句步骤较多」。
+      if (iteration === maxIterations - 1 && toolSpecs.length > 0) {
+        messages.push({ role: "system", content: FINAL_ITERATION_NUDGE })
+        traces.push("agent:final-iteration")
+      }
       let completion: ButlerModelReply
       try {
         completion = await this.options.model.complete({

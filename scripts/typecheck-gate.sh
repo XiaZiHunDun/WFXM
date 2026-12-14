@@ -23,11 +23,12 @@ BLOCKED=0
 # 2026-12-10：RC1 审批恢复/任务恢复修复带来的必要增长已重新冻结。
 # 2026-12-11：入站图片多模态直通所需的必要增长已重新冻结（1875 → 1895）。
 # 2026-12-14：出图「生成 → 发送 → 收尾」需要更多迭代轮次与“已发送”收尾（1895 → 1899）。
+# 2026-12-15：最后一轮收口提示（对齐 conversation-loop 的 final-iteration 做法，1899 → 1907）。
 # 拆分到 1200 行以内后，应删除对应条目；新文件不得加入此列表。
 legacy_limit() {
   case "$1" in
     "packages/runtime/src/execution/pi-task-runner.ts") echo 1576 ;;
-    "packages/runtime/src/butler/butler-runtime.ts") echo 1899 ;;
+    "packages/runtime/src/butler/butler-runtime.ts") echo 1907 ;;
     *) echo 0 ;;
   esac
 }

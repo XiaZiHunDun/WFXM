@@ -473,6 +473,13 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("agent:iteration-limit-delivered")
     expect(result.traces).not.toContain("agent:iteration-limit")
     expect(model.requests.length).toBeGreaterThanOrEqual(4)
+    // 最后一轮会把工具收掉，逼模型给出文本结论。
+    const lastRequest = model.requests[model.requests.length - 1]
+    expect(
+      lastRequest?.messages.some(
+        (message) => message.role === "system" && message.content.includes("最后一轮"),
+      ),
+    ).toBe(true)
   })
 
   it("notifies onApprovalSettled when approval closes the task", async () => {
