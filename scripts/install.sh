@@ -55,9 +55,11 @@ INSTALL_METHOD=""
 PREVIOUS_TARGET=""
 SWITCHED=0
 WAS_RUNNING=0
+WIZARD_RAN=0
 SETUP_RAN=0
 STARTED=0
 HAS_TTY=0
+NEED_WIZARD=0
 
 usage() {
   cat <<'EOF'
@@ -660,10 +662,18 @@ if [[ "$DATA_DIR" != ":memory:" ]]; then
 fi
 chmod 600 "$ENV_FILE"
 
+NEED_WIZARD=0
 if [[ ! -f "$CONFIG_FILE" && "$CLI_HAS_CONFIG" -eq 1 ]]; then
-  BUTLER_ENV_FILE="$ENV_FILE" "$BIN_DIR/butler" init --yes --no-doctor --config "$CONFIG_FILE" >/dev/null \
-    || fail_install "生成 $CONFIG_FILE 失败"
-  log "已生成 $CONFIG_FILE"
+  if [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
+    # 全新安装且可交互：交给配置向导一次性问完模型与凭据，
+    # 避免先用 --yes 生成一份没有模型的占位配置再要求用户改 YAML。
+    NEED_WIZARD=1
+    log "安装完成后进入配置向导（模型 → 凭据 → 微信）"
+  else
+    BUTLER_ENV_FILE="$ENV_FILE" "$BIN_DIR/butler" init --yes --no-doctor --config "$CONFIG_FILE" >/dev/null \
+      || fail_install "生成 $CONFIG_FILE 失败"
+    log "已生成 $CONFIG_FILE"
+  fi
 elif [[ -f "$CONFIG_FILE" ]]; then
   log "保留已有配置：$CONFIG_FILE"
 else
@@ -724,6 +734,31 @@ is_configured() {
   printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const r=JSON.parse(s);const c=(r.checks||[]).find((x)=>x.id==="llm");process.exit(c&&c.status==="ok"?0:1)}catch{process.exit(1)}})'
 }
 
+# 读取某个 doctor 检查项的状态（ok / warn / fail）；读不到时返回空。
+doctor_status() {
+  local json
+  json="$("$BIN_DIR/butler" doctor --no-api --json "${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}" 2>/dev/null || true)"
+  [[ -n "$json" ]] || return 0
+  printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const r=JSON.parse(s);const c=(r.checks||[]).find((x)=>x.id===process.argv[1]);if(c)process.stdout.write(String(c.status??""))}catch{}})' "$1"
+}
+
+# 全新安装的交互向导：模型服务商 → 凭据 → 管家/任务模型 → 图片 → 微信。
+run_wizard() {
+  local args=("${CONFIG_ARGS[@]}")
+  if [[ -n "$CREDENTIALS_FILE" ]]; then args+=(--credentials "$CREDENTIALS_FILE"); fi
+  log "进入配置向导（回车采用默认值；API key 输入不回显）"
+  if "$BIN_DIR/butler" init "${args[@]}" < /dev/tty; then
+    WIZARD_RAN=1
+    return
+  fi
+  if [[ -f "$CONFIG_FILE" ]]; then
+    WIZARD_RAN=1
+    warn "配置已写入，但自检未通过；安装完成后可运行：$BIN_DIR/butler doctor --config $CONFIG_FILE"
+  else
+    warn "配置向导未完成；可随时重新运行：$BIN_DIR/butler init --config $CONFIG_FILE"
+  fi
+}
+
 wait_health() {
   command -v curl >/dev/null 2>&1 || return 0
   local url="http://127.0.0.1:$PORT/health" i
@@ -737,7 +772,7 @@ wait_health() {
 run_setup() {
   local args=("${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}")
   if [[ "$INSTALL_SERVICE" -eq 1 ]]; then args+=(--no-start); fi
-  log "进入微信配置向导（扫码或填入已有 token；模型与图片请在 $CONFIG_FILE 配置）"
+  log "进入微信配置向导（扫码或填入已有 token）"
   if "$BIN_DIR/butler" setup "${args[@]}" < /dev/tty; then
     SETUP_RAN=1
   else
@@ -753,6 +788,10 @@ start_service() {
   fi
 }
 
+if [[ "$NEED_WIZARD" -eq 1 ]]; then
+  run_wizard
+fi
+
 CONFIGURED=0
 if is_configured; then CONFIGURED=1; fi
 
@@ -762,32 +801,50 @@ if [[ "$CONFIGURED" -eq 0 && "$RUN_SETUP" -eq 1 ]] && ! "$BIN_DIR/butler" setup 
 fi
 
 if [[ "$CONFIGURED" -eq 0 ]]; then
-  if [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
+  if [[ "$NEED_WIZARD" -eq 1 ]]; then
+    log "配置已保存但未通过自检：运行 $BIN_DIR/butler doctor --config $CONFIG_FILE 查看；重配用 init --force"
+  elif [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
     run_setup
   else
     log "尚未配置模型：请编辑 $CONFIG_FILE 的 providers / model；微信可运行：$BIN_DIR/butler setup"
+  fi
+elif [[ "$NEED_WIZARD" -eq 1 && "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
+  # 向导里选了「稍后扫码」时凭据里没有 token，这里直接进入扫码，避免多跑一次命令。
+  if [[ "$(doctor_status wechat || true)" == "fail" ]]; then
+    run_setup
   fi
 fi
 
 # 升级场景：原来在跑就恢复运行；配置向导已启动时不再重复启动。
 if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
-  if [[ "$SETUP_RAN" -eq 1 || "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ]]; then
+  if [[ "$SETUP_RAN" -eq 1 || "$WIZARD_RAN" -eq 1 || "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ]]; then
     if start_service; then
       STARTED=1
     else
       warn "服务启动失败：systemctl --user status $SERVICE_NAME"
     fi
   fi
-elif [[ "$SETUP_RAN" -eq 0 && ( "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ) ]]; then
+elif [[ "$SETUP_RAN" -eq 0 && "$WIZARD_RAN" -eq 0 && ( "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ) ]]; then
   if start_service; then
     STARTED=1
   else
     warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi
 elif [[ "$SETUP_RAN" -eq 1 ]]; then
-  # 向导只配置微信；模型仍需在 env 中填写。未配置时不假装服务已启动。
+  # setup 自己会启动 / 重启服务；模型未配置时不假装服务已启动。
   if is_configured; then
     STARTED=1
+  else
+    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
+  fi
+elif [[ "$WIZARD_RAN" -eq 1 ]]; then
+  # 向导没有启动服务，这里补一次启动（模型未配置时跳过）。
+  if is_configured; then
+    if start_service; then
+      STARTED=1
+    else
+      warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
+    fi
   else
     log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi

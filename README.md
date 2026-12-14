@@ -84,8 +84,7 @@ VERSION=v0.1.0-rc.4
 BASE="https://github.com/XiaZiHunDun/WFXM/releases/download/$VERSION"
 curl -fsSL "$BASE/install.sh" | bash -s -- --dir "$HOME/butler-lab"
 
-# 安装后自动进入微信配置向导（扫码或填入已有 token）；模型在 env 第 3 节填写
-~/butler-lab/bin/butler setup
+# 安装后自动进入配置向导：服务商 → API key → 管家/任务模型 → 图片 → 微信
 ~/butler-lab/bin/butler status    # 进程 + /health
 ```
 

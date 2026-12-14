@@ -41,10 +41,22 @@ const program = new Command()
  * 统一入口：--env 指向旧 env（CI/兼容），--config 指向新 config.yaml。
  * 两者都给时，env 只用于覆盖，config 是主配置。
  */
-function prepareEnv(env?: string, configPath?: string): void {
+function prepareEnv(
+  env?: string,
+  configPath?: string,
+  options: { allowMissingConfig?: boolean } = {},
+): void {
   if (env) process.env["BUTLER_ENV_FILE"] = env
   if (configPath) process.env["WFXM_CONFIG"] = resolve(configPath)
   loadProjectEnv(process.env, process.cwd())
+  // init 的目标文件本来就不存在，不应按「指定配置缺失」报错。
+  if (
+    options.allowMissingConfig === true &&
+    configPath !== undefined &&
+    !existsSync(resolve(configPath))
+  ) {
+    return
+  }
   const applied = loadAndApplyConfig({
     env: process.env,
     cwd: process.cwd(),
@@ -288,7 +300,7 @@ program
       force?: boolean
       doctor?: boolean
     }) => {
-      prepareEnv(undefined, opts.config)
+      prepareEnv(undefined, opts.config, { allowMissingConfig: true })
       const interactive = opts.yes !== true
       if (interactive && !process.stdin.isTTY) {
         console.error("当前不是交互式终端：请加 --yes 按现有环境变量生成，或先完成环境变量配置")

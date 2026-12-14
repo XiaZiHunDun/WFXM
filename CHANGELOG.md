@@ -4,6 +4,30 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.12] — 2026-12-14
+
+### 配置体系
+
+- 配置入口改为 `config.yaml` + `credentials.yaml`：分层加载 `/etc/wfxm` → `~/.config/wfxm` → `./wfxm.yaml` → `--config`，凭据文件强制 0600，env 只作为 CI 与临时覆盖。
+- 新增 `wfxm config show|path`、`wfxm migrate --from-env`；存量 env 可一次性迁移，未迁移的部署仍按旧 env 运行。
+- 安装器改为生成并使用 `config.yaml`，systemd 单元同时挂主配置与覆盖 env。
+
+### 模型适配
+
+- provider 改为配置化：内置 DeepSeek、MiniMax（国内/国际）、Anthropic、OpenAI、DashScope、Moonshot、智谱、Gemini、xAI、Groq、OpenRouter、硅基流动、Ollama 预设，也可接入任意 OpenAI / Anthropic 兼容网关。
+- 角色模型由模型名猜测改为显式 `{ provider, model }`；视觉能力以 `models[].input` 声明为准，不再靠名称子串判断。
+- 图片生成支持通用 `/v1/images/generations`，保留 MiniMax legacy/H3 通道。
+
+### 安装与引导
+
+- 全新安装在交互终端直接进入完整配置向导（服务商 → 凭据 → 管家/任务模型 → 图片 → 微信），不再先生成没有模型的占位 `config.yaml` 再要求手改。
+- 向导选择「稍后扫码」时安装器接着进入微信扫码；选择已有 token 或暂不启用则跳过；完成后自动启动并检查 `/health`。
+- 非交互安装（CI / 管道）保持 `init --yes` 行为不变。
+
+### CI
+
+- 新增 `deploy` 作业：打包 → 安装 + 配置模板 doctor → 下载上一 Release 做升级/回滚冒烟。
+
 ## [0.1.0-rc.11] — 2026-12-14
 
 ### 发布与部署保障
