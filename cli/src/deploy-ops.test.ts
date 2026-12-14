@@ -158,11 +158,10 @@ describe("runInit", () => {
         configPath: join(root, "wfxm.yaml"),
         env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
         selection: {
-          providerId: "minimax",
-          apiKey: "sk-test",
-          planModel: "MiniMax-M3.1-Flash",
-          visionMode: "reuse-plan",
-          imageModel: "image-01",
+          providers: [{ id: "minimax", apiKey: "sk-test" }],
+          plan: { providerId: "minimax", model: "MiniMax-M3.1-Flash" },
+          vision: { providerId: "minimax", model: "MiniMax-M3.1-Flash" },
+          image: { providerId: "minimax", model: "image-01" },
           enableWechat: true,
         },
       })
@@ -185,11 +184,9 @@ describe("runInit", () => {
         configPath: join(root, "wfxm.yaml"),
         env: fileEnv({ BUTLER_V5_PGLITE_DATA_DIR: join(root, "data") }),
         selection: {
-          providerId: "deepseek",
-          apiKey: "sk-model",
-          planModel: "deepseek-flash",
-          execModel: "deepseek-reasoner",
-          visionMode: "off",
+          providers: [{ id: "deepseek", apiKey: "sk-model" }],
+          plan: { providerId: "deepseek", model: "deepseek-flash" },
+          exec: { providerId: "deepseek", model: "deepseek-reasoner" },
           enableWechat: false,
         },
       })

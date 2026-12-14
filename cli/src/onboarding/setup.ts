@@ -50,6 +50,8 @@ export async function collectSetupAnswers(
   let wechatOwner = ""
   if (wechatChoice === "2") {
     wechatMode = "qr"
+    // allowlist 需要主人微信 ID；扫码只拿到机器人账号，这里补问一次。
+    wechatOwner = (await io.ask("  主人微信 ID（allowlist 必填，回车跳过）：")).trim()
   } else if (wechatChoice === "3") {
     wechatToken = await io.askHidden("  WECHAT token（输入不回显，回车跳过）：")
     if (wechatToken === "") {
@@ -88,6 +90,7 @@ export function applyWechatAnswers(
     enabled = false
   } else if (answers.wechatMode === "qr") {
     enabled = true
+    if (answers.wechatOwner !== "") ownerId = answers.wechatOwner
   } else if (answers.wechatMode === "token") {
     enabled = true
     token = answers.wechatToken

@@ -746,8 +746,8 @@ doctor_status() {
 run_wizard() {
   local args=("${CONFIG_ARGS[@]}")
   if [[ -n "$CREDENTIALS_FILE" ]]; then args+=(--credentials "$CREDENTIALS_FILE"); fi
-  log "进入配置向导（回车采用默认值；API key 输入不回显）"
-  if "$BIN_DIR/butler" init "${args[@]}" < /dev/tty; then
+  log "进入配置向导（回车采用默认值；模型可跳过，稍后编辑 config.yaml）"
+  if "$BIN_DIR/butler" init --no-doctor "${args[@]}" < /dev/tty; then
     WIZARD_RAN=1
     return
   fi
@@ -757,6 +757,13 @@ run_wizard() {
   else
     warn "配置向导未完成；可随时重新运行：$BIN_DIR/butler init --config $CONFIG_FILE"
   fi
+}
+
+# 向导结束后统一打印一次自检结果（init 内部已跳过 doctor，避免微信未扫码时先报 FAIL）。
+print_doctor_summary() {
+  local output
+  output="$("$BIN_DIR/butler" doctor --no-api "${CONFIG_ARGS[@]}" 2>&1 || true)"
+  [[ -n "$output" ]] && printf '%s\n' "$output"
 }
 
 wait_health() {
@@ -770,8 +777,10 @@ wait_health() {
 }
 
 run_setup() {
-  local args=("${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}")
-  if [[ "$INSTALL_SERVICE" -eq 1 ]]; then args+=(--no-start); fi
+  local no_start="${1:-0}"
+  local args=("${CONFIG_ARGS[@]}")
+  if [[ -n "$CREDENTIALS_FILE" ]]; then args+=(--credentials "$CREDENTIALS_FILE"); fi
+  if [[ "$INSTALL_SERVICE" -eq 1 || "$no_start" == "1" ]]; then args+=(--no-start); fi
   log "进入微信配置向导（扫码或填入已有 token）"
   if "$BIN_DIR/butler" setup "${args[@]}" < /dev/tty; then
     SETUP_RAN=1
@@ -800,18 +809,21 @@ if [[ "$CONFIGURED" -eq 0 && "$RUN_SETUP" -eq 1 ]] && ! "$BIN_DIR/butler" setup 
   RUN_SETUP=0
 fi
 
+# 微信扫码与模型配置解耦：向导选了「扫码」且凭据里没有 token 时，
+# 不管模型是否已填，都先进入扫码。
+if [[ "$NEED_WIZARD" -eq 1 && "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
+  if [[ "$(doctor_status wechat || true)" == "fail" ]]; then
+    run_setup 1
+  fi
+fi
+
 if [[ "$CONFIGURED" -eq 0 ]]; then
   if [[ "$NEED_WIZARD" -eq 1 ]]; then
-    log "配置已保存但未通过自检：运行 $BIN_DIR/butler doctor --config $CONFIG_FILE 查看；重配用 init --force"
+    log "模型未配置：安装完成后编辑 $CONFIG_FILE 的 providers / model，再运行 $BIN_DIR/butler doctor"
   elif [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
     run_setup
   else
     log "尚未配置模型：请编辑 $CONFIG_FILE 的 providers / model；微信可运行：$BIN_DIR/butler setup"
-  fi
-elif [[ "$NEED_WIZARD" -eq 1 && "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
-  # 向导里选了「稍后扫码」时凭据里没有 token，这里直接进入扫码，避免多跑一次命令。
-  if [[ "$(doctor_status wechat || true)" == "fail" ]]; then
-    run_setup
   fi
 fi
 
@@ -830,15 +842,8 @@ elif [[ "$SETUP_RAN" -eq 0 && "$WIZARD_RAN" -eq 0 && ( "$WAS_RUNNING" -eq 1 || "
   else
     warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi
-elif [[ "$SETUP_RAN" -eq 1 ]]; then
-  # setup 自己会启动 / 重启服务；模型未配置时不假装服务已启动。
-  if is_configured; then
-    STARTED=1
-  else
-    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
-  fi
 elif [[ "$WIZARD_RAN" -eq 1 ]]; then
-  # 向导没有启动服务，这里补一次启动（模型未配置时跳过）。
+  # 向导与微信 setup 都用 --no-start，这里统一启动一次（模型未配置时跳过）。
   if is_configured; then
     if start_service; then
       STARTED=1
@@ -848,10 +853,21 @@ elif [[ "$WIZARD_RAN" -eq 1 ]]; then
   else
     log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi
+elif [[ "$SETUP_RAN" -eq 1 ]]; then
+  # setup 自己会启动 / 重启服务；模型未配置时不假装服务已启动。
+  if is_configured; then
+    STARTED=1
+  else
+    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
+  fi
 fi
 
 if [[ "$STARTED" -eq 1 ]] && ! wait_health; then
   warn "服务未在 60s 内通过 /health 检查；查看 $DATA_PARENT/butler.log 或 systemctl --user status $SERVICE_NAME"
+fi
+
+if [[ "$WIZARD_RAN" -eq 1 ]]; then
+  print_doctor_summary
 fi
 
 # ── 汇总 ───────────────────────────────────────────────

@@ -64,6 +64,11 @@ describe("collectSetupAnswers", () => {
     expect(answers).toEqual({ wechatMode: "token", wechatToken: "tok", wechatOwner: "owner-1" })
   })
 
+  it("asks for the owner id when scanning a QR code", async () => {
+    const answers = await collectSetupAnswers(fakeIo(["2", "owner-2"]), wechat())
+    expect(answers).toEqual({ wechatMode: "qr", wechatToken: "", wechatOwner: "owner-2" })
+  })
+
   it("never asks for model or image settings", async () => {
     const answers = await collectSetupAnswers(fakeIo([""]), wechat())
     expect(Object.keys(answers).sort()).toEqual(["wechatMode", "wechatOwner", "wechatToken"])
@@ -100,6 +105,16 @@ describe("applyWechatAnswers", () => {
     const result = applyWechatAnswers(config(), credentials, { ...baseAnswers, wechatMode: "qr" })
     expect(result.config.wechat.enabled).toBe(true)
     expect(result.credentials.wechat).toBeUndefined()
+  })
+
+  it("writes the owner id collected during QR login", () => {
+    const result = applyWechatAnswers(config(), credentials, {
+      ...baseAnswers,
+      wechatMode: "qr",
+      wechatOwner: "owner-2",
+    })
+    expect(result.config.wechat.enabled).toBe(true)
+    expect(result.config.wechat.ownerId).toBe("owner-2")
   })
 
   it("disables WeChat without touching other settings", () => {
