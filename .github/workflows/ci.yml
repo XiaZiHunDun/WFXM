@@ -148,6 +148,35 @@ jobs:
             test-results
           if-no-files-found: warn
 
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 真实网关 + 离线 LLM fixture：WS、微信命令、项目面、任务、记忆、文档 ingest。
+      - name: Gateway smoke regression
+        run: bash scripts/cutover/ci-smoke-regression.sh
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -183,3 +212,66 @@ jobs:
           name: package-test-log-${{ github.run_id }}
           path: test-output.txt
           if-no-files-found: warn
+
+  # 部署场景回归：安装器 + 新配置模板 + N-1 升级/回滚。
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build release assets
+        run: pnpm package:release -- --out .release-assets
+
+      # 安装器必须产出 config.yaml + credentials.yaml（0600），且 doctor 通过。
+      - name: Install, config template and doctor
+        run: bash scripts/cutover/smoke-install-tarball.sh .release-assets
+
+      # N-1 → N 升级与回滚：验证配置迁移、数据保留、版本一致性。
+      - name: Upgrade and rollback from previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CUR_TAG="v$(node -p "require('./package.json').version")"
+          PREV_TAG="$(gh release list --exclude-drafts --limit 10 --json tagName \
+            --jq '.[].tagName' | grep -v -x "$CUR_TAG" | head -n 1 || true)"
+          if [[ -z "${PREV_TAG}" ]]; then
+            echo "no distinct previous release yet; install smoke already covered deployment"
+            exit 0
+          fi
+          PREV_DIR="$(mktemp -d)"
+          gh release download "$PREV_TAG" --dir "$PREV_DIR"
+          bash scripts/cutover/smoke-upgrade-rollback.sh \
+            "$PREV_DIR" "$PREV_TAG" ".release-assets" "$CUR_TAG"
+
+      - name: Upload deploy logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-smoke-logs-${{ github.run_id }}
+          path: |
+            .release-assets/*.log
+            /tmp/wfxm-*.log
+          if-no-files-found: ignore

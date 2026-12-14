@@ -1,3 +1,16 @@
+import {
+  configuredModelInputs,
+  parseModelRuntime,
+  type ModelRuntime,
+} from "@butler/ports/core/model-runtime.js"
+import {
+  findPreset,
+  modelNameSupportsImage,
+  presetApiKey,
+  presetBaseUrl,
+  presetModelInput,
+  stripV1,
+} from "@butler/ports/core/model-presets.js"
 import { makeOpenAICompatibleAdapter } from "./llm/openai-compatible.js"
 import { buildDeepSeekRequestExtras } from "./llm/deepseek-request.js"
 import { makeAnthropicAdapter } from "./llm/anthropic.js"
@@ -17,7 +30,41 @@ function envTrim(env: NodeJS.ProcessEnv, key: string): string {
 }
 
 function openAiCompatibleBaseUrl(raw: string): string {
-  return raw.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  return stripV1(raw)
+}
+
+function runtimeOf(env: NodeJS.ProcessEnv): ModelRuntime | undefined {
+  return parseModelRuntime(env)
+}
+
+/**
+ * 配置里的 provider 优先：只要启动时投影过 `BUTLER_V5_MODEL_CONFIG`，
+ * 就按其中的 api / baseUrl / apiKey 构造适配器，不要求 provider 是内置厂商。
+ */
+function buildFromRuntime(
+  r: ResolvedModel,
+  runtime: ModelRuntime | undefined,
+  env: NodeJS.ProcessEnv,
+): LLMAdapter | undefined {
+  const spec = runtime?.providers[r.provider]
+  if (spec === undefined) return undefined
+  const baseUrl = (spec.baseUrl ?? presetBaseUrl(r.provider) ?? "").trim()
+  if (spec.api === "anthropic") {
+    return makeAnthropicAdapter({
+      apiKey: spec.apiKey,
+      model: r.model,
+      ...(baseUrl === "" ? {} : { baseUrl: openAiCompatibleBaseUrl(baseUrl) }),
+    })
+  }
+  // 只有 DeepSeek 需要 thinking 之类的请求扩展；自定义网关不加厂商私有字段。
+  const requestExtras =
+    r.provider === "deepseek" ? buildDeepSeekRequestExtras(env, r.model) : undefined
+  return makeOpenAICompatibleAdapter({
+    apiKey: spec.apiKey,
+    baseUrl: openAiCompatibleBaseUrl(baseUrl),
+    model: r.model,
+    ...(requestExtras !== undefined ? { requestExtras } : {}),
+  })
 }
 
 /**
@@ -25,7 +72,9 @@ function openAiCompatibleBaseUrl(raw: string): string {
  * The resolver guarantees the matching API key is present, so we can
  * construct the adapter without re-checking availability.
  */
-function buildAdapter(r: ResolvedModel, env: NodeJS.ProcessEnv): LLMAdapter {
+function buildAdapter(r: ResolvedModel, env: NodeJS.ProcessEnv): LLMAdapter | undefined {
+  const fromConfig = buildFromRuntime(r, runtimeOf(env), env)
+  if (fromConfig !== undefined) return fromConfig
   switch (r.provider) {
     case "anthropic":
       // P2 2026-09-04: honor ANTHROPIC_BASE_URL so providers offering
@@ -69,6 +118,23 @@ function buildAdapter(r: ResolvedModel, env: NodeJS.ProcessEnv): LLMAdapter {
         model: r.model,
       })
   }
+  // 旧 env 路径下的其他内置 provider：按预设地址 + 传统 key 构造。
+  const preset = findPreset(r.provider)
+  const apiKey = presetApiKey(r.provider, env)
+  const baseUrl = presetBaseUrl(r.provider)
+  if (preset === undefined || baseUrl === undefined || apiKey === "") return undefined
+  if (preset.api === "anthropic") {
+    return makeAnthropicAdapter({
+      apiKey,
+      model: r.model,
+      baseUrl: openAiCompatibleBaseUrl(baseUrl),
+    })
+  }
+  return makeOpenAICompatibleAdapter({
+    apiKey,
+    baseUrl: openAiCompatibleBaseUrl(baseUrl),
+    model: r.model,
+  })
 }
 
 /**
@@ -121,35 +187,27 @@ export function planVisionInputMode(env: NodeJS.ProcessEnv = process.env): PlanV
   const raw = envTrim(env, "BUTLER_V5_PLAN_VISION_INPUT").toLowerCase()
   if (raw === "on" || raw === "true" || raw === "1") return "on"
   if (raw === "off" || raw === "false" || raw === "0") return "off"
-  return "auto"
+  // 未显式设置时读取配置投影（config.yaml 的 model.planVisionInput）。
+  return runtimeOf(env)?.planVisionInput ?? "auto"
 }
 
 /**
- * 已知模型名是否原生支持图片输入。
+ * 已知模型是否原生支持图片输入。
  *
- * 能力是「模型」不是「provider」：DeepSeek 的 deepseek-flash 支持视觉，
- * 而 deepseek-v4-pro / deepseek-chat / deepseek-reasoner 只支持文本。
- * 未知模型一律按不支持处理，可通过 BUTLER_V5_PLAN_VISION_INPUT=on 覆盖。
+ * 判定顺序：config.yaml 的 `models[].input` → 内置 provider 目录 →
+ * 常见命名规则。未知模型一律按不支持处理，可通过
+ * `model.planVisionInput: on`（env: BUTLER_V5_PLAN_VISION_INPUT）覆盖。
  */
 export function modelSupportsImageInput(
   provider: ResolvedModel["provider"],
   model: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  const id = model.trim().toLowerCase()
-  switch (provider) {
-    case "minimax":
-      return id.startsWith("minimax") || id.startsWith("abab")
-    case "anthropic":
-      // Anthropic 官方通道默认 claude-*，原生支持 base64 image 块。
-      return id.includes("claude")
-    case "dashscope":
-      return id.includes("vl") || id.includes("omni")
-    case "deepseek":
-      // deepseek-flash / deepseek-v4-flash 支持图片；pro/chat/reasoner 不支持。
-      if (id.includes("flash")) return true
-      if (id.includes("pro") || id.includes("chat") || id.includes("reasoner")) return false
-      return false
-  }
+  const configured = configuredModelInputs(runtimeOf(env), provider, model)
+  if (configured !== undefined) return configured.includes("image")
+  const preset = presetModelInput(provider, model)
+  if (preset !== undefined) return preset.includes("image")
+  return modelNameSupportsImage(model) === true
 }
 
 /**
@@ -164,7 +222,9 @@ export function planModelSupportsImages(env: NodeJS.ProcessEnv = process.env): b
   if (mode === "on") return true
   if (mode === "off") return false
   const resolved = resolveModelForRole(env, "plan")
-  return resolved === undefined ? false : modelSupportsImageInput(resolved.provider, resolved.model)
+  return resolved === undefined
+    ? false
+    : modelSupportsImageInput(resolved.provider, resolved.model, env)
 }
 
 export function pickLLMForRole(

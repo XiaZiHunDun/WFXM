@@ -1,6 +1,6 @@
 {
   "name": "butler-v5",
-  "version": "0.1.0-rc.10",
+  "version": "0.1.0-rc.11",
   "private": true,
   "description": "Butler v5 — 函数式架构微信编码管家（TypeScript + pnpm monorepo）",
   "packageManager": "pnpm@9.15.0",
@@ -76,6 +76,7 @@
     "smoke:service-templates": "bash scripts/cutover/smoke-service-templates.sh",
     "smoke:npm-package": "bash scripts/cutover/smoke-npm-package.sh",
     "smoke:install-tarball": "bash scripts/cutover/smoke-install-tarball.sh .release-assets",
+    "smoke:upgrade-rollback": "bash scripts/cutover/smoke-upgrade-rollback.sh",
     "lint": "eslint packages/ apps/ tests/ --ext .ts --max-warnings 0",
     "lint:fix": "eslint packages/ apps/ tests/ --ext .ts --fix",
     "typecheck": "pnpm -r typecheck",

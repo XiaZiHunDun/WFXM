@@ -118,6 +118,9 @@ importers:
       '@butler/persistence':
         specifier: workspace:*
         version: link:../packages/persistence
+      '@butler/ports':
+        specifier: workspace:*
+        version: link:../packages/ports
       '@hono/node-server':
         specifier: ^1.13.0
         version: 1.19.17(hono@4.13.1)
@@ -127,6 +130,9 @@ importers:
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
     devDependencies:
       '@types/qrcode':
         specifier: ^1.5.6

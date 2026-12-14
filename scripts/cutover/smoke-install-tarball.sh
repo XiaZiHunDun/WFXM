@@ -37,6 +37,8 @@ DEEPSEEK_API_KEY=sk-test
 BUTLER_V5_MODEL_PLAN=deepseek-v4-flash
 BUTLER_V5_MODEL_EXEC=deepseek-v4-flash
 BUTLER_V5_MODEL_INTAKE=deepseek-v4-flash
+BUTLER_V5_INBOUND_SHARED_SECRET=install-smoke-secret
+BUTLER_V5_ILINK_ENABLED=0
 EOF
 chmod 600 "$TMP/env"
 
@@ -89,6 +91,35 @@ stop_server() {
 
 start_server
 curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+
+# 新配置入口：安装器必须生成 config.yaml + credentials.yaml，且凭据 0600。
+echo "install-smoke: config artifacts"
+CONFIG_FILE="$TMP/app/config.yaml"
+CREDENTIALS_FILE="$TMP/app/credentials.yaml"
+[[ -f "$CONFIG_FILE" ]] || { echo "install-smoke: missing $CONFIG_FILE" >&2; exit 1; }
+[[ -f "$CREDENTIALS_FILE" ]] || { echo "install-smoke: missing $CREDENTIALS_FILE" >&2; exit 1; }
+[[ "$(stat -c %a "$CREDENTIALS_FILE")" == "600" ]] || {
+  echo "install-smoke: credentials.yaml must be 0600" >&2
+  exit 1
+}
+grep -q "deepseek" "$CONFIG_FILE"
+grep -q "deepseek-v4-flash" "$CONFIG_FILE"
+if grep -q "sk-test" "$CONFIG_FILE"; then
+  echo "install-smoke: api key leaked into config.yaml" >&2
+  exit 1
+fi
+"$TMP/bin/butler" config show --json --config "$CONFIG_FILE" --env "$TMP/env" >/dev/null
+
+echo "install-smoke: doctor --require-llm"
+"$TMP/bin/butler" doctor --env "$TMP/env" --config "$CONFIG_FILE" --require-llm >/dev/null
+
+echo "install-smoke: inbound request"
+curl -fsS -X POST "http://127.0.0.1:$PORT/v1/wechat/inbound" \
+  -H 'content-type: application/json' \
+  -H 'x-inbound-secret: install-smoke-secret' \
+  -d '{"apiVersion":"v1","fromUserId":"install-smoke-user","content":"/projects","messageId":"install-smoke-1"}' \
+  >/dev/null
+
 [[ -s "$TMP/data/PG_VERSION" ]]
 stop_server
 start_server

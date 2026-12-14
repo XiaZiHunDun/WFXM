@@ -9,6 +9,8 @@ sed \
   -e 's|__APP_DIR__|/opt/butler|g' \
   -e 's|__BIN_DIR__|/home/test/.local/bin|g' \
   -e 's|__ENV_FILE__|/home/test/.config/butler-v5/env|g' \
+  -e 's|__CONFIG_FILE__|/opt/butler/config.yaml|g' \
+  -e 's|__CONFIG_ARGS__|--config /opt/butler/config.yaml|g' \
   -e 's|__PORT__|3000|g' \
   -e 's|__WS_PORT__|3001|g' \
   "$ROOT/deploy/systemd/butler.service.in" > "$TMP/butler.service"
@@ -17,7 +19,7 @@ if grep -q '__[A-Z_]*__' "$TMP/butler.service"; then
   echo "unresolved placeholder in systemd unit" >&2
   exit 1
 fi
-grep -q '^ExecStart=/home/test/.local/bin/butler start$' "$TMP/butler.service"
+grep -q '^ExecStart=/home/test/.local/bin/butler start --env /home/test/.config/butler-v5/env --config /opt/butler/config.yaml$' "$TMP/butler.service"
 
 sed \
   -e 's|__APP_DIR__|/opt/butler|g' \

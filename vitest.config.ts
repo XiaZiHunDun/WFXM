@@ -128,7 +128,6 @@ export default defineConfig({
       { find: "@butler/runtime", replacement: resolve(__dirname, "packages/runtime/src") },
       { find: "@butler/persistence", replacement: resolve(__dirname, "packages/persistence/src") },
       { find: "@butler/ports", replacement: resolve(__dirname, "packages/ports/src") },
-      { find: "@butler/config", replacement: resolve(__dirname, "packages/config/src") },
       { find: "@butler/shared", replacement: resolve(__dirname, "packages/shared/src") },
       { find: "@butler/adapters", replacement: resolve(__dirname, "packages/adapters/src") },
       {

@@ -69,6 +69,7 @@
 | [`deployment/README.md`](deployment/README.md) | 部署文档索引 |
 | [`deployment/SELF-HOSTING.md`](deployment/SELF-HOSTING.md) | 自托管完整指南（§0–§10） |
 | [`deployment/production-hardening.md`](deployment/production-hardening.md) | 生产加固清单 |
+| [`deployment/STABLE-DEPLOYMENT-ASSURANCE.md`](deployment/STABLE-DEPLOYMENT-ASSURANCE.md) | 稳定部署保障（冒烟门禁 / 升级回滚 / 发布后检查） |
 | [`ENV.md`](ENV.md) | v5 `BUTLER_V5_*` 环境变量总表 |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | 安装、测试分层、AI Guard、提交规范 |
 

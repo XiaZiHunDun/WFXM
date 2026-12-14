@@ -211,3 +211,76 @@ describe("createMediaAdapters", () => {
     await expect(adapters.image?.generate({ prompt: "x" })).rejects.toThrow("invalid prompt")
   })
 })
+
+describe("createMediaAdapters with config-driven providers", () => {
+  const runtimeEnv = (): NodeJS.ProcessEnv => ({
+    BUTLER_V5_MODEL_CONFIG: JSON.stringify({
+      providers: {
+        "company-gw": {
+          api: "openai",
+          baseUrl: "https://gw.example.com/v1",
+          apiKey: "gw-1",
+          models: [{ id: "company-vl", input: ["text", "image"] }],
+        },
+        "anthropic-gw": {
+          api: "anthropic",
+          baseUrl: "https://claude.example.com",
+          apiKey: "an-1",
+          models: [{ id: "claude-sonnet-4-20250514", input: ["text", "image"] }],
+        },
+      },
+      roles: { plan: { provider: "company-gw", model: "company-vl" } },
+      vision: { provider: "anthropic-gw", model: "claude-sonnet-4-20250514" },
+      image: { provider: "company-gw", model: "company-image" },
+      planVisionInput: "auto",
+    }),
+  })
+
+  it("understands images through an Anthropic-compatible gateway", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      content: [{ type: "text", text: "一只狗" }],
+    })
+    const adapters = createMediaAdapters({
+      env: runtimeEnv(),
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+    expect(adapters.vision?.model).toBe("claude-sonnet-4-20250514")
+
+    const result = await adapters.vision?.understand({
+      prompt: "描述",
+      images: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/png" }],
+    })
+    expect(result?.text).toBe("一只狗")
+    const call = firstCall(calls)
+    expect(call.url).toBe("https://claude.example.com/v1/messages")
+    expect((call.init.headers as Record<string, string>)["x-api-key"]).toBe("an-1")
+    const body = parseBody(call)
+    expect(body["model"]).toBe("claude-sonnet-4-20250514")
+    const messages = body["messages"] as Record<string, unknown>[]
+    const content = messages[0]?.["content"] as Record<string, unknown>[]
+    expect(content[0]?.["type"]).toBe("image")
+  })
+
+  it("generates images through a generic OpenAI-compatible gateway", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      data: [{ b64_json: Buffer.from([9, 8, 7]).toString("base64") }],
+    })
+    const adapters = createMediaAdapters({
+      env: runtimeEnv(),
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+    expect(adapters.image?.model).toBe("company-image")
+
+    const result = await adapters.image?.generate({ prompt: "画一只猫", count: 1 })
+    expect(result?.images).toHaveLength(1)
+    expect(Array.from(result?.images[0]?.bytes ?? [])).toEqual([9, 8, 7])
+    const call = firstCall(calls)
+    expect(call.url).toBe("https://gw.example.com/v1/images/generations")
+    expect((call.init.headers as Record<string, string>)["authorization"]).toBe("Bearer gw-1")
+    expect(parseBody(call)["response_format"]).toBe("b64_json")
+  })
+})

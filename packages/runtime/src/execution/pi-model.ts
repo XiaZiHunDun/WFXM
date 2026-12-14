@@ -11,6 +11,8 @@ import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry"
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { completeSimple } from "@earendil-works/pi-ai/compat"
 import { resolveMiniMaxConnection, resolveModelForRole } from "@butler/ports"
+import { parseModelRuntime } from "@butler/ports/core/model-runtime.js"
+import { presetBaseUrl, stripV1 } from "@butler/ports/core/model-presets.js"
 
 export interface PiModelConfig {
   readonly model: Model<"openai-completions">
@@ -26,15 +28,24 @@ function positiveInt(raw: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
 }
 
-/** Resolve the task-layer model from the same exec/plan routing as the butler. */
+/**
+ * 解析任务层模型：优先用 config.yaml 投影（任意兼容网关），
+ * 否则回落到旧的 DeepSeek / MiniMax env 行为。
+ */
 export function resolvePiModelFromEnv(env: NodeJS.ProcessEnv = process.env): PiModelConfig {
   const resolved = resolveModelForRole(env, "exec")
   if (!resolved) {
-    throw new Error("At least one DeepSeek, MiniMax, Anthropic or DashScope model is required")
+    throw new Error("未配置可用模型；请运行 wfxm init 或在 config.yaml 的 model.exec 指定")
   }
+
+  const runtime = parseModelRuntime(env)
+  const spec = runtime?.providers[resolved.provider]
   let baseUrl: string
   let apiKey: string
-  if (resolved.provider === "deepseek") {
+  if (spec !== undefined) {
+    apiKey = spec.apiKey
+    baseUrl = spec.baseUrl ?? presetBaseUrl(resolved.provider) ?? ""
+  } else if (resolved.provider === "deepseek") {
     apiKey = envTrim(env, "DEEPSEEK_API_KEY")
     baseUrl = envTrim(env, "DEEPSEEK_BASE_URL") || "https://api.deepseek.com"
   } else if (resolved.provider === "minimax") {
@@ -42,21 +53,30 @@ export function resolvePiModelFromEnv(env: NodeJS.ProcessEnv = process.env): PiM
     apiKey = connection.apiKey
     baseUrl = connection.baseUrl
   } else {
-    throw new Error(
-      `Pi task layer currently requires an OpenAI-compatible DeepSeek or MiniMax model; got ${resolved.provider}`,
-    )
+    const presetBase = presetBaseUrl(resolved.provider)
+    const presetKey = env[`${resolved.provider.replace(/-/g, "_").toUpperCase()}_API_KEY`] ?? ""
+    if (presetBase === undefined || presetKey.trim() === "") {
+      throw new Error(
+        `任务层需要 OpenAI 兼容 provider；${resolved.provider} 缺少 baseUrl 或 apiKey，请在 config.yaml 的 providers 中补齐`,
+      )
+    }
+    apiKey = presetKey.trim()
+    baseUrl = presetBase
   }
-  baseUrl = baseUrl.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  baseUrl = stripV1(baseUrl)
   if (!baseUrl) throw new Error(`${resolved.provider} base URL is required for the pi task layer`)
   if (!apiKey) throw new Error(`${resolved.provider} API key is required for the pi task layer`)
 
+  const input = spec?.models.find(
+    (item) => item.id.toLowerCase() === resolved.model.toLowerCase(),
+  )?.input
   const model: Model<"openai-completions"> = {
     id: resolved.model,
     name: resolved.provider,
     api: "openai-completions",
     provider: resolved.provider,
     baseUrl,
-    input: ["text"],
+    input: input === undefined ? ["text"] : [...input],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 128_000,
     maxTokens: positiveInt(envTrim(env, "BUTLER_V5_PI_MAX_TOKENS"), 8_192),

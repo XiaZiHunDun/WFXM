@@ -20,14 +20,23 @@
 - 📅 **stub**（handler 接了 env 但当前 disabled / 触发条件未达）
 - ❌ **legacy**（保留兼容；新代码勿依赖）
 
-## §0 安装引导分组（`wfxm init` / `wfxm doctor`）
+## §0 配置入口（`wfxm init` / `wfxm doctor`）
 
-> 引导只覆盖"装完能启动、能对话、按需开启微信和图片能力"的变量；其余变量见后续各节。
-> `wfxm init` 默认生成非交互模板；`--interactive` 询问 provider/key、可选的任务层模型、是否启用微信、是否启用图片能力，以及可选的 MiniMax 图片生成 key。
-> `butler setup` 只配置微信（扫码或填入已有 token）；模型、任务层模型和图片能力改为直接编辑 env 第 3、4 节，模板内有逐项示例。
-> 模板与 doctor 共用 `cli/src/onboarding/config-groups.ts` 的分组，避免文档、模板和校验漂移。
+> **日常配置不再写 env**：`config.yaml`（服务 / provider / 角色模型 / 微信 / 路径）
+> + `credentials.yaml`（只放密钥，0600）。环境变量仅用于 CI 与临时覆盖。
 >
-> 最小可启动配置是“一个 provider key + 管家模型”；任务层模型、微信和图片能力都是可选增强。
+> - 位置优先级：`/etc/wfxm/config.yaml` → `~/.config/wfxm/config.yaml` → `./wfxm.yaml` → `--config`
+> - 模板：[`../config.example.yaml`](../config.example.yaml) / [`../credentials.example.yaml`](../credentials.example.yaml)
+> - `wfxm init` 默认交互（provider → 凭据 → 管家/任务模型 → 图片能力 → 微信 → 自检）；`--yes` 从现有 env 迁移
+> - `wfxm config show|path` 查看生效配置；`wfxm migrate --from-env .env` 一次性迁移
+> - provider 是通用概念：任意 OpenAI / Anthropic 兼容网关都能接入，内置预设见 `packages/ports/src/core/model-presets.ts`
+> - 模型能力（是否读图）以 `providers.<id>.models[].input` 为准；`model.planVisionInput` 只是开关
+> - `runtime.env` 可承接尚未结构化、但仍需透传的高级开关
+>
+> 最小可启动配置是“一个 provider key + `model.plan`”；任务层模型、视觉、图片生成和微信都是可选增强。
+>
+> 下文各节仍列出 `BUTLER_V5_*` 变量的含义——它们现在主要由配置层投影产生，
+> 只有需要覆盖或做集成时才需要手工设置。
 > 图片理解按「模型」判断而非 provider：`deepseek-flash`、MiniMax、Claude、qwen-vl 支持图片输入；`deepseek-v4-pro` / `deepseek-chat` / `deepseek-reasoner` 等纯文本模型不支持。支持时用户发来的图片直接作为多模态消息发给主模型；不支持时对话只发文本，需要显式设置 `BUTLER_V5_VISION_PROVIDER` 与对应的 `*_VISION_MODEL`，模型改用 `image_understand` 工具。模型名识别不准时用 `BUTLER_V5_PLAN_VISION_INPUT=auto|on|off` 强制开关。任务层（子代理）始终保留 `image_understand` 工具。图片生成目前仅 MiniMax，必须单独配置 MiniMax key。
 
 支持的模型 provider（选一家填写；模型名按前缀路由）：

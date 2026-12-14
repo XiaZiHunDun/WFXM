@@ -30,6 +30,8 @@ ROOT=""
 LEGACY_LAYOUT=0
 BIN_DIR="${BUTLER_BIN_DIR:-}"
 ENV_FILE="${BUTLER_ENV_FILE:-}"
+CONFIG_FILE="${WFXM_CONFIG:-}"
+CREDENTIALS_FILE="${WFXM_CREDENTIALS:-}"
 DATA_DIR="${BUTLER_V5_PGLITE_DATA_DIR:-}"
 PORT=""
 WS_PORT=""
@@ -80,7 +82,8 @@ Butler v5 安装器：安装与升级共用同一条命令。
   --port <n>         HTTP 端口（默认沿用 env，否则 3000；被占用时自动顺延）
   --ws-port <n>      WebSocket 端口（默认沿用 env，否则 3001；被占用时自动顺延）
   --bin-dir <path>   启动器目录（高级用法；默认 <dir>/bin）
-  --env-file <path>  配置文件路径（高级用法；默认 <dir>/env）
+  --env-file <path>  安装状态 / 覆盖用 env（高级用法；默认 <dir>/env）
+  --config <path>    config.yaml 路径（默认 <dir>/config.yaml 或 ~/.config/wfxm/config.yaml）
   --data-dir <path>  PGlite 数据目录（高级用法；默认 <dir>/data/pglite）
   --service-name <n> systemd 服务名，不含 .service（默认 butler）
   --dry-run          只打印安装计划，不写文件
@@ -298,6 +301,7 @@ while [[ $# -gt 0 ]]; do
     --port) PORT="$2"; PORT_CLI_EXPLICIT=1; shift 2 ;;
     --ws-port) WS_PORT="$2"; WS_PORT_CLI_EXPLICIT=1; shift 2 ;;
     --env-file) ENV_FILE="$(expand_home "$2")"; shift 2 ;;
+    --config) CONFIG_FILE="$(expand_home "$2")"; shift 2 ;;
     --data-dir) DATA_DIR="$(expand_home "$2")"; shift 2 ;;
     --service-name) SERVICE_NAME="$2"; shift 2 ;;
     --tarball) TARBALL="$2"; shift 2 ;;
@@ -356,10 +360,13 @@ DOWNLOADS_DIR="$ROOT/downloads"
 if [[ "$LEGACY_LAYOUT" -eq 1 ]]; then
   BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
   ENV_FILE="${ENV_FILE:-$HOME/.config/butler-v5/env}"
+  CONFIG_FILE="${CONFIG_FILE:-$HOME/.config/wfxm/config.yaml}"
 else
   BIN_DIR="${BIN_DIR:-$ROOT/bin}"
   ENV_FILE="${ENV_FILE:-$ROOT/env}"
+  CONFIG_FILE="${CONFIG_FILE:-$ROOT/config.yaml}"
 fi
+CREDENTIALS_FILE="${CREDENTIALS_FILE:-$(dirname "$CONFIG_FILE")/credentials.yaml}"
 
 if [[ -z "$DATA_DIR" ]]; then
   DATA_DIR="$(read_env_value BUTLER_V5_PGLITE_DATA_DIR "$ENV_FILE" 2>/dev/null || true)"
@@ -602,6 +609,9 @@ cat > "$BIN_DIR/butler" <<EOF
 set -euo pipefail
 # 版本与 env 路径都从安装根派生，回滚 current 后无需重写启动器。
 export BUTLER_ENV_FILE="\${BUTLER_ENV_FILE:-$ENV_FILE}"
+if [[ -f "$CONFIG_FILE" ]]; then
+  export WFXM_CONFIG="\${WFXM_CONFIG:-$CONFIG_FILE}"
+fi
 export BUTLER_INSTALL_METHOD="\${BUTLER_INSTALL_METHOD:-$INSTALL_METHOD}"
 # 服务模板以安装目录为 WorkingDirectory；手动 start 保持一致。
 # init/backup/restore 等命令仍在调用者目录执行，保留相对输入输出路径。
@@ -612,22 +622,31 @@ exec node "$CURRENT_LINK/index.js" "\$@"
 EOF
 chmod +x "$BIN_DIR/butler"
 
+# 升级场景：当前安装的 CLI 可能还不认识 --config / --yes（旧版本无 config.yaml）。
+# 这里探测一次，后续命令按能力传参，保证 N-1 → N 的安装器兼容。
+CLI_HAS_CONFIG=0
+if "$BIN_DIR/butler" init --help 2>/dev/null | grep -q -- "--config"; then
+  CLI_HAS_CONFIG=1
+fi
+CONFIG_ARGS=()
+if [[ "$CLI_HAS_CONFIG" -eq 1 ]]; then CONFIG_ARGS=(--config "$CONFIG_FILE"); fi
+ENV_ARGS=()
+if [[ -n "$ENV_FILE" ]]; then ENV_ARGS=(--env "$ENV_FILE"); fi
+
 # ── env：缺失则生成，存在则补齐并纠正端口 ───────────────
 DATA_PARENT="$(dirname "$DATA_DIR")"
 MEMORY_PATH="$DATA_PARENT/memory/memory.json"
 ATTACHMENTS_DIR="$DATA_PARENT/attachments"
 ILINK_SYNC_PATH="$DATA_PARENT/ilink/ilink-sync.json"
-mkdir -p "$(dirname "$ENV_FILE")"
+mkdir -p "$(dirname "$ENV_FILE")" "$(dirname "$CONFIG_FILE")"
 if [[ "$DATA_DIR" != ":memory:" ]]; then
   mkdir -p "$DATA_DIR" "$(dirname "$MEMORY_PATH")" "$ATTACHMENTS_DIR" "$(dirname "$ILINK_SYNC_PATH")"
 fi
 
+# env 只是安装器 / CI 的覆盖层；用户可编辑的配置在 config.yaml。
 if [[ ! -f "$ENV_FILE" ]]; then
-  BUTLER_V5_PGLITE_DATA_DIR="$DATA_DIR" PORT="$PORT" WS_PORT="$WS_PORT" \
-    "$BIN_DIR/butler" init --env "$ENV_FILE" >/dev/null || fail_install "生成 $ENV_FILE 失败"
-  log "已生成 $ENV_FILE"
-else
-  log "保留已有配置：$ENV_FILE"
+  : > "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
 fi
 
 require_env_match "BUTLER_V5_PGLITE_DATA_DIR" "$DATA_DIR"
@@ -640,6 +659,18 @@ if [[ "$DATA_DIR" != ":memory:" ]]; then
   ensure_env_key "BUTLER_V5_ILINK_SYNC_BUF_PATH" "$ILINK_SYNC_PATH"
 fi
 chmod 600 "$ENV_FILE"
+
+if [[ ! -f "$CONFIG_FILE" && "$CLI_HAS_CONFIG" -eq 1 ]]; then
+  BUTLER_ENV_FILE="$ENV_FILE" "$BIN_DIR/butler" init --yes --no-doctor --config "$CONFIG_FILE" >/dev/null \
+    || fail_install "生成 $CONFIG_FILE 失败"
+  log "已生成 $CONFIG_FILE"
+elif [[ -f "$CONFIG_FILE" ]]; then
+  log "保留已有配置：$CONFIG_FILE"
+else
+  log "当前版本尚不支持 config.yaml，先使用 env；升级后会自动生成 $CONFIG_FILE"
+fi
+chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+[[ -f "$CREDENTIALS_FILE" ]] && chmod 600 "$CREDENTIALS_FILE"
 
 # ── systemd（可选） ────────────────────────────────────
 ensure_service_template() {
@@ -669,6 +700,8 @@ install_systemd() {
     -e "s|__APP_DIR__|$ROOT|g" \
     -e "s|__BIN_DIR__|$BIN_DIR|g" \
     -e "s|__ENV_FILE__|$ENV_FILE|g" \
+    -e "s|__CONFIG_FILE__|$CONFIG_FILE|g" \
+    -e "s|__CONFIG_ARGS__|${CONFIG_ARGS[*]:-}|g" \
     -e "s|__DATA_DIR__|$DATA_DIR|g" \
     -e "s|__PORT__|$PORT|g" \
     -e "s|__WS_PORT__|$WS_PORT|g" \
@@ -686,7 +719,7 @@ fi
 # ── 配置状态检查 ───────────────────────────────────────
 is_configured() {
   local json
-  json="$("$BIN_DIR/butler" doctor --no-api --json 2>/dev/null || true)"
+  json="$("$BIN_DIR/butler" doctor --no-api --json "${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}" 2>/dev/null || true)"
   [[ -n "$json" ]] || return 1
   printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const r=JSON.parse(s);const c=(r.checks||[]).find((x)=>x.id==="llm");process.exit(c&&c.status==="ok"?0:1)}catch{process.exit(1)}})'
 }
@@ -702,9 +735,9 @@ wait_health() {
 }
 
 run_setup() {
-  local args=(--env "$ENV_FILE")
+  local args=("${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}")
   if [[ "$INSTALL_SERVICE" -eq 1 ]]; then args+=(--no-start); fi
-  log "进入微信配置向导（扫码或填入已有 token；模型与图片请在 env 第 3、4 节填写）"
+  log "进入微信配置向导（扫码或填入已有 token；模型与图片请在 $CONFIG_FILE 配置）"
   if "$BIN_DIR/butler" setup "${args[@]}" < /dev/tty; then
     SETUP_RAN=1
   else
@@ -716,7 +749,7 @@ start_service() {
   if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
     systemctl --user restart "$SERVICE_NAME.service"
   else
-    "$BIN_DIR/butler" start --daemon
+    "$BIN_DIR/butler" start --daemon "${ENV_ARGS[@]}" "${CONFIG_ARGS[@]}"
   fi
 }
 
@@ -732,7 +765,7 @@ if [[ "$CONFIGURED" -eq 0 ]]; then
   if [[ "$RUN_SETUP" -eq 1 && "$HAS_TTY" -eq 1 ]]; then
     run_setup
   else
-    log "尚未配置模型：请编辑 $ENV_FILE 第 3 节填写；微信可运行：$BIN_DIR/butler setup"
+    log "尚未配置模型：请编辑 $CONFIG_FILE 的 providers / model；微信可运行：$BIN_DIR/butler setup"
   fi
 fi
 
@@ -749,14 +782,14 @@ elif [[ "$SETUP_RAN" -eq 0 && ( "$WAS_RUNNING" -eq 1 || "$START_NOW" -eq 1 ) ]];
   if start_service; then
     STARTED=1
   else
-    warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon"
+    warn "启动失败，请查看日志后重试：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi
 elif [[ "$SETUP_RAN" -eq 1 ]]; then
   # 向导只配置微信；模型仍需在 env 中填写。未配置时不假装服务已启动。
   if is_configured; then
     STARTED=1
   else
-    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon"
+    log "配置已保存；填写模型后启动：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   fi
 fi
 
@@ -774,7 +807,9 @@ prune_old_versions
 
 log "安装完成：$BIN_DIR/butler（wfxm@$PKG_VERSION，$INSTALL_METHOD）"
 log "  安装目录：$ROOT"
-log "  配置文件：$ENV_FILE"
+log "  配置文件：$CONFIG_FILE"
+log "  凭据文件：$CREDENTIALS_FILE"
+log "  覆盖用 env：$ENV_FILE（CI / 高级覆盖，一般无需编辑）"
 log "  数据目录：$DATA_DIR"
 log "  端口：PORT=$PORT WS_PORT=$WS_PORT"
 if [[ "$STARTED" -eq 1 ]]; then
@@ -783,9 +818,9 @@ if [[ "$STARTED" -eq 1 ]]; then
 else
   log "  服务：未启动"
   if is_configured; then
-    log "  下一步：$BIN_DIR/butler start --daemon"
+    log "  下一步：$BIN_DIR/butler start --daemon --config $CONFIG_FILE"
   else
-    log "  下一步：编辑 $ENV_FILE 第 3 节填写模型 key，然后：$BIN_DIR/butler doctor --no-api"
+    log "  下一步：编辑 $CONFIG_FILE 的 providers / model 填写模型 key，然后：$BIN_DIR/butler doctor --no-api"
   fi
 fi
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then

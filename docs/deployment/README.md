@@ -8,6 +8,7 @@
 - **[SELF-HOSTING.md](SELF-HOSTING.md)** — 自托管参考（其中 Docker/Postgres 章节已搁置，以 DEPLOYMENT.md 支持矩阵为准）
 - **[DEPLOYMENT-ROADMAP.md](DEPLOYMENT-ROADMAP.md)** — 历史路线图；Docker、多平台与多副本计划已搁置
 - **[production-hardening.md](production-hardening.md)** — 生产加固指南（secrets + 容器 + 网络）
+- **[STABLE-DEPLOYMENT-ASSURANCE.md](STABLE-DEPLOYMENT-ASSURANCE.md)** — 稳定部署保障方案（CI/Release 冒烟、升级回滚、发布后检查）
 
 ## 相关
 

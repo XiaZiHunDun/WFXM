@@ -105,18 +105,32 @@ pnpm install
 
 #### 2. 配置
 
+配置以 YAML 为主（不再是 `.env`）：
+
 ```bash
-cp .env.example .env
-# 至少配置一个 LLM API Key。
-# 原生微信另需 BUTLER_V5_ILINK_ENABLED=1 与 WECHAT_TOKEN。
+# 交互向导：服务商 → 凭据 → 管家/任务模型 → 图片能力 → 微信 → 自检
+node cli/dist/index.js init
+
+# 或从示例复制后手工编辑
+mkdir -p ~/.config/wfxm
+cp config.example.yaml ~/.config/wfxm/config.yaml
+cp credentials.example.yaml ~/.config/wfxm/credentials.yaml
+chmod 600 ~/.config/wfxm/credentials.yaml
 ```
 
-示例：[.env.example](.env.example)
+- `~/.config/wfxm/config.yaml`：服务、provider、角色模型、微信、路径
+- `~/.config/wfxm/credentials.yaml`：只放密钥（权限 0600）
+- 当前目录的 `wfxm.yaml` 优先级更高，便于单仓库覆盖
+- 环境变量只用于 CI / 临时覆盖（`WFXM_*` 或旧的 `BUTLER_V5_*`）
+
+示例：[config.example.yaml](config.example.yaml) / [credentials.example.yaml](credentials.example.yaml)
+
+从旧 `.env` 升级：`node cli/dist/index.js migrate --from-env .env`
 
 #### 3. 运行
 
 ```bash
-# 开发运行（自动读取 .env 或 ~/.config/butler-v5/env）
+# 开发运行（读取 ./wfxm.yaml 或 ~/.config/wfxm/config.yaml）
 pnpm start
 
 # 生产构建运行
@@ -127,7 +141,7 @@ node cli/dist/index.js doctor
 node cli/dist/index.js backup --output ./backups/manual
 
 # 微信 QR 登录
-node cli/dist/index.js wechat-login
+node cli/dist/index.js setup
 ```
 
 RC1 仅支持 Linux x86_64 + Node.js 22.x 的源码部署与 GitHub Release 部署；systemd 配置见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。Docker 与其他平台暂不支持，历史文件仅供自行参考。

@@ -7,13 +7,13 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=__APP_DIR__
-ExecStart=__BIN_DIR__/butler start
+ExecStart=__BIN_DIR__/butler start --env __ENV_FILE__ __CONFIG_ARGS__
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
 KillMode=control-group
 
-# 密钥建议放在 __ENV_FILE__（权限 600）；CLI 也会读取 __APP_DIR__/.env。
+# 用户配置在 __CONFIG_FILE__；__ENV_FILE__ 仅作安装器状态与覆盖（权限 600）。
 Environment=NODE_ENV=production
 Environment=BUTLER_ENV_FILE=__ENV_FILE__
 EnvironmentFile=-__ENV_FILE__

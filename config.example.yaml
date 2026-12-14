@@ -1,0 +1,90 @@
+# WFXM 配置示例
+#
+# 用法：复制到用户级位置（推荐）或当前目录，然后运行 wfxm doctor：
+#   mkdir -p ~/.config/wfxm && cp config.example.yaml ~/.config/wfxm/config.yaml
+#   cp credentials.example.yaml ~/.config/wfxm/credentials.yaml   # 文件名必须为 credentials.yaml
+#   chmod 600 ~/.config/wfxm/credentials.yaml
+#   wfxm doctor --no-api
+#
+# 优先级（低 → 高）：/etc/wfxm/config.yaml → ~/.config/wfxm/config.yaml → ./wfxm.yaml → --config
+# 环境变量只用于 CI / 临时覆盖（WFXM_* 或旧的 BUTLER_V5_*），不是日常配置入口。
+
+version: 1
+
+server:
+  host: 127.0.0.1
+  port: 3000
+  wsPort: 3001
+  dataDir: ~/.butler/v5-data
+  database: pglite # pglite | postgres
+  # databaseUrl: postgres://user:pass@127.0.0.1:5432/wfxm
+  # inboundSecret 建议放在 credentials.yaml，不要写在这里。
+
+# provider 是通用概念：内置常见厂商只是预设，可覆盖任意字段；
+# 任意 OpenAI / Anthropic 兼容网关都能直接新增一项。
+providers:
+  deepseek:
+    api: openai
+    baseUrl: https://api.deepseek.com
+    models:
+      - id: deepseek-flash
+        input: [text, image]
+      - id: deepseek-chat
+      - id: deepseek-reasoner
+
+  # MiniMax（国内）：图片生成也可用同一 key。
+  # minimax:
+  #   api: openai
+  #   baseUrl: https://api.minimaxi.com
+  #   models:
+  #     - id: MiniMax-M3.1-Flash
+  #       input: [text, image]
+
+  # 自建 / 公司中转网关：只要兼容 OpenAI 或 Anthropic 协议即可。
+  # company-gateway:
+  #   api: openai
+  #   baseUrl: https://llm.example.com/v1
+  #   models:
+  #     - id: qwen3-max
+  #     - id: qwen3-vl-plus
+  #       input: [text, image]
+
+# 角色 → { provider, model }。provider 必须是 providers 中的 id。
+model:
+  plan:
+    provider: deepseek
+    model: deepseek-flash
+  exec:
+    provider: deepseek
+    model: deepseek-flash
+  intake:
+    provider: deepseek
+    model: deepseek-flash
+  # 图片理解（image_understand 工具）：
+  # vision:
+  #   provider: minimax
+  #   model: MiniMax-M3.1-Flash
+  # 图片生成：
+  # image:
+  #   provider: minimax
+  #   model: image-01
+  # auto = 按模型能力判断；on/off 强制开关。
+  planVisionInput: auto
+
+wechat:
+  enabled: false
+  baseUrl: https://ilinkai.weixin.qq.com
+  dmPolicy: allowlist # allowlist | open | disabled
+  groupPolicy: disabled # disabled | enabled
+  # token 放 credentials.yaml；ownerId / allowedUsers 用微信 ID。
+  # ownerId: wxid_xxx
+  # allowedUsers: [wxid_a, wxid_b]
+
+# 留空时按 dataDir 推导；一般无需修改。
+paths: {}
+
+# 高级开关（不是厂商配置）：原样透传给进程环境。
+# runtime:
+#   env:
+#     BUTLER_V5_SANDBOX: bubblewrap
+#     BUTLER_V5_IMAGE_MAX_INPUT_BYTES: "10485760"
