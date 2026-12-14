@@ -105,6 +105,20 @@ function runtimeVisionTarget(runtime: ModelRuntime | undefined): VisionTarget | 
   }
 }
 
+/**
+ * MiniMax 图片端点的选择：env 显式指定优先，否则按模型名判断。
+ *
+ * 目录里 `MiniMax-H3-Image` 是 H3 通道（`/v1/images/generations`），
+ * `image-01` / `image-01-live` 走 legacy（`/v1/image_generation`）。
+ * 只按 env 判断会让用户选了 H3 模型却打到 legacy 接口，报“模型不受支持”。
+ */
+function minimaxImageKind(env: NodeJS.ProcessEnv, model: string): ImageKind {
+  const explicit = envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase()
+  if (explicit === "h3") return "minimax-h3"
+  if (explicit === "legacy") return "minimax-legacy"
+  return /h3/i.test(model) ? "minimax-h3" : "minimax-legacy"
+}
+
 function runtimeImageTarget(
   runtime: ModelRuntime | undefined,
   env: NodeJS.ProcessEnv,
@@ -115,11 +129,7 @@ function runtimeImageTarget(
   const baseUrl = normalizeBaseUrl(spec?.baseUrl ?? presetBaseUrl(ref.provider) ?? "")
   if (spec === undefined || baseUrl === "" || spec.apiKey === "") return undefined
   const minimax = ref.provider.startsWith("minimax")
-  const kind: ImageKind = minimax
-    ? envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3"
-      ? "minimax-h3"
-      : "minimax-legacy"
-    : "openai"
+  const kind: ImageKind = minimax ? minimaxImageKind(env, ref.model) : "openai"
   return { provider: ref.provider, kind, baseUrl, apiKey: spec.apiKey, model: ref.model }
 }
 
@@ -179,18 +189,16 @@ function legacyMediaConfig(env: NodeJS.ProcessEnv): MediaConfig {
         }
 
   const imageModel = envTrim(env, "MINIMAX_IMAGE_MODEL")
+  const legacyImageModel = imageModel || "image-01"
   const image: ImageTarget | undefined =
     minimaxKey === ""
       ? undefined
       : {
           provider: "minimax",
-          kind:
-            envTrim(env, "MINIMAX_IMAGE_ENDPOINT").toLowerCase() === "h3"
-              ? "minimax-h3"
-              : "minimax-legacy",
+          kind: minimaxImageKind(env, legacyImageModel),
           baseUrl: minimaxBaseUrl,
           apiKey: minimaxKey,
-          model: imageModel || "image-01",
+          model: legacyImageModel,
         }
   return {
     ...(vision === undefined ? {} : { vision }),
@@ -221,6 +229,34 @@ function toDataUrl(image: ImageBytes): string {
 
 function decodeBase64(raw: string): Uint8Array {
   return Buffer.from(raw, "base64")
+}
+
+/**
+ * 按文件头判断图片 MIME。
+ *
+ * MiniMax 两条通道返回的格式不固定（H3 实际返回 JPEG，legacy 也返回 JPEG），
+ * 硬写 image/png 会让下游按错误类型发送/落盘，所以这里统一嗅探。
+ */
+function sniffImageMime(bytes: Uint8Array): string {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg"
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
+    return "image/png"
+  }
+  if (bytes.length >= 3 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+    return "image/gif"
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp"
+  }
+  return "image/png"
 }
 
 function joinTextContent(content: unknown): string {
@@ -396,7 +432,10 @@ function createImagePort(
         const images: ImageBytes[] = []
         for (const item of data.data ?? []) {
           if (item.b64_json !== undefined) {
-            images.push({ bytes: decodeBase64(item.b64_json), mimeType: "image/png" })
+            images.push({
+              bytes: decodeBase64(item.b64_json),
+              mimeType: sniffImageMime(decodeBase64(item.b64_json)),
+            })
           } else if (item.url !== undefined) {
             images.push(await downloadImage(fetchImpl, item.url, timeoutMs))
           }
@@ -439,7 +478,10 @@ function createImagePort(
         const images: ImageBytes[] = []
         for (const item of items) {
           if (item.b64_json !== undefined) {
-            images.push({ bytes: decodeBase64(item.b64_json), mimeType: "image/png" })
+            images.push({
+              bytes: decodeBase64(item.b64_json),
+              mimeType: sniffImageMime(decodeBase64(item.b64_json)),
+            })
           } else if (item.url !== undefined) {
             images.push(await downloadImage(fetchImpl, item.url, timeoutMs))
           }
@@ -485,10 +527,10 @@ function createImagePort(
         throw new Error(data.base_resp?.status_msg || `图片生成失败：status_code=${statusCode}`)
       }
       const base64List = asStringList(data.data?.image_base64)
-      const images: ImageBytes[] = base64List.map((raw) => ({
-        bytes: decodeBase64(raw),
-        mimeType: "image/jpeg",
-      }))
+      const images: ImageBytes[] = base64List.map((raw) => {
+        const bytes = decodeBase64(raw)
+        return { bytes, mimeType: sniffImageMime(bytes) }
+      })
       if (images.length === 0) {
         for (const url of asStringList(data.data?.image_urls)) {
           images.push(await downloadImage(fetchImpl, url, timeoutMs))

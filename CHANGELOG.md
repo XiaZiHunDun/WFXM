@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.16] — 2026-12-14
+
+### 修复
+
+- 选 `MiniMax-H3-Image` 出图失败（提示“图像模型不受支持”）：此前只有设置 `MINIMAX_IMAGE_ENDPOINT=h3` 才走 H3 接口，现在按所选模型名自动选择——H3 模型走 `/v1/images/generations`，`image-01` / `image-01-live` 走 legacy `/v1/image_generation`，env 显式指定仍优先。
+- 图片 MIME 改为按文件头嗅探：MiniMax H3 与 legacy 实际返回 JPEG，之前硬标 `image/png`，下游按错误类型发送/落盘。
+
 ## [0.1.0-rc.15] — 2026-12-14
 
 ### 修复

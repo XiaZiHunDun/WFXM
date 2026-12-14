@@ -197,6 +197,65 @@ describe("createMediaAdapters", () => {
     expect(result?.images).toHaveLength(1)
   })
 
+  it("选了 H3 模型时即使没设 MINIMAX_IMAGE_ENDPOINT 也走 H3 接口", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      data: [{ b64_json: "aGVsbG8=" }],
+    })
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        MINIMAX_IMAGE_MODEL: "MiniMax-H3-Image",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    await adapters.image?.generate({ prompt: "海报", aspectRatio: "16:9" })
+
+    expect(calls[0]?.url).toBe("https://api.test/v1/images/generations")
+    expect(parseBody(firstCall(calls))["model"]).toBe("MiniMax-H3-Image")
+  })
+
+  it("image-01-live 仍走 legacy 接口", async () => {
+    const { fetchImpl, calls } = captureFetch({
+      data: { image_base64: ["aGVsbG8="] },
+    })
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        MINIMAX_IMAGE_MODEL: "image-01-live",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    await adapters.image?.generate({ prompt: "手绘风" })
+
+    expect(calls[0]?.url).toBe("https://api.test/v1/image_generation")
+  })
+
+  it("按文件头判断返回图片的 mime 类型", async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString("base64")
+    const { fetchImpl } = captureFetch({ data: { image_base64: [jpeg] } })
+    const adapters = createMediaAdapters({
+      env: {
+        MINIMAX_API_KEY: "test-key",
+        MINIMAX_BASE_URL: "https://api.test",
+        MINIMAX_IMAGE_MODEL: "image-01",
+      },
+      fetch: fetchImpl,
+      maxRetries: 0,
+      retryDelayMs: 0,
+    })
+
+    const result = await adapters.image?.generate({ prompt: "x" })
+    expect(result?.images[0]?.mimeType).toBe("image/jpeg")
+  })
+
   it("base_resp 非 0 时抛错", async () => {
     const { fetchImpl } = captureFetch({
       base_resp: { status_code: 1002, status_msg: "invalid prompt" },
