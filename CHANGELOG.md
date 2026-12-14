@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.15] — 2026-12-14
+
+### 修复
+
+- 扫码登录不再追问主人微信 ID：iLink 扫码结果本来就带主人 id，向导与 `setup` 直接用它写入 `wechat.ownerId` 并回显，只有扫码没返回时才兜底问一次。
+- 修复 `setup` 扫码成功后用户手填的主人 ID 被扫码结果（空值）覆盖的问题。
+
 ## [0.1.0-rc.14] — 2026-12-14
 
 ### 修复

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Credentials, WechatConfig, WfxmConfig } from "../config/index.js"
 import {
   applyWechatAnswers,
+  askOwnerFallback,
   collectSetupAnswers,
   type SetupAnswers,
   type SetupIo,
@@ -64,14 +65,18 @@ describe("collectSetupAnswers", () => {
     expect(answers).toEqual({ wechatMode: "token", wechatToken: "tok", wechatOwner: "owner-1" })
   })
 
-  it("asks for the owner id when scanning a QR code", async () => {
-    const answers = await collectSetupAnswers(fakeIo(["2", "owner-2"]), wechat())
-    expect(answers).toEqual({ wechatMode: "qr", wechatToken: "", wechatOwner: "owner-2" })
+  it("does not ask for the owner id before scanning a QR code", async () => {
+    const answers = await collectSetupAnswers(fakeIo(["2"]), wechat())
+    expect(answers).toEqual({ wechatMode: "qr", wechatToken: "", wechatOwner: "" })
   })
 
   it("never asks for model or image settings", async () => {
     const answers = await collectSetupAnswers(fakeIo([""]), wechat())
     expect(Object.keys(answers).sort()).toEqual(["wechatMode", "wechatOwner", "wechatToken"])
+  })
+
+  it("asks for the owner id only as a scan fallback", async () => {
+    await expect(askOwnerFallback(fakeIo(["owner-3"]))).resolves.toBe("owner-3")
   })
 })
 

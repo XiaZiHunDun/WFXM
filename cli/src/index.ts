@@ -7,7 +7,12 @@ import { serve } from "@hono/node-server"
 import { loadConfig, resolveConfigLocation, migrateLegacyEnv } from "./config/index.js"
 import { runWechatLogin } from "./wechat-login.js"
 import { promptInitSelection } from "./onboarding/prompt.js"
-import { applyWechatAnswers, collectSetupAnswers, createSetupIo } from "./onboarding/setup.js"
+import {
+  applyWechatAnswers,
+  askOwnerFallback,
+  collectSetupAnswers,
+  createSetupIo,
+} from "./onboarding/setup.js"
 import { effectiveVersion } from "./version-info.js"
 import {
   credentialsFromConfig,
@@ -492,7 +497,8 @@ program
       })
     }
 
-    const answers = await collectSetupAnswers(createSetupIo(), loaded.config.wechat)
+    const io = createSetupIo()
+    const answers = await collectSetupAnswers(io, loaded.config.wechat)
 
     let scannedToken = ""
     let scannedAccount = ""
@@ -512,6 +518,12 @@ program
         scannedToken = (values["WECHAT_TOKEN"] ?? "").trim()
         scannedAccount = (values["WECHAT_ACCOUNT_ID"] ?? "").trim()
         scannedOwner = (values["BUTLER_OWNER_WECHAT_ID"] ?? "").trim()
+        if (scannedOwner === "") {
+          // 只有扫码没带回主人 id 时才问；能拿到就不打扰用户。
+          scannedOwner = await askOwnerFallback(io)
+        } else {
+          console.log(`主人微信 ID（allowlist 放行）：${scannedOwner}`)
+        }
       } else if (login.code === "binded") {
         console.log(`微信：${login.reason}，沿用现有 token。`)
       } else {

@@ -103,7 +103,7 @@ describe("collectInitSelection", () => {
 
   it("asks WeChat first, then plan/exec/vision/image with model catalog", async () => {
     const selection = await collectInitSelection(
-      scriptedIo(["2", "", "1", "", "1", "1", "1"], ["sk-1"]),
+      scriptedIo(["2", "1", "", "1", "1", "1"], ["sk-1"]),
       scanOk,
     )
     expect(selection.enableWechat).toBe(true)
@@ -116,9 +116,12 @@ describe("collectInitSelection", () => {
     expect(selection.providers).toEqual([{ id: "deepseek", apiKey: "sk-1" }])
   })
 
-  it("prefers the owner id typed after a successful scan", async () => {
-    const selection = await collectInitSelection(scriptedIo(["2", "owner-typed", "0"]), scanOk)
+  it("only asks for the owner id when the scan does not return one", async () => {
+    const selection = await collectInitSelection(scriptedIo(["2", "owner-typed", "0"]), {
+      scanWechat: async () => ({ ok: true, token: "tok-x" }),
+    })
     expect(selection.wechatOwnerId).toBe("owner-typed")
+    expect(selection.wechatToken).toBe("tok-x")
   })
 
   it("keeps WeChat off when the scan cannot be completed", async () => {
@@ -148,7 +151,7 @@ describe("collectInitSelection", () => {
   })
 
   it("supports skipping model configuration", async () => {
-    const selection = await collectInitSelection(scriptedIo(["2", "", "0"]), scanOk)
+    const selection = await collectInitSelection(scriptedIo(["2", "0"]), scanOk)
     expect(selection.enableWechat).toBe(true)
     expect(selection.plan).toBeUndefined()
     expect(selection.providers).toEqual([])

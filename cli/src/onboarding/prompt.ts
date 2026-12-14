@@ -174,10 +174,19 @@ async function askWechat(
       return { enableWechat: false }
     }
     io.print(`  微信登录成功${(scan.accountId ?? "") === "" ? "" : `（账号 ${scan.accountId}）`}`)
+    const scannedOwner = (scan.ownerId ?? "").trim()
+    if (scannedOwner !== "") {
+      // iLink 扫码结果已带主人 id，直接用它做 allowlist，不再追问。
+      io.print(`  主人微信 ID（allowlist 放行）：${scannedOwner}`)
+      return {
+        enableWechat: true,
+        ...((scan.token ?? "") === "" ? {} : { wechatToken: scan.token }),
+        wechatOwnerId: scannedOwner,
+      }
+    }
     io.print("  主人微信 ID 用于 allowlist：不填则所有私聊消息都会被拒绝。")
     const owner = (await io.ask("  主人微信 ID（回车跳过，稍后可编辑 config.yaml）：")).trim()
-    const ownerId = owner !== "" ? owner : (scan.ownerId ?? "")
-    if (ownerId === "") {
+    if (owner === "") {
       io.print(
         "  未填主人微信 ID：微信会拒绝所有私聊消息，稍后可在 config.yaml 的 wechat.ownerId 补上。",
       )
@@ -185,7 +194,7 @@ async function askWechat(
     return {
       enableWechat: true,
       ...((scan.token ?? "") === "" ? {} : { wechatToken: scan.token }),
-      ...(ownerId === "" ? {} : { wechatOwnerId: ownerId }),
+      ...(owner === "" ? {} : { wechatOwnerId: owner }),
     }
   }
   return { enableWechat: false }

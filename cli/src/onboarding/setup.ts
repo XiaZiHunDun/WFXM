@@ -49,10 +49,8 @@ export async function collectSetupAnswers(
   let wechatToken = ""
   let wechatOwner = ""
   if (wechatChoice === "2") {
+    // 扫码结果会带主人 id，这里不再预先追问；只有扫码没返回时才兜底问一次。
     wechatMode = "qr"
-    // allowlist 需要主人微信 ID；扫码只拿到机器人账号，这里补问一次。
-    io.print("  主人微信 ID 用于 allowlist：不填则所有私聊消息都会被拒绝。")
-    wechatOwner = (await io.ask("  主人微信 ID（回车跳过，稍后可编辑 config.yaml）：")).trim()
   } else if (wechatChoice === "3") {
     wechatToken = await io.askHidden("  WECHAT token（输入不回显，回车跳过）：")
     if (wechatToken === "") {
@@ -75,6 +73,18 @@ export async function collectSetupAnswers(
 export interface SetupResult {
   readonly config: WfxmConfig
   readonly credentials: Credentials
+}
+
+/**
+ * 扫码成功但没带回主人 id 时的兜底提问。
+ *
+ * 正常情况下 iLink 会返回主人 id，此时不应再让用户手填（用户也无从知道）。
+ */
+export async function askOwnerFallback(io: SetupIo): Promise<string> {
+  io.print("  扫码结果没有带主人微信 ID；allowlist 需要它，否则所有私聊消息都会被拒绝。")
+  return (
+    await io.ask("  主人微信 ID（回车跳过，稍后在 config.yaml 的 wechat.ownerId 补上）：")
+  ).trim()
 }
 
 /** 把向导答案写入配置与凭据（纯函数）。 */
