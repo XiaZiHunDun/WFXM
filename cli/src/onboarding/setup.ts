@@ -51,7 +51,8 @@ export async function collectSetupAnswers(
   if (wechatChoice === "2") {
     wechatMode = "qr"
     // allowlist 需要主人微信 ID；扫码只拿到机器人账号，这里补问一次。
-    wechatOwner = (await io.ask("  主人微信 ID（allowlist 必填，回车跳过）：")).trim()
+    io.print("  主人微信 ID 用于 allowlist：不填则所有私聊消息都会被拒绝。")
+    wechatOwner = (await io.ask("  主人微信 ID（回车跳过，稍后可编辑 config.yaml）：")).trim()
   } else if (wechatChoice === "3") {
     wechatToken = await io.askHidden("  WECHAT token（输入不回显，回车跳过）：")
     if (wechatToken === "") {

@@ -92,17 +92,42 @@ describe("buildInitConfig", () => {
 })
 
 describe("collectInitSelection", () => {
+  const scanOk = {
+    scanWechat: async () => ({
+      ok: true,
+      token: "tok-scan",
+      accountId: "acc-1",
+      ownerId: "owner-scan",
+    }),
+  }
+
   it("asks WeChat first, then plan/exec/vision/image with model catalog", async () => {
     const selection = await collectInitSelection(
-      scriptedIo(["2", "1", "", "1", "1", "1"], ["sk-1"]),
+      scriptedIo(["2", "", "1", "", "1", "1", "1"], ["sk-1"]),
+      scanOk,
     )
     expect(selection.enableWechat).toBe(true)
-    expect(selection.wechatToken).toBeUndefined()
+    expect(selection.wechatToken).toBe("tok-scan")
+    expect(selection.wechatOwnerId).toBe("owner-scan")
     expect(selection.plan).toEqual({ providerId: "deepseek", model: "deepseek-flash" })
     expect(selection.exec).toEqual(selection.plan)
     expect(selection.vision).toBeUndefined()
     expect(selection.image).toBeUndefined()
     expect(selection.providers).toEqual([{ id: "deepseek", apiKey: "sk-1" }])
+  })
+
+  it("prefers the owner id typed after a successful scan", async () => {
+    const selection = await collectInitSelection(scriptedIo(["2", "owner-typed", "0"]), scanOk)
+    expect(selection.wechatOwnerId).toBe("owner-typed")
+  })
+
+  it("keeps WeChat off when the scan cannot be completed", async () => {
+    const selection = await collectInitSelection(scriptedIo(["2", "0"]), {
+      scanWechat: async () => ({ ok: false, reason: "已取消" }),
+    })
+    expect(selection.enableWechat).toBe(false)
+    expect(selection.wechatToken).toBeUndefined()
+    expect(selection.providers).toEqual([])
   })
 
   it("allows different providers for plan, exec, vision and image", async () => {
@@ -123,9 +148,17 @@ describe("collectInitSelection", () => {
   })
 
   it("supports skipping model configuration", async () => {
-    const selection = await collectInitSelection(scriptedIo(["2", "0"]))
+    const selection = await collectInitSelection(scriptedIo(["2", "", "0"]), scanOk)
     expect(selection.enableWechat).toBe(true)
     expect(selection.plan).toBeUndefined()
     expect(selection.providers).toEqual([])
+  })
+
+  it("accepts a pasted token with an optional owner id", async () => {
+    const selection = await collectInitSelection(scriptedIo(["3", "owner-1", "0"], ["tok"]))
+    expect(selection.enableWechat).toBe(true)
+    expect(selection.wechatToken).toBe("tok")
+    expect(selection.wechatOwnerId).toBe("owner-1")
+    expect(selection.plan).toBeUndefined()
   })
 })

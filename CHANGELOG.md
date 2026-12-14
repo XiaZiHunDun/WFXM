@@ -4,6 +4,22 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.14] — 2026-12-14
+
+### 修复
+
+- 微信配置不再问两次：向导第 1 步选「扫码登录」立刻出二维码并完成登录，安装器不再在向导之后调用 `setup` 第二次询问。
+- 向导选项文案改为「选完立刻出二维码」；扫码失败时自动改为暂不启用微信，并提示稍后运行 `butler setup`。
+
+### 模型适配
+
+- MiniMax（国内 / 国际）补齐官方多模态模型：`MiniMax-M4`、`MiniMax-M4-Highspeed`、`MiniMax-Internal-Model`、`MiniMax-M3.1-Flash`、`MiniMax-M3`，连同 `MiniMax-Text-01` 均可作为图片理解模型选择。
+- MiniMax 图片生成模型补齐为 `image-01`、`image-01-live`、`MiniMax-H3-Image`，向导与配置模板均可直接选择。
+
+### 引导
+
+- 主人微信 ID 说明改为「allowlist 必填：不填则所有私聊消息都会被拒绝」，可以直接回车跳过，稍后在 `config.yaml` 的 `wechat.ownerId` 补上；扫码返回主人 ID 时会自动回填。
+
 ## [0.1.0-rc.13] — 2026-12-14
 
 ### 修复

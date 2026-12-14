@@ -17,6 +17,7 @@ import {
 import type { ProviderModelSpec } from "@butler/ports/core/model-runtime.js"
 import { normalizeConfig, type Credentials, type WfxmConfig } from "../config/index.js"
 import { ask, askHidden } from "./prompt-io.js"
+import { scanWechatQr } from "./wechat-qr.js"
 
 export interface WizardIo {
   readonly ask: (question: string) => Promise<string>
@@ -53,6 +54,20 @@ export interface InitBase {
   readonly port: number
   readonly wsPort: number
   readonly inboundSecret: string
+}
+
+/** 扫码结果：成功带 token/账号/主人 ID，失败带原因。 */
+export interface WechatScanOutcome {
+  readonly ok: boolean
+  readonly token?: string
+  readonly accountId?: string
+  readonly ownerId?: string
+  readonly reason?: string
+}
+
+export interface WizardHooks {
+  /** 真正执行二维码登录；不注入时按「当前环境不能扫码」处理。 */
+  readonly scanWechat?: () => Promise<WechatScanOutcome>
 }
 
 /** 向导展示顺序：把常用的放前面，其余仍可通过「其他兼容网关」接入。 */
@@ -120,14 +135,17 @@ function resolveModelAnswer(
   return value
 }
 
-async function askWechat(io: WizardIo): Promise<{
+async function askWechat(
+  io: WizardIo,
+  hooks: WizardHooks,
+): Promise<{
   enableWechat: boolean
   wechatToken?: string
   wechatOwnerId?: string
 }> {
   io.print("[1/5] 微信 iLink")
   io.print("  1) 暂不启用")
-  io.print("  2) 扫码登录（推荐，安装完成后继续）")
+  io.print("  2) 扫码登录（推荐，选完立刻出二维码）")
   io.print("  3) 填入已有 token")
   const choice = ((await io.ask("  选择 [1-3，默认 2]：")) || "2").trim()
   if (choice === "3") {
@@ -136,7 +154,8 @@ async function askWechat(io: WizardIo): Promise<{
       io.print("  未输入 token，暂不启用微信。")
       return { enableWechat: false }
     }
-    const ownerId = (await io.ask("  主人微信 ID（allowlist 必填，回车跳过）：")).trim()
+    io.print("  主人微信 ID 用于 allowlist：不填则所有私聊消息都会被拒绝。")
+    const ownerId = (await io.ask("  主人微信 ID（回车跳过，稍后可编辑 config.yaml）：")).trim()
     return {
       enableWechat: true,
       wechatToken: token,
@@ -144,8 +163,30 @@ async function askWechat(io: WizardIo): Promise<{
     }
   }
   if (choice === "2") {
-    io.print("  已启用；安装完成后会继续扫码，扫码时会补问主人微信 ID。")
-    return { enableWechat: true }
+    if (hooks.scanWechat === undefined) {
+      io.print("  当前环境无法扫码：可重新运行并选 3 填入 token，或安装后运行 butler setup。")
+      return { enableWechat: false }
+    }
+    io.print("  请使用微信扫描下面的二维码完成登录…")
+    const scan = await hooks.scanWechat()
+    if (!scan.ok) {
+      io.print(`  微信扫码未完成（${scan.reason ?? "未知原因"}），本次先不启用微信。`)
+      return { enableWechat: false }
+    }
+    io.print(`  微信登录成功${(scan.accountId ?? "") === "" ? "" : `（账号 ${scan.accountId}）`}`)
+    io.print("  主人微信 ID 用于 allowlist：不填则所有私聊消息都会被拒绝。")
+    const owner = (await io.ask("  主人微信 ID（回车跳过，稍后可编辑 config.yaml）：")).trim()
+    const ownerId = owner !== "" ? owner : (scan.ownerId ?? "")
+    if (ownerId === "") {
+      io.print(
+        "  未填主人微信 ID：微信会拒绝所有私聊消息，稍后可在 config.yaml 的 wechat.ownerId 补上。",
+      )
+    }
+    return {
+      enableWechat: true,
+      ...((scan.token ?? "") === "" ? {} : { wechatToken: scan.token }),
+      ...(ownerId === "" ? {} : { wechatOwnerId: ownerId }),
+    }
   }
   return { enableWechat: false }
 }
@@ -315,15 +356,30 @@ export async function promptInitSelection(): Promise<InitSelection> {
     askHidden,
     print: (line) => process.stdout.write(`${line}\n`),
   }
-  return collectInitSelection(io)
+  return collectInitSelection(io, {
+    scanWechat: async () => {
+      const scan = await scanWechatQr()
+      return scan.ok
+        ? {
+            ok: true,
+            token: scan.token,
+            accountId: scan.accountId,
+            ownerId: scan.ownerId,
+          }
+        : { ok: false, reason: scan.reason }
+    },
+  })
 }
 
-/** 可注入 IO 的向导主体（测试使用）。 */
-export async function collectInitSelection(io: WizardIo): Promise<InitSelection> {
+/** 可注入 IO / 扫码实现的向导主体（测试使用）。 */
+export async function collectInitSelection(
+  io: WizardIo,
+  hooks: WizardHooks = {},
+): Promise<InitSelection> {
   io.print("欢迎使用 WFXM 配置向导。每一步回车即采用默认值，模型部分可跳过稍后补。")
   io.print("")
 
-  const wechat = await askWechat(io)
+  const wechat = await askWechat(io, hooks)
   io.print("")
 
   const drafts = new Map<string, ProviderDraft>()

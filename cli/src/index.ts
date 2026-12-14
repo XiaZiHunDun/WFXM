@@ -306,6 +306,8 @@ program
         console.error("当前不是交互式终端：请加 --yes 按现有环境变量生成，或先完成环境变量配置")
         process.exit(1)
       }
+      // 扫码在向导第一步内完成（promptInitSelection 负责），这里拿到的已是最终选择，
+      // 安装器因此不需要再调一次 setup 追问微信。
       const selection = interactive ? await promptInitSelection() : undefined
       const result = runInit({
         cwd: process.cwd(),
