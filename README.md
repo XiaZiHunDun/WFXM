@@ -178,6 +178,58 @@ pnpm verify:release      # 以上四层串联
 
 ---
 
+## 运维
+
+安装目录里的启动器是 `bin/butler`；源码开发时用 `node cli/dist/index.js`，两者参数一致。
+
+### 升级与更新
+
+```bash
+# 1) 先看有没有新版本（对比 GitHub Releases，并给出带 --dir 的升级命令）
+bin/butler update
+bin/butler update --json        # 脚本化输出
+
+# 2) 原地升级：停旧进程 → 校验 SHA256 → 切换 current → 拉起新版本
+#    <TAG> 用 update 输出的版本，例如 v0.1.0-rc.19
+curl -fsSL https://github.com/XiaZiHunDun/WFXM/releases/download/<TAG>/install.sh \
+  | bash -s -- --dir "$HOME/wfxm"
+
+# 3) 升级后确认
+bin/butler status
+bin/butler doctor
+```
+
+- `config.yaml`、`credentials.yaml`（0600）与 `data/`（PGlite、memory、attachments、iLink 同步状态）全部保留，升级不需要重新扫码或重填密钥；
+- 端口沿用 `env` 里的 `PORT` / `WS_PORT`，只有要改才传 `--port` / `--ws-port`；
+- 新版本装在 `versions/<version>/`，旧版本保留一份用于回滚。
+
+### 回滚
+
+```bash
+ln -sfn "$HOME/wfxm/versions/0.1.0-rc.15" "$HOME/wfxm/current"
+bin/butler restart --config "$HOME/wfxm/config.yaml"
+```
+
+### 切换角色模型
+
+角色：`plan`（管家层）、`exec`（任务层）、`intake`、`vision`（图片理解）、`image`（图片生成）。
+
+```bash
+bin/butler model show                                          # 当前各角色引用了哪个 provider/model
+bin/butler model list minimax                                  # 该 provider 已适配的模型（标注是否支持图片）
+bin/butler model set plan deepseek/deepseek-chat               # 同服务商换模型
+bin/butler model set plan minimax/MiniMax-M4 --api-key <key>   # 换服务商，顺带写入 credentials.yaml
+bin/butler model set plan deepseek/private-preview --force     # 私有模型名（不在目录里也能写）
+bin/butler model set exec deepseek/deepseek-chat --no-restart  # 只写配置，下次启动生效
+```
+
+- 模型不在该 provider 的已适配目录时会**拒绝写入并列出候选**，确认要用私有名再加 `--force`；
+- provider 未在 `providers` 下声明时，内置 provider 按预设自动补 `api` / `baseUrl` / `models`；未知 provider 直接报错；
+- 目标 provider 没有 API key 时只写配置、**不重启**（避免把正在跑的实例打成所有消息失败），补好 key 后执行 `bin/butler restart`；
+- 默认写完即重启并做健康检查，失败会打印日志路径；`--no-restart` 可推迟到下次启动。
+
+---
+
 ## 仓库结构
 
 ```
