@@ -52,6 +52,7 @@ import {
   resolveErrorCode,
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
+import { logTurnTraces } from "./turn-trace-log.js"
 
 const DEFAULT_MAX_ITERATIONS = 5
 /** 最后一轮的系统提示：逼模型收口成文本，别再调工具。 */
@@ -206,7 +207,7 @@ export interface ButlerRuntimeOptions {
   /** Normalizes an owner-supplied project name; `null` means unknown. */
   readonly resolveProjectName?: (raw: string) => string | null
   readonly clock?: () => string
-  readonly logger?: { warn(message: string, extra?: unknown): void }
+  readonly logger?: { info?(message: string): void; warn(message: string, extra?: unknown): void }
   /** Phase 1：失败时上报，由频道层生成问题编号并落库；返回编号用于回复。 */
   readonly onIncident?: (
     input: ButlerIncident,
@@ -235,7 +236,10 @@ export class ButlerRuntime {
   private readonly recallCache = new Map<string, { block: string; expiresAt: string }>()
   private readonly summaryMarks = new Map<string, number>()
   private readonly clock: () => string
-  private readonly logger: { warn(message: string, extra?: unknown): void }
+  private readonly logger: {
+    info?(message: string): void
+    warn(message: string, extra?: unknown): void
+  }
 
   constructor(private readonly options: ButlerRuntimeOptions) {
     this.store = options.store ?? new MemoryButlerSessionStore()
@@ -1190,6 +1194,7 @@ export class ButlerRuntime {
       traces,
       input.dryRun === true,
     )
+    logTurnTraces(this.logger, input.conversationId, traces)
     return {
       reply,
       route: "agent",

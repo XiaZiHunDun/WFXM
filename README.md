@@ -201,7 +201,7 @@ bin/butler doctor
 
 - `config.yaml`、`credentials.yaml`（0600）与 `data/`（PGlite、memory、attachments、iLink 同步状态）全部保留，升级不需要重新扫码或重填密钥；
 - 端口沿用 `env` 里的 `PORT` / `WS_PORT`，只有要改才传 `--port` / `--ws-port`；
-- 新版本装在 `versions/<version>/`，旧版本保留一份用于回滚。
+- 新版本装在 `versions/<version>/`，安装器只保留「当前 + 上一版」，更早的会自动清理（日志会打印“清理旧版本 N 个”）。回滚前先 `ls versions/` 确认目标还在；被清掉的版本需要 `bash install.sh --version <tag> --dir <安装目录>` 重新装一次。
 
 ### 回滚
 
@@ -227,6 +227,19 @@ bin/butler model set exec deepseek/deepseek-chat --no-restart  # 只写配置，
 - provider 未在 `providers` 下声明时，内置 provider 按预设自动补 `api` / `baseUrl` / `models`；未知 provider 直接报错；
 - 目标 provider 没有 API key 时只写配置、**不重启**（避免把正在跑的实例打成所有消息失败），补好 key 后执行 `bin/butler restart`；
 - 默认写完即重启并做健康检查，失败会打印日志路径；`--no-restart` 可推迟到下次启动。
+- `--dry-run` 只预览（角色前后对比、是否新增 provider、是否缺 key），不落盘也不重启。
+
+### 调试
+
+```bash
+# 排查“轮次用满 / 工具反复调用”：把每轮 traces 打进进程日志
+BUTLER_V5_TURN_TRACES=1 bin/butler restart --config "$HOME/wfxm/config.yaml"
+grep "traces=" "$HOME/wfxm/data/butler.log" | tail -5
+```
+
+常见 trace：`agent:iteration:N`（第几轮）、`tool:<名字>:ok|error`、`tool:<名字>:budget`（工具预算用尽）、
+`agent:final-iteration`（最后一轮已提示模型收口）、`agent:iteration-limit`（轮次耗尽且没产出文本）、
+`agent:iteration-limit-delivered`（轮次耗尽但媒体已发出）、`agent:delivery-failed`（媒体外发失败）。
 
 ---
 

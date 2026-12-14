@@ -438,12 +438,19 @@ program
   .option("--config <path>", "config.yaml 路径")
   .option("--api-key <key>", "为目标 provider 写入 API key（换服务商时需要）")
   .option("--force", "允许写入不在目录里的私有模型名")
+  .option("--dry-run", "只预览改动，不写配置也不重启")
   .option("--no-restart", "只写配置，不重启服务")
   .action(
     async (
       action: string,
       args: string[],
-      opts: { config?: string; restart?: boolean; apiKey?: string; force?: boolean },
+      opts: {
+        config?: string
+        restart?: boolean
+        apiKey?: string
+        force?: boolean
+        dryRun?: boolean
+      },
     ) => {
       prepareEnv(undefined, opts.config)
       const loaded = loadConfig({
@@ -492,6 +499,21 @@ program
           process.exit(1)
         }
         for (const warning of applied.warnings) console.log(`warn: ${warning}`)
+
+        if (opts.dryRun === true) {
+          const before = loaded.config.model[role]
+          const from = before === undefined ? "(未配置)" : `${before.provider}/${before.model}`
+          const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+          console.log(`预览：${role} ${from} -> ${ref.provider}/${ref.model}`)
+          if (loaded.config.providers[ref.provider] === undefined) {
+            console.log(`将新增 provider「${ref.provider}」声明`)
+          }
+          if ((loaded.config.providers[ref.provider]?.apiKey ?? "").trim() === "") {
+            console.log(`provider「${ref.provider}」缺 API key：写入后仍需补，否则 doctor 会 FAIL`)
+          }
+          console.log(`将写入 ${location.primaryConfig}；--dry-run 未落盘、未重启`)
+          return
+        }
 
         // 换服务商时常见坑：新 provider 没有 key，重启后一切正常但消息全失败。
         const credentials = credentialsFromConfig(loaded.config)

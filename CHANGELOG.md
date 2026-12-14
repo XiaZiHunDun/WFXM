@@ -4,6 +4,17 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.22] — 2026-12-15
+
+### 新增
+
+- `BUTLER_V5_TURN_TRACES=1`：把每轮 turn traces（`agent:iteration:N`、`tool:<name>:ok|error|budget`、`agent:final-iteration`、`agent:iteration-limit*`、`agent:delivery-failed`）写进进程日志，排查“轮次用满 / 工具反复调用”不用再靠猜。
+- `wfxm model set --dry-run`：只预览（角色前后对比、是否新增 provider、是否缺 API key），不落盘也不重启。
+
+### 文档
+
+- README 运维小节补 trace 调试开关与常见 trace 含义；写明安装器只保留「当前 + 上一版」，回滚前需 `ls versions/` 确认目标仍在。
+
 ## [0.1.0-rc.21] — 2026-12-15
 
 ### 修复
