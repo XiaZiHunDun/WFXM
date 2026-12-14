@@ -4,7 +4,15 @@ import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
+import { findPreset, PROVIDER_PRESETS } from "@butler/ports/core/model-presets.js"
 import { loadConfig, resolveConfigLocation, migrateLegacyEnv } from "./config/index.js"
+import {
+  applyModelRef,
+  describeModelRoles,
+  isModelRole,
+  MODEL_ROLES,
+  parseModelRefInput,
+} from "./model-cmd.js"
 import { runWechatLogin } from "./wechat-login.js"
 import { promptInitSelection } from "./onboarding/prompt.js"
 import {
@@ -417,6 +425,101 @@ program
     console.log(`wechat: ${loaded.config.wechat.enabled ? "启用" : "未启用"}`)
     for (const issue of loaded.issues) {
       console.log(`${issue.level.toUpperCase()} ${issue.path}: ${issue.message}`)
+    }
+  })
+
+program
+  .command("model")
+  .description("查看或切换角色模型（plan/exec/intake/vision/image），切换后自动重启")
+  .argument("[action]", "show | list | set", "show")
+  .argument("[args...]", "list: [provider]；set: <role> <provider>/<model>")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--no-restart", "只写配置，不重启服务")
+  .action(async (action: string, args: string[], opts: { config?: string; restart?: boolean }) => {
+    prepareEnv(undefined, opts.config)
+    const loaded = loadConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
+    if (action === "list") {
+      const wanted = (args[0] ?? "").trim()
+      if (wanted === "") {
+        for (const preset of PROVIDER_PRESETS) console.log(`${preset.id}\t${preset.label}`)
+        return
+      }
+      const preset = findPreset(wanted)
+      if (preset === undefined) {
+        console.error(`未知 provider：${wanted}`)
+        process.exit(1)
+      }
+      console.log(`${preset.label}（${preset.id}）api=${preset.api} baseUrl=${preset.baseUrl}`)
+      for (const model of preset.models) {
+        const tag = model.input?.includes("image") === true ? "（支持图片）" : ""
+        console.log(`  ${model.id}${tag}`)
+      }
+      for (const model of preset.imageModels ?? []) console.log(`  ${model}（图片生成）`)
+      return
+    }
+    if (action === "set") {
+      const role = (args[0] ?? "").trim()
+      const target = (args[1] ?? "").trim()
+      if (!isModelRole(role)) {
+        console.error(`用法：wfxm model set <${MODEL_ROLES.join("|")}> <provider>/<model>`)
+        process.exit(1)
+      }
+      const ref = parseModelRefInput(target)
+      if (ref === undefined) {
+        console.error("模型写法应为 <provider>/<model>，例如 deepseek/deepseek-flash")
+        process.exit(1)
+      }
+      let applied
+      try {
+        applied = applyModelRef(loaded.config, role, ref)
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error))
+        process.exit(1)
+      }
+      for (const warning of applied.warnings) console.log(`warn: ${warning}`)
+      const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+      const saved = saveConfig({
+        config: applied.config,
+        credentials: credentialsFromConfig(loaded.config),
+        configPath: location.primaryConfig,
+        credentialsPath: location.primaryCredentials,
+      })
+      console.log(`${role} -> ${ref.provider}/${ref.model}`)
+      console.log(`配置已写入 ${saved.configPath}`)
+      if (opts.restart === false) {
+        console.log("未重启服务；改动将在下次启动生效")
+        return
+      }
+      const stop = await stopButler(process.env)
+      if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
+        console.error(`停止服务失败（${stop.reason}），改动已保存，请手动重启`)
+        process.exit(1)
+      }
+      const started = startButlerDaemon(process.env)
+      if (!(await waitForHealth(process.env))) {
+        console.error(`重启后未通过健康检查；日志 ${started.logFile}`)
+        process.exit(1)
+      }
+      console.log(`已重启 pid=${started.pid} log=${started.logFile}`)
+      return
+    }
+    if (action !== "show") {
+      console.error(`未知动作：${action}（可用 show | list | set）`)
+      process.exit(1)
+    }
+    if (!loaded.found) {
+      console.log("未找到配置文件；运行 wfxm init 生成")
+    }
+    console.log(`config: ${loaded.configFiles.join(" → ") || "(none)"}`)
+    console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
+    for (const item of describeModelRoles(loaded.config)) {
+      console.log(
+        `${item.role}: ${item.ref === undefined ? "(未配置)" : `${item.ref.provider}/${item.ref.model}`}`,
+      )
     }
   })
 

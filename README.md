@@ -141,6 +141,11 @@ node cli/dist/index.js backup --output ./backups/manual
 
 # 微信 QR 登录
 node cli/dist/index.js setup
+
+# 查看 / 切换角色模型（切换后自动重启）
+node cli/dist/index.js model show
+node cli/dist/index.js model list minimax     # 该 provider 已适配的模型
+node cli/dist/index.js model set plan minimax/MiniMax-M4
 ```
 
 RC1 仅支持 Linux x86_64 + Node.js 22.x 的源码部署与 GitHub Release 部署；systemd 配置见 [部署方式选择](docs/deployment/DEPLOYMENT.md#支持矩阵与-rc1-验收边界)。Docker 与其他平台暂不支持，历史文件仅供自行参考。

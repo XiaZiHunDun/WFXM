@@ -4,6 +4,14 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.18] — 2026-12-14
+
+### 新增
+
+- `wfxm model show`：列出 plan/exec/intake/vision/image 当前引用的 provider/model。
+- `wfxm model list [provider]`：列出内置目录里该 provider 已适配的对话/图片模型。
+- `wfxm model set <role> <provider>/<model>`：改 `config.yaml` 后自动重启并做健康检查（`--no-restart` 只写配置）。provider 未声明时会按预设自动补全，未知 provider 直接报错拒绝，模型不在目录只提示不阻断；`<provider>/<model>` 只按第一个斜杠切分，OpenRouter 这类带斜杠的模型名也能用。
+
 ## [0.1.0-rc.17] — 2026-12-14
 
 ### 修复
