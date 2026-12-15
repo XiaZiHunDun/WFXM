@@ -101,10 +101,11 @@ export function installerUrl(repo: string, tag: string): string {
 }
 
 /**
- * 安装器子进程的环境：剔除 `BUTLER_VERSION`。
- * CLI 启动时会把自己的版本写进 process.env，子进程继承后会让新版本服务报旧版本号。
+ * 拉起「另一份代码」时的子进程环境：剔除 `BUTLER_VERSION`。
+ * CLI 启动时会把自己的版本写进 process.env，子进程继承后会让新版本（升级）或
+ * 旧版本（回滚）的服务报出 CLI 的版本号；剔除后服务按自己那份代码上报。
  */
-export function installerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function childEnvWithoutVersion(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const copy: NodeJS.ProcessEnv = { ...env }
   delete copy["BUTLER_VERSION"]
   return copy

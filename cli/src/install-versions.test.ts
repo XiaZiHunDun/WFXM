@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   buildInstallArgs,
-  installerEnv,
+  childEnvWithoutVersion,
   installerUrl,
   listInstalledVersions,
   normalizeVersionTag,
@@ -116,8 +116,8 @@ describe("installer", () => {
     )
   })
 
-  it("子进程环境剔除 BUTLER_VERSION，避免新版本服务报旧版本号", () => {
-    const env = installerEnv({ BUTLER_VERSION: "0.1.0-rc.22", PORT: "3010" })
+  it("子进程环境剔除 BUTLER_VERSION，避免升级/回滚后服务报错版本号", () => {
+    const env = childEnvWithoutVersion({ BUTLER_VERSION: "0.1.0-rc.22", PORT: "3010" })
     expect(env["BUTLER_VERSION"]).toBeUndefined()
     expect(env["PORT"]).toBe("3010")
   })

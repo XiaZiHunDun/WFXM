@@ -27,7 +27,7 @@ import { ask, askHidden } from "./onboarding/prompt-io.js"
 import { checkForUpdate, guessInstallDir } from "./update-check.js"
 import {
   buildInstallArgs,
-  installerEnv,
+  childEnvWithoutVersion,
   installerUrl,
   listInstalledVersions,
   normalizeVersionTag,
@@ -680,7 +680,7 @@ program
         console.log(`已下载安装器：${script}`)
         const run = spawnSync("bash", [script, ...buildInstallArgs(installDir)], {
           stdio: "inherit",
-          env: installerEnv(process.env),
+          env: childEnvWithoutVersion(process.env),
         })
         rmSync(script, { force: true })
         if (run.status !== 0) {
@@ -778,8 +778,13 @@ program
         console.error(`已切换 current，但停止旧进程失败：${stop.reason}`)
         process.exit(1)
       }
-      const started = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
-      if (!(await waitForHealth(process.env))) {
+      // 回滚后服务要按旧版本的构建号上报，不能继承 CLI 自己写进 env 的 BUTLER_VERSION。
+      const childEnv = childEnvWithoutVersion(process.env)
+      const started = startButlerDaemon(
+        childEnv,
+        opts.env === undefined ? {} : { envFile: opts.env },
+      )
+      if (!(await waitForHealth(childEnv))) {
         console.error(`已切到 ${wanted}，但健康检查失败；见 ${started.logFile}`)
         console.error("可用 bin/butler rollback --to <版本> 切回，或查看日志")
         process.exit(1)

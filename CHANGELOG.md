@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.25] — 2026-12-15
+
+### 修复
+
+- `rollback` 重启服务时同样剔除 `BUTLER_VERSION`：回滚后服务按被切回那版的构建号上报，不再显示回滚前的版本号（此前 `current` 已是旧版、`/health` 仍报新版）。
+- 升级（`update --apply`）与回滚共用 `childEnvWithoutVersion`，两处都可能把 CLI 自身版本泄漏给子进程，现在统一处理。
+
 ## [0.1.0-rc.24] — 2026-12-15
 
 ### 修复
