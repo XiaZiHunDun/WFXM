@@ -25,7 +25,7 @@ jobs:
       version: ${{ steps.extract.outputs.version }}
       sha: ${{ steps.extract.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Extract version
@@ -68,7 +68,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
       - name: Generate source/dependency SBOM (CycloneDX)
@@ -80,7 +80,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom-cyclonedx.json
@@ -94,15 +94,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.0
 
@@ -131,7 +131,7 @@ jobs:
           ! grep -q "__WFXM_RELEASE_TAG__" .release-assets/install.sh
 
       - name: Upload release package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-package
           path: .release-assets/*
@@ -145,17 +145,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
           fetch-depth: 0
       - name: Download SBOMs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: sbom
           merge-multiple: true
       - name: Download release package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-package
           path: release-assets
@@ -237,13 +237,13 @@ jobs:
       # 冒烟脚本退出前把日志拷到工作区，失败时随 artifact 上传。
       SMOKE_LOG_DIR: deploy-logs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.0
       # 安装冒烟要调用部署契约 CLI（tsx 跑 TS），必须有依赖。
@@ -261,7 +261,7 @@ jobs:
         run: bash scripts/cutover/smoke-install-tarball.sh downloaded
       - name: Upload smoke logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: post-publish-smoke-logs-${{ github.run_id }}
           path: deploy-logs/
@@ -278,14 +278,14 @@ jobs:
     env:
       SMOKE_LOG_DIR: deploy-logs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.0
       # tag 构建与升级冒烟都依赖 pnpm + 契约 CLI（tsx）。
@@ -325,7 +325,7 @@ jobs:
 
       - name: Upload smoke logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upgrade-smoke-logs-${{ github.run_id }}
           path: deploy-logs/
