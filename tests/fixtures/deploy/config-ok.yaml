@@ -1,0 +1,20 @@
+version: 1
+server:
+  host: 127.0.0.1
+  port: 3010
+  wsPort: 3011
+providers:
+  deepseek:
+    baseUrl: https://api.deepseek.com
+model:
+  plan:
+    provider: deepseek
+    model: deepseek-v4-flash
+  exec: deepseek/deepseek-v4-flash
+wechat:
+  enabled: false
+  dmPolicy: allowlist
+paths:
+  memory: ./data/memory.json
+runtime:
+  env: {}

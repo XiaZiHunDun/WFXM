@@ -1,0 +1,21 @@
+{
+  "name": "voice-no-text",
+  "note": "语音消息没有上游转写：落盘后由本地 ASR 补文本",
+  "expect": {
+    "ok": true,
+    "kind": "voice",
+    "scope": "dm",
+    "mediaKind": "voice"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-voice-2",
+    "create_time": 1797300005,
+    "item_list": [
+      {
+        "type": 3,
+        "voice_item": { "media": { "encrypt_query_param": "enc-voice-2" } }
+      }
+    ]
+  }
+}

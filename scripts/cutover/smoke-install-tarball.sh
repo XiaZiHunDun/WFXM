@@ -8,8 +8,12 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ASSETS="${1:-$ROOT/.release-assets}"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
 TARBALL="$ASSETS/wfxm-$VERSION.tgz"
-PORT="${SMOKE_PORT:-3060}"
-WS_PORT="${SMOKE_WS_PORT:-3061}"
+
+# 日志留存 + 空闲端口（见 scripts/deploy/smoke-common.sh）。
+. "$ROOT/scripts/deploy/smoke-common.sh"
+# 未显式指定端口时动态挑空闲端口，避免 runner 上固定端口被占用导致误报。
+PORT="${SMOKE_PORT:-$(pick_free_port)}"
+WS_PORT="${SMOKE_WS_PORT:-$(pick_free_port "$PORT")}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/wfxm-install-smoke.XXXXXX")"
 LOG="$TMP/server.log"
 PID=""
@@ -22,15 +26,22 @@ cleanup() {
   if command -v fuser >/dev/null 2>&1; then
     fuser -k "${PORT}/tcp" "${WS_PORT}/tcp" >/dev/null 2>&1 || true
   fi
+  preserve_smoke_logs "$TMP"
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 
+# 部署契约校验（唯一事实源在 packages/ports/src/core/deploy-contract.ts）。
+# 这里只负责读文件/取 /health，判定逻辑不写在 shell 里。
+contract() {
+  ( cd "$ROOT" && pnpm exec tsx scripts/deploy/contract.ts "$@" )
+}
+
 [[ -f "$TARBALL" ]] || { echo "install-smoke: missing $TARBALL" >&2; exit 1; }
 [[ -f "$ASSETS/SHA256SUMS" ]] || { echo "install-smoke: missing $ASSETS/SHA256SUMS" >&2; exit 1; }
 
-# 安装器现在会执行 doctor --require-llm；冒烟测试预置一个假模型配置，
-# 表示“已配置”的安装，避免把安装门禁误判为失败。
+# 冒烟预置一个假模型配置（表示“已配置”的安装），避免 doctor 摘要把
+# 环境缺失误判为安装失败。
 mkdir -p "$(dirname "$TMP/env")"
 cat > "$TMP/env" <<'EOF'
 DEEPSEEK_API_KEY=sk-test
@@ -86,29 +97,24 @@ stop_server() {
       fuser -k "${PORT}/tcp" "${WS_PORT}/tcp" >/dev/null 2>&1 || true
       sleep 0.5
     done
+  else
+    # 没有 fuser 时给端口释放留一点时间，避免紧接着的启动被误判为端口占用。
+    sleep 1
   fi
 }
 
 start_server
-curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+contract health --url "http://127.0.0.1:$PORT/health" --require-version "$VERSION"
 
 # 新配置入口：安装器必须生成 config.yaml + credentials.yaml，且凭据 0600。
+# 具体判定（必填段、密钥泄漏、权限位）全部走部署契约。
 echo "install-smoke: config artifacts"
 CONFIG_FILE="$TMP/app/config.yaml"
 CREDENTIALS_FILE="$TMP/app/credentials.yaml"
-[[ -f "$CONFIG_FILE" ]] || { echo "install-smoke: missing $CONFIG_FILE" >&2; exit 1; }
-[[ -f "$CREDENTIALS_FILE" ]] || { echo "install-smoke: missing $CREDENTIALS_FILE" >&2; exit 1; }
-[[ "$(stat -c %a "$CREDENTIALS_FILE")" == "600" ]] || {
-  echo "install-smoke: credentials.yaml must be 0600" >&2
-  exit 1
-}
-grep -q "deepseek" "$CONFIG_FILE"
-grep -q "deepseek-v4-flash" "$CONFIG_FILE"
-if grep -q "sk-test" "$CONFIG_FILE"; then
-  echo "install-smoke: api key leaked into config.yaml" >&2
-  exit 1
-fi
-"$TMP/bin/butler" config show --json --config "$CONFIG_FILE" --env "$TMP/env" >/dev/null
+"$TMP/bin/butler" config show --json --config "$CONFIG_FILE" --env "$TMP/env" >"$TMP/config.json"
+contract config --file "$CONFIG_FILE" --json "$TMP/config.json" \
+  --credentials "$CREDENTIALS_FILE" --require-provider deepseek
+contract layout --app-dir "$TMP/app" --config "$CONFIG_FILE" --credentials "$CREDENTIALS_FILE"
 
 echo "install-smoke: doctor --require-llm"
 "$TMP/bin/butler" doctor --env "$TMP/env" --config "$CONFIG_FILE" --require-llm >/dev/null
@@ -123,7 +129,7 @@ curl -fsS -X POST "http://127.0.0.1:$PORT/v1/wechat/inbound" \
 [[ -s "$TMP/data/PG_VERSION" ]]
 stop_server
 start_server
-curl -fsS "http://127.0.0.1:$PORT/health" | grep -q "\"version\":\"$VERSION\""
+contract health --url "http://127.0.0.1:$PORT/health" --require-version "$VERSION"
 stop_server
 
 [[ "$("$TMP/bin/butler" --version)" == "$VERSION" ]]

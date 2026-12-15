@@ -8,6 +8,10 @@ import { basename, isAbsolute, resolve } from "node:path"
 // remove the duplicate.
 import type { ChannelOutboundResult } from "./channel-outbound.js"
 import { DEFAULT_MEDIA_TIMEOUT_MS } from "@butler/adapters"
+import {
+  CHANNEL_PROTOCOL_VERSION,
+  type ChannelOutboundMessage,
+} from "@butler/ports/core/channel-message.js"
 
 export type { ChannelOutboundResult }
 
@@ -55,6 +59,31 @@ export function parseChannelOutboundMedia(reply: string): ParsedChannelOutbound 
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   return { text, attachments }
+}
+
+/**
+ * 回复字符串 → 渠道层出站协议（v1）。
+ *
+ * 模型仍然只写 `[[media:path]]`，这里把它翻译成 `reply-media`；纯文本回复是
+ * 一条 `reply-text`；两者都没有时显式给出 `noop`，让调用方跳过发送而不是
+ * 伪造空消息。顺序固定为「先文本、后媒体」，保证用户先看到说明再看附件。
+ */
+export function toChannelOutboundMessages(
+  parsed: ParsedChannelOutbound,
+): readonly ChannelOutboundMessage[] {
+  const text = parsed.text.trim()
+  const media: ChannelOutboundMessage[] = parsed.attachments.map((attachment) => ({
+    protocol: CHANNEL_PROTOCOL_VERSION,
+    kind: "reply-media",
+    text: "",
+    media: { kind: attachment.kind, path: attachment.path, name: attachment.name },
+  }))
+  if (text.length === 0 && media.length === 0) {
+    return [{ protocol: CHANNEL_PROTOCOL_VERSION, kind: "noop", reason: "empty reply" }]
+  }
+  return text.length === 0
+    ? media
+    : [{ protocol: CHANNEL_PROTOCOL_VERSION, kind: "reply-text", text }, ...media]
 }
 
 function allowedOutboundMediaRoots(env: NodeJS.ProcessEnv = process.env): readonly string[] {

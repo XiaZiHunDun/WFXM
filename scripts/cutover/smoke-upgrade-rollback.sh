@@ -26,8 +26,10 @@ CUR_VERSION="${CUR_TAG#v}"
 PREV_TARBALL="$PREV_ASSETS/wfxm-$PREV_VERSION.tgz"
 CUR_TARBALL="$CUR_ASSETS/wfxm-$CUR_VERSION.tgz"
 
-PORT="${SMOKE_UPGRADE_PORT:-3070}"
-WS_PORT="${SMOKE_UPGRADE_WS_PORT:-3071}"
+# 日志留存 + 空闲端口（见 scripts/deploy/smoke-common.sh）。
+. "$ROOT/scripts/deploy/smoke-common.sh"
+PORT="${SMOKE_UPGRADE_PORT:-$(pick_free_port)}"
+WS_PORT="${SMOKE_UPGRADE_WS_PORT:-$(pick_free_port "$PORT")}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/wfxm-upgrade-smoke.XXXXXX")"
 ENV_FILE="$TMP/env"
 APP_DIR="$TMP/app"
@@ -46,9 +48,15 @@ cleanup() {
   if command -v fuser >/dev/null 2>&1; then
     fuser -k "${PORT}/tcp" "${WS_PORT}/tcp" >/dev/null 2>&1 || true
   fi
+  preserve_smoke_logs "$TMP"
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+
+# 部署契约校验（唯一事实源：packages/ports/src/core/deploy-contract.ts）。
+contract() {
+  ( cd "$ROOT" && pnpm exec tsx scripts/deploy/contract.ts "$@" )
+}
 
 mkdir -p "$TMP/home"
 cat >"$ENV_FILE" <<'EOF'
@@ -92,17 +100,14 @@ start_server() {
   local body=""
   for _ in $(seq 1 60); do
     body="$(curl -fsS "$API/health" 2>/dev/null || true)"
-    if printf '%s' "$body" | grep -q '"status":"ok"'; then
-      printf '%s' "$body" | grep -q "\"version\":\"$1\"" || {
-        echo "upgrade-smoke: expected version $1, got: $body" >&2
-        exit 1
-      }
+    if contract health --url "$API/health" --require-version "$1" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
   echo "upgrade-smoke: health timeout waiting for $1" >&2
   tail -n 80 "$LOG" >&2 || true
+  echo "last health body: $body" >&2
   exit 1
 }
 
@@ -113,6 +118,8 @@ stop_server() {
       fuser "${PORT}/tcp" >/dev/null 2>&1 || break
       sleep 0.5
     done
+  else
+    sleep 1
   fi
 }
 
@@ -145,25 +152,14 @@ install_version "$CUR_TARBALL" "$CUR_VERSION"
 }
 start_server "$CUR_VERSION"
 assert_memory "$CUR_VERSION upgrade"
-# 升级后必须仍然保留用户配置，并生成结构化配置入口。
-[[ -f "$APP_DIR/config.yaml" ]] || {
-  echo "upgrade-smoke: config.yaml missing after upgrade" >&2
-  exit 1
-}
-[[ -f "$APP_DIR/credentials.yaml" ]] || {
-  echo "upgrade-smoke: credentials.yaml missing after upgrade" >&2
-  exit 1
-}
-[[ "$(stat -c %a "$APP_DIR/credentials.yaml")" == "600" ]] || {
-  echo "upgrade-smoke: credentials.yaml must be 0600" >&2
-  exit 1
-}
-grep -q "deepseek-v4-flash" "$APP_DIR/config.yaml" || {
-  echo "upgrade-smoke: model config not migrated into config.yaml" >&2
-  exit 1
-}
-HOME="$TMP/home" "$BIN_DIR/butler" config show --json \
-  --config "$APP_DIR/config.yaml" --env "$ENV_FILE" >/dev/null
+# 升级后必须仍然保留用户配置，并生成结构化配置入口（判定走部署契约）。
+"$BIN_DIR/butler" config show --json --config "$APP_DIR/config.yaml" --env "$ENV_FILE" \
+  >"$TMP/config-after-upgrade.json"
+contract config --file "$APP_DIR/config.yaml" --json "$TMP/config-after-upgrade.json" \
+  --credentials "$APP_DIR/credentials.yaml" --require-provider deepseek \
+  --require-model deepseek-v4-flash
+contract layout --app-dir "$APP_DIR" --config "$APP_DIR/config.yaml" \
+  --credentials "$APP_DIR/credentials.yaml"
 stop_server
 echo "upgrade-smoke: upgrade PASS ($PREV_VERSION -> $CUR_VERSION)"
 

@@ -1,0 +1,11 @@
+{
+  "name": "empty-items",
+  "note": "空 item_list：没有可映射的内容，必须显式失败而不是伪造空消息",
+  "expect": { "ok": false, "reasonIncludes": "no text/media content" },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-empty-1",
+    "create_time": 1797300012,
+    "item_list": []
+  }
+}

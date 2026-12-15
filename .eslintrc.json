@@ -13,7 +13,8 @@
       "./packages/persistence/tsconfig.json",
       "./packages/runtime/tsconfig.json",
       "./packages/adapters/tsconfig.json",
-      "./cli/tsconfig.json"
+      "./cli/tsconfig.json",
+      "./tsconfig.scripts.json"
     ],
     "tsconfigRootDir": "."
   },
@@ -40,5 +41,13 @@
     "@typescript-eslint/array-type": ["warn", { "default": "array" }],
     "@typescript-eslint/prefer-readonly": "warn"
   },
+  "overrides": [
+    {
+      "files": ["scripts/deploy/**/*.ts"],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ],
   "ignorePatterns": ["dist/", "node_modules/", "vendor/", "coverage/", "*.tsbuildinfo", "hooks/"]
 }

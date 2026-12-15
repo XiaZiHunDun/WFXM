@@ -152,6 +152,7 @@ backups/
 backup/
 release-assets/
 .release-assets/
+deploy-logs/
 *.sqlite
 *.sqlite3
 *.sqlite3-journal

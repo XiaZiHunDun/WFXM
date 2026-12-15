@@ -1,0 +1,22 @@
+{
+  "name": "text-dm",
+  "note": "私聊纯文本：最常见的个人助手入口",
+  "expect": {
+    "ok": true,
+    "kind": "text",
+    "text": "帮我把 README 的安装步骤补一下",
+    "scope": "dm"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-text-1",
+    "context_token": "ctx-1",
+    "create_time": 1797300000,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "帮我把 README 的安装步骤补一下" }
+      }
+    ]
+  }
+}

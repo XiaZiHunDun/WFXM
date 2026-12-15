@@ -10,11 +10,12 @@ import {
   ilinkGetUpdates,
   ilinkNotify,
   ilinkSendMessage,
-  inboundFromIlinkMsg,
-  isIlinkGroupMessage,
   isIlinkOk,
   isSessionExpired,
   makeTranscribeVoiceWithFallback,
+  normalizeIlinkInbound,
+  readIlinkContextToken,
+  sendOutboundMedia,
   type ILinkClientConfig,
   type ILinkResult,
 } from "@butler/adapters"
@@ -35,6 +36,13 @@ import { checkInboundOrder } from "./inbound-ordering.js"
 import { createHash } from "node:crypto"
 import { makeGuardedFetch } from "../lib/dns-recheck.js"
 import { formatAttachmentInline, type AttachmentService } from "./attachment-service.js"
+import {
+  channelOutboundMediaEnabled,
+  parseChannelOutboundMedia,
+  resolveOutboundAttachment,
+  toChannelOutboundMessages,
+} from "./channel-outbound-media.js"
+import type { ChannelOutboundMedia } from "@butler/ports/core/channel-message.js"
 
 export type IlinkPollerLogger = {
   readonly warn: (msg: string, ...args: unknown[]) => void
@@ -78,6 +86,14 @@ export type IlinkCycleDeps = {
     readonly contextToken?: string
     readonly clientId?: string
   }) => Promise<ILinkResult<unknown>>
+  /** reply-media 的实际发送实现；未注入时媒体标签按纯文本回复处理。 */
+  readonly sendMedia?: (input: {
+    readonly to: string
+    readonly media: ChannelOutboundMedia
+    readonly contextToken?: string
+  }) => Promise<ILinkResult<unknown>>
+  /** 是否解析回复里的 `[[media:path]]`；默认关闭，保持纯文本行为。 */
+  readonly outboundMediaEnabled?: boolean
   readonly accountId: string
   readonly emptyPollDelayMs: number
   readonly sessionExpiredSleepMs: number
@@ -128,6 +144,29 @@ function msgsFromResponse(response: Record<string, unknown>): unknown[] {
   return Array.isArray(msgs) ? msgs : []
 }
 
+type PlannedIlinkReply = {
+  readonly text: string
+  readonly media: readonly ChannelOutboundMedia[]
+}
+
+/**
+ * 回复 → 出站协议（v1）。媒体未开启时原样整段下发，保持既有纯文本行为；
+ * 开启后按 `[[media:path]]` 拆成「先文本、后附件」，发送实现仍是同一套。
+ */
+function planIlinkReply(reply: string, mediaEnabled: boolean): PlannedIlinkReply {
+  if (!mediaEnabled) return { text: reply, media: [] }
+  const texts: string[] = []
+  const media: ChannelOutboundMedia[] = []
+  for (const message of toChannelOutboundMessages(parseChannelOutboundMedia(reply))) {
+    if (message.kind === "reply-text" || message.kind === "notice") {
+      texts.push(message.text)
+    } else if (message.kind === "reply-media") {
+      media.push(message.media)
+    }
+  }
+  return { text: texts.join("\n"), media }
+}
+
 export async function runIlinkPollCycle(
   deps: IlinkCycleDeps,
   state: IlinkPollState,
@@ -173,13 +212,14 @@ export async function runIlinkPollCycle(
   let sent = 0
   let skipped = 0
   for (const msg of msgs) {
-    if (dropGroups && isIlinkGroupMessage(msg)) {
+    const normalized = normalizeIlinkInbound(msg)
+    if (!normalized.ok) {
+      deps.log?.(`[ilink-poller] skip: ${normalized.reason}`)
       skipped += 1
       continue
     }
-    const inbound = inboundFromIlinkMsg(msg)
-    if (!inbound) {
-      deps.log?.("[ilink-poller] skip: message has no text/media content")
+    const inbound = normalized.value
+    if (dropGroups && inbound.scope === "group") {
       skipped += 1
       continue
     }
@@ -202,7 +242,7 @@ export async function runIlinkPollCycle(
       skipped += 1
       continue
     }
-    const dedupKey = inbound.messageId || `${inbound.fromUserId}:${inbound.content}`
+    const dedupKey = inbound.messageId || `${inbound.fromUserId}:${inbound.text}`
     if (state.seenIds.has(dedupKey)) {
       skipped += 1
       continue
@@ -215,9 +255,7 @@ export async function runIlinkPollCycle(
       }
     }
     processed += 1
-    const enriched = deps.enrichInbound
-      ? await deps.enrichInbound(msg, inbound.content)
-      : inbound.content
+    const enriched = deps.enrichInbound ? await deps.enrichInbound(msg, inbound.text) : inbound.text
     const content = typeof enriched === "string" ? enriched : enriched.text
     const attachments = typeof enriched === "string" ? undefined : enriched.attachments
     const reply = await deps.postInbound({
@@ -244,34 +282,64 @@ export async function runIlinkPollCycle(
       .update(`${deps.accountId}:${inbound.messageId}`)
       .digest("hex")
       .slice(0, 32)}`
-    let sentResult = await deps.sendMessage({
+    const contextToken = readIlinkContextToken(msg)
+    const sendMedia = deps.sendMedia
+    const mediaEnabled = deps.outboundMediaEnabled === true && sendMedia !== undefined
+    const planned = planIlinkReply(reply.value, mediaEnabled)
+    const sendOpts = {
       to: inbound.fromUserId,
-      text: reply.value,
       clientId: replyClientId,
-      ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
-    })
-    const retryDelays = [500, 1500]
-    for (let attempt = 0; !sentResult.ok && attempt < retryDelays.length; attempt += 1) {
-      deps.log?.(
-        `[ilink-poller] send failed (attempt ${attempt + 1}/${retryDelays.length + 1}): ${sentResult.reason}`,
-      )
-      await deps.sleep(retryDelays[attempt] ?? 0)
-      sentResult = await deps.sendMessage({
-        to: inbound.fromUserId,
-        text: reply.value,
-        clientId: replyClientId,
-        ...(inbound.contextToken ? { contextToken: inbound.contextToken } : {}),
-      })
+      ...(contextToken ? { contextToken } : {}),
     }
-    if (sentResult.ok) {
-      sent += 1
-    } else {
+    let sentResult: ILinkResult<unknown> = { ok: true, value: {} }
+    let delivered = false
+    if (planned.text.trim()) {
+      sentResult = await deps.sendMessage({ ...sendOpts, text: planned.text })
+      const retryDelays = [500, 1500]
+      for (let attempt = 0; !sentResult.ok && attempt < retryDelays.length; attempt += 1) {
+        deps.log?.(
+          `[ilink-poller] send failed (attempt ${attempt + 1}/${retryDelays.length + 1}): ${sentResult.reason}`,
+        )
+        await deps.sleep(retryDelays[attempt] ?? 0)
+        sentResult = await deps.sendMessage({ ...sendOpts, text: planned.text })
+      }
+      delivered = sentResult.ok
+    }
+    if (!sentResult.ok) {
       deps.log?.(`[ilink-poller] send failed after retries: ${sentResult.reason}`)
       state.syncBuf = previousBuf
       state.seenIds.clear()
       for (const id of previousSeenIds) state.seenIds.add(id)
       return { processed, sent, skipped, expired: false, empty: false, retryPending: true }
     }
+    // 附件是附加价值：失败不回滚游标（文本已送达），但要留痕并在“只有附件”
+    // 的场景补一条人读通知，避免用户完全收不到反馈。
+    if (mediaEnabled && sendMedia !== undefined && planned.media.length > 0) {
+      let mediaSent = 0
+      let lastReason = ""
+      for (const media of planned.media) {
+        const attempted = await sendMedia({
+          to: inbound.fromUserId,
+          media,
+          ...(contextToken ? { contextToken } : {}),
+        })
+        if (attempted.ok) mediaSent += 1
+        else lastReason = attempted.reason ?? "media send failed"
+      }
+      if (mediaSent > 0) delivered = true
+      if (mediaSent === 0 && lastReason) {
+        deps.log?.(`[ilink-poller] media send failed: ${lastReason}`)
+        if (!planned.text.trim()) {
+          const fallback = await deps.sendMessage({
+            ...sendOpts,
+            text: "附件发送失败，请稍后重试。",
+          })
+          delivered = fallback.ok
+        }
+      }
+    }
+    if (!delivered) deps.log?.("[ilink-poller] empty reply, nothing to send")
+    if (delivered) sent += 1
   }
   // All messages reached a terminal outcome. A retryable failure returns
   // above with the previous cursor so the same batch is redelivered.
@@ -416,6 +484,20 @@ function startIlinkPoller(
           postInbound: (input) =>
             postInboundHttp(config.inboundUrl, config.inboundTimeoutMs, input, inboundFetch),
           sendMessage: (input) => ilinkSendMessage(client, input),
+          // 出站媒体与 send_wechat_file 共用同一套底层实现；开关关闭时不解析
+          // `[[media:path]]`，回复按纯文本原样下发。
+          outboundMediaEnabled: channelOutboundMediaEnabled(process.env),
+          sendMedia: async ({ to, media }) => {
+            const resolved = await resolveOutboundAttachment(media, process.env)
+            if (!resolved.ok) return { ok: false, reason: resolved.reason }
+            return sendOutboundMedia(client, {
+              to,
+              fileName: media.name,
+              plaintext: resolved.bytes,
+              cdnBaseUrl: config.cdnBaseUrl,
+              maxBytes: config.mediaMaxBytes,
+            })
+          },
           accountId: config.accountId,
           emptyPollDelayMs: config.emptyPollDelayMs,
           sessionExpiredSleepMs: config.sessionExpiredSleepMs,

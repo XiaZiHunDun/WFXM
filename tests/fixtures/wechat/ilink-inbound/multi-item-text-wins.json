@@ -1,0 +1,19 @@
+{
+  "name": "multi-item-text-wins",
+  "note": "一条消息里同时有文本和图片：文本优先，图片附件由 enrich 阶段补",
+  "expect": {
+    "ok": true,
+    "kind": "text",
+    "text": "看这张图",
+    "scope": "dm"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-multi-1",
+    "create_time": 1797300009,
+    "item_list": [
+      { "type": 2, "image_item": { "media": { "encrypt_query_param": "enc-image-2" } } },
+      { "type": 1, "text_item": { "text": "看这张图" } }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "link-in-text",
+  "note": "链接没有独立字段，按文本处理（URL 交给模型理解）",
+  "expect": {
+    "ok": true,
+    "kind": "text",
+    "text": "看看 https://example.com/spec 里的第三节",
+    "scope": "dm"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-link-1",
+    "create_time": 1797300002,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "看看 https://example.com/spec 里的第三节" }
+      }
+    ]
+  }
+}
