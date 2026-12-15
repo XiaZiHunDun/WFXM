@@ -4,6 +4,14 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.26] — 2026-12-15
+
+### 新增
+
+- `wfxm config edit`：用 `$VISUAL` / `$EDITOR`（默认 `vi`）打开 `config.yaml`，保存后自动校验，校验通过再询问是否重启；`--yes` 直接重启、`--no-restart` 只校验。
+- `wfxm config set <键> <值>`：改单个配置项（`server.host|port|wsPort|dataDir`、`wechat.enabled|dmPolicy`、`model.planVisionInput`），写入前先校验、写入后按需重启；`--dry-run` 只预览、`--no-restart` 只写入。只改目标行，注释与 `${VAR}` 引用保持不变。
+- `wfxm restart` 增加配置前置校验：配置里有 ERROR 时拒绝重启并保留旧进程，不再「先停后启、起不来就下线」。
+
 ## [0.1.0-rc.25] — 2026-12-15
 
 ### 修复

@@ -7,7 +7,20 @@ import { join, resolve } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
 import { findPreset, PROVIDER_PRESETS } from "@butler/ports/core/model-presets.js"
-import { loadConfig, resolveConfigLocation, migrateLegacyEnv } from "./config/index.js"
+import {
+  loadConfig,
+  resolveConfigLocation,
+  migrateLegacyEnv,
+  validateConfigFile,
+} from "./config/index.js"
+import {
+  blockingIssues,
+  formatConfigIssue,
+  parseConfigAssignment,
+  resolveEditor,
+  setConfigValue,
+  writeConfigText,
+} from "./config-edit.js"
 import {
   applyModelRef,
   describeModelRoles,
@@ -93,6 +106,143 @@ function prepareEnv(
       console.error(`配置错误 ${issue.path === "" ? "config" : issue.path}: ${issue.message}`)
     }
   }
+}
+
+/**
+ * 配置有 error 时拒绝重启：旧进程继续服务，别把线上换成「一启动就崩」的配置。
+ * 没有配置文件（旧 env 模式）时跳过。
+ */
+function assertRestartableConfig(configPath: string): void {
+  if (!existsSync(configPath)) return
+  const issues = validateConfigFile(configPath)
+  const blocking = blockingIssues(issues)
+  for (const issue of issues) console.log(formatConfigIssue(issue))
+  if (blocking.length === 0) return
+  console.error(`配置有 ${blocking.length} 处错误，已拒绝重启；旧进程未动，改好后重试`)
+  process.exit(1)
+}
+
+/** 停旧进程 → 起新进程 → 等健康检查；失败时把日志路径交回去。 */
+async function restartService(env: NodeJS.ProcessEnv, envFile?: string): Promise<void> {
+  const stop = await stopButler(env)
+  if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
+    console.error(
+      stop.reason === "not-butler"
+        ? `refusing to stop pid=${stop.pid}: not a wfxm process`
+        : `stop timed out for pid=${stop.pid}`,
+    )
+    process.exit(1)
+  }
+  const started = startButlerDaemon(env, envFile === undefined ? {} : { envFile })
+  if (!(await waitForHealth(env))) {
+    console.error(`restart failed; see ${started.logFile}`)
+    process.exit(1)
+  }
+  console.log(`restarted pid=${started.pid} pidFile=${started.pidFile} log=${started.logFile}`)
+}
+
+/** 改完配置后本进程的 env 也要跟着换（端口/主机可能变了），再重启。 */
+async function applyConfigAndRestart(
+  configPath: string | undefined,
+  envFile?: string,
+): Promise<void> {
+  loadAndApplyConfig({
+    env: process.env,
+    cwd: process.cwd(),
+    ...(configPath === undefined ? {} : { configPath }),
+    override: true,
+  })
+  await restartService(process.env, envFile)
+}
+
+/** `config edit`：用 $EDITOR 打开 config.yaml，保存后校验，再问要不要重启。 */
+async function runConfigEdit(
+  configPath: string,
+  opts: { config?: string; env?: string; restart?: boolean; yes?: boolean },
+): Promise<void> {
+  if (!existsSync(configPath)) {
+    console.error(`配置不存在：${configPath}；先运行 bin/butler init`)
+    process.exit(1)
+  }
+  const editor = resolveEditor(process.env)
+  const run = spawnSync("sh", ["-c", `${editor} "$1"`, "sh", configPath], { stdio: "inherit" })
+  if (run.error !== undefined || run.status !== 0) {
+    console.error(`编辑器 ${editor} 未正常结束：${run.error?.message ?? `退出码 ${run.status}`}`)
+    process.exit(1)
+  }
+  const issues = validateConfigFile(configPath)
+  const blocking = blockingIssues(issues)
+  for (const issue of issues) console.log(formatConfigIssue(issue))
+  if (blocking.length > 0) {
+    console.error(`配置有 ${blocking.length} 处错误，未重启服务；改好后重跑 bin/butler config edit`)
+    process.exit(1)
+  }
+  console.log(`配置校验通过：${configPath}`)
+  if (opts.restart === false) {
+    console.log("未重启服务；改动将在下次启动生效")
+    return
+  }
+  if (opts.yes !== true) {
+    if (!process.stdin.isTTY) {
+      console.log("非交互环境：改动已保存，运行 bin/butler restart 让其生效")
+      return
+    }
+    const answer = (await ask("现在重启服务让改动生效？[Y/n]：")).trim()
+    if (answer !== "" && !/^(y|yes)$/i.test(answer)) {
+      console.log("未重启；稍后运行 bin/butler restart 生效")
+      return
+    }
+  }
+  await applyConfigAndRestart(opts.config, opts.env)
+}
+
+/** `config set`：只改一个白名单键，先校验再落盘，按需重启。 */
+async function runConfigSet(
+  configPath: string,
+  key: string | undefined,
+  value: string | undefined,
+  opts: { config?: string; env?: string; restart?: boolean; dryRun?: boolean },
+): Promise<void> {
+  if (key === undefined || value === undefined) {
+    console.error(
+      "用法：bin/butler config set <键> <值>，例如 bin/butler config set server.port 3011",
+    )
+    process.exit(1)
+  }
+  const parsed = parseConfigAssignment(key, value)
+  if (!parsed.ok) {
+    console.error(parsed.reason)
+    process.exit(1)
+  }
+  if (!existsSync(configPath)) {
+    console.error(`配置不存在：${configPath}；先运行 bin/butler init`)
+    process.exit(1)
+  }
+  const applied = setConfigValue(readFileSync(configPath, "utf8"), parsed.assignment, {
+    env: process.env,
+  })
+  if (!applied.ok) {
+    console.error(applied.reason)
+    process.exit(1)
+  }
+  const blocking = blockingIssues(applied.issues)
+  for (const issue of applied.issues) console.log(formatConfigIssue(issue))
+  if (blocking.length > 0) {
+    console.error(`改动会让配置有 ${blocking.length} 处错误，未写入`)
+    process.exit(1)
+  }
+  console.log(`${parsed.assignment.key}: ${applied.before} -> ${applied.after}`)
+  if (opts.dryRun === true) {
+    console.log(`将写入 ${configPath}；--dry-run 未落盘、未重启`)
+    return
+  }
+  writeConfigText(configPath, applied.text)
+  console.log(`配置已写入 ${configPath}`)
+  if (opts.restart === false) {
+    console.log("未重启服务；改动将在下次启动生效")
+    return
+  }
+  await applyConfigAndRestart(opts.config, opts.env)
 }
 
 // 所有子命令（含 wechat-login / memory / task）统一加载 env 与配置。
@@ -291,21 +441,10 @@ program
   .option("--config <path>", "config.yaml 路径")
   .action(async (opts: { env?: string; config?: string }) => {
     prepareEnv(opts.env, opts.config)
-    const stop = await stopButler(process.env)
-    if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
-      console.error(
-        stop.reason === "not-butler"
-          ? `refusing to stop pid=${stop.pid}: not a wfxm process`
-          : `stop timed out for pid=${stop.pid}`,
-      )
-      process.exit(1)
-    }
-    const result = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
-    if (!(await waitForHealth(process.env))) {
-      console.error(`restart failed; see ${result.logFile}`)
-      process.exit(1)
-    }
-    console.log(`restarted pid=${result.pid} pidFile=${result.pidFile} log=${result.logFile}`)
+    assertRestartableConfig(
+      resolveConfigLocation(process.env, process.cwd(), opts.config).primaryConfig,
+    )
+    await restartService(process.env, opts.env)
   })
 
 program
@@ -370,76 +509,103 @@ program
 
 program
   .command("config")
-  .description("查看生效配置与文件位置")
-  .argument("<action>", "show | path")
+  .description("查看 / 编辑生效配置（show | path | edit | set）")
+  .argument("<action>", "show | path | edit | set")
+  .argument("[key]", "set 的键名，例如 server.port")
+  .argument("[value]", "set 的新值")
   .option("--config <path>", "config.yaml 路径")
   .option("--env <path>", "env file to load (CI / 覆盖)")
   .option("--json", "show 时输出 JSON（密钥已脱敏）")
-  .action(async (action: string, opts: { config?: string; env?: string; json?: boolean }) => {
-    prepareEnv(opts.env, opts.config)
-    const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
-    if (action === "path") {
+  .option("--dry-run", "set 只预览改动，不写配置也不重启")
+  .option("--no-restart", "edit / set 后只写配置，不重启服务")
+  .option("--yes", "edit 保存后直接重启，不再询问")
+  .action(
+    async (
+      action: string,
+      key: string | undefined,
+      value: string | undefined,
+      opts: {
+        config?: string
+        env?: string
+        json?: boolean
+        dryRun?: boolean
+        restart?: boolean
+        yes?: boolean
+      },
+    ) => {
+      prepareEnv(opts.env, opts.config)
+      const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+      if (action === "path") {
+        console.log(`config: ${location.primaryConfig}`)
+        console.log(`credentials: ${location.primaryCredentials}`)
+        if (location.configFiles.length > 0) {
+          console.log(`loaded: ${location.configFiles.join(", ")}`)
+        }
+        return
+      }
+      if (action === "edit") {
+        await runConfigEdit(location.primaryConfig, opts)
+        return
+      }
+      if (action === "set") {
+        await runConfigSet(location.primaryConfig, key, value, opts)
+        return
+      }
+      if (action !== "show") {
+        console.error("action must be show | path | edit | set")
+        process.exit(1)
+      }
+      const loaded = loadConfig({
+        env: process.env,
+        cwd: process.cwd(),
+        ...(opts.config === undefined ? {} : { configPath: opts.config }),
+      })
+      const redacted = {
+        files: loaded.configFiles,
+        providers: Object.fromEntries(
+          Object.entries(loaded.config.providers).map(([id, spec]) => [
+            id,
+            {
+              api: spec.api,
+              baseUrl: spec.baseUrl,
+              apiKey: (spec.apiKey ?? "") === "" ? "" : "***",
+              models: spec.models?.map((model) => model.id) ?? [],
+            },
+          ]),
+        ),
+        model: loaded.config.model,
+        server: {
+          ...loaded.config.server,
+          inboundSecret: loaded.config.server.inboundSecret === undefined ? undefined : "***",
+        },
+        wechat: {
+          ...loaded.config.wechat,
+          token: loaded.config.wechat.token === undefined ? undefined : "***",
+        },
+        paths: loaded.config.paths,
+        issues: loaded.issues,
+      }
+      if (opts.json) {
+        console.log(JSON.stringify(redacted, null, 2))
+        return
+      }
+      if (!loaded.found) {
+        console.log("未找到配置文件；运行 wfxm init 生成")
+      }
       console.log(`config: ${location.primaryConfig}`)
-      console.log(`credentials: ${location.primaryCredentials}`)
-      if (location.configFiles.length > 0) console.log(`loaded: ${location.configFiles.join(", ")}`)
-      return
-    }
-    if (action !== "show") {
-      console.error("action must be show | path")
-      process.exit(1)
-    }
-    const loaded = loadConfig({
-      env: process.env,
-      cwd: process.cwd(),
-      ...(opts.config === undefined ? {} : { configPath: opts.config }),
-    })
-    const redacted = {
-      files: loaded.configFiles,
-      providers: Object.fromEntries(
-        Object.entries(loaded.config.providers).map(([id, spec]) => [
-          id,
-          {
-            api: spec.api,
-            baseUrl: spec.baseUrl,
-            apiKey: (spec.apiKey ?? "") === "" ? "" : "***",
-            models: spec.models?.map((model) => model.id) ?? [],
-          },
-        ]),
-      ),
-      model: loaded.config.model,
-      server: {
-        ...loaded.config.server,
-        inboundSecret: loaded.config.server.inboundSecret === undefined ? undefined : "***",
-      },
-      wechat: {
-        ...loaded.config.wechat,
-        token: loaded.config.wechat.token === undefined ? undefined : "***",
-      },
-      paths: loaded.config.paths,
-      issues: loaded.issues,
-    }
-    if (opts.json) {
-      console.log(JSON.stringify(redacted, null, 2))
-      return
-    }
-    if (!loaded.found) {
-      console.log("未找到配置文件；运行 wfxm init 生成")
-    }
-    console.log(`config: ${location.primaryConfig}`)
-    console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
-    for (const role of ["plan", "exec", "intake", "vision", "image"] as const) {
-      const ref = loaded.config.model[role]
-      if (ref !== undefined) console.log(`${role}: ${ref.provider}/${ref.model}`)
-    }
-    console.log(`planVisionInput: ${loaded.config.model.planVisionInput}`)
-    console.log(
-      `server: ${loaded.config.server.host}:${loaded.config.server.port} (ws ${loaded.config.server.wsPort})`,
-    )
-    console.log(`wechat: ${loaded.config.wechat.enabled ? "启用" : "未启用"}`)
-    for (const issue of loaded.issues) {
-      console.log(`${issue.level.toUpperCase()} ${issue.path}: ${issue.message}`)
-    }
-  })
+      console.log(`providers: ${Object.keys(loaded.config.providers).join(", ") || "无"}`)
+      for (const role of ["plan", "exec", "intake", "vision", "image"] as const) {
+        const ref = loaded.config.model[role]
+        if (ref !== undefined) console.log(`${role}: ${ref.provider}/${ref.model}`)
+      }
+      console.log(`planVisionInput: ${loaded.config.model.planVisionInput}`)
+      console.log(
+        `server: ${loaded.config.server.host}:${loaded.config.server.port} (ws ${loaded.config.server.wsPort})`,
+      )
+      console.log(`wechat: ${loaded.config.wechat.enabled ? "启用" : "未启用"}`)
+      for (const issue of loaded.issues) console.log(formatConfigIssue(issue))
+    },
+  )
 
 program
   .command("model")

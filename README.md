@@ -221,6 +221,28 @@ bin/butler rollback --no-restart          # 只切软链，下次启动生效
 
 手工等价操作（`rollback` 做的就是这两步）：`ln -sfn versions/<版本> current` 后 `bin/butler restart`。
 
+### 修改配置
+
+```bash
+bin/butler config path                       # config.yaml / credentials.yaml 在哪
+bin/butler config show                       # 生效配置（apiKey / token 打码）
+bin/butler config edit                       # 用 $EDITOR 打开，保存后校验，再问是否重启
+bin/butler config edit --yes                 # 校验通过直接重启，不再询问
+bin/butler config edit --no-restart          # 只校验，不重启
+
+bin/butler config set server.port 3011       # 改单键：写入 → 重启 → 健康检查
+bin/butler config set wechat.enabled off
+bin/butler config set model.planVisionInput auto
+bin/butler config set server.port 3011 --dry-run      # 只预览，不落盘不重启
+bin/butler config set server.port 3011 --no-restart   # 只写入，下次启动生效
+```
+
+- `config set` 只改目标那一行，注释、顺序和 `${VAR}` 引用都原样保留；可改的键是 `server.host`、`server.port`、`server.wsPort`、`server.dataDir`、`wechat.enabled`、`wechat.dmPolicy`、`model.planVisionInput`；
+- 改模型用 `bin/butler model set`，密钥写 `credentials.yaml`（`config set` 遇到这些键会直接给出对应命令）；
+- 落盘前先校验：端口越界、`port` 与 `wsPort` 相同这类错误会**拒绝写入**并说明原因；
+- 重启按新端口做健康检查，失败会打印日志路径；
+- `bin/butler restart` 自带前置校验：配置里有 ERROR 时**拒绝重启且不动旧进程**，不会把线上服务换成一启动就崩的配置。
+
 ### 切换角色模型
 
 角色：`plan`（管家层）、`exec`（任务层）、`intake`、`vision`（图片理解）、`image`（图片生成）。
