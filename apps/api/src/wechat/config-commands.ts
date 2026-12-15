@@ -9,6 +9,7 @@
  * 重启会断线，微信连回复都发不出去，提示用户去改文件。
  */
 import { existsSync, readFileSync } from "node:fs"
+import { resolveLLMModel } from "@butler/adapters"
 import {
   blockingIssues,
   formatConfigIssue,
@@ -101,12 +102,18 @@ function done(reply: string): ButlerLoopResult {
 /** `/config` 与 `/set` 的共同内容：当前各角色模型与只读项。 */
 export function formatConfigOverview(env: NodeJS.ProcessEnv): string {
   const loaded = loadConfig({ env, cwd: process.cwd() })
+  // 用与运行时同一套解析（resolveLLMModel）算生效值：config 没写的角色会回退，
+  // 直接显示「未配置」会让用户以为没生效。
+  const projected: NodeJS.ProcessEnv = {
+    ...env,
+    ...projectConfig(loaded.config, { env }).values,
+  }
   const lines = ["【当前配置】"]
   for (const role of ["plan", "exec", "intake", "vision", "image"] as const) {
-    const ref = loaded.config.model[role]
-    lines.push(
-      `${ROLE_LABEL[role]}（${role}）：${ref === undefined ? "未配置" : `${ref.provider}/${ref.model}`}`,
-    )
+    const explicit = loaded.config.model[role]
+    const resolved =
+      role === "vision" || role === "image" ? undefined : resolveLLMModel(projected, role)
+    lines.push(`${ROLE_LABEL[role]}（${role}）：${describeRoleModel(role, explicit, resolved)}`)
   }
   lines.push(
     `图片直传管家层：${loaded.config.model.planVisionInput}`,
@@ -114,6 +121,19 @@ export function formatConfigOverview(env: NodeJS.ProcessEnv): string {
     `微信：${loaded.config.wechat.enabled ? "启用" : "未启用"}（改端口/微信开关需要重启，请改 config.yaml 后 bin/butler restart）`,
   )
   return lines.join("\n")
+}
+
+/** 显式配置照写；没写但运行时能解析到的，标出它跟随谁。 */
+function describeRoleModel(
+  role: ModelRoleName,
+  explicit: { provider: string; model: string } | undefined,
+  resolved: { provider: string; model: string } | undefined,
+): string {
+  if (explicit !== undefined) return `${explicit.provider}/${explicit.model}`
+  if (resolved === undefined) return "未配置"
+  const shown = `${resolved.provider}/${resolved.model}`
+  const follows = role === "intake" ? "沿用任务层" : role === "exec" ? "默认跟随管家层" : "默认"
+  return `${shown}（${follows}）`
 }
 
 export const CONFIG_USAGE_TEXT = [

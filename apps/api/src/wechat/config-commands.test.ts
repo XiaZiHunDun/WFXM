@@ -205,6 +205,9 @@ describe("tryWechatConfigCommand", () => {
     cleanups.push(dir)
     const overview = formatConfigOverview(env)
     expect(overview).toContain("微信：启用")
-    expect(overview).toContain("deepseek/deepseek-flash")
+    expect(overview).toContain("管家层（plan）：deepseek/deepseek-flash")
+    // 没写进 config 的角色显示生效值，并标注跟随谁，而不是「未配置」
+    expect(overview).toContain("接入层（intake）：deepseek/deepseek-flash（沿用任务层）")
+    expect(overview).toContain("图片理解（vision）：未配置")
   })
 })

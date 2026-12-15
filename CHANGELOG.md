@@ -4,6 +4,12 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.29] — 2026-12-15
+
+### 修复
+
+- 微信 `/config` 显示生效值：没写进 `config.yaml` 的角色（如 `intake`）会回退到任务层，以前显示「未配置」容易误判成没生效；现在用运行时同一套解析显示实际模型，并标注「沿用任务层 / 默认跟随管家层」。
+
 ## [0.1.0-rc.28] — 2026-12-15
 
 ### 修复
