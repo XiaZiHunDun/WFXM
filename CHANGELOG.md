@@ -4,6 +4,18 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.23] — 2026-12-15
+
+### 新增
+
+- `wfxm update --apply`：一句话原地升级（下载安装器 → 停旧进程 → SHA256 校验 → 切 current → 拉起新版），支持 `--yes`、`--tag`、`--dir`；下载优先用 `curl`（走 `HTTP(S)_PROXY`），无 curl 时退回 fetch。
+- `wfxm versions`：列出 `versions/` 下已安装版本，标记当前版本与回滚目标，支持 `--json`。
+- `wfxm rollback`：默认切回上一版并重启，`--to <版本>` 指定目标、`--no-restart` 只切软链；目标不存在时明确提示可选版本。
+
+### 修复
+
+- `update --apply` 判断“是否已是最新”时以目标安装目录的 `current` 为准（被回滚过也能正确升级），而不是当前 CLI 自身版本。
+
 ## [0.1.0-rc.22] — 2026-12-15
 
 ### 新增

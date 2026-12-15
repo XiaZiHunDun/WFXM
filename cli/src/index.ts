@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI entrypoint: stdout/stderr is the product interface */
-import { existsSync, readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { chmodSync, existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Command } from "commander"
 import { serve } from "@hono/node-server"
@@ -21,8 +23,16 @@ import {
   collectSetupAnswers,
   createSetupIo,
 } from "./onboarding/setup.js"
-import { askHidden } from "./onboarding/prompt-io.js"
+import { ask, askHidden } from "./onboarding/prompt-io.js"
 import { checkForUpdate, guessInstallDir } from "./update-check.js"
+import {
+  buildInstallArgs,
+  installerUrl,
+  listInstalledVersions,
+  normalizeVersionTag,
+  planRollback,
+  readCurrentVersion,
+} from "./install-versions.js"
 import { effectiveVersion } from "./version-info.js"
 import {
   credentialsFromConfig,
@@ -587,40 +597,194 @@ program
 
 program
   .command("update")
-  .description("检查是否有新版本；升级仍用 install.sh 原地升级（配置与数据保留）")
+  .description("检查新版本；--apply 直接下载安装器原地升级（配置与数据保留）")
   .option("--repo <owner/repo>", "GitHub 仓库", "XiaZiHunDun/WFXM")
+  .option("--apply", "直接下载安装器并原地升级")
+  .option("--tag <tag>", "指定目标版本（默认最新）")
+  .option("--dir <path>", "安装目录（默认从 CLI 路径推断）")
+  .option("--yes", "升级前不询问确认")
   .option("--json", "输出 JSON")
-  .action(async (opts: { repo?: string; json?: boolean }) => {
-    const repo = (opts.repo ?? "XiaZiHunDun/WFXM").trim()
-    try {
-      const result = await checkForUpdate({ current: effectiveVersion(), repo })
-      const installDir = guessInstallDir(process.argv[1])
-      if (opts.json) {
-        console.log(JSON.stringify({ ...result, installDir }, null, 2))
-        return
+  .action(
+    async (opts: {
+      repo?: string
+      apply?: boolean
+      tag?: string
+      dir?: string
+      yes?: boolean
+      json?: boolean
+    }) => {
+      const repo = (opts.repo ?? "XiaZiHunDun/WFXM").trim()
+      try {
+        const result = await checkForUpdate({ current: effectiveVersion(), repo })
+        const installDir = opts.dir ?? guessInstallDir(process.argv[1])
+        if (opts.apply !== true) {
+          if (opts.json) {
+            console.log(JSON.stringify({ ...result, installDir }, null, 2))
+            return
+          }
+          console.log(`当前版本：${result.current}`)
+          if (result.latest === undefined) {
+            console.log("未获取到 Release 列表（仓库可能还没有发布）")
+            return
+          }
+          const track = result.latest.prerelease ? "（预发布）" : ""
+          console.log(`最新版本：${result.latest.tag}${track}`)
+          if (!result.hasUpdate) {
+            console.log("已是最新版本")
+            return
+          }
+          const target = installDir === undefined ? "--dir <你的安装目录>" : `--dir ${installDir}`
+          console.log("升级（原地保留配置与数据；升级前会备份）：")
+          console.log(
+            `  curl -fsSL https://github.com/${repo}/releases/download/${result.latest.tag}/install.sh | bash -s -- ${target}`,
+          )
+          console.log("或直接执行：bin/butler update --apply")
+          return
+        }
+
+        const tag = (opts.tag ?? result.latest?.tag ?? "").trim()
+        if (tag === "") {
+          throw new Error("未获取到可用的 Release 版本；可用 --tag 指定目标版本")
+        }
+        if (installDir === undefined) {
+          throw new Error("无法定位安装目录：请加 --dir <安装目录>（<目录>/current 的上一级）")
+        }
+        // 目标目录可能被回滚过，以它的 current 为准，而不是当前这个 CLI 的版本。
+        const installed = readCurrentVersion(join(installDir, "current")) ?? result.current
+        if (normalizeVersionTag(tag) === normalizeVersionTag(installed)) {
+          console.log(`已是最新版本（${installed}）`)
+          return
+        }
+        console.log(`升级 ${installed} → ${normalizeVersionTag(tag)}（安装目录 ${installDir}）`)
+        if (opts.yes !== true) {
+          if (process.stdin.isTTY !== true) {
+            throw new Error("非交互环境下请加 --yes 确认升级")
+          }
+          const answer = (await ask("继续？[y/N]：")).trim().toLowerCase()
+          if (answer !== "y" && answer !== "yes") {
+            console.log("已取消")
+            return
+          }
+        }
+        const url = installerUrl(repo, tag)
+        const script = join(tmpdir(), `wfxm-install-${normalizeVersionTag(tag)}.sh`)
+        // 优先用 curl：它会走 HTTP(S)_PROXY，Node 的 fetch 在代理环境下经常直连失败。
+        const curl = spawnSync("curl", ["-fsSL", url, "-o", script], { stdio: "pipe" })
+        if (curl.error !== undefined || curl.status !== 0) {
+          const response = await fetch(url)
+          if (!response.ok) throw new Error(`下载安装器失败：HTTP ${response.status}（${url}）`)
+          writeFileSync(script, await response.text(), { mode: 0o700 })
+        }
+        chmodSync(script, 0o700)
+        console.log(`已下载安装器：${script}`)
+        const run = spawnSync("bash", [script, ...buildInstallArgs(installDir)], {
+          stdio: "inherit",
+        })
+        rmSync(script, { force: true })
+        if (run.status !== 0) {
+          throw new Error(`安装器退出码 ${run.status ?? "unknown"}：升级未完成，查看上方日志`)
+        }
+        console.log("升级完成；用 bin/butler status 确认，bin/butler versions 看可回滚版本")
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error))
+        console.error("可手动访问 https://github.com/" + repo + "/releases 检查版本")
+        process.exit(1)
       }
-      console.log(`当前版本：${result.current}`)
-      if (result.latest === undefined) {
-        console.log("未获取到 Release 列表（仓库可能还没有发布）")
-        return
-      }
-      const track = result.latest.prerelease ? "（预发布）" : ""
-      console.log(`最新版本：${result.latest.tag}${track}`)
-      if (!result.hasUpdate) {
-        console.log("已是最新版本")
-        return
-      }
-      const target = installDir === undefined ? "--dir <你的安装目录>" : `--dir ${installDir}`
-      console.log("升级（原地保留配置与数据；升级前会备份）：")
-      console.log(
-        `  curl -fsSL https://github.com/${repo}/releases/download/${result.latest.tag}/install.sh | bash -s -- ${target}`,
-      )
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error))
-      console.error("可手动访问 https://github.com/" + repo + "/releases 检查版本")
+    },
+  )
+
+program
+  .command("versions")
+  .description("列出已安装版本（* 为当前，- 为回滚目标）")
+  .option("--dir <path>", "安装目录（默认从 CLI 路径推断）")
+  .option("--json", "输出 JSON")
+  .action((opts: { dir?: string; json?: boolean }) => {
+    const installDir = opts.dir ?? guessInstallDir(process.argv[1])
+    if (installDir === undefined) {
+      console.error("无法定位安装目录：请加 --dir <安装目录>")
       process.exit(1)
     }
+    const versions = listInstalledVersions(join(installDir, "versions"))
+    const current = readCurrentVersion(join(installDir, "current"))
+    const plan = planRollback(versions, current)
+    if (opts.json === true) {
+      console.log(
+        JSON.stringify({ installDir, current, versions, rollbackTarget: plan.target }, null, 2),
+      )
+      return
+    }
+    console.log(`安装目录：${installDir}`)
+    console.log(`当前版本：${current ?? "（未识别 current 软链）"}`)
+    if (versions.length === 0) {
+      console.log("versions/ 里没有已安装版本")
+      return
+    }
+    for (const version of versions) {
+      const mark = version === current ? "*" : version === plan.target ? "-" : " "
+      const note = version === current ? "（当前）" : version === plan.target ? "（回滚目标）" : ""
+      console.log(`  ${mark} ${version}${note}`)
+    }
   })
+
+program
+  .command("rollback")
+  .description("切回上一版（改 current 软链）并重启，配置与数据保留")
+  .option("--to <version>", "指定回滚到的版本")
+  .option("--dir <path>", "安装目录（默认从 CLI 路径推断）")
+  .option("--env <path>", "env file to load")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--no-restart", "只切软链，不重启服务")
+  .action(
+    async (opts: {
+      to?: string
+      dir?: string
+      env?: string
+      config?: string
+      restart?: boolean
+    }) => {
+      const installDir = opts.dir ?? guessInstallDir(process.argv[1])
+      if (installDir === undefined) {
+        console.error("无法定位安装目录：请加 --dir <安装目录>")
+        process.exit(1)
+      }
+      const linkPath = join(installDir, "current")
+      const versions = listInstalledVersions(join(installDir, "versions"))
+      const current = readCurrentVersion(linkPath)
+      const plan = planRollback(versions, current, opts.to)
+      if (plan.ok !== true || plan.target === undefined) {
+        console.error(plan.reason ?? "无法确定回滚目标")
+        process.exit(1)
+      }
+      const wanted = plan.target
+      try {
+        rmSync(linkPath, { force: true })
+        symlinkSync(join("versions", wanted), linkPath, "dir")
+      } catch (error) {
+        console.error(
+          `切换 current 失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+        process.exit(1)
+      }
+      console.log(`current: ${current ?? "(未知)"} -> ${wanted}`)
+      if (opts.restart === false) {
+        console.log("未重启服务：下次启动生效")
+        return
+      }
+      prepareEnv(opts.env, opts.config)
+      const stop = await stopButler(process.env)
+      if (!stop.stopped && stop.reason !== "not-running" && stop.reason !== "stale") {
+        console.error(`已切换 current，但停止旧进程失败：${stop.reason}`)
+        process.exit(1)
+      }
+      const started = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
+      if (!(await waitForHealth(process.env))) {
+        console.error(`已切到 ${wanted}，但健康检查失败；见 ${started.logFile}`)
+        console.error("可用 bin/butler rollback --to <版本> 切回，或查看日志")
+        process.exit(1)
+      }
+      console.log(`已回滚到 ${wanted} 并重启 pid=${started.pid} log=${started.logFile}`)
+    },
+  )
 
 program
   .command("migrate")

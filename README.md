@@ -185,18 +185,25 @@ pnpm verify:release      # 以上四层串联
 ### 升级与更新
 
 ```bash
-# 1) 先看有没有新版本（对比 GitHub Releases，并给出带 --dir 的升级命令）
+# 1) 先看有没有新版本（只查不装）
 bin/butler update
 bin/butler update --json        # 脚本化输出
 
-# 2) 原地升级：停旧进程 → 校验 SHA256 → 切换 current → 拉起新版本
-#    <TAG> 用 update 输出的版本，例如 v0.1.0-rc.19
-curl -fsSL https://github.com/XiaZiHunDun/WFXM/releases/download/<TAG>/install.sh \
-  | bash -s -- --dir "$HOME/wfxm"
+# 2) 一句话原地升级：下载安装器 → 停旧进程 → 校验 SHA256 → 切换 current → 拉起新版本
+bin/butler update --apply
+bin/butler update --apply --yes                    # 不询问确认（CI / 脚本）
+bin/butler update --apply --tag v0.1.0-rc.23       # 指定目标版本（可升可降）
 
 # 3) 升级后确认
 bin/butler status
 bin/butler doctor
+```
+
+需要手工控制时仍可直接跑安装器（`update` 也会打印这条命令）：
+
+```bash
+curl -fsSL https://github.com/XiaZiHunDun/WFXM/releases/download/<TAG>/install.sh \
+  | bash -s -- --dir "$HOME/wfxm"
 ```
 
 - `config.yaml`、`credentials.yaml`（0600）与 `data/`（PGlite、memory、attachments、iLink 同步状态）全部保留，升级不需要重新扫码或重填密钥；
@@ -206,9 +213,13 @@ bin/butler doctor
 ### 回滚
 
 ```bash
-ln -sfn "$HOME/wfxm/versions/0.1.0-rc.15" "$HOME/wfxm/current"
-bin/butler restart --config "$HOME/wfxm/config.yaml"
+bin/butler versions                       # 列出已安装版本（* 当前，- 回滚目标）
+bin/butler rollback                       # 切回上一版并重启（配置与数据保留）
+bin/butler rollback --to 0.1.0-rc.22      # 指定版本
+bin/butler rollback --no-restart          # 只切软链，下次启动生效
 ```
+
+手工等价操作（`rollback` 做的就是这两步）：`ln -sfn versions/<版本> current` 后 `bin/butler restart`。
 
 ### 切换角色模型
 
