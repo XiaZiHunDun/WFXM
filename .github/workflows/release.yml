@@ -233,6 +233,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      # 冒烟脚本退出前把日志拷到工作区，失败时随 artifact 上传。
+      SMOKE_LOG_DIR: deploy-logs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -240,6 +243,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      # 安装冒烟要调用部署契约 CLI（tsx 跑 TS），必须有依赖。
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       - name: Download published assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,6 +259,13 @@ jobs:
         run: node scripts/verify-release-assets.mjs downloaded "${{ needs.validate.outputs.tag }}"
       - name: Install and start from downloaded tarball
         run: bash scripts/cutover/smoke-install-tarball.sh downloaded
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-publish-smoke-logs-${{ github.run_id }}
+          path: deploy-logs/
+          if-no-files-found: ignore
 
   # 发布后升级/回滚复验：N-1 安装 → 写数据 → 升级到 N → 断言 → 恢复数据并回滚到 N-1。
   upgrade-rollback:
@@ -259,6 +275,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      SMOKE_LOG_DIR: deploy-logs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -267,6 +285,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      # tag 构建与升级冒烟都依赖 pnpm + 契约 CLI（tsx）。
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Resolve previous release tag
         id: prev
@@ -298,3 +322,11 @@ jobs:
           bash scripts/cutover/smoke-upgrade-rollback.sh \
             prev-assets "${{ steps.prev.outputs.tag }}" \
             current-assets "${{ needs.validate.outputs.tag }}"
+
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-smoke-logs-${{ github.run_id }}
+          path: deploy-logs/
+          if-no-files-found: ignore

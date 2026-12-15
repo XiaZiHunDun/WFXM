@@ -96,6 +96,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Channel protocol contract (入站/出站协议锚点)
+        run: pnpm test:channel-contract
+
       - name: Unit and contract tests
         run: pnpm verify:unit
 
@@ -213,14 +216,20 @@ jobs:
           path: test-output.txt
           if-no-files-found: warn
 
-  # 部署场景回归：安装器 + 新配置模板 + N-1 升级/回滚。
+  # 部署场景回归：契约锚点 + 安装/故障注入/备份恢复/N-1 与 N-2 升级。
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      # 冒烟脚本退出前把日志拷到工作区，失败时随 artifact 上传（否则只剩 CI 日志尾部）。
+      SMOKE_LOG_DIR: deploy-logs
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 升级场景要从历史 tag 现场构建 N-1，需要完整历史与标签。
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -238,8 +247,23 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
+      # N-1/N-2 从 tag 现场构建时会在 worktree 里重装依赖；
+      # 缓存 pnpm store 可以省掉每次重新下载，冷启动约 1–3 分钟。
+      - name: Setup pnpm store cache (tag builds)
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # 部署契约：/health、config.yaml/credentials.yaml、目录权限、service 模板。
+      # 与冒烟脚本共用同一份判定（packages/ports/src/core/deploy-contract.ts）。
+      - name: Deploy contract (health/config/layout/template anchors)
+        run: pnpm test:deploy:contract
 
       - name: Build release assets
         run: pnpm package:release -- --out .release-assets
@@ -248,30 +272,64 @@ jobs:
       - name: Install, config template and doctor
         run: bash scripts/cutover/smoke-install-tarball.sh .release-assets
 
-      # N-1 → N 升级与回滚：验证配置迁移、数据保留、版本一致性。
-      - name: Upgrade and rollback from previous release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # 故障注入：校验和 / 端口占用 / 配置 ERROR / 缺凭据 / 权限越界
+      # 必须「拒绝 + 可读原因 + 不留半成品」，避免带病安装或孤儿进程。
+      - name: Deploy fault injection (5 negative scenarios)
+        run: pnpm test:deploy:faults
+
+      # 备份 → 破坏 → 恢复：manifest 走部署契约，恢复后数据必须回来。
+      - name: Backup, destroy and restore
+        run: pnpm test:deploy:restore
+
+      # N-1 → N 升级与回滚：N-1 从历史 tag 现场构建，不依赖 GitHub Release 是否已发布。
+      - name: Upgrade and rollback from previous tag
         run: |
           set -euo pipefail
           CUR_TAG="v$(node -p "require('./package.json').version")"
-          PREV_TAG="$(gh release list --exclude-drafts --limit 10 --json tagName \
-            --jq '.[].tagName' | grep -v -x "$CUR_TAG" | head -n 1 || true)"
+          # 只看发布 tag（vX.Y.Z[-rc.N]），避免将来的 nightly/sbom 等标签混进升级链。
+          PREV_TAG="$(git tag --sort=-creatordate \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' \
+            | grep -v -x "$CUR_TAG" | head -n 1 || true)"
           if [[ -z "${PREV_TAG}" ]]; then
-            echo "no distinct previous release yet; install smoke already covered deployment"
+            echo "no previous git tag yet; install smoke already covered deployment"
             exit 0
           fi
-          PREV_DIR="$(mktemp -d)"
-          gh release download "$PREV_TAG" --dir "$PREV_DIR"
+          node scripts/deploy/build-tag-tarball.mjs "$PREV_TAG" .prev-assets
           bash scripts/cutover/smoke-upgrade-rollback.sh \
-            "$PREV_DIR" "$PREV_TAG" ".release-assets" "$CUR_TAG"
+            .prev-assets "$PREV_TAG" ".release-assets" "$CUR_TAG"
+
+      # N-2 → N-1 → N 连续升级 + 升级中断回滚（坏包触发安装器自身 rollback）。
+      - name: N-2 upgrade and interrupted upgrade rollback
+        run: |
+          set -euo pipefail
+          CUR_TAG="v$(node -p "require('./package.json').version")"
+          TAGS=()
+          while IFS= read -r tag; do TAGS+=("$tag"); done < <(
+            git tag --sort=-creatordate \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' \
+              | grep -v -x "$CUR_TAG" | head -n 2
+          )
+          if [[ "${#TAGS[@]}" -lt 2 ]]; then
+            echo "fewer than 2 previous tags; N-2 upgrade verified once two releases exist"
+            exit 0
+          fi
+          N1_TAG="${TAGS[0]}"
+          N2_TAG="${TAGS[1]}"
+          # 上一步已经构建过 N-1（.prev-assets），能复用就不重建。
+          if [[ "$(node -p "require('./.prev-assets/release-manifest.json').tag" 2>/dev/null || true)" == "$N1_TAG" ]]; then
+            N1_ASSETS=".prev-assets"
+          else
+            node scripts/deploy/build-tag-tarball.mjs "$N1_TAG" .n1-assets
+            N1_ASSETS=".n1-assets"
+          fi
+          node scripts/deploy/build-tag-tarball.mjs "$N2_TAG" .n2-assets
+          bash scripts/deploy/scenario-n2-upgrade.sh \
+            .n2-assets "$N2_TAG" "$N1_ASSETS" "$N1_TAG" .release-assets "$CUR_TAG"
 
       - name: Upload deploy logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: deploy-smoke-logs-${{ github.run_id }}
-          path: |
-            .release-assets/*.log
-            /tmp/wfxm-*.log
+          path: deploy-logs/
           if-no-files-found: ignore

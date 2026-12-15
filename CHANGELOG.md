@@ -4,6 +4,26 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+### 新增
+
+- 渠道层消息协议 v1（`@butler/ports/core/channel-message`）：入站固定 6+1 类（text / image / voice / file / video / command / event），出站固定 4 类（reply-text / reply-media / notice / noop），并给出渠道能力声明与协议不变量校验。任何渠道消息都必须映射到其中一个类别，链接/位置/贴纸按文本处理，不新增类别。
+- 渠道层 CI 锚点：`pnpm test:channel-contract` 跑「协议边界 → iLink 入站归一化语料 → 出站请求体 golden → 轮询编排」四段契约测试，CI 在单测前先跑这一组。
+- iLink 入站归一化 `normalizeIlinkInbound`：把 `item_list`/`room_id`/`msg_id` 翻成协议消息（含 scope、conversationId、媒体元数据、缺 id 时的确定性合成 id）。
+- 部署故障注入 5 例（`scripts/deploy/scenario-faults.sh` / `pnpm test:deploy:faults`，已接入 CI deploy job）：校验和错误、显式端口被占用、配置有 ERROR、缺凭据、产物权限非 0600。每个用例都断言「显式拒绝 + 原因可读 + 不留半成品」——失败后不得残留 `current` / `versions` / `config.yaml`，不得留下 pid 文件或监听进程。
+- 备份 → 破坏 → 恢复端到端（`scripts/deploy/scenario-backup-restore.sh` / `pnpm test:deploy:restore`，已接入 CI deploy job）：运行中备份、非空备份目标两种拒绝、manifest 走部署契约、删掉 PGlite 与附件后 restore 能完整恢复（重启后记忆仍在）、坏 manifest 不破坏现有数据、覆盖式恢复把旧数据改名保留为 `.pre-restore-*`。
+- N-2 → N-1 → N 连续升级 + 升级中断回滚（`scripts/deploy/scenario-n2-upgrade.sh` / `pnpm test:deploy:n2`，已接入 CI deploy job）：历史版本由 git tag 现场构建；每一步断言 `/health` 版本、PGlite 数据与持久记忆、env 配置不被改写、`versions/` 裁剪到「当前 + 上一个」；中断场景用「能解压、执行即失败」的包触发安装器自身的 rollback —— `current` 指回 N-1、旧版本自动恢复运行、数据与记忆不受影响。
+
+### 变更
+
+- `butler start` 增加与 `restart` 一致的配置门禁：`config.yaml` 有 ERROR 时拒绝启动（非 0 退出、不产生 pid），不再带着坏配置拉起进程后被健康检查兜底；`--daemon` 在 fork 前拒绝，避免孤儿进程。
+- CI deploy job 加固：升级链只认发布 tag（`vX.Y.Z*`），避免将来的 nightly/sbom 标签混入；失败时把各冒烟日志按相对路径收集到 `deploy-logs/` 并随 artifact 上传（此前指向的 `/tmp/wfxm-*.log`、`.release-assets/*.log` 实际不存在，上传永远为空）；超时 45 → 60 分钟以覆盖 3 次 tag 现场构建。日志收集与空闲端口选择统一走新增的 `scripts/deploy/smoke-common.sh`（由 install/upgrade/faults/restore/n2 五个脚本复用，未设置 `SMOKE_LOG_DIR` 时仍按原行为清理临时目录）。
+- CI 与发布流水线补齐静态/依赖缺口：`scripts/deploy/contract.ts` 纳入类型检查与 lint（新增 `tsconfig.scripts.json` + `pnpm typecheck:scripts`，并把 `scripts/deploy` 加进 eslint 目标，一起接入 `verify:static`；顺带修掉 2 处 `exactOptionalPropertyTypes` 类型错误）；deploy job 缓存 pnpm store 并给 tag 构建加 `--prefer-offline`；冒烟脚本未显式指定 `SMOKE_*_PORT` 时动态挑空闲端口，主机没有 `fuser` 时退回 sleep 等待端口释放；`release.yml` 的 `post-publish` / `upgrade-rollback` 补上 `pnpm install`（冒烟要调用契约 CLI）并在失败时上传 `deploy-logs/`。
+
+- 部署场景 CI 改为「契约锚点」：新增 `@butler/ports/core/deploy-contract`（`/health` 字段、`config.yaml` 必填段与明文密钥禁令、`credentials.yaml` 段白名单、安装产物 0600 权限、systemd 模板 `ExecStart` 形状、备份 manifest），安装/升级/回滚冒烟里的 `grep` 全部换成 `scripts/deploy/contract.ts` 判定；`pnpm test:deploy:contract` 校验契约自身与真实 `/health`、真实 systemd 模板。
+- 升级场景不再依赖 GitHub Release：`scripts/deploy/build-tag-tarball.mjs` 用 git worktree 从历史 tag 现场构建 N-1 资产，tag 不存在时明确失败而不是静默跳过；CI deploy job 改为本地构建上一个 tag 后跑 N-1 → N → 回滚。
+- 微信出站回复按协议下发：`BUTLER_V5_CHANNEL_OUTBOUND_MEDIA=1` 时回复里的 `[[media:path]]` 拆成「先文本、后附件」，附件走与 `send_wechat_file` 相同的底层发送实现；开关关闭时行为与之前完全一致（标签原样保留）。
+- 附件发送失败不回滚消息游标（文本已送达），只有「仅附件」且全部失败时补一条「附件发送失败，请稍后重试。」；空回复不再发送空消息。
+
 ## [0.1.0-rc.29] — 2026-12-15
 
 ### 修复

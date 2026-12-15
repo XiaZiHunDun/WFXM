@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # 校验 systemd/launchd 模板中的占位符均可被安装脚本替换。
+# 判定走部署契约（scripts/deploy/contract.ts systemd），这里只做替换。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+
+contract() {
+  ( cd "$ROOT" && pnpm exec tsx scripts/deploy/contract.ts "$@" )
+}
 
 sed \
   -e 's|__APP_DIR__|/opt/butler|g' \
@@ -15,11 +20,9 @@ sed \
   -e 's|__WS_PORT__|3001|g' \
   "$ROOT/deploy/systemd/butler.service.in" > "$TMP/butler.service"
 
-if grep -q '__[A-Z_]*__' "$TMP/butler.service"; then
-  echo "unresolved placeholder in systemd unit" >&2
-  exit 1
-fi
-grep -q '^ExecStart=/home/test/.local/bin/butler start --env /home/test/.config/butler-v5/env --config /opt/butler/config.yaml$' "$TMP/butler.service"
+contract systemd --file "$TMP/butler.service" \
+  --bin-dir /home/test/.local/bin \
+  --env-path /home/test/.config/butler-v5/env
 
 sed \
   -e 's|__APP_DIR__|/opt/butler|g' \
