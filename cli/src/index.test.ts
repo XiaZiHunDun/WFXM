@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("commander", () => ({
   Command: class {
@@ -37,5 +40,36 @@ describe("cli entry", () => {
     expect(describeListenError(new Error("socket closed"), "127.0.0.1", 3000)).toContain(
       "socket closed",
     )
+  })
+})
+
+describe("start 的配置门禁", () => {
+  const dirs: string[] = []
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  function writeConfig(text: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "wfxm-start-guard-"))
+    dirs.push(dir)
+    const file = join(dir, "config.yaml")
+    writeFileSync(file, text)
+    return file
+  }
+
+  it("配置有 ERROR 时拒绝启动，不进入启动流程", async () => {
+    const { assertStartableConfig } = await import("./index.js")
+    const file = writeConfig("version: 2\nserver:\n  port: 3010\n")
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {})
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number): never => {
+      throw new Error(`exit ${String(code)}`)
+    }) as typeof process.exit)
+
+    expect(() => assertStartableConfig(file)).toThrow("exit 1")
+    expect(stderr.mock.calls.flat().join("\n")).toContain("已拒绝启动")
+    expect(exit).toHaveBeenCalledWith(1)
   })
 })

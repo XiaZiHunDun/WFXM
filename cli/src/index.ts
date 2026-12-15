@@ -109,16 +109,31 @@ function prepareEnv(
 }
 
 /**
+ * 打印配置检查结果并返回阻断项。
+ * 没有配置文件（旧 env 模式）时视为无阻断，保持旧行为。
+ */
+function reportConfigBlocking(configPath: string): ReturnType<typeof blockingIssues> {
+  if (!existsSync(configPath)) return []
+  const issues = validateConfigFile(configPath)
+  for (const issue of issues) console.log(formatConfigIssue(issue))
+  return blockingIssues(issues)
+}
+
+/**
  * 配置有 error 时拒绝重启：旧进程继续服务，别把线上换成「一启动就崩」的配置。
- * 没有配置文件（旧 env 模式）时跳过。
  */
 function assertRestartableConfig(configPath: string): void {
-  if (!existsSync(configPath)) return
-  const issues = validateConfigFile(configPath)
-  const blocking = blockingIssues(issues)
-  for (const issue of issues) console.log(formatConfigIssue(issue))
+  const blocking = reportConfigBlocking(configPath)
   if (blocking.length === 0) return
   console.error(`配置有 ${blocking.length} 处错误，已拒绝重启；旧进程未动，改好后重试`)
+  process.exit(1)
+}
+
+/** start 同样拒绝：配置本身坏了就不拉起进程，避免半启动后再被健康检查兜底。 */
+export function assertStartableConfig(configPath: string): void {
+  const blocking = reportConfigBlocking(configPath)
+  if (blocking.length === 0) return
+  console.error(`配置有 ${blocking.length} 处错误，已拒绝启动；修好后重试`)
   process.exit(1)
 }
 
@@ -284,6 +299,10 @@ program
   .option("--daemon", "run in the background, write a PID file and log file")
   .action(async (opts: { env?: string; config?: string; daemon?: boolean }) => {
     prepareEnv(opts.env, opts.config)
+    // 配置有 ERROR 时拒绝启动：不产生进程，也就不留 pid / 半启动实例。
+    assertStartableConfig(
+      resolveConfigLocation(process.env, process.cwd(), opts.config).primaryConfig,
+    )
     if (opts.daemon) {
       const result = startButlerDaemon(process.env, opts.env ? { envFile: opts.env } : {})
       if (!(await waitForHealth(process.env))) {
