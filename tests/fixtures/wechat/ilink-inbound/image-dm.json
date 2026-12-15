@@ -1,0 +1,28 @@
+{
+  "name": "image-dm",
+  "note": "图片入站：落盘后作为附件直通给视觉模型",
+  "expect": {
+    "ok": true,
+    "kind": "image",
+    "scope": "dm",
+    "mediaKind": "image",
+    "mediaFileName": "screenshot.png"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-image-1",
+    "create_time": 1797300003,
+    "item_list": [
+      {
+        "type": 2,
+        "image_item": {
+          "file_name": "screenshot.png",
+          "media": {
+            "encrypt_query_param": "enc-image-1",
+            "aes_key": "MDEyMzQ1Njc4OWFiY2RlZg=="
+          }
+        }
+      }
+    ]
+  }
+}

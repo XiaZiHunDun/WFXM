@@ -1,0 +1,25 @@
+{
+  "name": "voice-with-text",
+  "note": "语音消息上游自带转写：按 voice 类别，转写进 media.transcript",
+  "expect": {
+    "ok": true,
+    "kind": "voice",
+    "scope": "dm",
+    "mediaKind": "voice",
+    "transcript": "把刚才那个测试再跑一遍"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-voice-1",
+    "create_time": 1797300004,
+    "item_list": [
+      {
+        "type": 3,
+        "voice_item": {
+          "text": "把刚才那个测试再跑一遍",
+          "media": { "encrypt_query_param": "enc-voice-1" }
+        }
+      }
+    ]
+  }
+}

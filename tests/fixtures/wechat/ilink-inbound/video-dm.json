@@ -1,0 +1,24 @@
+{
+  "name": "video-dm",
+  "note": "视频入站：能收到但当前不做语义解析（能力声明里是 unsupported）",
+  "expect": {
+    "ok": true,
+    "kind": "video",
+    "scope": "dm",
+    "mediaKind": "video"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-video-1",
+    "create_time": 1797300007,
+    "item_list": [
+      {
+        "type": 5,
+        "video_item": {
+          "file_name": "demo.mp4",
+          "media": { "encrypt_query_param": "enc-video-1" }
+        }
+      }
+    ]
+  }
+}

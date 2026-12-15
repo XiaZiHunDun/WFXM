@@ -1,0 +1,21 @@
+{
+  "name": "no-message-id",
+  "note": "上游缺消息 id：合成确定性 id，幂等去重依赖它保持稳定",
+  "expect": {
+    "ok": true,
+    "kind": "text",
+    "text": "没有消息 id 的文本",
+    "scope": "dm",
+    "syntheticId": true
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "create_time": 1797300011,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "没有消息 id 的文本" }
+      }
+    ]
+  }
+}

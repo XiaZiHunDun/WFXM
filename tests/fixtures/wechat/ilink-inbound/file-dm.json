@@ -1,0 +1,25 @@
+{
+  "name": "file-dm",
+  "note": "文件入站：落盘并入库，正文只给占位摘要",
+  "expect": {
+    "ok": true,
+    "kind": "file",
+    "scope": "dm",
+    "mediaKind": "file",
+    "mediaFileName": "需求说明.docx"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-file-1",
+    "create_time": 1797300006,
+    "item_list": [
+      {
+        "type": 4,
+        "file_item": {
+          "file_name": "需求说明.docx",
+          "media": { "encrypt_query_param": "enc-file-1" }
+        }
+      }
+    ]
+  }
+}

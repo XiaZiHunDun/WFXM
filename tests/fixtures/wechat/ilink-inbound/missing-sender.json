@@ -1,0 +1,15 @@
+{
+  "name": "missing-sender",
+  "note": "缺 from_user_id：无法确定会话，协议侧直接拒绝",
+  "expect": { "ok": false, "reasonIncludes": "from_user_id" },
+  "msg": {
+    "message_id": "msg-nosender-1",
+    "create_time": 1797300013,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "谁发的？" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "blank-text-with-image",
+  "note": "空文本 item 不应吞掉同一条消息里的图片",
+  "expect": {
+    "ok": true,
+    "kind": "image",
+    "scope": "dm",
+    "mediaKind": "image"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-blank-1",
+    "create_time": 1797300010,
+    "item_list": [
+      { "type": 1, "text_item": { "text": "   " } },
+      { "type": 2, "image_item": { "media": { "encrypt_query_param": "enc-image-3" } } }
+    ]
+  }
+}

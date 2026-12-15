@@ -14,6 +14,8 @@
     "./core/model-presets.js": "./src/core/model-presets.ts",
     "./core/repository.js": "./src/core/repository.ts",
     "./core/channel.js": "./src/core/channel.ts",
+    "./core/channel-message.js": "./src/core/channel-message.ts",
+    "./core/deploy-contract.js": "./src/core/deploy-contract.ts",
     "./core/outbox.js": "./src/core/outbox.ts",
     "./core/snapshot.js": "./src/core/snapshot.ts",
     "./core/projection.js": "./src/core/projection.ts",

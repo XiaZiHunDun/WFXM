@@ -1,0 +1,21 @@
+{
+  "name": "command-dm",
+  "note": "斜杠命令走确定性链路，不进模型",
+  "expect": {
+    "ok": true,
+    "kind": "command",
+    "text": "/待办",
+    "scope": "dm"
+  },
+  "msg": {
+    "from_user_id": "wxid_owner",
+    "message_id": "msg-command-1",
+    "create_time": 1797300001,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "/待办" }
+      }
+    ]
+  }
+}

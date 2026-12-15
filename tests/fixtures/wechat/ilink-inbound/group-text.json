@@ -1,0 +1,23 @@
+{
+  "name": "group-text",
+  "note": "群消息：默认 dropGroups 丢弃，协议侧仍需给出 group 范围与群会话 id",
+  "expect": {
+    "ok": true,
+    "kind": "text",
+    "text": "大家好",
+    "scope": "group",
+    "conversationId": "room-123@chatroom"
+  },
+  "msg": {
+    "from_user_id": "wxid_member",
+    "room_id": "room-123@chatroom",
+    "message_id": "msg-group-1",
+    "create_time": 1797300008,
+    "item_list": [
+      {
+        "type": 1,
+        "text_item": { "text": "大家好" }
+      }
+    ]
+  }
+}
