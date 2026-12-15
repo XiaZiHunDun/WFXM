@@ -11,8 +11,12 @@ import {
   presetApiKey,
   presetBaseUrl,
 } from "@butler/ports/core/model-presets.js"
-import { normalizeConfig } from "./schema.js"
-import type { Credentials, ModelRef, WfxmConfig } from "./types.js"
+import {
+  normalizeConfig,
+  type Credentials,
+  type ModelRef,
+  type WfxmConfig,
+} from "@butler/adapters/config.js"
 
 export interface MigrateResult {
   readonly config: WfxmConfig

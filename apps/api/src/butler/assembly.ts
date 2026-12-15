@@ -349,6 +349,13 @@ export interface ButlerAssemblyOptions {
   readonly preTurn?: ButlerRuntimeOptions["preTurn"]
   /** Phase 1：工具失败上报（由频道层落库并生成问题编号）。 */
   readonly onIncident?: ButlerRuntimeOptions["onIncident"]
+  /**
+   * 跳过启动期的「中断任务回收」扫描。
+   *
+   * 只有进程首次装配时需要扫；配置变更（微信 `/set`）触发的重建不能扫，
+   * 否则会把正在跑的任务当成孤儿标记掉。
+   */
+  readonly skipTaskRecovery?: boolean
   readonly logger?: { warn(message: string, extra?: unknown): void }
 }
 
@@ -456,17 +463,22 @@ export async function createButlerAssembly(
 
   // Restart recovery: do not leave orphaned running rows or expired approvals
   // looking actionable. Tool execution is never replayed automatically.
+  // 配置变更导致的重建跳过这一步：那会误伤正在跑的任务。
   try {
-    // PGlite is an exclusive single-process store, so a fresh assembly can
-    // safely reclaim orphaned running rows. Postgres may be shared by another
-    // live instance; do not fail its active tasks without an explicit opt-in.
-    const postgresShared =
-      (env["BUTLER_V5_DB"] ?? "").trim() === "postgres" ||
-      ((env["DATABASE_URL"] ?? "").trim().length > 0 && env["NODE_ENV"] !== "test")
-    if (!postgresShared || env["BUTLER_V5_RECOVER_INTERRUPTED_RUNS"] === "1") {
-      await runner.recoverInterruptedRuns()
+    if (options.skipTaskRecovery === true) {
+      // no-op: rebuild after config change
+    } else {
+      // PGlite is an exclusive single-process store, so a fresh assembly can
+      // safely reclaim orphaned running rows. Postgres may be shared by another
+      // live instance; do not fail its active tasks without an explicit opt-in.
+      const postgresShared =
+        (env["BUTLER_V5_DB"] ?? "").trim() === "postgres" ||
+        ((env["DATABASE_URL"] ?? "").trim().length > 0 && env["NODE_ENV"] !== "test")
+      if (!postgresShared || env["BUTLER_V5_RECOVER_INTERRUPTED_RUNS"] === "1") {
+        await runner.recoverInterruptedRuns()
+      }
+      await runner.expirePendingApprovals()
     }
-    await runner.expirePendingApprovals()
   } catch (error) {
     options.logger?.warn("[butler] task recovery scan failed", error)
   }

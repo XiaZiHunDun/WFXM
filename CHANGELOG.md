@@ -4,6 +4,18 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.27] — 2026-12-15
+
+### 新增
+
+- 微信内改配置（owner-only）：`/config` 查看当前各角色模型与端口；`/set model [plan|exec|vision|image] <provider>/<model>` 切模型，也支持口语「换模型 …」。
+- 切模型**不用重启**：写 `config.yaml`（只改 `model.<角色>` 一行）→ 重投影进程 env → 配置版本 +1 → 下一轮重建装配；管家层当轮生效，任务层从下一个任务生效，正在跑的任务保持原模型。
+- 校验沿用 CLI 的模型目录：不在已适配列表、provider 未知、`env` 里已用 `BUTLER_V5_MODEL_*` 固定模型时都拒绝并说明原因。
+
+### 变更
+
+- 配置层（加载/校验/投影/最小文本编辑/模型切换）从 `cli/src/config` 下沉到 `@butler/adapters/config`，CLI 与 API 进程共用同一套实现；`init` 模板与旧 env 迁移仍留在 CLI。
+
 ## [0.1.0-rc.26] — 2026-12-15
 
 ### 新增

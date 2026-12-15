@@ -9,7 +9,7 @@ import {
   resolveEditor,
   setConfigValue,
   writeConfigText,
-} from "./config-edit.js"
+} from "./edit.js"
 
 const SAMPLE = `# 管家配置：注释要保住
 version: 1

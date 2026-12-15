@@ -243,6 +243,23 @@ bin/butler config set server.port 3011 --no-restart   # 只写入，下次启动
 - 重启按新端口做健康检查，失败会打印日志路径；
 - `bin/butler restart` 自带前置校验：配置里有 ERROR 时**拒绝重启且不动旧进程**，不会把线上服务换成一启动就崩的配置。
 
+### 在微信里改模型
+
+日常切模型不用开终端，直接对微信说：
+
+```
+/config                                  当前各角色模型、端口、微信开关
+/set model minimax/MiniMax-M4            切管家层模型（默认 plan）
+/set model exec minimax/MiniMax-M4       切任务层模型
+换模型 deepseek/deepseek-flash            口语写法，等价于切管家层
+```
+
+- 只有 owner（`BUTLER_OWNER_WECHAT_ID`）能用，其他人发这些命令不会有反应；
+- 写入 `config.yaml`（只改 `model.<角色>` 一行，注释与 `${VAR}` 保留），**下一轮消息立即生效，不用重启**；
+- 管家层当轮就换模型，任务层从下一个新任务开始用新模型，正在跑的任务保持原模型跑完；
+- 模型名不在该服务商已适配目录里会拒绝并列出候选；`env` 里用 `BUTLER_V5_MODEL_*` 固定了模型时也会明确拒绝，不会静默不生效；
+- 端口、微信开关这类改完必须重启的项不在微信里改（重启会断线），提示去改 `config.yaml` 后 `bin/butler restart`。
+
 ### 切换角色模型
 
 角色：`plan`（管家层）、`exec`（任务层）、`intake`、`vision`（图片理解）、`image`（图片生成）。

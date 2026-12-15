@@ -5,7 +5,7 @@
  * 厂商变量。密钥一律写到 credentials.yaml（0600），不进 config.yaml。
  */
 import { stringify } from "yaml"
-import type { Credentials, WfxmConfig } from "./types.js"
+import type { Credentials, WfxmConfig } from "@butler/adapters/config.js"
 
 const CONFIG_HEADER = `# WFXM 配置（wfxm init 生成；也可手工编辑）
 #

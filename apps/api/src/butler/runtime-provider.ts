@@ -15,6 +15,7 @@ import type {
 } from "@butler/runtime/butler/butler-runtime.js"
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import { createButlerAssembly, type ButlerAssembly } from "./assembly.js"
+import { getConfigVersion } from "./config-version.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
 import { advanceProcedureAfterApproval, reconcileProcedureTasks } from "../task/run.js"
 import { formatTaskSettledNotice } from "./inbound.js"
@@ -254,13 +255,16 @@ export function createButlerRuntimeProvider(
       return shortcut ? loopToTurn(shortcut, "shortcut") : null
     })
   let cached: Promise<ButlerAssembly> | null = null
-  let cachedVersion = -1
+  let cachedVersion: string | null = null
 
   async function assembly(): Promise<ButlerAssembly> {
     // Phase 15：能力变更（安装/启停/卸载）后必须重建装配。
+    // 微信 /set 写盘后配置版本 +1，同样触发重建：模型无需重启即生效。
     // 兼容测试中的部分 Wiring：能力中心缺失时退化为不重建。
-    const currentVersion = wiring.capabilities?.version ?? 0
+    const currentVersion = `${wiring.capabilities?.version ?? 0}:${getConfigVersion()}`
     if (cached === null || cachedVersion !== currentVersion) {
+      // 重建（不是进程首启）时跳过中断任务回收，避免误伤在跑的任务。
+      const rebuilding = cached !== null
       cachedVersion = currentVersion
       const promise = Promise.resolve()
         .then(() =>
@@ -273,6 +277,7 @@ export function createButlerRuntimeProvider(
                 taskSessionStore: new DrizzlePiTaskSessionStore(wiring.db),
                 env,
                 detachedTasks: detached,
+                ...(rebuilding ? { skipTaskRecovery: true } : {}),
                 resolveProjectName: (raw) => resolveWechatProjectAlias(raw, env),
                 // M3：子任务完成/暂停都要通知；非 detached 的 track(..., false)
                 // 不会触发 onSettled，所以这里始终注入。
@@ -340,7 +345,7 @@ export function createButlerRuntimeProvider(
           // Do not cache failures: a config fix + retry should work.
           if (cached === promise) {
             cached = null
-            cachedVersion = -1
+            cachedVersion = null
           }
           throw error
         })

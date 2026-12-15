@@ -20,7 +20,8 @@
     "./mcp/sse-transport.js": "./src/mcp/sse-transport.ts",
     "./credentials/host-credentials.js": "./src/credentials/host-credentials.ts",
     "./embeddings/dashscope.js": "./src/embeddings/dashscope.ts",
-    "./wechat/secret.js": "./src/wechat/secret.ts"
+    "./wechat/secret.js": "./src/wechat/secret.ts",
+    "./config.js": "./src/config/index.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -33,7 +34,8 @@
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@types/pdf-parse": "^1.1.5"

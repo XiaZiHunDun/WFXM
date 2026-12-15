@@ -158,6 +158,9 @@ importers:
       pdf-parse:
         specifier: ^2.4.5
         version: 2.4.5
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
     devDependencies:
       '@types/pdf-parse':
         specifier: ^1.1.5

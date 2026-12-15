@@ -1,5 +1,6 @@
 import type { ButlerLoopResult } from "./inbound-butler.js"
 import { tryWechatChangeCommand } from "./change-commands.js"
+import { tryWechatConfigCommand } from "./config-commands.js"
 import { tryWechatDetailCommand } from "./detail-command.js"
 import { tryWechatFeedbackCommand } from "./feedback-command.js"
 import { tryWechatIncidentQuery } from "./incident-query.js"
@@ -107,6 +108,12 @@ export async function tryWechatInboundCommand(args: {
     () =>
       tryWechatReplayCommand({
         wiring: args.wiring,
+        fromUserId: args.fromUserId,
+        content: args.content,
+        ...(args.env === undefined ? {} : { env: args.env }),
+      }),
+    () =>
+      tryWechatConfigCommand({
         fromUserId: args.fromUserId,
         content: args.content,
         ...(args.env === undefined ? {} : { env: args.env }),

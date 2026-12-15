@@ -129,6 +129,12 @@ export default defineConfig({
       { find: "@butler/persistence", replacement: resolve(__dirname, "packages/persistence/src") },
       { find: "@butler/ports", replacement: resolve(__dirname, "packages/ports/src") },
       { find: "@butler/shared", replacement: resolve(__dirname, "packages/shared/src") },
+      // 子路径别名必须排在 "@butler/adapters" 前缀别名之前，否则会拼成
+      // packages/adapters/src/config.js（不存在）。
+      {
+        find: "@butler/adapters/config.js",
+        replacement: resolve(__dirname, "packages/adapters/src/config/index.ts"),
+      },
       { find: "@butler/adapters", replacement: resolve(__dirname, "packages/adapters/src") },
       {
         find: "@butler/adapters/mcp/client.js",
