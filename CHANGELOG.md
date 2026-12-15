@@ -4,6 +4,12 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.24] — 2026-12-15
+
+### 修复
+
+- `update --apply` 拉起安装器时剔除 `BUTLER_VERSION`：CLI 会把自己的版本写进 `process.env`，子进程继承后新版本服务仍报旧版本号（`current` 已是新版、`/health` 却显示上一版）。
+
 ## [0.1.0-rc.23] — 2026-12-15
 
 ### 新增

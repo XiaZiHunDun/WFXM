@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   buildInstallArgs,
+  installerEnv,
   installerUrl,
   listInstalledVersions,
   normalizeVersionTag,
@@ -113,6 +114,12 @@ describe("installer", () => {
     expect(installerUrl("XiaZiHunDun/WFXM", "v0.1.0-rc.23")).toBe(
       "https://github.com/XiaZiHunDun/WFXM/releases/download/v0.1.0-rc.23/install.sh",
     )
+  })
+
+  it("子进程环境剔除 BUTLER_VERSION，避免新版本服务报旧版本号", () => {
+    const env = installerEnv({ BUTLER_VERSION: "0.1.0-rc.22", PORT: "3010" })
+    expect(env["BUTLER_VERSION"]).toBeUndefined()
+    expect(env["PORT"]).toBe("3010")
   })
 
   it("安装器参数走原地升级且不重复跑向导", () => {

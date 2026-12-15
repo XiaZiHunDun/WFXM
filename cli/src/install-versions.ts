@@ -100,6 +100,16 @@ export function installerUrl(repo: string, tag: string): string {
   return `https://github.com/${cleanRepo}/releases/download/${tag.trim()}/install.sh`
 }
 
+/**
+ * 安装器子进程的环境：剔除 `BUTLER_VERSION`。
+ * CLI 启动时会把自己的版本写进 process.env，子进程继承后会让新版本服务报旧版本号。
+ */
+export function installerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy: NodeJS.ProcessEnv = { ...env }
+  delete copy["BUTLER_VERSION"]
+  return copy
+}
+
 /** 安装器参数：原地升级、不重复跑向导。 */
 export function buildInstallArgs(installDir: string): string[] {
   return ["--dir", installDir, "--no-setup"]

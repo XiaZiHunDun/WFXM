@@ -27,6 +27,7 @@ import { ask, askHidden } from "./onboarding/prompt-io.js"
 import { checkForUpdate, guessInstallDir } from "./update-check.js"
 import {
   buildInstallArgs,
+  installerEnv,
   installerUrl,
   listInstalledVersions,
   normalizeVersionTag,
@@ -679,6 +680,7 @@ program
         console.log(`已下载安装器：${script}`)
         const run = spawnSync("bash", [script, ...buildInstallArgs(installDir)], {
           stdio: "inherit",
+          env: installerEnv(process.env),
         })
         rmSync(script, { force: true })
         if (run.status !== 0) {
