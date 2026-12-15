@@ -101,9 +101,24 @@ export type SetConfigValueResult =
     }
   | { readonly ok: false; readonly reason: string }
 
-function formatValue(value: unknown): string {
+/** yaml 的 `getIn` 可能返回文档节点，统一转成普通 JS 值。 */
+function plainValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value
+  const convertible = value as { toJSON?: () => unknown }
+  return typeof convertible.toJSON === "function" ? convertible.toJSON() : value
+}
+
+function formatValue(raw: unknown): string {
+  const value = plainValue(raw)
   if (value === undefined || value === null || value === "") return "(未设置)"
-  if (typeof value === "object") return JSON.stringify(value)
+  if (typeof value === "object") {
+    const ref = value as { provider?: unknown; model?: unknown }
+    // 模型引用统一显示成 provider/model，别把对象原样丢给用户。
+    if (typeof ref.provider === "string" && typeof ref.model === "string") {
+      return `${ref.provider}/${ref.model}`
+    }
+    return JSON.stringify(value)
+  }
   return String(value)
 }
 
@@ -167,9 +182,16 @@ export function setModelRoleValue(
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) }
   }
-  const before = formatValue(document.getIn(["model", role]))
-  // 写成 `provider/model` 简写：和用户手写的形状一致，normalizeConfig 两种都接受。
-  document.setIn(["model", role], `${ref.provider}/${ref.model}`)
+  const beforeRaw = document.getIn(["model", role])
+  const before = formatValue(beforeRaw)
+  // 跟着用户原来的写法走：对象就写对象，简写就写简写，尽量少改文件形态。
+  const beforePlain = plainValue(beforeRaw)
+  const keepMapping =
+    typeof beforePlain === "object" && beforePlain !== null && !Array.isArray(beforePlain)
+  document.setIn(
+    ["model", role],
+    keepMapping ? { provider: ref.provider, model: ref.model } : `${ref.provider}/${ref.model}`,
+  )
   const declared = document.getIn(["providers", ref.provider])
   const preset = applied.config.providers[ref.provider]
   if (declared === undefined && preset !== undefined) {

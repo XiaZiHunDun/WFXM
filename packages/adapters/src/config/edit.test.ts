@@ -8,6 +8,7 @@ import {
   parseConfigAssignment,
   resolveEditor,
   setConfigValue,
+  setModelRoleValue,
   writeConfigText,
 } from "./edit.js"
 
@@ -106,6 +107,51 @@ describe("setConfigValue", () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.reason).toContain("解析失败")
+  })
+})
+
+describe("setModelRoleValue", () => {
+  it("切模型：before 显示 provider/model，简写原值仍写简写", () => {
+    const result = setModelRoleValue(SAMPLE, "plan", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.before).toBe("deepseek/deepseek-flash")
+    expect(result.after).toBe("deepseek/deepseek-chat")
+    expect(result.text).toContain("plan: deepseek/deepseek-chat")
+    expect(result.text).toContain("# 管家配置：注释要保住")
+    expect(result.text).toContain("apiKey: ${DEEPSEEK_API_KEY}")
+  })
+
+  it("原值是对象形态时保持对象写法", () => {
+    const mapping = `version: 1
+model:
+  exec:
+    provider: deepseek
+    model: deepseek-flash
+`
+    const result = setModelRoleValue(mapping, "exec", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.before).toBe("deepseek/deepseek-flash")
+    expect(result.text).toContain("provider: deepseek")
+    expect(result.text).toContain("model: deepseek-chat")
+    expect(result.text).not.toContain("exec: deepseek/deepseek-chat")
+  })
+
+  it("模型不在目录里时拒绝", () => {
+    const result = setModelRoleValue(SAMPLE, "exec", {
+      provider: "deepseek",
+      model: "not-a-model",
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toContain("deepseek-chat")
   })
 })
 

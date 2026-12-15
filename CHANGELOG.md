@@ -4,6 +4,13 @@ All notable changes to Butler v5 are documented here.
 
 ## [Unreleased]
 
+## [0.1.0-rc.28] — 2026-12-15
+
+### 修复
+
+- 微信 `/set model` 的回显：切换前值显示成 `deepseek/deepseek-flash`，不再把 `{provider,model}` 对象原样打印。
+- 切模型只在必要时改写法：原来写成 `provider:` / `model:` 两个键的配置仍保持对象形态，只有简写形态才写 `provider/model`，避免同一文件里两种风格混用。
+
 ## [0.1.0-rc.27] — 2026-12-15
 
 ### 新增
