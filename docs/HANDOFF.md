@@ -113,6 +113,17 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 
 ## 9. 新对话开场白（可直接复制）
 
-> 先读 `docs/HANDOFF.md` 和 `docs/PROGRESS.md` 的 Phase 20 小节，再读
-> `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–12 节，确认当前状态后继续。
-> 不要自动提交或推送；完成一步先汇报，提交/PR 前等 owner 确认。
+> 你在 WFXM / Butler v5 仓库接手后续开发，工作目录 `/home/ailearn/projects/WFXM`。
+>
+> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 20 小节 →
+> `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–12 节 → `AGENTS.md`。
+>
+> 现状：Phase 20 已完成 P0 与 P1 前两项（提醒 `weekdays`/`monthly`、本地记账/预算/订阅），
+> 语料基线锚定 `supported=103 / planned=47`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
+>
+> 下一步：外部数据类能力（天气/地图/POI/搜索/邮件/交通/Git）按决策走 MCP 接入，
+> 动手前先和我确认要挂哪些 MCP server；健康档案与条件触发仍暂缓。
+>
+> 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；
+> `main` 受保护（分支 → PR → CI 6/6 → squash）；**不要自动提交或推送**，完成一步先汇报，
+> 提交/PR 前等我确认。门禁命令见本文 §7，已知坑见 §8。
