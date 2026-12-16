@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""WFXM 邮件只读 + 草稿适配（163 邮箱 / IMAP，Python 3 标准库，无第三方依赖）。
+"""WFXM 邮件只读 + 草稿 + 附件下载适配（163 邮箱 / IMAP，Python 3 标准库，无第三方依赖）。
 
 协议：从 stdin 读一个 JSON，向 stdout 写一个 JSON。密码只在 stdin 里，
 不会出现在 argv / 进程列表中；IMAP 始终以只读方式打开收件箱，不发送、不删除、
-不标记已读、不移动；草稿只 APPEND 到草稿夹。
+不标记已读、不移动；草稿只 APPEND 到草稿夹；附件下载只通过 BODY.PEEK 读取并
+把内容（base64）交回 Node 写盘，脚本自身不写文件。
 
 输入：
   {"action":"search","account":{host,port,secure,user,password,draftFolder?},"request":{query?,from?,subject?,since?,before?,unread?,limit?}}
   {"action":"read","account":{...},"request":{"uid":123,"maxChars":4000}}
+  {"action":"download","account":{...},"request":{"uid":123,"index?":1,"name?":"invoice.pdf"}}
   {"action":"draft","account":{...},"request":{"to":"a@example.com","cc?":"b@example.com","subject":"...","body":"..."}}
   {"action":"self-test"}
 
@@ -41,6 +43,7 @@ DEFAULT_BODY = 4000
 DEFAULT_DRAFT_FOLDER = "Drafts"
 MAX_SUBJECT = 200
 MAX_OUTGOING_BODY = 4000
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ADDRESS_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -139,6 +142,15 @@ def is_attachment(part) -> bool:
     )
 
 
+def attachment_name(part) -> str:
+    return decode_header_value(part.get_filename()) or "attachment"
+
+
+def attachment_parts(msg) -> list:
+    """按出现顺序返回叶子附件分片（与 `extract_body` 的清单序号一致）。"""
+    return [part for part in msg.walk() if not part.is_multipart() and is_attachment(part)]
+
+
 def extract_body(msg, max_chars: int):
     """返回 (正文, 是否截断, 附件清单)；优先 text/plain，回退 HTML。"""
     plains: list[str] = []
@@ -151,7 +163,8 @@ def extract_body(msg, max_chars: int):
             payload = part.get_payload(decode=True) or b""
             attachments.append(
                 {
-                    "name": decode_header_value(part.get_filename()) or "attachment",
+                    "index": len(attachments) + 1,
+                    "name": attachment_name(part),
                     "sizeBytes": len(payload),
                 }
             )
@@ -338,11 +351,15 @@ def search_mail(imap, request: dict) -> dict:
     }
 
 
-def read_mail(imap, request: dict) -> dict:
+def positive_uid(request: dict) -> int:
     raw_uid = request.get("uid")
     if isinstance(raw_uid, bool) or not isinstance(raw_uid, int) or raw_uid <= 0:
         raise MailError("protocol", "uid must be a positive integer")
-    uid = raw_uid
+    return raw_uid
+
+
+def read_mail(imap, request: dict) -> dict:
+    uid = positive_uid(request)
     raw_max = request.get("maxChars", DEFAULT_BODY)
     if isinstance(raw_max, bool) or not isinstance(raw_max, int) or raw_max < 1 or raw_max > MAX_BODY_CAP:
         raise MailError("protocol", f"maxChars must be an integer between 1 and {MAX_BODY_CAP}")
@@ -366,6 +383,75 @@ def read_mail(imap, request: dict) -> dict:
             "attachments": attachments,
         }
     raise MailError("protocol", f"uid {uid} not found in INBOX")
+
+
+def pick_attachment(parts: list, request: dict):
+    """按 index（1 起）或名称选一个附件；名称命中多个时要求用 index。"""
+    raw_index = request.get("index")
+    name = text_field(request, "name")
+    if raw_index is None and name == "":
+        raise MailError("protocol", "index or name is required")
+    if raw_index is not None:
+        if isinstance(raw_index, bool) or not isinstance(raw_index, int) or raw_index <= 0:
+            raise MailError("protocol", "index must be a positive integer")
+    if not parts:
+        raise MailError("protocol", "message has no attachments")
+    if raw_index is not None:
+        if raw_index > len(parts):
+            raise MailError(
+                "protocol", f"index {raw_index} out of range (message has {len(parts)} attachments)"
+            )
+        part = parts[raw_index - 1]
+        actual = attachment_name(part)
+        if name != "" and actual.lower() != name.lower():
+            raise MailError(
+                "protocol", f"attachment {raw_index} is {actual!r}, not {name!r}"
+            )
+        return raw_index, part, actual
+    matches = [
+        (position, part, attachment_name(part))
+        for position, part in enumerate(parts, start=1)
+        if attachment_name(part).lower() == name.lower()
+    ]
+    if not matches:
+        available = ", ".join(repr(attachment_name(part)) for part in parts)
+        raise MailError("protocol", f"attachment {name!r} not found; available: {available}")
+    if len(matches) > 1:
+        raise MailError(
+            "protocol", f"multiple attachments named {name!r}; use index to choose"
+        )
+    return matches[0]
+
+
+def download_mail(imap, request: dict) -> dict:
+    """读取一个附件；只返回 base64 内容与元数据，写盘由 Node 侧安全完成。"""
+    uid = positive_uid(request)
+    typ, data = imap.uid("FETCH", str(uid), "(UID BODY.PEEK[])")
+    if typ != "OK":
+        raise MailError("protocol", f"FETCH failed: {data!r}")
+    message = None
+    for item in data:
+        if not isinstance(item, tuple):
+            continue
+        message = BytesParser(policy=email.policy.default).parsebytes(item[1])
+        break
+    if message is None:
+        raise MailError("protocol", f"uid {uid} not found in INBOX")
+    index, part, name = pick_attachment(attachment_parts(message), request)
+    payload = part.get_payload(decode=True) or b""
+    if len(payload) > MAX_ATTACHMENT_BYTES:
+        raise MailError(
+            "protocol",
+            f"attachment too large: {len(payload)} bytes (max {MAX_ATTACHMENT_BYTES})",
+        )
+    return {
+        "uid": uid,
+        "index": index,
+        "name": name,
+        "sizeBytes": len(payload),
+        "contentType": part.get_content_type(),
+        "dataB64": base64.b64encode(payload).decode("ascii"),
+    }
 
 
 def folder_available(imap, folder: str) -> bool:
@@ -623,7 +709,18 @@ def self_test() -> int:
     check("plain body wins", body.startswith("Hello 世界"))
     check("not truncated", truncated is False)
     check("attachment listed", len(attachments) == 1 and attachments[0]["name"] == "a.txt")
+    check("attachment indexed", attachments[0]["index"] == 1)
     check("attachment not in body", "attached" not in body)
+    picked_parts = attachment_parts(parsed)
+    picked_index, picked_part, picked_name = pick_attachment(picked_parts, {"index": 1})
+    check("pick by index", picked_index == 1 and picked_name == "a.txt" and picked_part is not None)
+    picked_by_name = pick_attachment(picked_parts, {"name": "A.TXT"})
+    check("pick by name case-insensitive", picked_by_name[0] == 1)
+    check("pick rejects bad index", expect_error(lambda: pick_attachment(picked_parts, {"index": 2})))
+    check("pick rejects missing selector", expect_error(lambda: pick_attachment(picked_parts, {})))
+    check("pick rejects wrong name", expect_error(lambda: pick_attachment(picked_parts, {"name": "b.txt"})))
+    check("pick rejects no attachments", expect_error(lambda: pick_attachment([], {"index": 1})))
+    check("attachment size cap", MAX_ATTACHMENT_BYTES == 10 * 1024 * 1024)
     check("subject decoded", decode_header_value(parsed.get("Subject")) == "你好")
     check(
         "local filter subject",
@@ -657,7 +754,7 @@ def main() -> int:
     action = payload.get("action")
     if action == "self-test":
         return self_test()
-    if action not in ("search", "read", "draft"):
+    if action not in ("search", "read", "download", "draft"):
         return emit_error("protocol", f"unknown action {action!r}")
 
     imap = None
@@ -671,6 +768,8 @@ def main() -> int:
             result = search_mail(imap, request)
         elif action == "read":
             result = read_mail(imap, request)
+        elif action == "download":
+            result = download_mail(imap, request)
         else:
             result = draft_mail(imap, account, request)
         print(json.dumps({"ok": True, **result}, ensure_ascii=False))

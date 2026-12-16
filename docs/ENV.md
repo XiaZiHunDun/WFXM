@@ -313,6 +313,7 @@
 | `BUTLER_V5_MAIL_HOST` / `_USER` / `_PASSWORD` | string | — | 邮箱 IMAP 账号（163 示例：`imap.163.com` + 邮箱地址 + IMAP 授权码）；推荐由 config.yaml `mail` 段与 credentials.yaml `mail.password` 投影 | [`apps/api/src/butler/mail-config.ts`](../apps/api/src/butler/mail-config.ts) | 🟡 |
 | `BUTLER_V5_MAIL_PORT` / `_SECURE` | int / bool | `993` / `1` | IMAP 端口与 TLS；`secure=0` 走 STARTTLS | `mail-config.ts` | 🟡 |
 | `BUTLER_V5_MAIL_DRAFT_FOLDER` | string | 自动发现 | 草稿夹覆盖名；留空按 `Drafts` / `草稿` / `草稿箱` 发现或创建 | `apps/api/src/butler/mail/mail-query.py` | 🟡 |
+| `BUTLER_V5_MAIL_DOWNLOAD_DIR` | path | `<attachments>/mail` | `email_download` 附件下载根目录；留空用 `BUTLER_V5_ATTACHMENTS_DIR/mail`（未配置目录时 `.butler/attachments/mail`） | [`apps/api/src/butler/mail-tools.ts`](../apps/api/src/butler/mail-tools.ts) | 🟡 |
 | `BUTLER_V5_MAIL_PYTHON` / `_TIMEOUT_MS` | string / int | `python3` / `25000` | 邮件脚本解释器与单次查询超时（1000–120000ms） | [`apps/api/src/butler/mail-query.ts`](../apps/api/src/butler/mail-query.ts) | 🟡 |
 | `BUTLER_V5_WEB_FETCH_ALLOWLIST` | csv | — | 非空时 `web_fetch` 只允许这些域名及其子域 | [`packages/runtime/src/web/web-tools.ts`](../packages/runtime/src/web/web-tools.ts) | 🟡 |
 | `BUTLER_V5_BROWSER` | bool | `0` | `1/true/yes/on` 才启用 `browser_*` 工具；默认关闭，需要 `@playwright/mcp` 与 Chromium（`pnpm --filter @butler/runtime exec playwright install chromium`） | [`packages/runtime/src/web/browser-tools.ts`](../packages/runtime/src/web/browser-tools.ts) | 🟡 |

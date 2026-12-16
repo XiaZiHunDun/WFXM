@@ -8,7 +8,7 @@ import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import type { MailAccount } from "./mail-config.js"
 
-export type MailAction = "search" | "read" | "draft"
+export type MailAction = "search" | "read" | "download" | "draft"
 
 export type MailErrorCode =
   "config" | "auth" | "network" | "timeout" | "protocol" | "parse" | "unavailable"

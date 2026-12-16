@@ -7,12 +7,12 @@
 
 ## 0. 一句话现状
 
-`main` 干净（`4b9954af`，含 PR #49–#54）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#55）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
-邮件 `email_search` / `email_read` / `email_draft` 走内置 163/IMAP 适配器，只读 + 草稿、不发信）已落地，
-语料基线 **supported=118 / planned=32**（场景 23 锚定）。
-P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发送（`email_send`）与附件下载（`email_attachment`）待后续。
+邮件 `email_search` / `email_read` / `email_download` / `email_draft` 走内置 163/IMAP 适配器，只读 + 附件下载 + 草稿、不发信）已落地，
+语料基线 **supported=119 / planned=31**（场景 23 锚定）。
+P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发送（`email_send`）待后续。
 健康档案与条件触发仍在暂缓清单。
 
 ## 1. 新对话先读顺序
@@ -27,7 +27,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `4b9954af` | `git log --oneline -3` |
+| 仓库 | `/home/ailearn/projects/WFXM`，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
 | Demo 控制台 | 按需启动（`pnpm demo:real`），端口默认 4521/4522 | `curl -s http://127.0.0.1:4522/demo/api/status` |
 | 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
 | CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
@@ -36,6 +36,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 
 | 提交 | 内容 |
 |------|------|
+| `553a9efe` | P20 清理：移除已落地 `inventory` / `birthday_store` 计划项并同步交接文档（PR #55） |
 | `4b9954af` | P20 P1：邮件只读与草稿（163/IMAP）（PR #54） |
 | `6262a8bd` | P20 P1：本地生日档案与库存过期记录（PR #53） |
 | `c47455dd` | P20 P1：网页检索改为无 key 浏览器检索（PR #52） |
@@ -70,7 +71,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 | 提醒（含 weekdays/monthly/yearly） | `migrations/0029_reminder_day_of_month.sql`、`0031_reminder_yearly.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
 | 记账 / 预算 / 订阅 | `migrations/0030_ledger.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
 | 生日档案 / 库存过期 | `migrations/0032_birthday_inventory.sql`、`birthday-store.ts`、`inventory-store.ts`、`butler/birthday-tools.ts`、`butler/inventory-tools.ts` |
-| 邮件（163 / IMAP，只读 + 草稿） | `apps/api/src/butler/mail/mail-query.py`、`mail-config.ts`、`mail-query.ts`、`mail-tools.ts`、`packages/runtime/src/butler/tool-descriptor-mail.ts`；配置 `config.yaml` `mail` + `credentials.yaml` `mail.password` |
+| 邮件（163 / IMAP，只读 + 草稿 + 附件下载） | `apps/api/src/butler/mail/mail-query.py`、`mail-config.ts`、`mail-query.ts`、`mail-tools.ts`、`packages/runtime/src/butler/tool-descriptor-mail.ts`；配置 `config.yaml` `mail` + `credentials.yaml` `mail.password`；附件默认落在 `<attachments>/mail`（可用 `BUTLER_V5_MAIL_DOWNLOAD_DIR` 覆盖） |
 | 工具注入 | `apps/api/src/butler/extra-tools.ts`（`wiring.*Store` 判空 → `descriptors.get` → `stringifyOutput`） |
 | Store 接线 | `apps/api/src/bootstrap/wiring.ts`、`bootstrap-wiring.ts` |
 | 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |
@@ -78,9 +79,9 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 
 ## 6. 未完成 / 下一步
 
-1. **P1 剩余外部能力**：地图/POI/交通暂缓（不引入需 key 配置）；邮件只读 + 草稿已落地（163 / IMAP：`email_search` / `email_read` / `email_draft`，内置不发信，需 `python3` 与 163 授权码）。
-   已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl `web_search` 映射已移除）、邮件只读 + 草稿。
-   下一步：P2 邮件发送（草稿 → 参数回显 → 显式确认）与附件下载（`email_attachment`）。
+1. **P1 剩余外部能力**：地图/POI/交通暂缓（不引入需 key 配置）；邮件只读 + 草稿 + 附件下载已落地（163 / IMAP：`email_search` / `email_read` / `email_download` / `email_draft`，内置不发信，需 `python3` 与 163 授权码）。
+   已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl `web_search` 映射已移除）、邮件只读 + 草稿 + 附件下载。
+   下一步：P2 邮件发送（草稿 → 参数回显 → 显式确认）。
 2. **暂缓**：健康档案（需外部运动数据）、条件触发（「会议中顺延」「超支自动提醒」）。
 3. **P2 外部副作用**：发信 / 发消息 / 预订 / 支付，一律"草稿 + 参数回显 + 显式确认"。
 4. 每个插件落地后：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
@@ -133,10 +134,10 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 > `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–13 节 → `AGENTS.md`。
 >
 > 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、
-> 天气/AQI（Open-Meteo MCP）与网页检索（内置无 key 浏览器检索 `web_search`），语料基线锚定
-> `supported=112 / planned=38`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
+> 天气/AQI（Open-Meteo MCP）、网页检索（内置无 key 浏览器检索 `web_search`）与邮件只读/草稿/附件下载，
+> 语料基线锚定 `supported=119 / planned=31`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
 >
-> 下一步：P1 剩余外部数据类中，地图/POI/交通暂缓；邮件只读 + 草稿已落地（内置 163/IMAP 适配器，不发信），发送与附件下载待后续；
+> 下一步：P1 剩余外部数据类中，地图/POI/交通暂缓；邮件发送（P2）待后续；
 > 动手前先和我确认要挂哪些 MCP server；健康档案与条件触发仍暂缓。
 >
 > 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；

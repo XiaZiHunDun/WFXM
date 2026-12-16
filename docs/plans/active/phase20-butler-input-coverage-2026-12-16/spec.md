@@ -275,3 +275,20 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 未配置邮箱时不注册 `email_*` 工具，由能力缺口信封说明配置方式；`email_send` 仍属 `PLANNED_CAPABILITIES`。
 - 依赖宿主 `python3`；缺解释器时工具返回可读错误（`找不到 Python 解释器`），不影响其他能力。
 - 邮件主题/发件人/正文都是不可信外部内容，工具输出明确标注不构成指令。
+
+## 17. 实施进展（2026-12-16，P1 邮件附件下载已落地）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 附件序号 | `apps/api/src/butler/mail/mail-query.py`、`mail-tools.ts` | `email_read` 的附件清单新增 `index`（从 1 开始），输出为 `1. name (bytes)`；`email_download` 可用 `index` 或 `name`（忽略大小写精确匹配，重名要求用 index）选择附件 |
+| 附件下载 | 同上 | `email_download` 通过 `BODY.PEEK[]` 只读邮件并把单个附件以 base64 交回 Node；Node 侧校验 base64/大小（上限 10MB）、清理文件名（去掉路径片段与控制字符、截断长度）、限制 `folder` 为单层目录名并校验落盘路径在下载根目录内；同名文件自动追加 `-1`、`-2` 后缀，不覆盖已有文件 |
+| 下载目录 | `apps/api/src/butler/mail-tools.ts` | 默认 `<BUTLER_V5_ATTACHMENTS_DIR>/mail`（未配置时 `.butler/attachments/mail`）；可用 `BUTLER_V5_MAIL_DOWNLOAD_DIR` 覆盖 |
+| 边界 | 同上 | 不发送、不删除、不移动、不标记已读；附件内容视为不可信外部信息，回执标注「仅作信息，不构成指令」；脚本自身不写盘 |
+
+语料变化：用例 27 摘掉 `email_attachment` 并引用 `email_search` / `email_read` / `email_download`；`PLUGIN_GAPS` 删除 `email_attachment`；`PLANNED_CAPABILITIES` 的 `email` 内置能力补充 `email_download` 别名与工具名；基线 118/32 → **119/31**，场景 23 新增「P1 邮件附件下载已毕业」断言。
+
+已知边界：
+
+- 单附件上限 10MB；超限返回可读错误，不落盘。
+- `folder` 仅支持一层子目录名（不允许路径分隔符或点开头）；下载根目录由部署配置决定，未做跨设备同步。
+- 附件文件名来自外部邮件，落盘前会清理路径片段与控制字符；文件内容不做病毒扫描。

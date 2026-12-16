@@ -175,13 +175,16 @@ export const BUILTIN_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
       "email",
       "email_read",
       "email_search",
+      "email_download",
       "email_draft",
       "read_email",
       "search_email",
       "draft_email",
+      "download_attachment",
+      "email_attachment",
       "mail",
     ],
-    toolNames: ["email_search", "email_read", "email_draft"],
+    toolNames: ["email_search", "email_read", "email_download", "email_draft"],
   },
 ]
 
