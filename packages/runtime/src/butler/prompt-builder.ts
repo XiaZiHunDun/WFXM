@@ -11,6 +11,8 @@
  * （时间、项目、记忆、摘要）永远由这里生成。
  */
 
+import { describePlannedCapabilities } from "./capability-gap.js"
+
 export type PromptSectionId = "S0" | "S1" | "S2" | "S3" | "S4" | "S5"
 
 /** 稳定段在前：S0/S5 不随轮次变化，便于复用缓存前缀。 */
@@ -107,7 +109,7 @@ function clipSection(id: PromptSectionId, body: string, budget: number): string 
 }
 
 function runtimeContext(input: PromptBuildInput): string {
-  const lines = [shanghaiNowLine(input.now)]
+  const lines = [shanghaiNowLine(input.now), describePlannedCapabilities()]
   if (input.projectId !== undefined) {
     lines.push(
       `当前项目：${input.projectId}。创建任务或写文件时只面向当前项目；历史消息里出现的其他项目名已经过时，不要把任务目标写成其他项目。`,

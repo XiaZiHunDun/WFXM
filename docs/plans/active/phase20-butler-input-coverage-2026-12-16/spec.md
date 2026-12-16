@@ -100,8 +100,10 @@ interface ButlerInputCase {
 
 语料中每条用例的状态由 `gaps` 决定：
 
-- `supported`：无缺口，期望工具全部可用（71 条）
-- `planned`：存在 `gaps`，等插件实现后毕业为可执行断言（79 条）
+- `supported`：无缺口，期望工具全部可用（95 条）
+- `planned`：存在 `gaps`，等插件实现后毕业为可执行断言（55 条）
+
+P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）。
 
 「部分支持」不单独建模：能力受限（如提醒只有日/周重复）直接用 `gaps`（`reminder_weekdays` / `reminder_monthly`）表达，避免状态与实现脱节。
 
@@ -137,7 +139,7 @@ interface ButlerInputCase {
   - 校验 150 条、域分布 90/52/8、id 连续唯一、16 个分组；
   - 校验工具/缺口引用都存在，且每个缺口至少被一条用例使用；
   - 校验 `clarify` 必带 `clarifyAbout`、`R3` 必须澄清、`R2` 有确认门；
-  - 锚定 `supported=71 / planned=79`，并检查 P0/P1/P2 都有计划用例；
+  - 锚定 `supported=95 / planned=55`，并检查 P1/P2 都有计划用例、P0 缺口已清空；
   - 选 2 条 `supported` 用例（85 纯回答、101 任务派发）跑 `runEvalScenario`。
 - 晋升规则：插件实现后，把用例的 `gaps` 删掉并补脚本模型，场景即可从静态断言变为运行时断言。
 
@@ -148,3 +150,23 @@ interface ButlerInputCase {
 3. P1：提醒增强（weekdays/monthly）、天气/地图/搜索、邮件草稿-确认。
 4. P2：外发/预订/支付只做草稿与确认链路。
 5. 每完成一个插件，从语料里摘掉对应 `gaps` 并新增运行时断言。
+
+## 9. 实施进展（2026-12-16，P0 已落地）
+
+| 插件 | 落点 | 说明 |
+|---|---|---|
+| `capability_gap` | `packages/runtime/src/butler/capability-gap.ts` | 未接入能力目录 + 标准信封 `[未接入] …`；`describePlannedCapabilities()` 进 S1 提示词；模型编造 `get_weather` 这类工具时由 `resolveButlerDecision` 返回信封而不是「未知工具」 |
+| `memory_write` | `apps/api/src/butler/memory-tools.ts` | `remember` 工具，与 `记住：…` 规则共用 `stageMemory`（写候选 + 回执编号） |
+| `todo_store` | `migrations/0027_todos.sql`、`todo-store.ts`、`butler/todo-tools.ts` | `todo_create/list/update/complete/delete`；支持清单分组、优先级、截止、长期未完成筛选；多条命中回候选 |
+| `calendar_read/write` | `migrations/0028_calendar_events.sql`、`calendar-store.ts`、`butler/calendar-tools.ts` | `calendar_list/create/update/delete/find_slot/shift`；重叠检测在 store 层，冲突显式回告；`calendar_shift` 直接表达「整体推迟 30 分钟」 |
+| `file_parse` | `apps/api/src/butler/attachment-tools.ts` | `list_attachments` / `read_attachment` 复用附件管线产物；图片 OCR、无文本层 PDF 如实说明未接入 |
+| `plan_mode` / `read_only_mode` | `ButlerTaskPort.start({ mode })` + `pi-task-adapter.ts` | `start_task(mode)` → 能力白名单 `["general","read_file"]`，任务层工具集按能力过滤（无 write/edit/bash），并注入模式约束 |
+
+语料变化：P0 的 24 条用例摘掉 `gaps` 并补上真实工具引用；`PLUGIN_GAPS` 删除 7 个 P0 项，基线锚点改为 95/55。
+
+已知边界：
+
+- 日历是**本地**日程（`source=local`），不读写外部日历；「把今天下午所有会议推迟」只作用于本地事件。
+- `plan_mode` / `read_only_mode` 对**已存在**的任务只能追加约束（能力快照在 `open` 时固化），新建任务才完整收窄。
+- 待办与日历按 owner 主体隔离，未做跨设备同步。
+- `butler-runtime.ts` 仍为冻结基线 1912 行（本轮 +1 行用于透传 `mode`）。

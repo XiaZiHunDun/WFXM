@@ -261,6 +261,7 @@ export function createButlerRuntimeProvider(
       projects,
       imageTools: imageTools.butlerTools,
       speechTools: speechTools.butlerTools,
+      stageMemory,
     })
   /**
    * A4：preTurn 的判定顺序显式化。

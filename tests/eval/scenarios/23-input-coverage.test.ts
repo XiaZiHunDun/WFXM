@@ -115,15 +115,37 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 71,
-      planned: 79,
+      supported: 95,
+      planned: 55,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
     ).flatMap((input) => (input.gaps ?? []).map((gap) => PLUGIN_GAPS[gap].priority))
-    expect(plannedByPriority.filter((priority) => priority === "P0").length).toBeGreaterThan(0)
+    // P0 个人事务骨架已全部接入，route map 里不应再有 P0 缺口。
+    expect(plannedByPriority.filter((priority) => priority === "P0")).toEqual([])
     expect(plannedByPriority.filter((priority) => priority === "P1").length).toBeGreaterThan(0)
     expect(plannedByPriority.filter((priority) => priority === "P2").length).toBeGreaterThan(0)
+  })
+
+  it("P0 插件已毕业：用例改成引用真实工具", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    for (const id of [11, 12, 13, 14, 15, 16, 17, 18, 63, 67]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有待办缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools?.some((tool) => tool.startsWith("todo_"))).toBe(true)
+    }
+    for (const id of [4, 5, 8, 10, 88]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有日程缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools?.some((tool) => tool.startsWith("calendar_"))).toBe(true)
+    }
+    for (const id of [81, 82, 89]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有文件解析缺口`).toBeUndefined()
+    }
+    expect(byId.get(143)?.gaps).toBeUndefined()
+    expect(byId.get(143)?.tools).toContain("remember")
+    for (const id of [94, 106, 110, 123, 148]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有模式缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools).toContain("start_task")
+    }
   })
 
   it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {

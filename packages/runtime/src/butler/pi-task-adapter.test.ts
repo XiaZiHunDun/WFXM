@@ -158,6 +158,28 @@ describe("createPiTaskPortAdapter", () => {
     expect(await adapter.status("missing")).toBeNull()
   })
 
+  it("plan 模式只给只读能力并注入计划约束", async () => {
+    const { adapter, runner } = setup(scriptedStream([{ text: "方案如下：先读代码再改。" }]))
+    const ref = await adapter.start({ projectId: "p1", goal: "先给方案", mode: "plan" })
+
+    const record = await runner.load(ref.taskId)
+    expect(record?.snapshot.capabilities).toEqual(["general", "read_file"])
+    expect(record?.snapshot.constraints?.join("\n")).toContain("计划模式")
+    expect(ref.lastReply).toContain("方案如下")
+  })
+
+  it("read_only 模式同样收窄且不写文件", async () => {
+    const { adapter } = setup(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: "b.txt", content: "hi" } }] },
+        { text: "只读分析完成" },
+      ]),
+    )
+    const ref = await adapter.start({ projectId: "p1", goal: "只读分析脚本", mode: "read_only" })
+    expect(ref.lastReply).toContain("只读分析完成")
+    expect(() => readFileSync(join(root, "b.txt"), "utf8")).toThrow()
+  })
+
   it("deduplicates one inbound message by idempotency key", async () => {
     let calls = 0
     const base = scriptedStream([{ text: "完成" }])

@@ -1613,6 +1613,7 @@ export class ButlerRuntime {
               ? {}
               : { idempotencyKey: decision.idempotencyKey }),
             ...(decision.constraints === undefined ? {} : { constraints: decision.constraints }),
+            ...(decision.mode === undefined ? {} : { mode: decision.mode }),
           })
           const output =
             task.status === "failed"

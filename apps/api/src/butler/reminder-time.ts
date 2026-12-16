@@ -88,6 +88,26 @@ function parseLocalMatch(match: RegExpExecArray): ReminderTimeParseResult {
 }
 
 /**
+ * 解析绝对时间（Asia/Shanghai），接受 `YYYY-MM-DD HH:mm` 或带时区的 ISO。
+ * 不判断过去/未来，由调用方决定（提醒拒绝过去，待办允许逾期）。
+ */
+export function parseShanghaiDateTime(text: string): ReminderTimeParseResult {
+  const trimmed = text.trim()
+  if (!trimmed) {
+    return { ok: false, reason: "请给出具体时间（如 2026-11-24 09:30）" }
+  }
+  const local = LOCAL_PATTERN.exec(trimmed)
+  if (local) return parseLocalMatch(local)
+  if (ISO_WITH_ZONE_PATTERN.test(trimmed)) {
+    const ms = Date.parse(trimmed)
+    return Number.isFinite(ms)
+      ? { ok: true, fireAtMs: ms }
+      : { ok: false, reason: "时间格式不正确，请给出具体时间（如 2026-11-24 09:30）" }
+  }
+  return { ok: false, reason: "时间格式不正确，请给出具体时间（如 2026-11-24 09:30）" }
+}
+
+/**
  * Parses owner/LLM supplied absolute time. Accepts `YYYY-MM-DD HH:mm`
  * (Asia/Shanghai) or a full ISO timestamp with an explicit offset.
  * Past times are rejected for `once` and rolled forward for daily/weekly.
@@ -97,23 +117,7 @@ export function parseReminderTime(input: {
   readonly repeat: ReminderRepeat
   readonly nowMs: number
 }): ReminderTimeParseResult {
-  const text = input.text.trim()
-  if (!text) {
-    return { ok: false, reason: "请给出具体时间（如 2026-11-24 09:30）" }
-  }
-
-  let parsed: ReminderTimeParseResult
-  const local = LOCAL_PATTERN.exec(text)
-  if (local) {
-    parsed = parseLocalMatch(local)
-  } else if (ISO_WITH_ZONE_PATTERN.test(text)) {
-    const ms = Date.parse(text)
-    parsed = Number.isFinite(ms)
-      ? { ok: true, fireAtMs: ms }
-      : { ok: false, reason: "时间格式不正确，请给出具体时间（如 2026-11-24 09:30）" }
-  } else {
-    return { ok: false, reason: "时间格式不正确，请给出具体时间（如 2026-11-24 09:30）" }
-  }
+  const parsed = parseShanghaiDateTime(input.text)
   if (!parsed.ok) return parsed
 
   let fireAtMs = parsed.fireAtMs

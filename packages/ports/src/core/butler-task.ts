@@ -8,6 +8,12 @@
 
 export type ButlerTaskStatus = "idle" | "running" | "paused" | "failed" | "closed"
 
+/**
+ * P20：执行模式。`plan` / `read_only` 只做只读分析，任务层按能力收窄工具集
+ * （不落写、不跑写命令），用于「先给方案」「先只读分析」这类要求。
+ */
+export type ButlerTaskMode = "execute" | "plan" | "read_only"
+
 /** Cross-project task budget shared by the assembly, runner and adapter. */
 export const DEFAULT_MAX_CONCURRENT_TASKS = 2
 
@@ -111,6 +117,8 @@ export interface ButlerTaskPort {
     readonly idempotencyKey?: string
     /** 显式约束（来自用户原话），由任务层注入任务提示。 */
     readonly constraints?: readonly string[]
+    /** P20：执行模式；缺省 execute。plan / read_only 只读分析，不落写。 */
+    readonly mode?: ButlerTaskMode
     /** 单次覆盖 adapter 的 detached 默认值。 */
     readonly detached?: boolean
     /** detached 时是否触发 onSettled 通知；默认 true。 */

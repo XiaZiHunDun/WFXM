@@ -56,13 +56,18 @@ const SEARCH_TOOL = spec(
 
 const START_TASK_TOOL = spec(
   "start_task",
-  "把编码任务交给任务层执行。目标需要具体、可验证。",
+  "把编码任务交给任务层执行。目标需要具体、可验证。用户要求「先给方案」「只读分析」「先别改代码」时传 mode=plan 或 read_only。",
   {
     goal: { type: "string", description: "任务目标" },
     constraints: {
       type: "array",
       items: { type: "string" },
       description: "用户明确提出的约束，可选",
+    },
+    mode: {
+      type: "string",
+      enum: ["execute", "plan", "read_only"],
+      description: "execute（默认）可落写；plan 只读分析并给方案；read_only 只读分析不跑写命令。",
     },
   },
   ["goal"],
@@ -222,6 +227,153 @@ const CREATE_REMINDER_TOOL = spec(
 )
 
 const LIST_REMINDERS_TOOL = spec("list_reminders", "列出尚未触发的提醒。", undefined, undefined)
+
+const REMEMBER_TOOL = spec(
+  "remember",
+  "把用户明确要求长期记住的信息写入候选记忆。",
+  { text: { type: "string", description: "要长期记住的内容" } },
+  ["text"],
+)
+
+const TODO_CREATE_TOOL = spec(
+  "todo_create",
+  "把一件或多件事加入个人待办。",
+  {
+    titles: { type: "array", items: { type: "string" }, description: "待办标题" },
+    listName: { type: "string" },
+    priority: { type: "string" },
+    dueAt: { type: "string" },
+    notes: { type: "string" },
+  },
+  ["titles"],
+)
+
+const TODO_LIST_TOOL = spec(
+  "todo_list",
+  "列出个人待办。只读。",
+  {
+    status: { type: "string" },
+    listName: { type: "string" },
+    staleDays: { type: "number" },
+  },
+  undefined,
+)
+
+const TODO_UPDATE_TOOL = spec(
+  "todo_update",
+  "修改一条待办。",
+  {
+    id: { type: "string" },
+    query: { type: "string" },
+    title: { type: "string" },
+    notes: { type: "string" },
+    listName: { type: "string" },
+    priority: { type: "string" },
+    dueAt: { type: "string" },
+  },
+  undefined,
+)
+
+const TODO_COMPLETE_TOOL = spec(
+  "todo_complete",
+  "把一条待办标记完成。",
+  { id: { type: "string" }, query: { type: "string" } },
+  undefined,
+)
+
+const TODO_DELETE_TOOL = spec(
+  "todo_delete",
+  "删除一条待办。",
+  { id: { type: "string" }, query: { type: "string" } },
+  undefined,
+)
+
+const LIST_ATTACHMENTS_TOOL = spec(
+  "list_attachments",
+  "列出用户上传过的附件。只读。",
+  { limit: { type: "number" } },
+  undefined,
+)
+
+const READ_ATTACHMENT_TOOL = spec(
+  "read_attachment",
+  "读取一个附件的解析文本。只读。",
+  {
+    id: { type: "string" },
+    query: { type: "string" },
+    maxChars: { type: "number" },
+  },
+  undefined,
+)
+
+const CALENDAR_LIST_TOOL = spec(
+  "calendar_list",
+  "列出本地日程。只读。",
+  { from: { type: "string" }, to: { type: "string" }, days: { type: "number" } },
+  undefined,
+)
+
+const CALENDAR_CREATE_TOOL = spec(
+  "calendar_create",
+  "新建本地日程。",
+  {
+    title: { type: "string" },
+    startsAt: { type: "string" },
+    endsAt: { type: "string" },
+    durationMinutes: { type: "number" },
+    location: { type: "string" },
+    notes: { type: "string" },
+  },
+  ["title", "startsAt"],
+)
+
+const CALENDAR_UPDATE_TOOL = spec(
+  "calendar_update",
+  "修改一个本地日程。",
+  {
+    id: { type: "string" },
+    query: { type: "string" },
+    onDate: { type: "string" },
+    startsAt: { type: "string" },
+    endsAt: { type: "string" },
+    durationMinutes: { type: "number" },
+    title: { type: "string" },
+    location: { type: "string" },
+    notes: { type: "string" },
+  },
+  undefined,
+)
+
+const CALENDAR_DELETE_TOOL = spec(
+  "calendar_delete",
+  "取消一个本地日程。",
+  { id: { type: "string" }, query: { type: "string" }, onDate: { type: "string" } },
+  undefined,
+)
+
+const CALENDAR_FIND_SLOT_TOOL = spec(
+  "calendar_find_slot",
+  "在指定日期找一段空闲时间。只读。",
+  {
+    date: { type: "string" },
+    durationMinutes: { type: "number" },
+    from: { type: "string" },
+    to: { type: "string" },
+  },
+  ["date", "durationMinutes"],
+)
+
+const CALENDAR_SHIFT_TOOL = spec(
+  "calendar_shift",
+  "把一段时间内的日程整体顺延。",
+  {
+    from: { type: "string" },
+    to: { type: "string" },
+    shiftMinutes: { type: "number" },
+    query: { type: "string" },
+  },
+  ["from", "to", "shiftMinutes"],
+)
 
 const CANCEL_REMINDER_TOOL = spec(
   "cancel_reminder",
@@ -439,6 +591,132 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     timeoutMs: 15_000,
     scopes: ["owner"],
     summary: "取消提醒",
+  },
+  remember: {
+    ...REMEMBER_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 2,
+    timeoutMs: 15_000,
+    scopes: ["owner", "session", "project"],
+    summary: "写候选记忆（需确认后生效）",
+  },
+  todo_create: {
+    ...TODO_CREATE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "加入个人待办",
+  },
+  todo_list: {
+    ...TODO_LIST_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "列出个人待办",
+  },
+  todo_update: {
+    ...TODO_UPDATE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "修改待办",
+  },
+  todo_complete: {
+    ...TODO_COMPLETE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "完成待办",
+  },
+  todo_delete: {
+    ...TODO_DELETE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "删除待办",
+  },
+  list_attachments: {
+    ...LIST_ATTACHMENTS_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "列出附件",
+  },
+  read_attachment: {
+    ...READ_ATTACHMENT_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 8_000,
+    scopes: ["owner"],
+    summary: "读取附件解析文本",
+  },
+  calendar_list: {
+    ...CALENDAR_LIST_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "列出本地日程",
+  },
+  calendar_create: {
+    ...CALENDAR_CREATE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 4,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "新建日程",
+  },
+  calendar_update: {
+    ...CALENDAR_UPDATE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 4,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "修改日程",
+  },
+  calendar_delete: {
+    ...CALENDAR_DELETE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 4,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "取消日程",
+  },
+  calendar_find_slot: {
+    ...CALENDAR_FIND_SLOT_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["owner"],
+    summary: "找空闲时段",
+  },
+  calendar_shift: {
+    ...CALENDAR_SHIFT_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 20_000,
+    scopes: ["owner"],
+    summary: "整体顺延日程",
   },
 }
 

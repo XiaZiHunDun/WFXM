@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto"
 import type { ButlerToolCall } from "@butler/ports/core/butler-session.js"
+import { formatCapabilityGapForTool } from "./capability-gap.js"
 
 export type ButlerDecision =
   | { readonly kind: "reply"; readonly reply: string }
@@ -17,6 +18,8 @@ export type ButlerDecision =
       readonly projectId: string
       readonly idempotencyKey?: string
       readonly constraints?: readonly string[]
+      /** P20：计划/只读模式，任务层据此收窄工具集。 */
+      readonly mode?: "execute" | "plan" | "read_only"
       readonly sourceRef: string
     }
   | { readonly kind: "task_status"; readonly taskId?: string }
@@ -92,6 +95,16 @@ function stringList(value: unknown): readonly string[] | undefined {
   return items.length === 0 ? undefined : items.map((item) => item.trim())
 }
 
+/** `plan` / `read_only` / `read-only` → 只读模式；其它值按默认 execute 处理。 */
+function taskMode(value: unknown): "execute" | "plan" | "read_only" | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase().replace(/-/g, "_")
+  if (normalized === "plan") return "plan"
+  if (normalized === "read_only") return "read_only"
+  if (normalized === "execute") return "execute"
+  return undefined
+}
+
 /**
  * Maps one model tool call to a decision. `null` means the call is not
  * allowed at the butler layer.
@@ -101,7 +114,12 @@ export function resolveButlerDecision(
   context: ButlerDecisionContext,
 ): ButlerDecision | null {
   const name = call.name.trim()
-  if (!isButlerRoutingTool(name)) return null
+  if (!isButlerRoutingTool(name)) {
+    // Phase 20：模型编造的未接入能力工具名 → 标准缺口信封，而不是无信息的
+    // 「未知工具」；模型据此如实告诉用户「还没接入」。
+    const gap = formatCapabilityGapForTool(name)
+    return gap === null ? null : { kind: "reply", reply: gap }
+  }
 
   if (name === "reply") {
     return {
@@ -164,12 +182,14 @@ export function resolveButlerDecision(
     return { kind: "clarify", question: "请先选择项目（例如「切到 WFXM」），再创建任务。" }
   }
   const constraints = stringList(call.args["constraints"])
+  const mode = taskMode(call.args["mode"])
   return {
     kind: "start_task",
     goal,
     projectId: context.projectId,
     ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey }),
     ...(constraints === undefined ? {} : { constraints }),
+    ...(mode === undefined ? {} : { mode }),
     sourceRef: context.sourceRef,
   }
 }

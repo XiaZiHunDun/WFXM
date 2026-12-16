@@ -28,6 +28,26 @@ describe("butler decision", () => {
     })
   })
 
+  it("maps start_task mode to plan / read_only and drops unknown values", () => {
+    const plan = resolveButlerDecision(
+      { name: "start_task", args: { goal: "先给方案", mode: "plan" } },
+      CONTEXT,
+    )
+    expect(plan?.kind === "start_task" ? plan.mode : undefined).toBe("plan")
+
+    const readOnly = resolveButlerDecision(
+      { name: "start_task", args: { goal: "只读分析", mode: "read-only" } },
+      CONTEXT,
+    )
+    expect(readOnly?.kind === "start_task" ? readOnly.mode : undefined).toBe("read_only")
+
+    const bogus = resolveButlerDecision(
+      { name: "start_task", args: { goal: "修 bug", mode: "yolo" } },
+      CONTEXT,
+    )
+    expect(bogus?.kind === "start_task" ? bogus.mode : "missing").toBeUndefined()
+  })
+
   it("asks for a project instead of dispatching without one", () => {
     const decision = resolveButlerDecision(
       { name: "start_task", args: { goal: "修复登录超时" } },
