@@ -62,9 +62,42 @@ describe("reminder tools", () => {
       const badRepeat = await run(tool, {
         content: "x",
         fireAt: "2999-01-01 09:00",
-        repeat: "monthly",
+        repeat: "yearly",
       })
       expect(badRepeat.ok).toBe(false)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("stores workday and monthly repeats", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createReminderStore(db.db)
+      const tool = makeCreateReminderTool(context(store))
+
+      const weekdays = await run(tool, {
+        content: "看日报",
+        fireAt: "2999-01-04 08:00",
+        repeat: "weekdays",
+      })
+      expect(weekdays.ok).toBe(true)
+      expect(weekdays.output).toContain("每个工作日 08:00")
+
+      const monthly = await run(tool, {
+        content: "还信用卡",
+        fireAt: "2999-01-31 09:00",
+        repeat: "monthly",
+      })
+      expect(monthly.ok).toBe(true)
+      expect(monthly.output).toContain("每月 31 号 09:00")
+      expect(monthly.meta).toMatchObject({ repeat: "monthly", dayOfMonth: 31 })
+
+      const rows = await store.listActiveBySubject({ subject: "u-owner" })
+      expect(rows.map((row) => [row.repeat, row.dayOfMonth])).toEqual([
+        ["weekdays", null],
+        ["monthly", 31],
+      ])
     } finally {
       await db.close()
     }
@@ -191,6 +224,7 @@ describe("reminder record shape", () => {
         content: "喝水",
         fireAtMs: Date.now() + 60_000,
         repeat: "daily",
+        dayOfMonth: null,
         status: "active",
         attemptCount: 0,
         lastAttemptAtMs: null,

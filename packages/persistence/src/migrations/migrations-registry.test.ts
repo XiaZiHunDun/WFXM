@@ -112,4 +112,15 @@ describe("migrations registry", () => {
     expect(sql).toContain("inbound_receipts_status_lease_idx")
     expect(sql).toContain("response_json")
   })
+
+  it("includes the Phase 20 P1 reminder day-of-month migration", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0029_reminder_day_of_month.sql")
+    expect(files.indexOf("0027_todos.sql")).toBeLessThan(
+      files.indexOf("0029_reminder_day_of_month.sql"),
+    )
+    const sql = migrationSql()
+    expect(sql).toContain("ALTER TABLE reminders")
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS day_of_month")
+  })
 })

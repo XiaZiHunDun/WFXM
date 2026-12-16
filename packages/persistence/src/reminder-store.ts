@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm"
 import type { ButlerDb } from "./db.js"
 import { reminders } from "./schema.js"
 
-export type ReminderRepeat = "once" | "daily" | "weekly"
+export type ReminderRepeat = "once" | "daily" | "weekly" | "weekdays" | "monthly"
 export type ReminderStatus = "active" | "done" | "cancelled"
 
 export interface ReminderRecord {
@@ -13,6 +13,8 @@ export interface ReminderRecord {
   readonly content: string
   readonly fireAtMs: number
   readonly repeat: ReminderRepeat
+  /** `monthly` only: the intended day-of-month, preserved across short months. */
+  readonly dayOfMonth: number | null
   readonly status: ReminderStatus
   readonly attemptCount: number
   readonly lastAttemptAtMs: number | null
@@ -64,6 +66,7 @@ function toRecord(row: typeof reminders.$inferSelect): ReminderRecord {
     content: row.content,
     fireAtMs: row.fireAt.getTime(),
     repeat: row.repeat as ReminderRepeat,
+    dayOfMonth: row.dayOfMonth,
     status: row.status as ReminderStatus,
     attemptCount: row.attemptCount,
     lastAttemptAtMs: row.lastAttemptAt?.getTime() ?? null,
@@ -85,6 +88,7 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
         content: record.content,
         fireAt: new Date(record.fireAtMs),
         repeat: record.repeat,
+        dayOfMonth: record.dayOfMonth,
         status: record.status,
         attemptCount: record.attemptCount,
         lastAttemptAt: record.lastAttemptAtMs === null ? null : new Date(record.lastAttemptAtMs),

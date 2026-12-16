@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 95,
-      planned: 55,
+      supported: 97,
+      planned: 53,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -145,6 +145,14 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     for (const id of [94, 106, 110, 123, 148]) {
       expect(byId.get(id)?.gaps, `case ${id} 仍有模式缺口`).toBeUndefined()
       expect(byId.get(id)?.tools).toContain("start_task")
+    }
+  })
+
+  it("P1 提醒增强已毕业：工作日/每月用例改成引用 create_reminder", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    for (const id of [3, 45]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有提醒缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools).toContain("create_reminder")
     }
   })
 

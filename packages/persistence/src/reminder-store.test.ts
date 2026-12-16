@@ -12,6 +12,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     content: "交周报",
     fireAtMs: now + 60_000,
     repeat: "once",
+    dayOfMonth: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -78,6 +79,22 @@ describe("reminderStore", () => {
         fireAtMs: 3_000,
         attemptCount: 0,
       })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("persists the intended day-of-month for monthly reminders", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createReminderStore(db.db)
+      const monthly = record({ repeat: "monthly", dayOfMonth: 31 })
+      const weekly = record({ repeat: "weekdays" })
+      await store.create(monthly)
+      await store.create(weekly)
+
+      expect(await store.get(monthly.id)).toMatchObject({ repeat: "monthly", dayOfMonth: 31 })
+      expect(await store.get(weekly.id)).toMatchObject({ repeat: "weekdays", dayOfMonth: null })
     } finally {
       await db.close()
     }
