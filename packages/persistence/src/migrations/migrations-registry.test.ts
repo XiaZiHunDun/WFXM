@@ -137,4 +137,21 @@ describe("migrations registry", () => {
     expect(sql).toContain("ledger_entries_subject_occurred_idx")
     expect(sql).toContain("ledger_subscriptions_subject_status_idx")
   })
+
+  it("includes the Phase 20 reminder yearly and birthday/inventory migrations", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0031_reminder_yearly.sql")
+    expect(files).toContain("0032_birthday_inventory.sql")
+    expect(files.indexOf("0030_ledger.sql")).toBeLessThan(files.indexOf("0031_reminder_yearly.sql"))
+    expect(files.indexOf("0031_reminder_yearly.sql")).toBeLessThan(
+      files.indexOf("0032_birthday_inventory.sql"),
+    )
+    const sql = migrationSql()
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS month_of_year")
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS advance_days")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS birthdays")
+    expect(sql).toContain("birthdays_subject_birthday_idx")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS inventory_items")
+    expect(sql).toContain("inventory_items_subject_expires_idx")
+  })
 })

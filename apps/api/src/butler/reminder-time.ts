@@ -15,7 +15,12 @@ const ISO_WITH_ZONE_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/
 
 export type ReminderTimeParseResult =
-  | { readonly ok: true; readonly fireAtMs: number; readonly dayOfMonth?: number }
+  | {
+      readonly ok: true
+      readonly fireAtMs: number
+      readonly dayOfMonth?: number
+      readonly monthOfYear?: number
+    }
   | { readonly ok: false; readonly reason: string }
 
 interface ShanghaiParts {
@@ -88,6 +93,77 @@ function nextMonthlyFireAtMs(ms: number, dayOfMonth: number): number {
   return sameMonth > ms ? sameMonth : monthShiftedMs(ms, 1, dayOfMonth)
 }
 
+/**
+ * 年度锚点（month/day）在指定年份的提醒时刻：先夹到该年当月天数，
+ * 再提前 `advanceDays` 天，墙上时间保持不变。
+ */
+function yearlyReminderMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  advanceDays: number,
+): number {
+  const clampedDay = Math.min(Math.max(day, 1), daysInMonth(year, month))
+  return (
+    Date.UTC(year, month - 1, clampedDay - advanceDays, hour, minute, second) - SHANGHAI_OFFSET_MS
+  )
+}
+
+/** 严格晚于给定时刻的下一次年度锚点提醒（用于重复提醒推进）。 */
+function nextYearlyFireAtMs(ms: number, month: number, day: number, advanceDays: number): number {
+  const p = shanghaiParts(ms)
+  for (let offset = 0; offset < 4; offset += 1) {
+    const candidate = yearlyReminderMs(
+      p.year + offset,
+      month,
+      day,
+      p.hour,
+      p.minute,
+      p.second,
+      advanceDays,
+    )
+    if (candidate > ms) return candidate
+  }
+  return yearlyReminderMs(p.year + 4, month, day, p.hour, p.minute, p.second, advanceDays)
+}
+
+/** 从 `nowMs` 起计算下一次年度锚点提醒（含提前天数），用于创建生日提醒。 */
+export function firstYearlyReminderFireAtMs(input: {
+  readonly nowMs: number
+  readonly month: number
+  readonly day: number
+  readonly hour: number
+  readonly minute: number
+  readonly advanceDays?: number
+}): number {
+  const advanceDays = input.advanceDays ?? 0
+  const nowParts = shanghaiParts(input.nowMs)
+  for (let offset = 0; offset < 3; offset += 1) {
+    const candidate = yearlyReminderMs(
+      nowParts.year + offset,
+      input.month,
+      input.day,
+      input.hour,
+      input.minute,
+      0,
+      advanceDays,
+    )
+    if (candidate > input.nowMs) return candidate
+  }
+  return yearlyReminderMs(
+    nowParts.year + 3,
+    input.month,
+    input.day,
+    input.hour,
+    input.minute,
+    0,
+    advanceDays,
+  )
+}
+
 /** `2026-11-24 09:30` in Asia/Shanghai. */
 export function formatReminderTime(ms: number): string {
   const p = shanghaiParts(ms)
@@ -99,6 +175,8 @@ export function formatReminderSchedule(
   ms: number,
   repeat: ReminderRepeat,
   dayOfMonth?: number | null,
+  monthOfYear?: number | null,
+  advanceDays?: number | null,
 ): string {
   const p = shanghaiParts(ms)
   const time = `${pad(p.hour)}:${pad(p.minute)}`
@@ -106,6 +184,15 @@ export function formatReminderSchedule(
   if (repeat === "weekly") return `每${WEEKDAY_LABELS[p.weekday] ?? "周"} ${time}`
   if (repeat === "weekdays") return `每个工作日 ${time}`
   if (repeat === "monthly") return `每月 ${dayOfMonth ?? p.day} 号 ${time}`
+  if (repeat === "yearly") {
+    const month = monthOfYear ?? p.month
+    const day = dayOfMonth ?? p.day
+    const advance =
+      advanceDays !== undefined && advanceDays !== null && advanceDays > 0
+        ? `（提前 ${advanceDays} 天）`
+        : ""
+    return `每年 ${month} 月 ${day} 号 ${time}${advance}`
+  }
   return formatReminderTime(ms)
 }
 
@@ -199,6 +286,37 @@ export function parseReminderTime(input: {
     return { ok: true, fireAtMs, dayOfMonth }
   }
 
+  if (input.repeat === "yearly") {
+    const parsedParts = shanghaiParts(parsed.fireAtMs)
+    if (fireAtMs <= input.nowMs) {
+      const nowParts = shanghaiParts(input.nowMs)
+      let found = false
+      for (let offset = 0; offset < 3; offset += 1) {
+        const candidate = yearlyReminderMs(
+          nowParts.year + offset,
+          parsedParts.month,
+          parsedParts.day,
+          parsedParts.hour,
+          parsedParts.minute,
+          parsedParts.second,
+          0,
+        )
+        if (candidate > input.nowMs) {
+          fireAtMs = candidate
+          found = true
+          break
+        }
+      }
+      if (!found) return { ok: false, reason: "提醒时间已过去，请给出未来时间" }
+    }
+    return {
+      ok: true,
+      fireAtMs,
+      dayOfMonth: parsedParts.day,
+      monthOfYear: parsedParts.month,
+    }
+  }
+
   if (fireAtMs > input.nowMs) return { ok: true, fireAtMs }
 
   if (input.repeat === "once") {
@@ -220,12 +338,23 @@ export function nextReminderFireAtMs(
   fireAtMs: number,
   repeat: ReminderRepeat,
   dayOfMonth?: number | null,
+  monthOfYear?: number | null,
+  advanceDays?: number,
 ): number | undefined {
   if (repeat === "daily") return fireAtMs + DAY_MS
   if (repeat === "weekly") return fireAtMs + WEEK_MS
   if (repeat === "weekdays") return nextWorkdayFireAtMs(fireAtMs)
   if (repeat === "monthly") {
     return nextMonthlyFireAtMs(fireAtMs, dayOfMonth ?? shanghaiParts(fireAtMs).day)
+  }
+  if (repeat === "yearly") {
+    const p = shanghaiParts(fireAtMs)
+    return nextYearlyFireAtMs(
+      fireAtMs,
+      monthOfYear ?? p.month,
+      dayOfMonth ?? p.day,
+      advanceDays ?? 0,
+    )
   }
   return undefined
 }

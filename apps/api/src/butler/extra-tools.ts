@@ -12,6 +12,8 @@ import { createCapabilityManageTool } from "../project/capability-tool.js"
 import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js"
 import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
+import { makeBirthdayTools, BIRTHDAY_LLM_TOOLS } from "./birthday-tools.js"
+import { makeInventoryTools, INVENTORY_LLM_TOOLS } from "./inventory-tools.js"
 import { makeMcpCapabilityTools } from "./mcp-capability-tools.js"
 import { WEB_SEARCH_LLM_TOOLS, makeWebSearchTool } from "./web-search-tools.js"
 import { createKeylessWebSearcher, resolveWebToolsConfig } from "@butler/runtime/web/index.js"
@@ -193,6 +195,52 @@ export function createButlerExtraTools(args: {
         ledgerStore,
       }
       for (const tool of makeLedgerTools(ledgerCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P1：本地生日档案与年度提醒，纯本地状态。
+    const birthdayStore = args.wiring.birthdayStore
+    if (birthdayStore !== null && birthdayStore !== undefined) {
+      const descriptors = new Map(BIRTHDAY_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const birthdayCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        birthdayStore,
+        reminderStore: args.wiring.reminderStore,
+        env: args.env,
+      }
+      for (const tool of makeBirthdayTools(birthdayCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P1：本地库存 / 冰箱过期记录，纯本地状态。
+    const inventoryStore = args.wiring.inventoryStore
+    if (inventoryStore !== null && inventoryStore !== undefined) {
+      const descriptors = new Map(INVENTORY_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const inventoryCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        inventoryStore,
+      }
+      for (const tool of makeInventoryTools(inventoryCtx)) {
         const spec = descriptors.get(tool.name)
         if (!spec) continue
         tools.push({

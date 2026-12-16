@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 110,
-      planned: 40,
+      supported: 112,
+      planned: 38,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -210,6 +210,23 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_list_issues")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_list_pull_requests")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_ci_status")
+  })
+
+  it("P1 本地生日与库存已毕业：生日/冰箱用例改成引用真实工具", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const inventoryCase = byId.get(72)
+    expect(inventoryCase?.gaps, "case 72 仍有库存缺口").toBeUndefined()
+    expect(inventoryCase?.tools).toContain("inventory_list")
+    const birthdayCase = byId.get(74)
+    expect(birthdayCase?.gaps, "case 74 仍有生日缺口").toBeUndefined()
+    expect(birthdayCase?.tools).toContain("birthday_add")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("birthday_add")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("birthday_list")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("birthday_delete")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_add")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_list")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_update")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_delete")
   })
 
   it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {

@@ -21,7 +21,7 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "create_reminder",
     description:
-      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only) or monthly (same day-of-month; short months fire on the last day). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
+      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only), monthly (same day-of-month; short months fire on the last day) or yearly (same month/day every year). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
     parameters: {
       type: "object",
       properties: {
@@ -33,9 +33,9 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
         },
         repeat: {
           type: "string",
-          enum: ["once", "daily", "weekly", "weekdays", "monthly"],
+          enum: ["once", "daily", "weekly", "weekdays", "monthly", "yearly"],
           description:
-            "once (default), daily, weekly, weekdays (workdays only) or monthly at the same time.",
+            "once (default), daily, weekly, weekdays (workdays only), monthly at the same day-of-month or yearly at the same month/day.",
         },
       },
       required: ["content", "fireAt"],
@@ -74,7 +74,8 @@ function repeatOf(raw: unknown): ReminderRepeat | null {
     raw === "daily" ||
     raw === "weekly" ||
     raw === "weekdays" ||
-    raw === "monthly"
+    raw === "monthly" ||
+    raw === "yearly"
   ) {
     return raw
   }
@@ -115,7 +116,7 @@ function requireStore(ctx: ReminderToolContext): ReminderStore | null {
 }
 
 function lineFor(reminder: ReminderRecord): string {
-  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth)} ${reminder.content}`
+  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth, reminder.monthOfYear, reminder.advanceDays)} ${reminder.content}`
 }
 
 export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition {
@@ -139,7 +140,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
         if (repeat === null) {
           return {
             ok: false,
-            reason: "重复方式只支持 once、daily、weekly、weekdays 或 monthly。",
+            reason: "重复方式只支持 once、daily、weekly、weekdays、monthly 或 yearly。",
           }
         }
         const fireAtRaw = typeof args["fireAt"] === "string" ? args["fireAt"] : ""
@@ -168,7 +169,10 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           content,
           fireAtMs: parsed.fireAtMs,
           repeat,
-          dayOfMonth: repeat === "monthly" ? (parsed.dayOfMonth ?? null) : null,
+          dayOfMonth:
+            repeat === "monthly" || repeat === "yearly" ? (parsed.dayOfMonth ?? null) : null,
+          monthOfYear: repeat === "yearly" ? (parsed.monthOfYear ?? null) : null,
+          advanceDays: 0,
           status: "active",
           attemptCount: 0,
           lastAttemptAtMs: null,

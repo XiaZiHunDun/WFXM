@@ -62,7 +62,7 @@ describe("reminder tools", () => {
       const badRepeat = await run(tool, {
         content: "x",
         fireAt: "2999-01-01 09:00",
-        repeat: "yearly",
+        repeat: "hourly",
       })
       expect(badRepeat.ok).toBe(false)
     } finally {
@@ -93,11 +93,22 @@ describe("reminder tools", () => {
       expect(monthly.output).toContain("每月 31 号 09:00")
       expect(monthly.meta).toMatchObject({ repeat: "monthly", dayOfMonth: 31 })
 
+      const yearly = await run(tool, {
+        content: "妈妈生日",
+        fireAt: "2999-03-01 09:00",
+        repeat: "yearly",
+      })
+      expect(yearly.ok).toBe(true)
+      expect(yearly.output).toContain("每年 3 月 1 号 09:00")
+      expect(yearly.meta).toMatchObject({ repeat: "yearly", dayOfMonth: 1 })
+
       const rows = await store.listActiveBySubject({ subject: "u-owner" })
       expect(rows.map((row) => [row.repeat, row.dayOfMonth])).toEqual([
         ["weekdays", null],
         ["monthly", 31],
+        ["yearly", 1],
       ])
+      expect(rows[2]).toMatchObject({ monthOfYear: 3, advanceDays: 0 })
     } finally {
       await db.close()
     }
@@ -225,6 +236,8 @@ describe("reminder record shape", () => {
         fireAtMs: Date.now() + 60_000,
         repeat: "daily",
         dayOfMonth: null,
+        monthOfYear: null,
+        advanceDays: 0,
         status: "active",
         attemptCount: 0,
         lastAttemptAtMs: null,

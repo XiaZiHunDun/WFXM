@@ -48,6 +48,10 @@ export type {
   SubscriptionCycle,
   SubscriptionStatus,
 } from "./ledger-store.js"
+export { createBirthdayStore } from "./birthday-store.js"
+export type { BirthdayPatch, BirthdayRecord, BirthdayStore } from "./birthday-store.js"
+export { createInventoryStore } from "./inventory-store.js"
+export type { InventoryItemPatch, InventoryItemRecord, InventoryStore } from "./inventory-store.js"
 export { createCapabilityStore } from "./capability-store.js"
 export { createTraceStore } from "./trace-store.js"
 export type { TraceListFilter, TracePruneResult, TraceStore } from "./trace-store.js"

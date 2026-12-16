@@ -7,10 +7,10 @@
 
 ## 0. 一句话现状
 
-`main` 干净（`5e3a0303`，含 PR #49/#50/#51）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
-**Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly`）+
-P1 本地记账/预算/订阅 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索）已落地，
-语料基线 **supported=110 / planned=40**（场景 23 锚定）。
+`main` 干净（`c47455dd`，含 PR #49/#50/#51/#52）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+**Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
+P1 本地生日档案与库存过期记录 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索）已落地，
+语料基线 **supported=112 / planned=38**（场景 23 锚定）。
 P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件按只读 + 草稿走 MCP 接入。
 健康档案与条件触发仍在暂缓清单。
 
@@ -26,7 +26,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件按
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `95651c17` | `git log --oneline -3` |
+| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `c47455dd` | `git log --oneline -3` |
 | Demo 控制台 | 按需启动（`pnpm demo:real`），端口默认 4521/4522 | `curl -s http://127.0.0.1:4522/demo/api/status` |
 | 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
 | CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
@@ -35,6 +35,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件按
 
 | 提交 | 内容 |
 |------|------|
+| `c47455dd` | P20 P1：网页检索改为无 key 浏览器检索（PR #52） |
 | `95651c17` | P20 P1：天气/AQI 走 Open-Meteo MCP（PR #50） |
 | `838dd51e` | P20 P1：Git 平台读取走 MCP（PR #49） |
 | `329f32b3` | P20 P1：本地记账 / 预算 / 订阅（PR #46） |
@@ -63,8 +64,9 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件按
 | 无 key 网页检索（`web_search`） | `packages/runtime/src/web/web-search.ts`、`web-tools.ts`、`apps/api/src/butler/web-search-tools.ts`、`extra-tools.ts` |
 | 个人待办 | `migrations/0027_todos.sql`、`packages/persistence/src/todo-store.ts`、`apps/api/src/butler/todo-tools.ts` |
 | 本地日程 | `migrations/0028_calendar_events.sql`、`calendar-store.ts`、`butler/calendar-tools.ts` |
-| 提醒（含 weekdays/monthly） | `migrations/0029_reminder_day_of_month.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
+| 提醒（含 weekdays/monthly/yearly） | `migrations/0029_reminder_day_of_month.sql`、`0031_reminder_yearly.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
 | 记账 / 预算 / 订阅 | `migrations/0030_ledger.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
+| 生日档案 / 库存过期 | `migrations/0032_birthday_inventory.sql`、`birthday-store.ts`、`inventory-store.ts`、`butler/birthday-tools.ts`、`butler/inventory-tools.ts` |
 | 工具注入 | `apps/api/src/butler/extra-tools.ts`（`wiring.*Store` 判空 → `descriptors.get` → `stringifyOutput`） |
 | Store 接线 | `apps/api/src/bootstrap/wiring.ts`、`bootstrap-wiring.ts` |
 | 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |
@@ -116,7 +118,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 - `pnpm test` 在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能超时；先单跑复验再判断回归。
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
 - 金额一律以「分」整数存储（`ledger_*`），工具入参用「元」，避免浮点误差。
-- 提醒/日程/待办/账本都按 owner 主体隔离；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末。
+- 提醒/日程/待办/账本/生日/库存都按 owner 主体隔离；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末，`yearly` 保留锚点月日（2 月 29 日在非闰年夹到 2 月 28 日），`birthday_*` 复用 `yearly` + `advance_days` 创建年度提醒。
 - 网页检索 `web_search` 复用 `@playwright/mcp` + Chromium 打开公开搜索页（Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia），不使用任何搜索 API key；部署环境需联网并安装 Chromium。Firecrawl MCP 仍保留 scrape/map/crawl，已移除 `firecrawl_search` 映射。
 
 ## 9. 新对话开场白（可直接复制）
@@ -128,7 +130,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 >
 > 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、
 > 天气/AQI（Open-Meteo MCP）与网页检索（内置无 key 浏览器检索 `web_search`），语料基线锚定
-> `supported=110 / planned=40`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
+> `supported=112 / planned=38`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
 >
 > 下一步：P1 剩余外部数据类中，邮件（只读 + 草稿）按决策走 MCP 接入；地图/POI/交通暂缓；
 > 动手前先和我确认要挂哪些 MCP server；健康档案与条件触发仍暂缓。

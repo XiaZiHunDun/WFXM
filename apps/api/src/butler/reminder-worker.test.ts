@@ -19,6 +19,8 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     fireAtMs: now - 1_000,
     repeat: "once",
     dayOfMonth: null,
+    monthOfYear: null,
+    advanceDays: 0,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -132,6 +134,46 @@ describe("runReminderTick", () => {
       expect(await store.get(reminder.id)).toMatchObject({
         status: "active",
         fireAtMs: Date.UTC(2026, 2, 31, 1, 0),
+      })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("advances yearly reminders and restores leap day", async () => {
+    const { db, store, wiring } = await setup()
+    try {
+      // 2026-02-28 09:00（Asia/Shanghai）触发 2 月 29 日年度提醒。
+      const feb28 = Date.UTC(2026, 1, 28, 1, 0)
+      const reminder = record({
+        repeat: "yearly",
+        dayOfMonth: 29,
+        monthOfYear: 2,
+        advanceDays: 0,
+        fireAtMs: feb28,
+      })
+      await store.create(reminder)
+
+      await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => feb28 + 60_000,
+        send: async () => ({ ok: true }),
+      })
+      const next = await store.get(reminder.id)
+      expect(next).toMatchObject({ status: "active", fireAtMs: Date.UTC(2027, 1, 28, 1, 0) })
+      expect(next).toMatchObject({ dayOfMonth: 29, monthOfYear: 2 })
+
+      const feb27 = Date.UTC(2027, 1, 28, 1, 0)
+      await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => feb27 + 60_000,
+        send: async () => ({ ok: true }),
+      })
+      expect(await store.get(reminder.id)).toMatchObject({
+        status: "active",
+        fireAtMs: Date.UTC(2028, 1, 29, 1, 0),
       })
     } finally {
       await db.close()

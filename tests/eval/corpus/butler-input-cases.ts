@@ -91,6 +91,13 @@ export const BUTLER_TOOL_CATALOG = {
   subscription_add: { layer: "butler", sideEffect: "write", approval: "none" },
   subscription_list: { layer: "butler", sideEffect: "read", approval: "none" },
   subscription_update: { layer: "butler", sideEffect: "write", approval: "none" },
+  birthday_add: { layer: "butler", sideEffect: "write", approval: "none" },
+  birthday_list: { layer: "butler", sideEffect: "read", approval: "none" },
+  birthday_delete: { layer: "butler", sideEffect: "write", approval: "none" },
+  inventory_add: { layer: "butler", sideEffect: "write", approval: "none" },
+  inventory_list: { layer: "butler", sideEffect: "read", approval: "none" },
+  inventory_update: { layer: "butler", sideEffect: "write", approval: "none" },
+  inventory_delete: { layer: "butler", sideEffect: "write", approval: "none" },
 } as const
 
 export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
@@ -125,10 +132,8 @@ export const PLUGIN_GAPS = {
   booking: { priority: "P2", sideEffect: "external", summary: "预约/订票/订酒店（仅草稿+确认）" },
   payments: { priority: "P2", sideEffect: "money", summary: "转账/支付核对" },
   smart_home: { priority: "P2", sideEffect: "execute", summary: "空调/灯光等设备控制" },
-  inventory: { priority: "P2", sideEffect: "read", summary: "冰箱/库存与过期提醒" },
   movie_search: { priority: "P2", sideEffect: "read", summary: "影讯与评分" },
   restaurant_search: { priority: "P2", sideEffect: "read", summary: "餐厅推荐" },
-  birthday_store: { priority: "P2", sideEffect: "write", summary: "生日档案与年度提醒" },
   travel_plan: { priority: "P2", sideEffect: "read", summary: "多日行程规划" },
   travel_compare: { priority: "P2", sideEffect: "read", summary: "高铁/航班比价与取舍" },
 } as const
@@ -531,7 +536,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(72, "shopping", "life", "冰箱里有什么快过期？建议今晚做什么菜。", "butler_tool", {
-    gaps: ["inventory"],
+    tools: ["inventory_list"],
   }),
 
   // 社交、娱乐与家庭（73-80）
@@ -541,8 +546,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(74, "social", "life", "帮我记住朋友小王的生日，提前3天提醒。", "butler_tool", {
-    tools: ["create_reminder"],
-    gaps: ["birthday_store"],
+    tools: ["birthday_add", "create_reminder"],
     risk: "R1_local_write",
   }),
   c(75, "social", "life", "给小王挑个生日礼物，预算300，喜欢摄影。", "butler_tool", {

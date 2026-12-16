@@ -191,7 +191,13 @@ export async function runReminderTick(args: {
       logger.warn(`[reminder] send failed id=${reminder.id}: ${result.reason}`)
       continue
     }
-    const next = nextReminderFireAtMs(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth)
+    const next = nextReminderFireAtMs(
+      reminder.fireAtMs,
+      reminder.repeat,
+      reminder.dayOfMonth,
+      reminder.monthOfYear,
+      reminder.advanceDays,
+    )
     await store.markFired({
       id: reminder.id,
       ...(next === undefined ? {} : { nextFireAtMs: next }),
