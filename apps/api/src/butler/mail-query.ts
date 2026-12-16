@@ -8,7 +8,7 @@ import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import type { MailAccount } from "./mail-config.js"
 
-export type MailAction = "search" | "read" | "download" | "draft"
+export type MailAction = "search" | "read" | "download" | "draft" | "send"
 
 export type MailErrorCode =
   "config" | "auth" | "network" | "timeout" | "protocol" | "parse" | "unavailable"
@@ -47,6 +47,25 @@ export interface MailQueryRunnerOptions {
   readonly timeoutMs?: number
   /** 测试注入脚本路径；默认与源码/构建产物同目录的 `mail/mail-query.py`。 */
   readonly scriptPath?: string
+}
+
+export function formatMailError(
+  response: Extract<MailQueryResponse, { readonly ok: false }>,
+): string {
+  switch (response.code) {
+    case "config":
+      return response.message
+    case "auth":
+      return `邮箱登录失败：${response.message}。请检查邮箱账号与授权码（163 邮箱需使用 IMAP/SMTP 授权码，不是登录密码）。`
+    case "network":
+      return `无法连接邮箱：${response.message}`
+    case "timeout":
+      return response.message
+    case "unavailable":
+      return response.message
+    default:
+      return `邮件操作失败：${response.message}`
+  }
 }
 
 export function createMailQueryRunner(options: MailQueryRunnerOptions = {}): MailQueryRunner {

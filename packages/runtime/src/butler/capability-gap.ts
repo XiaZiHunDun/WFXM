@@ -48,13 +48,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["places", "nearby", "poi", "places_search"],
   },
   {
-    id: "email_send",
-    label: "邮件发送",
-    summary: "发送、回复或转发邮件属于不可逆外部动作，当前只支持只读与草稿",
-    hint: "接入邮件发送后，也只做草稿 + 你确认后发送",
-    aliases: ["email_send", "send_email", "reply_email", "forward_email", "mail_send"],
-  },
-  {
     id: "health_log",
     label: "健康档案",
     summary: "体重、血压、饮水、睡眠等需要健康记录存储",
@@ -159,32 +152,37 @@ export const MCP_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
 ]
 
 /**
- * 内置但需要账号配置的能力（P20 P1 邮件只读 + 草稿）。
+ * 内置但需要账号配置的能力（P20 P1/P2 邮件只读/下载/草稿/确认发送）。
  *
  * 未配置邮箱时不注册工具，因此仍出现在「尚未接入」清单里；配置后工具进入
- * 本轮能力目录，自动从清单过滤。`send_email` 仍由 `PLANNED_CAPABILITIES`
- * 的 `email_send` 兜底（P2 外发）。
+ * 本轮能力目录，自动从清单过滤。发送工具只暂存预览，需用户在后续消息显式
+ * 回复「确认发送」才会外发。
  */
 export const BUILTIN_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
   {
     id: "email",
-    label: "邮件读写",
-    summary: "读取、检索和起草邮件需要先配置邮箱账号",
-    hint: "在 config.yaml 添加 mail 段（host/user，如 imap.163.com / 163 邮箱地址）并在 credentials.yaml 填 mail.password（163 邮箱使用 IMAP 授权码）",
+    label: "邮件读写与发送",
+    summary: "读取、检索、起草、下载附件与发送邮件需要先配置邮箱账号",
+    hint: "在 config.yaml 添加 mail 段（host/user，如 imap.163.com / 163 邮箱地址）并在 credentials.yaml 填 mail.password（163 邮箱使用 IMAP/SMTP 授权码）；发送会先回显草稿，确认后才发出",
     aliases: [
       "email",
       "email_read",
       "email_search",
       "email_download",
       "email_draft",
+      "email_send",
       "read_email",
       "search_email",
       "draft_email",
+      "send_email",
+      "reply_email",
+      "forward_email",
+      "mail_send",
       "download_attachment",
       "email_attachment",
       "mail",
     ],
-    toolNames: ["email_search", "email_read", "email_download", "email_draft"],
+    toolNames: ["email_search", "email_read", "email_download", "email_draft", "email_send"],
   },
 ]
 

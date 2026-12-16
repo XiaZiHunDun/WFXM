@@ -121,6 +121,51 @@ describe("mail-config", () => {
     if (!noSecret.ok) expect(noSecret.message).toContain("secretRef mail/163 not found")
   })
 
+  it("reads optional SMTP overrides from env and legacy config file", () => {
+    const fromEnv = readMailAccount({
+      env: {
+        BUTLER_V5_MAIL_HOST: "imap.163.com",
+        BUTLER_V5_MAIL_USER: "me@163.com",
+        BUTLER_V5_MAIL_PASSWORD: "auth-code",
+        BUTLER_V5_MAIL_SMTP_HOST: "smtp.custom.example",
+        BUTLER_V5_MAIL_SMTP_PORT: "587",
+        BUTLER_V5_MAIL_SMTP_SECURE: "0",
+      },
+      homeDir: tempDir(),
+    })
+    expect(fromEnv.ok).toBe(true)
+    if (fromEnv.ok) {
+      expect(fromEnv.account.smtpHost).toBe("smtp.custom.example")
+      expect(fromEnv.account.smtpPort).toBe(587)
+      expect(fromEnv.account.smtpSecure).toBe(false)
+    }
+
+    const home = tempDir()
+    const dir = join(home, ".dsh/integrations/dsh-mail")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({
+        account: {
+          host: "imap.163.com",
+          user: "me@163.com",
+          secretRef: "mail/163",
+          smtpHost: "smtp.163.com",
+          smtpPort: 465,
+          smtpSecure: true,
+        },
+      }),
+    )
+    writeFileSync(join(dir, "credentials.yaml"), "refs:\n  mail/163: auth-code-163\n")
+    const fromFile = readMailAccount({ env: {}, homeDir: home })
+    expect(fromFile.ok).toBe(true)
+    if (fromFile.ok) {
+      expect(fromFile.account.smtpHost).toBe("smtp.163.com")
+      expect(fromFile.account.smtpPort).toBe(465)
+      expect(fromFile.account.smtpSecure).toBe(true)
+    }
+  })
+
   it("can be disabled explicitly", () => {
     expect(isMailToolsEnabled({})).toBe(true)
     expect(isMailToolsEnabled({ BUTLER_V5_MAIL_ENABLED: "1" })).toBe(true)

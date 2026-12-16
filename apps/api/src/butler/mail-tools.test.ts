@@ -12,10 +12,12 @@ import {
   validateDraftArgs,
   validateReadArgs,
   validateSearchArgs,
+  validateSendArgs,
   type MailSearchArguments,
 } from "./mail-tools.js"
 import type { MailAction, MailQueryResponse, MailQueryRunner } from "./mail-query.js"
 import { createMailQueryRunner } from "./mail-query.js"
+import { createMailSendCoordinator } from "./mail-send.js"
 import type { MailAccount } from "./mail-config.js"
 
 const ACCOUNT: MailAccount = {
@@ -136,6 +138,30 @@ describe("mail tools 参数校验", () => {
     expect(validateDownloadArgs({ uid: 12, index: 1, folder: "../etc" }).ok).toBe(false)
     expect(validateDownloadArgs({ uid: 12, index: 1, folder: "a/b" }).ok).toBe(false)
     expect(validateDownloadArgs({ uid: 12, index: 1, folder: ".hidden" }).ok).toBe(false)
+  })
+
+  it("validates send arguments (preview only, never sends)", () => {
+    expect(
+      validateSendArgs({
+        to: "wang@example.com",
+        cc: "li@example.com",
+        subject: "周会改期",
+        body: "周会改到周四下午。",
+      }),
+    ).toEqual({
+      ok: true,
+      request: {
+        to: "wang@example.com",
+        cc: "li@example.com",
+        subject: "周会改期",
+        body: "周会改到周四下午。",
+      },
+    })
+    expect(validateSendArgs({ to: "not-an-address", subject: "s", body: "b" }).ok).toBe(false)
+    expect(validateSendArgs({ to: "a@b.com\r\nBcc: x@y.com", subject: "s", body: "b" }).ok).toBe(
+      false,
+    )
+    expect(validateSendArgs({ to: "a@b.com", subject: "s", body: " " }).ok).toBe(false)
   })
 
   it("validates draft arguments and rejects header injection", () => {
@@ -294,6 +320,48 @@ describe("mail tools 执行与渲染", () => {
     expect(result.reason).toContain("10MB")
   })
 
+  it("email_send stages a preview without calling the mail runner", async () => {
+    const fake = fakeRunner({ ok: true })
+    const coordinator = createMailSendCoordinator({
+      env: {},
+      account: ACCOUNT,
+      runner: fake.runner,
+    })
+    const sendTool = makeMailTools({
+      account: ACCOUNT,
+      runner: fake.runner,
+      send: { coordinator, conversationId: "conv-1", userId: "owner-1" },
+    }).find((item) => item.name === "email_send")
+    if (!sendTool) throw new Error("email_send not found")
+    const result = await sendTool.run({
+      to: "wang@example.com",
+      cc: "li@example.com",
+      subject: "周会改期",
+      body: "周会改到周四下午。",
+    })
+    expect(result.ok).toBe(true)
+    const output = String(result.output)
+    expect(output).toContain("尚未发送")
+    expect(output).toContain("收件人：wang@example.com")
+    expect(output).toContain("抄送：li@example.com")
+    expect(output).toContain("主题：周会改期")
+    expect(output).toContain("周会改到周四下午。")
+    expect(output).toContain("确认发送")
+    expect(output).toContain("取消发送")
+    expect(fake.calls).toHaveLength(0)
+
+    const noGate = makeMailTools({ account: ACCOUNT, runner: fake.runner }).find(
+      (item) => item.name === "email_send",
+    )
+    const unavailable = await noGate?.run({
+      to: "wang@example.com",
+      subject: "s",
+      body: "b",
+    })
+    expect(unavailable?.ok).toBe(false)
+    expect(unavailable?.reason).toContain("确认通道未初始化")
+  })
+
   it("echoes draft parameters and clearly says it was not sent", async () => {
     const fake = fakeRunner({
       ok: true,
@@ -365,7 +433,7 @@ describe("mail 脚本自检与注入", () => {
     expect(child.status).toBe(0)
     const parsed = JSON.parse(child.stdout) as { ok: boolean; checks: number }
     expect(parsed.ok).toBe(true)
-    expect(parsed.checks).toBeGreaterThanOrEqual(34)
+    expect(parsed.checks).toBeGreaterThanOrEqual(37)
   })
 
   it("通过 extra-tools 注入，未配置或关闭时不注册", async () => {
@@ -392,7 +460,13 @@ describe("mail 脚本自检与注入", () => {
     })
     const tools = configured(input)
     expect(tools.map((item) => item.spec.name)).toEqual(
-      expect.arrayContaining(["email_search", "email_read", "email_download", "email_draft"]),
+      expect.arrayContaining([
+        "email_search",
+        "email_read",
+        "email_download",
+        "email_draft",
+        "email_send",
+      ]),
     )
     const search = tools.find((item) => item.spec.name === "email_search")
     await expect(search?.execute({ unread: true }, {} as never)).resolves.toContain(

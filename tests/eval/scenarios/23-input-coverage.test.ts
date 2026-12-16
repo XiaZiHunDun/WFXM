@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 119,
-      planned: 31,
+      supported: 121,
+      planned: 29,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -229,7 +229,7 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_delete")
   })
 
-  it("P1 邮件只读+草稿已毕业：邮件用例改成引用真实工具，发送/条件触发保留", () => {
+  it("P1/P2 邮件已毕业：只读/草稿/附件下载/确认发送，条件触发保留", () => {
     const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
     const expected: Readonly<Record<number, string>> = {
       19: "email_search",
@@ -246,13 +246,25 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     }
     expect(byId.get(19)?.tools).toContain("email_read")
     expect(byId.get(21)?.tools).toContain("calendar_create")
-    expect(byId.get(20)?.gaps).toEqual(["email_send"])
-    expect(byId.get(25)?.gaps).toEqual(["email_send"])
     expect(byId.get(30)?.gaps).toEqual(["conditional_trigger"])
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_search")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_read")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_draft")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_download")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_send")
+  })
+
+  it("P2 邮件发送已落地：用例 20/25 改成 email_send 预览并摘掉缺口", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    for (const id of [20, 25]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有邮件发送缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools).toContain("email_send")
+    }
+    expect(PLUGIN_GAPS).not.toHaveProperty("email_send")
+    expect(BUTLER_TOOL_CATALOG.email_send).toMatchObject({
+      layer: "butler",
+      sideEffect: "external",
+    })
   })
 
   it("P1 邮件附件下载已毕业：用例 27 改成引用真实工具并摘掉缺口", () => {

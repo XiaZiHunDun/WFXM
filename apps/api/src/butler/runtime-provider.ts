@@ -4,6 +4,7 @@
  * Owns the one assembly per process (lazy, failure not cached) and the
  * conversationId -> owner mapping used by detached task notifications.
  */
+import { randomUUID } from "node:crypto"
 import { createMediaAdapters, createSpeechAdapters, createVideoAdapters } from "@butler/adapters"
 import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
 import type { ChannelKind } from "@butler/ports/core/channel.js"
@@ -44,6 +45,11 @@ import { resolveWechatShortcut } from "../wechat/intake.js"
 import { sendWechatProactiveNotify } from "../wechat/run-notify.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
 import { createButlerHooks } from "./butler-hooks.js"
+import {
+  createMailConfirmHook,
+  createMailSendCoordinator,
+  type MailSendAuditEvent,
+} from "./mail-send.js"
 import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
 import { makeDedupChecker } from "../http/owner-routes/memory-dedup.js"
 import type { Wiring } from "../bootstrap/wiring.js"
@@ -215,11 +221,42 @@ export function createButlerRuntimeProvider(
           budget: mediaBudget,
         })
   const cacheCleanTools = createCacheCleanTools({ env })
-  // P19-C：垃圾检测与审批疲劳作为渠道 hook 注入，runtime 不再写死。
-  const hooks = createButlerHooks({
+  // P20 P2：邮件发送两阶段确认；工具只暂存预览，用户回复「确认发送」由 hook 确定性发送并写审计。
+  const mailSendCoordinator = createMailSendCoordinator({
     env,
-    ...(wiring.runtimeStore === undefined ? {} : { runtimeStore: wiring.runtimeStore }),
+    ...(wiring.runtimeStore === undefined
+      ? {}
+      : {
+          audit: async (event: MailSendAuditEvent) => {
+            await wiring.runtimeStore.appendAuditEvent({
+              auditId: randomUUID(),
+              runId: null,
+              conversationId: event.conversationId,
+              action: "mail.send",
+              actor: "owner",
+              subject: "email_send",
+              detail: {
+                outcome: event.outcome,
+                to: event.to,
+                ...(event.cc === undefined ? {} : { cc: event.cc }),
+                subject: event.subject,
+                ...(event.messageId === undefined ? {} : { messageId: event.messageId }),
+                ...(event.reason === undefined ? {} : { reason: event.reason }),
+              },
+              createdAt: new Date(),
+              correlationId: event.conversationId,
+            })
+          },
+        }),
   })
+  // P19-C：垃圾检测与审批疲劳作为渠道 hook 注入，runtime 不再写死。
+  const hooks = [
+    ...createButlerHooks({
+      env,
+      ...(wiring.runtimeStore === undefined ? {} : { runtimeStore: wiring.runtimeStore }),
+    }),
+    createMailConfirmHook({ coordinator: mailSendCoordinator }),
+  ]
   // P19-E3：`记住：…` 写候选而不是直写长期记忆，回执编号交给 `/确认记忆`。
   const dedup = makeDedupChecker()
   const stageMemory = async (input: {
@@ -262,6 +299,7 @@ export function createButlerRuntimeProvider(
       imageTools: imageTools.butlerTools,
       speechTools: speechTools.butlerTools,
       stageMemory,
+      mailSendCoordinator,
     })
   /**
    * A4：preTurn 的判定顺序显式化。

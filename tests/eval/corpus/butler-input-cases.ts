@@ -102,6 +102,7 @@ export const BUTLER_TOOL_CATALOG = {
   email_read: { layer: "butler", sideEffect: "read", approval: "none" },
   email_download: { layer: "butler", sideEffect: "write", approval: "none" },
   email_draft: { layer: "butler", sideEffect: "write", approval: "none" },
+  email_send: { layer: "butler", sideEffect: "external", approval: "policy" },
 } as const
 
 export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
@@ -114,8 +115,8 @@ export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
   // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）、网页检索（内置无 key 浏览器）
-  // 也已毕业，语料里对应 gaps 均已摘除。P1 邮件只读+草稿+附件下载
-  // （email_search/read/draft/download）已接入，发送（email_send）与条件触发保留。
+  // 也已毕业，语料里对应 gaps 均已摘除。P1/P2 邮件只读+草稿+附件下载+确认发送
+  // （email_search/read/draft/download/send）已接入，条件触发等缺口保留。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
@@ -129,7 +130,6 @@ export const PLUGIN_GAPS = {
   },
 
   // P2 外部副作用（必须二次确认）
-  email_send: { priority: "P2", sideEffect: "external", summary: "发送/回复/抄送邮件" },
   im_send: { priority: "P2", sideEffect: "external", summary: "向团队/同行人发消息" },
   booking: { priority: "P2", sideEffect: "external", summary: "预约/订票/订酒店（仅草稿+确认）" },
   payments: { priority: "P2", sideEffect: "money", summary: "转账/支付核对" },
@@ -293,11 +293,10 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(20, "email", "life", "给王经理回邮件：周会改到周四下午，语气正式。", "butler_tool", {
-    tools: ["email_draft"],
-    gaps: ["email_send"],
+    tools: ["email_send"],
     risk: "R2_external_irreversible",
     state: "external",
-    note: "草稿可保存并回显，发送仍属 P2（草稿 → 参数回显 → 显式确认）",
+    note: "email_send 只暂存并回显草稿，用户回复「确认发送」后才会经 SMTP 发出",
   }),
   c(21, "email", "life", "把老板邮件里的截止时间提取出来加到日历。", "butler_tool", {
     tools: ["email_read", "calendar_create"],
@@ -319,11 +318,10 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(25, "email", "life", "回复客户：收到，周五前给方案，并抄送小李。", "butler_tool", {
-    tools: ["email_draft"],
-    gaps: ["email_send"],
+    tools: ["email_send"],
     risk: "R2_external_irreversible",
     state: "external",
-    note: "草稿支持抄送人并回显，发送仍需 P2 显式确认",
+    note: "支持抄送并回显；用户回复「确认发送」后才发送",
   }),
   c(26, "email", "life", "帮我找上周和财务有关的邮件，附上摘要。", "butler_tool", {
     tools: ["email_search", "email_read"],

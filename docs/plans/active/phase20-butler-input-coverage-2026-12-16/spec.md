@@ -292,3 +292,29 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 单附件上限 10MB；超限返回可读错误，不落盘。
 - `folder` 仅支持一层子目录名（不允许路径分隔符或点开头）；下载根目录由部署配置决定，未做跨设备同步。
 - 附件文件名来自外部邮件，落盘前会清理路径片段与控制字符；文件内容不做病毒扫描。
+
+## 18. 实施进展（2026-12-16，P2 邮件确认发送已落地）
+
+### 设计结论（两阶段确认）
+
+| 环节 | 落点 | 约束 |
+|---|---|---|
+| 1. 模型调用 `email_send` | `apps/api/src/butler/mail-tools.ts`、`tool-descriptor-mail.ts` | 只校验参数（to/cc/subject/body 复用草稿校验）并暂存待发内容，返回草稿预览与确认指引；描述符 `sideEffect=external`、`requiresApproval=true`；不触碰 SMTP、不保存草稿到邮箱 |
+| 2. 用户显式确认 | `apps/api/src/butler/mail-send.ts`（`createMailConfirmHook`） | `beforeTurn` hook 在进入模型前确定性匹配「确认发送」/「取消发送」；不依赖模型参数，模型无法自行确认或绕过；按 `userId + conversationId` 隔离 |
+| 3. 发送与审计 | 同上（`createMailSendCoordinator`）、`apps/api/src/butler/runtime-provider.ts` | 确认时先消费待发记录再调用 Python `send` action（防并发/重复确认二次发信）；10 分钟 TTL；同一会话新的预览覆盖旧预览；结果写 `mail.send` 审计事件（成功含 messageId，失败含原因） |
+| 4. SMTP | `apps/api/src/butler/mail/mail-query.py` | 复用 163 授权码；默认由 IMAP host 派生 SMTP host（`imap.*` → `smtp.*`），SSL 465 / STARTTLS 587，可用 `BUTLER_V5_MAIL_SMTP_HOST/PORT/SECURE`（及 `DSH_WFXM_MAIL_SMTP_*`）覆盖；仍只经 stdin 传密码 |
+
+### 工具与配置
+
+- 新工具 `email_send`：`to` 单个邮箱、可选 `cc` 单个邮箱、`subject` 1-200 字无控制字符、`body` 非空 ≤4000 字；不支持附件、BCC、HTML 与 In-Reply-To 线程头（回复邮件通过 `email_search`/`email_read` 查到发件人后再 `email_send`）。
+- 未配置邮箱时 `email_send` 与其余 `email_*` 一样不注册；`document` 能力缺口 `email_send` 从 `PLANNED_CAPABILITIES` / `PLUGIN_GAPS` 移除，并入内置 `email` 能力（`toolNames` 含 `email_send`）。
+- 待发状态保存在进程内 Map，重启后自动失效（确认时提示无待发送 / 需重新发起），不落库，避免重复发送风险。
+
+语料变化：用例 20/25 摘掉 `email_send` 并引用 `email_send`（预览 → 用户确认 → 发送）；`PLUGIN_GAPS` 删除 `email_send`；基线 119/31 → **121/29**，场景 23 新增「P2 邮件发送已落地」断言。
+
+已知边界：
+
+- 仅支持纯文本正文与单个收件人/抄送；不发送附件，不设置回复/引用线程头。
+- 发送前不强制在线校验收件人是否存在；发送失败会消费待发记录并回报原因，需要用户重新发起。
+- 进程重启或切换会话不会恢复待发送内容；同一会话 10 分钟内仅保留最新一封待发送预览。
+- 真实 163 邮箱已用授权码验证 SMTP 登录（不发信）；真实发信需用户明确指定收件人后验证。

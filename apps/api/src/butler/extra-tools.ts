@@ -17,6 +17,7 @@ import { makeInventoryTools, INVENTORY_LLM_TOOLS } from "./inventory-tools.js"
 import { isMailToolsEnabled, readMailAccount } from "./mail-config.js"
 import { makeMailTools, MAIL_LLM_TOOLS } from "./mail-tools.js"
 import type { MailQueryRunner } from "./mail-query.js"
+import { createMailSendCoordinator, type MailSendCoordinator } from "./mail-send.js"
 import { makeMcpCapabilityTools } from "./mcp-capability-tools.js"
 import { WEB_SEARCH_LLM_TOOLS, makeWebSearchTool } from "./web-search-tools.js"
 import { createKeylessWebSearcher, resolveWebToolsConfig } from "@butler/runtime/web/index.js"
@@ -88,6 +89,8 @@ export function createButlerExtraTools(args: {
   readonly keylessWebSearch?: KeylessWebSearcher
   /** 测试注入：替换默认的邮件 Python 查询桥。 */
   readonly mailRunner?: MailQueryRunner
+  /** 邮件发送确认通道；由 runtime-provider 与确认 hook 共享同一实例。 */
+  readonly mailSendCoordinator?: MailSendCoordinator
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
   // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
   const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
@@ -95,19 +98,26 @@ export function createButlerExtraTools(args: {
   const webSearchSearcher = webSearchEnabled
     ? (args.keylessWebSearch ?? createKeylessWebSearcher({ env: args.env }))
     : null
-  // P20 P1：邮件只读 + 草稿 + 附件下载；未配置邮箱时不注册工具，由能力缺口信封兜底。
+  // P20 P1/P2：邮件只读 + 草稿 + 附件下载 + 确认发送；未配置邮箱时不注册工具，由能力缺口信封兜底。
   const mailConfig = isMailToolsEnabled(args.env) ? readMailAccount({ env: args.env }) : null
-  const mailTools =
-    mailConfig !== null && mailConfig.ok
-      ? makeMailTools({
-          account: mailConfig.account,
-          env: args.env,
-          ...(args.mailRunner === undefined ? {} : { runner: args.mailRunner }),
-        })
-      : []
+  const mailSendCoordinator =
+    args.mailSendCoordinator ?? createMailSendCoordinator({ env: args.env })
 
   return (input) => {
     const projectId = input.projectId
+    const mailTools =
+      mailConfig !== null && mailConfig.ok
+        ? makeMailTools({
+            account: mailConfig.account,
+            env: args.env,
+            ...(args.mailRunner === undefined ? {} : { runner: args.mailRunner }),
+            send: {
+              coordinator: mailSendCoordinator,
+              conversationId: input.conversationId,
+              userId: input.userId,
+            },
+          })
+        : []
     const tools: ButlerExtraTool[] = []
     if (webSearchSearcher !== null) {
       const webSearch = makeWebSearchTool({ searcher: webSearchSearcher })
@@ -268,7 +278,7 @@ export function createButlerExtraTools(args: {
       }
     }
 
-    // P20 P1：邮件只读 + 草稿 + 附件下载，不依赖工作区；未配置邮箱时 mailTools 为空。
+    // P20 P1/P2：邮件只读 + 草稿 + 附件下载 + 确认发送，不依赖工作区；未配置邮箱时 mailTools 为空。
     if (mailTools.length > 0) {
       const descriptors = new Map(MAIL_LLM_TOOLS.map((tool) => [tool.name, tool]))
       for (const tool of mailTools) {
