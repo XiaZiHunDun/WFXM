@@ -72,9 +72,11 @@ describe("migrations registry", () => {
     const files = listMigrationFiles()
     expect(files).toContain("0034_reminder_interval.sql")
     expect(files).toContain("0035_budget_alert.sql")
+    expect(files).toContain("0036_reminder_busy_delay.sql")
     const sql = migrationSql()
     expect(sql).toContain("ALTER TABLE reminders ADD COLUMN IF NOT EXISTS interval_minutes")
     expect(sql).toContain("ALTER TABLE ledger_budgets ADD COLUMN IF NOT EXISTS alert_on_overspend")
+    expect(sql).toContain("ALTER TABLE reminders ADD COLUMN IF NOT EXISTS delay_if_busy_minutes")
   })
 
   it("includes Phase 20 local health migration with indexes", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createReminderStore, type ReminderRecord } from "@butler/persistence"
+import { createCalendarStore, createReminderStore, type ReminderRecord } from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import {
@@ -22,6 +22,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     monthOfYear: null,
     advanceDays: 0,
     intervalMinutes: null,
+    delayIfBusyMinutes: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -36,8 +37,13 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
 async function setup() {
   const db = await makeTestDb()
   const store = createReminderStore(db.db)
-  const wiring = { reminderStore: store, channels: new Map() } as unknown as Wiring
-  return { db, store, wiring }
+  const calendarStore = createCalendarStore(db.db)
+  const wiring = {
+    reminderStore: store,
+    calendarStore,
+    channels: new Map(),
+  } as unknown as Wiring
+  return { db, store, calendarStore, wiring }
 }
 
 describe("runReminderTick", () => {
@@ -81,6 +87,171 @@ describe("runReminderTick", () => {
       })
       expect(stats).toEqual({ fired: 1, failed: 0 })
       expect((await store.get(reminder.id))?.fireAtMs).toBe(1_000_000 - 1_000 + 7_200_000)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("defers busy reminders until the calendar is free and re-checks each time", async () => {
+    const { db, store, calendarStore } = await setup()
+    try {
+      const fireAtMs = 1_000_000 - 1_000
+      const reminder = record({ delayIfBusyMinutes: 30, fireAtMs })
+      await store.create(reminder)
+      await calendarStore.create({
+        id: crypto.randomUUID(),
+        subject: "u-owner",
+        title: "周会",
+        startsAtMs: 1_000_000 - 60_000,
+        endsAtMs: 1_000_000 + 60_000,
+        location: "",
+        notes: "",
+        status: "confirmed",
+        source: "local",
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      })
+      const audits: { action: string; detail: Record<string, unknown> }[] = []
+      const wiring = {
+        reminderStore: store,
+        calendarStore,
+        channels: new Map(),
+        runtimeStore: {
+          async appendAuditEvent(event: {
+            action: string
+            detail?: Record<string, unknown>
+          }): Promise<void> {
+            audits.push({ action: event.action, detail: event.detail ?? {} })
+          },
+        },
+      } as unknown as Wiring
+
+      const sent: string[] = []
+      const send = async (args: { text: string }) => {
+        sent.push(args.text)
+        return { ok: true as const }
+      }
+
+      const first = await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => 1_000_000,
+        send,
+      })
+      expect(first).toEqual({ fired: 0, failed: 0 })
+      expect(sent).toEqual([])
+      const deferredFireAt = fireAtMs + 30 * 60_000
+      expect(await store.get(reminder.id)).toMatchObject({
+        status: "active",
+        fireAtMs: deferredFireAt,
+        delayIfBusyMinutes: 30,
+      })
+      expect(audits).toEqual([
+        {
+          action: "reminder.deferred",
+          detail: expect.objectContaining({
+            reminderId: reminder.id,
+            delayMinutes: 30,
+            reason: "calendar_busy",
+            nextFireAt: new Date(deferredFireAt).toISOString(),
+          }),
+        },
+      ])
+
+      // 顺延后的时刻仍在开会，应再次顺延。
+      await calendarStore.create({
+        id: crypto.randomUUID(),
+        subject: "u-owner",
+        title: "评审会",
+        startsAtMs: deferredFireAt - 60_000,
+        endsAtMs: deferredFireAt + 60_000,
+        location: "",
+        notes: "",
+        status: "confirmed",
+        source: "local",
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      })
+      const second = await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => deferredFireAt,
+        send,
+      })
+      expect(second).toEqual({ fired: 0, failed: 0 })
+      const secondFireAt = deferredFireAt + 30 * 60_000
+      expect((await store.get(reminder.id))?.fireAtMs).toBe(secondFireAt)
+      expect(sent).toEqual([])
+
+      // 会议结束后恢复触发。
+      const third = await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => secondFireAt,
+        send,
+      })
+      expect(third).toEqual({ fired: 1, failed: 0 })
+      expect(sent).toEqual(["【提醒】喝水"])
+      expect((await store.get(reminder.id))?.status).toBe("done")
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("fires reminders normally when calendar is free, delay is unset, or store is missing", async () => {
+    const { db, store, calendarStore, wiring } = await setup()
+    try {
+      const busyEvent = {
+        id: crypto.randomUUID(),
+        subject: "u-owner",
+        title: "周会",
+        startsAtMs: 1_000_000 - 60_000,
+        endsAtMs: 1_000_000 + 60_000,
+        location: "",
+        notes: "",
+        status: "confirmed" as const,
+        source: "local",
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      }
+      await calendarStore.create(busyEvent)
+      const send = async () => ({ ok: true as const })
+
+      // 未配置 delayIfBusyMinutes：即使有冲突也正常触发。
+      const plain = record({ delayIfBusyMinutes: null })
+      await store.create(plain)
+      expect(await runReminderTick({ wiring, env: {}, nowMs: () => 1_000_000, send })).toEqual({
+        fired: 1,
+        failed: 0,
+      })
+      expect((await store.get(plain.id))?.status).toBe("done")
+
+      // 取消冲突日程后，配置了顺延的提醒在空闲时正常触发。
+      await calendarStore.cancel({ id: busyEvent.id, subject: "u-owner" })
+      const noConflict = record({ delayIfBusyMinutes: 30 })
+      await store.create(noConflict)
+      expect(await runReminderTick({ wiring, env: {}, nowMs: () => 1_000_000, send })).toEqual({
+        fired: 1,
+        failed: 0,
+      })
+      expect((await store.get(noConflict.id))?.status).toBe("done")
+
+      // 没有 calendarStore：降级为正常触发。
+      const noStore = record({ delayIfBusyMinutes: 30 })
+      await store.create(noStore)
+      const wiringWithoutCalendar = {
+        reminderStore: store,
+        channels: new Map(),
+      } as unknown as Wiring
+      expect(
+        await runReminderTick({
+          wiring: wiringWithoutCalendar,
+          env: {},
+          nowMs: () => 1_000_000,
+          send,
+        }),
+      ).toEqual({ fired: 1, failed: 0 })
+      expect((await store.get(noStore.id))?.status).toBe("done")
     } finally {
       await db.close()
     }

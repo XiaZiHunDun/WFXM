@@ -499,6 +499,7 @@ async function createOverspendAlerts(input: {
       monthOfYear: null,
       advanceDays: 0,
       intervalMinutes: null,
+      delayIfBusyMinutes: null,
       status: "active",
       attemptCount: 0,
       lastAttemptAtMs: null,

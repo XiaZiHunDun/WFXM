@@ -363,3 +363,21 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 预算超支提醒仅在 `ledger_add` 写入支出时检查，且只回溯「本次支出导致首次突破」；设置预算时若当月已超支不会立即补发提醒。
 - 固定间隔提醒为全天候固定间隔重复，不识别工作时间段/节假日，也不感知真实久坐状态；取消方式与普通提醒相同（`cancel_reminder`）。
 - 其余条件触发用例（30 邮件关键词自动待办、34/36 天气条件、68 位置联动智能家居）依赖外部事件源，继续保持 planned。
+
+## 22. 实施进展（2026-12-17，P1 忙时顺延提醒落地：用例 6）
+
+### 设计结论（触发时检查本地日历）
+
+| 环节 | 落点 | 说明 |
+|---|---|---|
+| 数据模型 | `packages/persistence/src/migrations/0036_reminder_busy_delay.sql`、`schema.ts`、`reminder-store.ts` | `reminders` 新增 `delay_if_busy_minutes`（可空，null 表示不检查日历）；`ReminderStore` 新增 `reschedule`（仅更新 active 提醒的 `fire_at` / `updated_at`） |
+| 创建工具 | `apps/api/src/butler/reminder-tools.ts` | `create_reminder` 新增可选 `delayIfBusyMinutes`（整数 1-240）；非法值返回可读原因；回执展示「（冲突时顺延 N 分钟）」；`meta` 返回该字段 |
+| 触发检查 | `apps/api/src/butler/reminder-worker.ts` | 到点且 `delayIfBusyMinutes > 0` 且 `wiring.calendarStore` 可用时，查询 `[nowMs, nowMs + 1)` 的已确认日程重叠；无冲突或无 calendarStore 按原逻辑触发；有冲突则保持 active 并顺延（以原定 `fire_at + delay` 为基准，若该时刻已过则从 `nowMs + delay` 重新顺延），写 `reminder.deferred` 审计（含 `reminderId` / `fromFireAt` / `nextFireAt` / `delayMinutes` / `reason: "calendar_busy"` / `conflictEventIds`）并跳过本次发送；顺延后每次触发重新检查 |
+| 描述符与语料 | `packages/runtime/src/butler/tool-descriptor.ts`、`tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` | 更新 `create_reminder` 描述符；用例 6 摘掉 `conditional_trigger` 并注明 `delayIfBusyMinutes=30`；`PLUGIN_GAPS` 保留 `conditional_trigger`（30/34/36/68 仍依赖外部事件流）；基线 127/23 → **128/22**，场景 23 补充用例 6 毕业断言 |
+
+已知边界：
+
+- 仅检查本地日历（`calendar_events`）中该 owner 的已确认日程，不读外部日历、不调用 LLM、不自动外发；没有 `calendarStore` 时降级为正常触发。
+- 检查的是触发瞬间是否有日程重叠，不预测会议是否延长；顺延后仍在开会会继续按同一分钟数顺延。
+- 重复提醒（daily / weekly / interval 等）若发生顺延，会以顺延后的 `fire_at` 为基准继续推进下一次触发；取消方式与普通提醒相同。
+- 天气/邮件/位置等外部条件触发用例 30/34/36/68 继续保持 planned。

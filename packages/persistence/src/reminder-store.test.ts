@@ -16,6 +16,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     monthOfYear: null,
     advanceDays: 0,
     intervalMinutes: null,
+    delayIfBusyMinutes: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -128,6 +129,42 @@ describe("reminderStore", () => {
       expect(await store.cancel({ id: row.id, subject: "owner" })).toBe(true)
       expect(await store.cancel({ id: row.id, subject: "owner" })).toBe(false)
       expect((await store.get(row.id))?.status).toBe("cancelled")
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("persists delayIfBusyMinutes and reschedules only active reminders", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createReminderStore(db.db)
+      const active = record({ delayIfBusyMinutes: 30 })
+      const cancelled = record({
+        delayIfBusyMinutes: 15,
+        fireAtMs: 2_000,
+      })
+      await store.create(active)
+      await store.create(cancelled)
+      await store.cancel({ id: cancelled.id, subject: "owner" })
+
+      expect(await store.get(active.id)).toMatchObject({ delayIfBusyMinutes: 30 })
+      expect(await store.get(cancelled.id)).toMatchObject({ delayIfBusyMinutes: 15 })
+
+      expect(await store.reschedule({ id: active.id, fireAtMs: 5_000, updatedAtMs: 3_000 })).toBe(
+        true,
+      )
+      expect(await store.get(active.id)).toMatchObject({
+        status: "active",
+        fireAtMs: 5_000,
+        updatedAtMs: 3_000,
+      })
+      expect(
+        await store.reschedule({ id: cancelled.id, fireAtMs: 6_000, updatedAtMs: 3_000 }),
+      ).toBe(false)
+      expect((await store.get(cancelled.id))?.fireAtMs).toBe(2_000)
+      expect(
+        await store.reschedule({ id: crypto.randomUUID(), fireAtMs: 7_000, updatedAtMs: 3_000 }),
+      ).toBe(false)
     } finally {
       await db.close()
     }

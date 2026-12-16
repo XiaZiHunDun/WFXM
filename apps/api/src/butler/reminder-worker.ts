@@ -94,6 +94,41 @@ function auditMissed(args: {
     })
 }
 
+function auditDeferred(args: {
+  readonly runtimeStore?: RuntimeStore | null
+  readonly reminder: ReminderRecord
+  readonly nowMs: number
+  readonly nextFireAtMs: number
+  readonly delayMinutes: number
+  readonly conflictEventIds: readonly string[]
+}): void {
+  const store = args.runtimeStore
+  if (!store) return
+  void store
+    .appendAuditEvent({
+      auditId: crypto.randomUUID(),
+      runId: null,
+      conversationId: args.reminder.conversationId,
+      correlationId: args.reminder.conversationId,
+      action: "reminder.deferred",
+      actor: "owner-direct",
+      subject: args.reminder.subject,
+      detail: {
+        reminderId: args.reminder.id,
+        fromFireAt: new Date(args.reminder.fireAtMs).toISOString(),
+        nextFireAt: new Date(args.nextFireAtMs).toISOString(),
+        delayMinutes: args.delayMinutes,
+        reason: "calendar_busy",
+        conflictEventIds: [...args.conflictEventIds],
+      },
+      createdAt: new Date(args.nowMs),
+    })
+    .catch((err: unknown) => {
+      // eslint-disable-next-line no-console -- operator log
+      console.error("[reminder-worker] reminder.deferred audit failed:", err)
+    })
+}
+
 function auditFired(args: {
   readonly runtimeStore?: RuntimeStore | null
   readonly reminder: ReminderRecord
@@ -154,6 +189,39 @@ export async function runReminderTick(args: {
   let fired = 0
   let failed = 0
   for (const reminder of due) {
+    // 条件触发本地子集：触发时若本地日历有冲突日程，按设定分钟数顺延。
+    const delayMinutes = reminder.delayIfBusyMinutes
+    const calendarStore = args.wiring.calendarStore
+    if (
+      delayMinutes !== null &&
+      delayMinutes > 0 &&
+      calendarStore !== null &&
+      calendarStore !== undefined
+    ) {
+      const conflicts = await calendarStore.listOverlapping({
+        subject: reminder.subject,
+        fromMs: nowMs,
+        toMs: nowMs + 1,
+      })
+      if (conflicts.length > 0) {
+        // 以原定触发时刻为基准顺延（如 9:00 → 9:30）；若触发本身已晚到超过顺延窗口，则从当前时刻重新顺延。
+        const plannedNext = reminder.fireAtMs + delayMinutes * 60_000
+        const nextFireAtMs = plannedNext > nowMs ? plannedNext : nowMs + delayMinutes * 60_000
+        await store.reschedule({ id: reminder.id, fireAtMs: nextFireAtMs, updatedAtMs: nowMs })
+        auditDeferred({
+          runtimeStore: args.wiring.runtimeStore,
+          reminder,
+          nowMs,
+          nextFireAtMs,
+          delayMinutes,
+          conflictEventIds: conflicts.map((event) => event.id),
+        })
+        logger.info(
+          `[reminder] deferred id=${reminder.id} busy delayMinutes=${delayMinutes} next=${new Date(nextFireAtMs).toISOString()}`,
+        )
+        continue
+      }
+    }
     // P3：提醒走统一呈现出口；短消息文案与历史一致，超 300 字会压缩。
     const audit = createAuditPresentationObserver({
       store: args.wiring.runtimeStore,

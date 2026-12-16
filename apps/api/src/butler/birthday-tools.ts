@@ -334,6 +334,7 @@ export function makeBirthdayAddTool(ctx: BirthdayToolContext): ToolDefinition {
                 monthOfYear: record.month,
                 advanceDays,
                 intervalMinutes: null,
+                delayIfBusyMinutes: null,
                 status: "active",
                 attemptCount: 0,
                 lastAttemptAtMs: null,

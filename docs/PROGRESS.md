@@ -543,18 +543,18 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | P1 提醒增强 | `repeat=weekdays`（跳过周末）、`repeat=monthly`（`day_of_month` 保留日期，短月夹月末、次月回到原日期）、`repeat=yearly`（`month_of_year` + `day_of_month` 保留锚点，`advance_days` 支持提前提醒） |
 | P1 本地记账 | `ledger_add/query/summary`、`budget_set/status`、`subscription_add/list/update`（金额以分存储） |
 | P1 本地生日 / 库存 | `birthday_add/list/delete`（生日档案 + 关联年度提醒，默认提前 3 天）、`inventory_add/list/update/delete`（库存/冰箱记录 + 过期排序与状态标注） |
-| P1 条件触发本地子集 | `budget_set` 支持 `alertOnOverspend=true`，记账首次突破当月预算时创建一次性提醒（经提醒表与 worker 推送，同一预算当月至多一次）；`create_reminder` 支持 `repeat=interval` + `intervalMinutes`（1-1440）固定间隔提醒，错过多次从当前时刻重新计时 |
+| P1 条件触发本地子集 | `budget_set` 支持 `alertOnOverspend=true`，记账首次突破当月预算时创建一次性提醒（经提醒表与 worker 推送，同一预算当月至多一次）；`create_reminder` 支持 `repeat=interval` + `intervalMinutes`（1-1440）固定间隔提醒，错过多次从当前时刻重新计时；`create_reminder` 支持 `delayIfBusyMinutes`（1-240），触发时若本地日历有冲突日程则顺延并写 `reminder.deferred` 审计 |
 | P1 本地健康档案 | `health_log` 手工记录饮水/体重/血压/睡眠/运动（按 owner 主体隔离，纯本地存储，不接外部运动设备）、`health_summary` 按周/月与类型汇总（合计/平均/最新值，输出明确标注仅来自本地手工录入） |
 | P1 外部能力 | Git 平台读取 `git_list_issues/git_list_pull_requests/git_ci_status`、天气/AQI `weather_forecast/weather_air_quality` 走 MCP 只读桥（未挂载不注册，未授权/失败返回 `[暂不可用]`）；网页检索 `web_search` 为内置无 key 浏览器检索（Playwright/Chromium），不依赖搜索 API key |
 | P1/P2 邮件（163 / IMAP/SMTP） | `email_search` / `email_read` / `email_draft` / `email_download`：只读检索与正文读取（不标记已读）、草稿写入并回显参数；`email_download` 按 uid + 附件序号/名称下载单个附件到本地下载目录（可选单层 `folder`，单附件上限 10MB）；`email_send` 只校验并暂存草稿预览，用户回复「确认发送」后由确定性 hook 经 SMTP 发出（10 分钟有效，回复「取消发送」取消，确认后写审计），模型不能自行确认；配置 `config.yaml` `mail`（含可选 `smtpHost/smtpPort/smtpSecure`）+ `credentials.yaml` `mail.password`，推荐 `wfxm mail setup` 交互配置（授权码不回显输入，支持常见服务商预设与自定义；`wfxm mail show` 脱敏查看），兼容 `DSH_WFXM_MAIL_*` 与 `~/.dsh/integrations/dsh-mail`；SMTP 默认由 IMAP host 派生（`imap.*`→`smtp.*`，465 SSL / 587 STARTTLS）；Python 标准库脚本打包到 `cli/dist/mail/`，Docker 运行时安装 `python3` |
-| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ 110/40（网页检索）→ 112/38（生日 + 库存）→ 118/32（邮件只读 + 草稿）→ 119/31（邮件附件下载）→ 121/29（邮件确认发送）→ 125/25（本地健康档案）→ **127/23**（条件触发本地子集） |
+| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ 110/40（网页检索）→ 112/38（生日 + 库存）→ 118/32（邮件只读 + 草稿）→ 119/31（邮件附件下载）→ 121/29（邮件确认发送）→ 125/25（本地健康档案）→ 127/23（条件触发本地子集）→ **128/22**（忙时顺延提醒） |
 | 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped（P1 记账基线）；后续 MCP 能力以 PR CI 6/6 为准 |
 
 ### 产品决策（2026-12-16）
 
 1. 外部数据类（天气/地图/POI/搜索/邮件/交通/Git）优先 **MCP 接入**，内置不持有第三方 key；网页检索例外：`web_search` 采用内置无 key 浏览器检索（Playwright/Chromium），移除 Tavily key 与 Firecrawl `firecrawl_search` 映射，尽量不增加需用户填写 key 的配置。
 2. 邮件 = 只读 + 草稿，内置不发信；发送留到 P2 的二次确认链路。
-3. 健康档案改为本地手工记录 + 本地汇总（不接入外部运动设备或健康平台，输出标注数据来源）；条件触发只做本地可判定子集（预算超支提醒、固定间隔提醒），依赖天气/邮件/日程/位置事件流的用例仍暂缓。
+3. 健康档案改为本地手工记录 + 本地汇总（不接入外部运动设备或健康平台，输出标注数据来源）；条件触发只做本地可判定子集（预算超支提醒、固定间隔提醒、本地日历忙时顺延），依赖天气/邮件/位置事件流的用例仍暂缓。
 
 ### 遗留与风险
 
@@ -563,7 +563,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 外部副作用 | 邮件发送（`email_send`）已落地：暂存预览 + 用户回复「确认发送」后经 SMTP 发送并写审计；其余 `im_send` / 预订 / 支付 / 智能家居等仍保持 planned（草稿 + 参数回显 + 显式确认） |
 | P1 剩余外部能力 | 邮件只读 + 草稿 + 附件下载 + 确认发送已接入（163 / IMAP/SMTP）；地图/POI/交通暂缓（不引入需 key 配置）；天气/AQI、Git 平台读取走 MCP，网页检索为内置无 key 浏览器检索，未挂载时仍以「未接入」信封兜底 |
 | 健康档案 | `health_log` / `health_summary` 只支持本地手工记录与本地汇总（按 owner 隔离），不接外部运动设备/健康平台；暂不支持修改/删除历史记录 |
-| 条件触发 | 预算超支提醒（用例 50）与固定间隔提醒（用例 61）已落地；依赖天气/邮件/日程/位置事件流的 30/34/36/68 仍为 planned |
+| 条件触发 | 预算超支提醒（用例 50）、固定间隔提醒（用例 61）与忙时顺延提醒（用例 6）已落地；依赖天气/邮件/位置事件流的 30/34/36/68 仍为 planned |
 | MCP 生产启用 | 需显式配置 `BUTLER_V5_MCP_ENABLED=1`、manifest、只读工具白名单与渠道 allowlist；内置不持有第三方 key |
 | 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |
 | 金额精度 | 账本一律以「分」整数存储，展示层再转元 |
