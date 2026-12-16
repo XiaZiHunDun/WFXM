@@ -531,6 +531,60 @@ export const reminders = pgTable(
 )
 
 /**
+ * Phase 20 P0: owner personal todos. Pure local state — no external side
+ * effects; written by the butler `todo_*` tools and read by `todo_list`.
+ */
+export const todos = pgTable(
+  "todos",
+  {
+    todoId: uuid("todo_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    listName: text("list_name").notNull().default(""),
+    title: text("title").notNull(),
+    notes: text("notes").notNull().default(""),
+    status: text("status").notNull(),
+    priority: text("priority").notNull().default("normal"),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectStatusIdx: index("todos_subject_status_idx").on(t.subject, t.status, t.dueAt),
+    subjectListIdx: index("todos_subject_list_idx").on(t.subject, t.listName, t.updatedAt),
+  }),
+)
+
+/**
+ * Phase 20 P0: owner local calendar. External calendars can be layered on
+ * later (`source`); conflict detection runs over this table only.
+ */
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    eventId: uuid("event_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    title: text("title").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    location: text("location").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    status: text("status").notNull(),
+    source: text("source").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectRangeIdx: index("calendar_events_subject_range_idx").on(t.subject, t.startsAt),
+    subjectStatusIdx: index("calendar_events_subject_status_idx").on(
+      t.subject,
+      t.status,
+      t.startsAt,
+    ),
+  }),
+)
+
+/**
  * Phase 1 手机端异常定位：用户可见失败的结构化记录。`incident_id` 是面向
  * 用户的 `IN-XXXXXX` 编号，`detail` 只保存脱敏后的 allowlist 字段。同一轮
  * `(turn_id, stage, error_code)` 或通知类 `(message_id, stage, error_code)`

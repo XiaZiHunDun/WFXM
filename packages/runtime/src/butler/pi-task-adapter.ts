@@ -74,6 +74,32 @@ function composePrompt(goal: string, constraints: readonly string[] | undefined)
   return `${goal}\n\n约束：\n${items.map((item) => `- ${item}`).join("\n")}`
 }
 
+/**
+ * P20 执行模式 → 任务层能力白名单。
+ *
+ * `plan` / `read_only` 只给只读能力（read/grep/find/ls），任务层工具集按
+ * `capabilities` 过滤，写文件与 bash 都不会出现；`execute` 返回 undefined
+ * 表示沿用默认全量工具。
+ */
+const MODE_CAPABILITIES: Readonly<Record<string, readonly string[] | undefined>> = {
+  plan: ["general", "read_file"],
+  read_only: ["general", "read_file"],
+}
+
+const MODE_CONSTRAINTS: Readonly<Record<string, string | undefined>> = {
+  plan: "计划模式：只做只读分析并给出方案或清单，不要修改文件、不要运行写命令；等主人确认后再执行。",
+  read_only: "只读模式：只允许读取与分析，禁止写入、编辑和运行命令。",
+}
+
+function modeConstraints(
+  mode: string | undefined,
+  constraints: readonly string[] | undefined,
+): readonly string[] | undefined {
+  const extra = mode === undefined ? undefined : MODE_CONSTRAINTS[mode]
+  if (extra === undefined) return constraints
+  return [...(constraints ?? []), extra]
+}
+
 function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {
   if (record.status === "running") return "progress"
   if (record.status === "paused") return "blocked"
@@ -329,7 +355,10 @@ export function createPiTaskPortAdapter(
           })
           const run = runner.start(
             taskId,
-            composePrompt(input.goal, input.constraints ?? existing.snapshot.constraints),
+            composePrompt(
+              input.goal,
+              modeConstraints(input.mode, input.constraints ?? existing.snapshot.constraints),
+            ),
             turnOptions,
           )
           if (detached) {
@@ -361,12 +390,16 @@ export function createPiTaskPortAdapter(
         )
       }
       try {
+        const modeCapabilities =
+          input.mode === undefined ? undefined : MODE_CAPABILITIES[input.mode]
+        const constraints = modeConstraints(input.mode, input.constraints)
         const record = await runner.open({
           taskId,
           projectId: input.projectId,
           cwd,
           summary: input.goal,
-          ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
+          ...(constraints === undefined ? {} : { constraints }),
+          ...(modeCapabilities === undefined ? {} : { capabilities: modeCapabilities }),
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
           ...(input.userId === undefined ? {} : { userId: input.userId }),
           ...(input.procedureAdvance === undefined
@@ -379,7 +412,7 @@ export function createPiTaskPortAdapter(
               }),
         })
 
-        const run = runner.start(taskId, composePrompt(input.goal, input.constraints), turnOptions)
+        const run = runner.start(taskId, composePrompt(input.goal, constraints), turnOptions)
         if (detached) {
           void track(taskId, run, notify)
           return { ...toRef(record), status: "running" }

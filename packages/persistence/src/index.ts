@@ -26,6 +26,15 @@ export type {
   ReminderStatus,
   ReminderStore,
 } from "./reminder-store.js"
+export { createTodoStore } from "./todo-store.js"
+export type { TodoPatch, TodoPriority, TodoRecord, TodoStatus, TodoStore } from "./todo-store.js"
+export { createCalendarStore } from "./calendar-store.js"
+export type {
+  CalendarEventPatch,
+  CalendarEventRecord,
+  CalendarEventStatus,
+  CalendarStore,
+} from "./calendar-store.js"
 export { createCapabilityStore } from "./capability-store.js"
 export { createTraceStore } from "./trace-store.js"
 export type { TraceListFilter, TracePruneResult, TraceStore } from "./trace-store.js"

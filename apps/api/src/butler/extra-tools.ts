@@ -9,8 +9,12 @@ import type { ButlerExtraTool, ButlerTurnInput } from "@butler/runtime/butler/bu
 import type { ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
 import { createCapabilityManageTool } from "../project/capability-tool.js"
+import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js"
+import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { isRemindersEnabled } from "./reminder-config.js"
+import { makeRememberTool, REMEMBER_LLM_TOOLS, type StageMemoryResult } from "./memory-tools.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
+import { makeTodoTools, TODO_LLM_TOOLS } from "./todo-tools.js"
 import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
 import { resolveWechatAllowedToolNames } from "../wechat/tool-allowlist.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
@@ -64,15 +68,99 @@ export function createButlerExtraTools(args: {
   readonly imageTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
   /** 语音能力工具（合成/识别），由组合根按配置注入。 */
   readonly speechTools?: (input: ButlerTurnInput) => readonly ButlerExtraTool[]
+  /** P20 P0：显式记忆写候选；未注入时不提供 `remember` 工具。 */
+  readonly stageMemory?: (input: {
+    readonly userId: string
+    readonly text: string
+    readonly projectId?: string
+  }) => Promise<StageMemoryResult>
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
   // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
   const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
 
   return (input) => {
     const projectId = input.projectId
-    if (projectId === undefined) return []
-    const bundle = args.wiring.mcpFor?.(projectId) ?? args.wiring.mcp
     const tools: ButlerExtraTool[] = []
+    // P20 P0：记忆写入不依赖工作区；与 `记住：…` 规则共用候选记忆队列。
+    const stageMemory = args.stageMemory
+    const rememberSpec = REMEMBER_LLM_TOOLS[0]
+    if (stageMemory !== undefined && rememberSpec !== undefined) {
+      const remember = makeRememberTool({
+        userId: input.userId,
+        ...(projectId === undefined ? {} : { projectId }),
+        stageMemory,
+      })
+      tools.push({
+        spec: rememberSpec,
+        async execute(raw) {
+          const result = await remember.run({ ...raw })
+          return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+        },
+      })
+    }
+    // P20 P0：个人待办，纯本地状态，不依赖工作区。
+    const todoStore = args.wiring.todoStore
+    if (todoStore !== null && todoStore !== undefined) {
+      const descriptors = new Map(TODO_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const todoCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        todoStore,
+      }
+      for (const tool of makeTodoTools(todoCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P0：附件读取（file_parse），入站解析产物已在附件表里。
+    const attachmentService = args.wiring.attachmentService
+    if (attachmentService !== null && attachmentService !== undefined) {
+      const descriptors = new Map(ATTACHMENT_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      for (const tool of makeAttachmentTools({ attachmentService })) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P0：本地日程（读、冲突检测、增删改、顺延），不依赖工作区。
+    const calendarStore = args.wiring.calendarStore
+    if (calendarStore !== null && calendarStore !== undefined) {
+      const descriptors = new Map(CALENDAR_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const calendarCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        calendarStore,
+      }
+      for (const tool of makeCalendarTools(calendarCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    if (projectId === undefined) return tools
+    const bundle = args.wiring.mcpFor?.(projectId) ?? args.wiring.mcp
     const readOnly = readOnlyMcpTools(args.env)
 
     if (bundle !== undefined && bundle.runtimeTools.length > 0 && readOnly.size > 0) {

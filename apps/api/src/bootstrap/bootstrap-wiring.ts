@@ -13,6 +13,8 @@ import {
   createProcedureStore,
   createTaskStore,
   createReminderStore,
+  createTodoStore,
+  createCalendarStore,
   createTraceStore,
   createCapabilityStore,
   createIncidentStore,
@@ -185,6 +187,8 @@ export async function createProductionWiring(
   const procedureStore = createProcedureStore(db)
   const taskStore = createTaskStore(db)
   const reminderStore = createReminderStore(db)
+  const todoStore = createTodoStore(db)
+  const calendarStore = createCalendarStore(db)
   // Startup retention prune; a failure only logs and never blocks boot.
   try {
     await traceStore.prune(parseTraceRetention(env))
@@ -301,6 +305,8 @@ export async function createProductionWiring(
     procedureStore,
     taskStore,
     reminderStore,
+    todoStore,
+    calendarStore,
     traceStore,
     inboundReceiptStore,
     incidentService,
