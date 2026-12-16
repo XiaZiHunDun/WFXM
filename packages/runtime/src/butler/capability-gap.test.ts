@@ -51,6 +51,11 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("weather")
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("web_search")
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("email")
+    // 本地已落地能力不再出现在未接入清单（库存/生日档案由本地 store + 工具提供）。
+    expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("inventory")
+    expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("birthday_store")
+    expect(findPlannedCapability("inventory_list")).toBeNull()
+    expect(findPlannedCapability("birthday_add")).toBeNull()
     expect(BUILTIN_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("email")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("git_host")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("weather")

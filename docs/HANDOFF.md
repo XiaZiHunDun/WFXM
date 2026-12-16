@@ -7,7 +7,7 @@
 
 ## 0. 一句话现状
 
-`main` 干净（`c47455dd`，含 PR #49/#50/#51/#52）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（`4b9954af`，含 PR #49–#54）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_draft` 走内置 163/IMAP 适配器，只读 + 草稿、不发信）已落地，
@@ -27,7 +27,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `c47455dd` | `git log --oneline -3` |
+| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `4b9954af` | `git log --oneline -3` |
 | Demo 控制台 | 按需启动（`pnpm demo:real`），端口默认 4521/4522 | `curl -s http://127.0.0.1:4522/demo/api/status` |
 | 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
 | CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
@@ -36,6 +36,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件发
 
 | 提交 | 内容 |
 |------|------|
+| `4b9954af` | P20 P1：邮件只读与草稿（163/IMAP）（PR #54） |
+| `6262a8bd` | P20 P1：本地生日档案与库存过期记录（PR #53） |
 | `c47455dd` | P20 P1：网页检索改为无 key 浏览器检索（PR #52） |
 | `95651c17` | P20 P1：天气/AQI 走 Open-Meteo MCP（PR #50） |
 | `838dd51e` | P20 P1：Git 平台读取走 MCP（PR #49） |
