@@ -47,31 +47,32 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("web_search")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("git_host")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("weather")
-    expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("web_search")
+    expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).not.toContain(
+      "web_search",
+    )
     expect(formatCapabilityGap("git_host").startsWith("[未接入]")).toBe(true)
     expect(formatCapabilityGap("weather").startsWith("[未接入]")).toBe(true)
-    expect(formatCapabilityGap("web_search").startsWith("[未接入]")).toBe(true)
     const unavailable = formatCapabilityUnavailable("git_host")
     expect(unavailable.startsWith("[暂不可用]")).toBe(true)
     expect(unavailable).toContain("Git 平台读取")
     expect(unavailable).not.toContain("未接入")
     expect(formatCapabilityUnavailable("air_quality")).toContain("天气与空气质量")
-    expect(formatCapabilityUnavailable("web_search")).toContain("网页检索")
     expect(formatCapabilityGapForTool("list_issues")).toContain("Git 平台读取")
     expect(formatCapabilityGapForTool("git_list_issues")).toContain("Git 平台读取")
     expect(formatCapabilityGapForTool("get_weather")).toContain("天气与空气质量")
-    expect(formatCapabilityGapForTool("search_web")).toContain("网页检索")
     expect(findPlannedCapability("git_ci_status")?.id).toBe("git_host")
     expect(findPlannedCapability("weather_air_quality")?.id).toBe("weather")
-    expect(findPlannedCapability("firecrawl_search")?.id).toBe("web_search")
+    // 网页检索改为内置无 key 浏览器工具，不再是缺口或 MCP 待挂载能力。
+    expect(findPlannedCapability("web_search")).toBeNull()
+    expect(formatCapabilityGapForTool("search_web")).toBeNull()
   })
 
   it("能力目录里已出现稳定工具时不再列入尚未接入", () => {
     const line = describePlannedCapabilities(["git_list_issues"])
     expect(line).not.toContain("Git 平台读取")
     expect(line).toContain("天气与空气质量")
+    expect(line).not.toContain("网页检索")
     expect(describePlannedCapabilities(["weather_forecast"])).not.toContain("天气与空气质量")
-    expect(describePlannedCapabilities(["web_search"])).not.toContain("网页检索")
     const built = buildSystemPrompt({
       now: "2026-12-16T02:00:00.000Z",
       capabilityCatalog:

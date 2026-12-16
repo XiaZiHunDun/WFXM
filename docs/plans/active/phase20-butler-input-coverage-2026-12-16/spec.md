@@ -219,18 +219,24 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 「超支时提醒」需要条件触发（未接入），当前只在回执里回告超支金额。
 - 订阅取消只是本地状态标记，不会代用户操作第三方服务。
 
-## 13. 实施进展（2026-12-16，P1 外部能力 MCP 已落地：Git / 天气 / 网页检索）
+## 13. 实施进展（2026-12-16，P1 外部能力已落地：Git / 天气 MCP + 无 key 浏览器网页检索）
 
-| 能力 | MCP server / 工具 | 管家稳定工具名 | 说明 |
+| 能力 | 接入方式 / 工具 | 管家稳定工具名 | 说明 |
 |---|---|---|---|
 | Git 平台读取 | `github` / `list_issues`、`search_issues`、`list_pull_requests`、`get_pull_request`、`get_pull_request_status` | `git_list_issues`、`git_list_pull_requests`、`git_ci_status` | 只读；Issue 支持关键词检索，PR 支持列表与单条详情，CI 状态按 PR 查询 |
 | 天气/AQI | `open_meteo` / `geocoding`、`weather_forecast`、`air_quality` | `weather_forecast`、`weather_air_quality` | 地名先经 `geocoding` 解析，也支持直接传经纬度；预报默认 3 天、支持 `days` 与逐小时 |
-| 网页检索 | `firecrawl` / `firecrawl_search` | `web_search` | `query` 必填，`maxResults` 1–10 默认 5；只读，返回标题/链接/摘要 |
+| 网页检索 | 内置（`@playwright/mcp` + Chromium） | `web_search` | 无 key 浏览器检索；Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia；`query` 必填，`maxResults` 1–10 默认 5；只读，返回标题/链接/摘要；不依赖 `BUTLER_V5_BROWSER` 开关 |
 
 统一约束：
 
-- 稳定工具名只在 MCP server 已挂载时注册；已挂载但目标工具缺失、未进只读白名单或被渠道 allowlist 拦截时返回 `[暂不可用]`。
-- 内置适配器不持有第三方 key；凭证由 MCP manifest / bootstrap / 环境负责。`firecrawl_search` 无 key 也可运行（按 IP 限速）。
-- 能力缺口：`weather`、`git_host`、`web_search` 移入 `MCP_INTEGRATED_CAPABILITIES`，保留未挂载时的 `[未接入]` 信封；`PLANNED_CAPABILITIES` 与 `PLUGIN_GAPS` 不再包含三项。
+- 稳定工具名中的 MCP 能力只在 MCP server 已挂载时注册；已挂载但目标工具缺失、未进只读白名单或被渠道 allowlist 拦截时返回 `[暂不可用]`。`web_search` 为内置工具，不受 MCP 挂载与白名单控制。
+- 内置适配器不持有第三方 key；凭证由 MCP manifest / bootstrap / 环境负责。网页检索不使用搜索 API key，部署环境需联网并安装 Chromium；旧 Tavily key 与 Firecrawl `firecrawl_search` 映射已移除（Firecrawl MCP 保留 scrape/map/crawl）。
+- 能力缺口：`weather`、`git_host` 移入 `MCP_INTEGRATED_CAPABILITIES`；`web_search` 为内置工具，移出 `PLANNED_CAPABILITIES` / `MCP_INTEGRATED_CAPABILITIES`；`PLANNED_CAPABILITIES` 与 `PLUGIN_GAPS` 不再包含三项。
 
-语料变化：用例 31/33/34/36/37/40/73（天气）、92（Git 平台）、64/75（网页检索）摘掉对应 `gaps` 并引用真实稳定工具名；基线 103/47 → 108/42（Git + 天气/AQI）→ **110/40**（网页检索），场景 23 新增「P1 天气/AQI」「P1 Git 平台读取」「P1 网页检索」毕业断言。
+语料变化：用例 31/33/34/36/37/40/73（天气）、92（Git 平台）、64/75（网页检索）摘掉对应 `gaps` 并引用真实稳定工具名（网页检索为内置 `web_search`）；基线 103/47 → 108/42（Git + 天气/AQI）→ **110/40**（网页检索），场景 23 新增「P1 天气/AQI」「P1 Git 平台读取」「P1 网页检索」毕业断言。
+
+## 14. 2026-12-16 修订（无 key 网页检索 / 暂缓项）
+
+- 网页检索 `web_search` 改为**无 key 优先**：主方案为 Playwright MCP + Chromium 打开公开搜索页，不新增需用户填写 key 的配置；部署环境联网并安装 Chromium 即可。
+- 移除旧的 Tavily API key 依赖与 Firecrawl `firecrawl_search` MCP 映射；`web_search` 不再属于 `MCP_INTEGRATED_CAPABILITIES` 或 `PLANNED_CAPABILITIES`，由任务层与管家层共同复用同一实现。
+- 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案与条件触发仍在暂缓清单；P2 外发类保持「草稿 + 参数回显 + 显式确认」。

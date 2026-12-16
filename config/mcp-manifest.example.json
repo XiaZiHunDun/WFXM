@@ -25,7 +25,6 @@
       "auditPolicy": "summary",
       "defaultSandboxProfile": "workspace-write-network-deny",
       "tools": [
-        { "name": "firecrawl_search", "risk": "low" },
         { "name": "firecrawl_scrape", "risk": "low" },
         { "name": "firecrawl_crawl", "risk": "low" },
         { "name": "firecrawl_map", "risk": "low" }

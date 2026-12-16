@@ -102,8 +102,8 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
-  // 记账/预算/订阅与天气/AQI、网页检索、Git 平台读取（MCP）也已毕业，
-  // 语料里对应 gaps 均已摘除。
+  // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）、网页检索（内置无 key 浏览器）
+  // 也已毕业，语料里对应 gaps 均已摘除。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },

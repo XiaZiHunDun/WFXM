@@ -338,15 +338,27 @@ function formatOutput(toolName: string, output: unknown, maxChars: number): stri
   return truncateOutput(labeled, maxChars)
 }
 
+/** 解析浏览器 MCP 启动命令与参数；浏览器工具与网页检索共用。 */
+export function resolveBrowserMcpLaunch(options: BrowserToolsConfig): {
+  readonly command: string
+  readonly args: readonly string[]
+} {
+  const fallback = resolveDefaultCommand()
+  return {
+    command: options.command ?? fallback.command,
+    args: [...(options.args ?? fallback.args), ...buildMcpArgs(options)],
+  }
+}
+
 /** 构建浏览器工具；未启用时返回 null。 */
 export function createBrowserTools(options: BrowserToolsOptions): BrowserToolset | null {
   if (!options.enabled) return null
   const maxChars = options.maxChars
   const idleTimeoutMs = options.idleTimeoutMs
   const maxSessions = Math.max(1, Math.min(options.maxSessions, MAX_SESSIONS_CAP))
-  const fallback = resolveDefaultCommand()
-  const command = options.command ?? fallback.command
-  const args = [...(options.args ?? fallback.args), ...buildMcpArgs(options)]
+  const launch = resolveBrowserMcpLaunch(options)
+  const command = launch.command
+  const args = launch.args
   const sessions = new Map<string, SessionEntry>()
   const toolCache = new Map<
     string,

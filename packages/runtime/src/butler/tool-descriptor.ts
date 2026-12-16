@@ -533,7 +533,7 @@ const GIT_CI_STATUS_TOOL = spec(
 
 const WEB_SEARCH_TOOL = spec(
   "web_search",
-  "检索公开网页并返回标题、链接与摘要（走已挂载的 Firecrawl MCP 只读能力）。只读。",
+  "检索公开网页并返回标题、链接与摘要（无 key 浏览器检索，部署环境联网即可）。只读。",
   {
     query: { type: "string", description: "检索关键词或问题" },
     maxResults: { type: "number", description: "最多返回条数 1-10，默认 5" },

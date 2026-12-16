@@ -13,6 +13,9 @@ import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js
 import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
 import { makeMcpCapabilityTools } from "./mcp-capability-tools.js"
+import { WEB_SEARCH_LLM_TOOLS, makeWebSearchTool } from "./web-search-tools.js"
+import { createKeylessWebSearcher, resolveWebToolsConfig } from "@butler/runtime/web/index.js"
+import type { KeylessWebSearcher } from "@butler/runtime/web/index.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { makeRememberTool, REMEMBER_LLM_TOOLS, type StageMemoryResult } from "./memory-tools.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
@@ -76,13 +79,32 @@ export function createButlerExtraTools(args: {
     readonly text: string
     readonly projectId?: string
   }) => Promise<StageMemoryResult>
+  /** 测试注入：替换默认的无 key 浏览器检索。 */
+  readonly keylessWebSearch?: KeylessWebSearcher
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
   // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
   const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
+  const webSearchEnabled = resolveWebToolsConfig(args.env).enabled
+  const webSearchSearcher = webSearchEnabled
+    ? (args.keylessWebSearch ?? createKeylessWebSearcher({ env: args.env }))
+    : null
 
   return (input) => {
     const projectId = input.projectId
     const tools: ButlerExtraTool[] = []
+    if (webSearchSearcher !== null) {
+      const webSearch = makeWebSearchTool({ searcher: webSearchSearcher })
+      const spec = WEB_SEARCH_LLM_TOOLS[0]
+      if (spec !== undefined) {
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await webSearch.run(raw)
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
     // P20 P0：记忆写入不依赖工作区；与 `记住：…` 规则共用候选记忆队列。
     const stageMemory = args.stageMemory
     const rememberSpec = REMEMBER_LLM_TOOLS[0]
