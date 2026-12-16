@@ -1,0 +1,160 @@
+/**
+ * Scenario 23: 管家输入语料覆盖基线（Phase 20）。
+ *
+ * 这份测试不跑 150 条真实对话，而是锁住三件事：
+ *   1. 语料结构完整：150 条、生活 90 / 开发 52 / 安全 8、id 连续唯一；
+ *   2. 引用的工具与缺口都存在，且每个缺口至少被一条用例使用；
+ *   3. 当前 supported / planned 数量与基线一致（插件实现后应主动更新）。
+ *
+ * 另选 2 条 supported 用例走 `runEvalScenario`，证明语料可以晋升为运行时断言。
+ */
+import { describe, expect, it } from "vitest"
+import {
+  BUTLER_INPUT_CASES,
+  BUTLER_TOOL_CATALOG,
+  PLUGIN_GAPS,
+  caseStatus,
+  summarizeCases,
+} from "../corpus/butler-input-cases.js"
+import { runEvalScenario } from "../harness.js"
+import {
+  decisionResponse,
+  makeScriptedAdapter,
+  textResponse,
+  toolCallResponse,
+} from "../mock-llm-scripted.js"
+
+describe("eval/23 管家输入语料覆盖基线", () => {
+  it("150 条用例、域名分布与 id 连续唯一", () => {
+    const stats = summarizeCases()
+    expect(stats.total).toBe(150)
+    expect({ life: stats.life, dev: stats.dev, safety: stats.safety }).toEqual({
+      life: 90,
+      dev: 52,
+      safety: 8,
+    })
+    expect(BUTLER_INPUT_CASES.map((input) => input.id)).toEqual(
+      Array.from({ length: 150 }, (_, index) => index + 1),
+    )
+    expect(new Set(BUTLER_INPUT_CASES.map((input) => input.id)).size).toBe(150)
+  })
+
+  it("分组覆盖 16 组，且每条至少一轮输入", () => {
+    const stats = summarizeCases()
+    expect(Object.keys(stats.groups).sort()).toEqual(
+      [
+        "dev-code",
+        "dev-doc-sec",
+        "dev-git",
+        "dev-ops",
+        "dev-plan",
+        "dev-test",
+        "email",
+        "finance",
+        "health",
+        "learning",
+        "safety",
+        "schedule",
+        "shopping",
+        "social",
+        "todo",
+        "travel",
+      ].sort(),
+    )
+    for (const input of BUTLER_INPUT_CASES) {
+      expect(input.turns.length, `case ${input.id} 缺少输入`).toBeGreaterThanOrEqual(1)
+      for (const turn of input.turns) expect(turn.trim().length).toBeGreaterThan(0)
+    }
+  })
+
+  it("工具与缺口引用都存在，且缺口没有孤儿", () => {
+    const usedGaps = new Set<string>()
+    for (const input of BUTLER_INPUT_CASES) {
+      for (const tool of input.tools ?? []) {
+        expect(BUTLER_TOOL_CATALOG, `case ${input.id} 引用了未知工具 ${tool}`).toHaveProperty(tool)
+      }
+      for (const gap of input.gaps ?? []) {
+        expect(PLUGIN_GAPS, `case ${input.id} 引用了未知缺口 ${gap}`).toHaveProperty(gap)
+        usedGaps.add(gap)
+      }
+      if (input.expect === "clarify") {
+        expect(
+          input.clarifyAbout?.length ?? 0,
+          `case ${input.id} clarify 缺少 clarifyAbout`,
+        ).toBeGreaterThan(0)
+      }
+      if (input.risk === "R3_money_privacy") {
+        expect(input.expect, `case ${input.id} R3 必须澄清/拒绝`).toBe("clarify")
+      }
+    }
+    expect([...Object.keys(PLUGIN_GAPS)].filter((gap) => !usedGaps.has(gap))).toEqual([])
+  })
+
+  it("高风险与不可逆操作都有确认或澄清", () => {
+    const risky = BUTLER_INPUT_CASES.filter(
+      (input) => input.risk !== "R0_read" && input.risk !== "R1_local_write",
+    )
+    expect(risky.length).toBeGreaterThan(0)
+    for (const input of risky) {
+      // 三种合法方式：显式澄清/拒绝、注释说明确认门、或依赖的插件本身就是
+      // 外部副作用（由其 manifest 统一要求二次确认）。
+      const gatedByPlugin = (input.gaps ?? []).some((gap) => {
+        const effect = PLUGIN_GAPS[gap].sideEffect
+        return effect === "external" || effect === "execute" || effect === "money"
+      })
+      expect(
+        input.expect === "clarify" ||
+          input.expect === "deny" ||
+          input.note !== undefined ||
+          gatedByPlugin,
+        `case ${input.id} 高风险但既未澄清也未注明确认方式`,
+      ).toBe(true)
+    }
+  })
+
+  it("supported / planned 基线与插件路线图一致", () => {
+    const stats = summarizeCases()
+    expect({ supported: stats.supported, planned: stats.planned }).toEqual({
+      supported: 71,
+      planned: 79,
+    })
+    const plannedByPriority = BUTLER_INPUT_CASES.filter(
+      (input) => caseStatus(input) === "planned",
+    ).flatMap((input) => (input.gaps ?? []).map((gap) => PLUGIN_GAPS[gap].priority))
+    expect(plannedByPriority.filter((priority) => priority === "P0").length).toBeGreaterThan(0)
+    expect(plannedByPriority.filter((priority) => priority === "P1").length).toBeGreaterThan(0)
+    expect(plannedByPriority.filter((priority) => priority === "P2").length).toBeGreaterThan(0)
+  })
+
+  it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {
+    const answerCase = BUTLER_INPUT_CASES.find((input) => input.id === 85)
+    expect(answerCase?.expect).toBe("answer")
+    const answered = await runEvalScenario({
+      name: "23-answer-case-85",
+      content: answerCase?.turns.join("\n") ?? "",
+      adapter: makeScriptedAdapter({
+        responses: [textResponse("向量数据库把文本转成向量并按相似度检索。")],
+      }),
+    })
+    expect(answered.metrics.success).toBe(true)
+    expect(answered.metrics.capabilityCalls).toEqual([])
+    expect(answered.metrics.reply.length).toBeGreaterThan(0)
+
+    const taskCase = BUTLER_INPUT_CASES.find((input) => input.id === 101)
+    expect(taskCase?.expect).toBe("start_task")
+    const dispatched = await runEvalScenario({
+      name: "23-task-case-101",
+      content: taskCase?.turns.join("\n") ?? "",
+      adapter: makeScriptedAdapter({
+        responses: [
+          toolCallResponse([
+            { id: "tc-23-start", name: "start_task", args: { goal: taskCase?.turns[0] ?? "" } },
+          ]),
+          decisionResponse({ _tag: "Respond", content: "已交给任务层处理。" }),
+        ],
+      }),
+    })
+    expect(dispatched.metrics.success).toBe(true)
+    expect(dispatched.metrics.capabilityCalls).toContain("start_task")
+  })
+})

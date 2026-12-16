@@ -1,7 +1,7 @@
 /**
- * Scripted mock LLM adapter — extends the pattern in apps/api/src/wechat-inbound-butler.test.ts
- * with introspection (call counters + per-call latency) and controllable failure.
- * Per-call responses are popped FIFO; if exhausted, returns an empty text response.
+ * Scripted mock LLM adapter — introspection (call counters + per-call latency)
+ * and controllable failure. Per-call responses are consumed FIFO; if
+ * exhausted, it returns an empty text response.
  */
 import { Effect } from "effect"
 import type { LLMAdapter, LLMAssistantResponse } from "@butler/adapters"
