@@ -13,10 +13,13 @@ import type {
   LedgerPeriod,
   LedgerStore,
   LedgerSubscriptionRecord,
+  ReminderRecord,
+  ReminderStore,
   SubscriptionCycle,
   SubscriptionStatus,
 } from "@butler/persistence"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
+import { parseReminderConfig } from "./reminder-config.js"
 import { formatReminderTime, parseShanghaiDateTime } from "./reminder-time.js"
 
 export const LEDGER_TOOL_NAMES = [
@@ -105,12 +108,16 @@ export const LEDGER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "budget_set",
     description:
-      "设置每月预算。用户说「设置本月娱乐预算 800 元」时使用；category 留空表示总预算。预算是按月的通用额度，会一直生效，直到再次修改。写入后返回本月当前已用与剩余。",
+      "设置每月预算。用户说「设置本月娱乐预算 800 元」时使用；category 留空表示总预算。用户明确说「超支时提醒」时传 alertOnOverspend=true，当月首次突破该预算会创建一次性提醒。预算是按月的通用额度，会一直生效，直到再次修改。写入后返回本月当前已用与剩余。",
     parameters: {
       type: "object",
       properties: {
         amount: { type: "number", description: "预算金额，单位元。" },
         category: { type: "string", description: "类别，留空表示总预算。" },
+        alertOnOverspend: {
+          type: "boolean",
+          description: "是否在当月首次超支时主动提醒，默认 false；用户说「超支时提醒」时传 true。",
+        },
       },
       required: ["amount"],
     },
@@ -195,6 +202,8 @@ export interface LedgerToolContext {
   readonly wechatUserId?: string
   readonly conversationId: string
   readonly ledgerStore?: LedgerStore
+  readonly reminderStore?: ReminderStore | null
+  readonly env?: NodeJS.ProcessEnv
   /** 测试注入固定时钟。 */
   readonly nowMs?: () => number
 }
@@ -430,6 +439,81 @@ async function budgetLine(
   return parts.join("；")
 }
 
+/**
+ * 当月预算首次被本次支出突破时创建一次性提醒（纯本地事件触发）。
+ * 只对开启 alertOnOverspend 且与支出类别匹配（或总预算）的预算生效。
+ */
+async function createOverspendAlerts(input: {
+  readonly store: LedgerStore
+  readonly ctx: LedgerToolContext
+  readonly subject: string
+  readonly monthMs: number
+  readonly expenseCents: number
+  readonly category: string
+  readonly nowMs: number
+}): Promise<{ readonly ids: readonly string[]; readonly lines: readonly string[] }> {
+  const p = shanghaiParts(input.monthMs)
+  const range = monthRange(p.year, p.month)
+  const budgets = await input.store.listBudgets({
+    subject: input.subject,
+    period: MONTHLY_PERIOD,
+  })
+  const ids: string[] = []
+  const lines: string[] = []
+  for (const budget of budgets) {
+    if (!budget.alertOnOverspend) continue
+    if (budget.category.length > 0 && budget.category !== input.category) continue
+    const spentAfter = await input.store.totalInRange({
+      subject: input.subject,
+      fromMs: range.fromMs,
+      toMs: range.toMs,
+      direction: "expense",
+      ...(budget.category.length > 0 ? { category: budget.category } : {}),
+    })
+    const spentBefore = spentAfter - input.expenseCents
+    if (spentBefore > budget.amountCents || spentAfter <= budget.amountCents) continue
+    const label = budget.category.length > 0 ? `「${budget.category}」` : "总"
+    const content = `本月${label}预算 ${formatYuan(budget.amountCents)} 已超支：已用 ${formatYuan(spentAfter)}（超支 ${formatYuan(spentAfter - budget.amountCents)}）`
+    const reminderStore = input.ctx.reminderStore ?? null
+    const wechatUserId = input.ctx.wechatUserId?.trim()
+    if (reminderStore === null || reminderStore === undefined || !wechatUserId) {
+      lines.push(
+        `本月${label}预算超支 ${formatYuan(spentAfter - budget.amountCents)}（当前渠道未启用提醒，未推送）`,
+      )
+      continue
+    }
+    const config = parseReminderConfig(input.ctx.env ?? process.env)
+    if ((await reminderStore.countActiveBySubject(input.subject)) >= config.maxPerOwner) {
+      lines.push(`超支提醒未创建：提醒数量已达上限（${config.maxPerOwner} 条）。`)
+      continue
+    }
+    const record: ReminderRecord = {
+      id: crypto.randomUUID(),
+      subject: input.subject,
+      wechatUserId,
+      conversationId: input.ctx.conversationId,
+      content,
+      fireAtMs: input.nowMs,
+      repeat: "once",
+      dayOfMonth: null,
+      monthOfYear: null,
+      advanceDays: 0,
+      intervalMinutes: null,
+      status: "active",
+      attemptCount: 0,
+      lastAttemptAtMs: null,
+      lastError: null,
+      firedAtMs: null,
+      createdAtMs: input.nowMs,
+      updatedAtMs: input.nowMs,
+    }
+    await reminderStore.create(record)
+    ids.push(record.id)
+    lines.push(`已创建超支提醒：${content}`)
+  }
+  return { ids, lines }
+}
+
 export function makeLedgerAddTool(ctx: LedgerToolContext): ToolDefinition {
   return {
     name: makeToolName("ledger_add"),
@@ -476,10 +560,31 @@ export function makeLedgerAddTool(ctx: LedgerToolContext): ToolDefinition {
 
         const head = `已记${direction === "income" ? "收入" : "支出"}：${formatYuan(amountCents)} ${categoryLabel(category)}${merchant.length > 0 ? `（${merchant}）` : ""} ${formatReminderTime(occurredAtMs)}`
         const budget = await budgetLine(store, record.subject, occurredAtMs)
+        const lines = [head]
+        if (budget !== null) lines.push(`本月预算：${budget}`)
+        let alertIds: readonly string[] = []
+        if (direction === "expense") {
+          const alerts = await createOverspendAlerts({
+            store,
+            ctx,
+            subject: record.subject,
+            monthMs: occurredAtMs,
+            expenseCents: amountCents,
+            category,
+            nowMs,
+          })
+          alertIds = alerts.ids
+          lines.push(...alerts.lines)
+        }
         return {
           ok: true,
-          output: budget === null ? head : `${head}\n本月预算：${budget}`,
-          meta: { entryId: record.id, direction, amountCents },
+          output: lines.join("\n"),
+          meta: {
+            entryId: record.id,
+            direction,
+            amountCents,
+            ...(alertIds.length > 0 ? { overspendAlertIds: alertIds } : {}),
+          },
         }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
@@ -662,6 +767,7 @@ export function makeBudgetSetTool(ctx: LedgerToolContext): ToolDefinition {
         if (amountCents === null)
           return { ok: false, reason: "请给出大于 0 的预算金额（单位元）。" }
         const category = typeof args["category"] === "string" ? args["category"].trim() : ""
+        const alertOnOverspend = args["alertOnOverspend"] === true
         const subject = subjectOf(ctx)
         const nowMs = now(ctx)
         await store.upsertBudget({
@@ -669,15 +775,17 @@ export function makeBudgetSetTool(ctx: LedgerToolContext): ToolDefinition {
           period: MONTHLY_PERIOD,
           category,
           amountCents,
+          alertOnOverspend,
           createdAtMs: nowMs,
           updatedAtMs: nowMs,
         })
         const status = await budgetLine(store, subject, nowMs)
         const label = category.length > 0 ? `「${category}」` : "总"
+        const alertNote = alertOnOverspend ? "（超支时提醒已开启）" : ""
         return {
           ok: true,
-          output: `已设置每月${label}预算 ${formatYuan(amountCents)}${status === null ? "" : `\n本月：${status}`}`,
-          meta: { category, amountCents },
+          output: `已设置每月${label}预算 ${formatYuan(amountCents)}${alertNote}${status === null ? "" : `\n本月：${status}`}`,
+          meta: { category, amountCents, alertOnOverspend },
         }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }

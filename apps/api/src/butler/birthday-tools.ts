@@ -333,6 +333,7 @@ export function makeBirthdayAddTool(ctx: BirthdayToolContext): ToolDefinition {
                 dayOfMonth: record.day,
                 monthOfYear: record.month,
                 advanceDays,
+                intervalMinutes: null,
                 status: "active",
                 attemptCount: 0,
                 lastAttemptAtMs: null,

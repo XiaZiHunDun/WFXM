@@ -170,13 +170,20 @@ export function formatReminderTime(ms: number): string {
   return `${p.year}-${pad(p.month)}-${pad(p.day)} ${pad(p.hour)}:${pad(p.minute)}`
 }
 
-/** Owner-facing fire description, e.g. `每天 08:00` / `每周一 09:00` / `每月 5 号 09:00`. */
+/** `每 2 小时` / `每 90 分钟`。 */
+export function formatIntervalLabel(intervalMinutes: number): string {
+  const minutes = Math.max(1, Math.round(intervalMinutes))
+  return minutes % 60 === 0 ? `每 ${minutes / 60} 小时` : `每 ${minutes} 分钟`
+}
+
+/** Owner-facing fire description, e.g. `每天 08:00` / `每周一 09:00` / `每月 5 号 09:00` / `每 2 小时`. */
 export function formatReminderSchedule(
   ms: number,
   repeat: ReminderRepeat,
   dayOfMonth?: number | null,
   monthOfYear?: number | null,
   advanceDays?: number | null,
+  intervalMinutes?: number | null,
 ): string {
   const p = shanghaiParts(ms)
   const time = `${pad(p.hour)}:${pad(p.minute)}`
@@ -192,6 +199,10 @@ export function formatReminderSchedule(
         ? `（提前 ${advanceDays} 天）`
         : ""
     return `每年 ${month} 月 ${day} 号 ${time}${advance}`
+  }
+  if (repeat === "interval") {
+    const minutes = intervalMinutes ?? 60
+    return `${formatIntervalLabel(minutes)}（首次 ${formatReminderTime(ms)}）`
   }
   return formatReminderTime(ms)
 }
@@ -254,11 +265,21 @@ export function parseReminderTime(input: {
   readonly text: string
   readonly repeat: ReminderRepeat
   readonly nowMs: number
+  readonly intervalMinutes?: number
 }): ReminderTimeParseResult {
   const parsed = parseShanghaiDateTime(input.text)
   if (!parsed.ok) return parsed
 
   let fireAtMs = parsed.fireAtMs
+
+  if (input.repeat === "interval") {
+    const step = Math.max(1, input.intervalMinutes ?? 60) * 60_000
+    if (fireAtMs <= input.nowMs) {
+      const steps = Math.floor((input.nowMs - fireAtMs) / step) + 1
+      fireAtMs += steps * step
+    }
+    return { ok: true, fireAtMs }
+  }
 
   if (input.repeat === "weekdays") {
     // 最多推进两周：跨越最长周末 + 过去时间。
@@ -340,6 +361,7 @@ export function nextReminderFireAtMs(
   dayOfMonth?: number | null,
   monthOfYear?: number | null,
   advanceDays?: number,
+  intervalMinutes?: number | null,
 ): number | undefined {
   if (repeat === "daily") return fireAtMs + DAY_MS
   if (repeat === "weekly") return fireAtMs + WEEK_MS
@@ -355,6 +377,9 @@ export function nextReminderFireAtMs(
       dayOfMonth ?? p.day,
       advanceDays ?? 0,
     )
+  }
+  if (repeat === "interval") {
+    return fireAtMs + Math.max(1, intervalMinutes ?? 60) * 60_000
   }
   return undefined
 }

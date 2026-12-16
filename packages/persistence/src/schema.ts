@@ -522,6 +522,8 @@ export const reminders = pgTable(
     monthOfYear: integer("month_of_year"),
     /** Phase 20：年度提醒提前天数（生日提前提醒）。 */
     advanceDays: integer("advance_days").notNull().default(0),
+    /** Phase 20：固定间隔提醒的间隔分钟数（repeat=interval 使用），其余为 null。 */
+    intervalMinutes: integer("interval_minutes"),
     status: text("status").notNull(),
     attemptCount: integer("attempt_count").notNull().default(0),
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
@@ -720,6 +722,8 @@ export const ledgerBudgets = pgTable(
     period: text("period").notNull(),
     category: text("category").notNull().default(""),
     amountCents: integer("amount_cents").notNull(),
+    /** Phase 20：当月首次超支时是否创建一次性提醒。 */
+    alertOnOverspend: boolean("alert_on_overspend").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },

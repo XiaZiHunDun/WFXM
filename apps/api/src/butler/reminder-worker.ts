@@ -191,13 +191,18 @@ export async function runReminderTick(args: {
       logger.warn(`[reminder] send failed id=${reminder.id}: ${result.reason}`)
       continue
     }
-    const next = nextReminderFireAtMs(
+    let next = nextReminderFireAtMs(
       reminder.fireAtMs,
       reminder.repeat,
       reminder.dayOfMonth,
       reminder.monthOfYear,
       reminder.advanceDays,
+      reminder.intervalMinutes,
     )
+    // 固定间隔提醒若错过多次，从当前时刻重新计时，避免积压后连续补发。
+    if (reminder.repeat === "interval" && next !== undefined && next <= nowMs) {
+      next = nowMs + Math.max(1, reminder.intervalMinutes ?? 60) * 60_000
+    }
     await store.markFired({
       id: reminder.id,
       ...(next === undefined ? {} : { nextFireAtMs: next }),

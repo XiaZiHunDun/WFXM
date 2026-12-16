@@ -68,6 +68,15 @@ describe("migrations registry", () => {
     expect(sql).toContain("capability_installs_scope_uniq")
   })
 
+  it("includes Phase 20 local conditional trigger migrations", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0034_reminder_interval.sql")
+    expect(files).toContain("0035_budget_alert.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("ALTER TABLE reminders ADD COLUMN IF NOT EXISTS interval_minutes")
+    expect(sql).toContain("ALTER TABLE ledger_budgets ADD COLUMN IF NOT EXISTS alert_on_overspend")
+  })
+
   it("includes Phase 20 local health migration with indexes", () => {
     const files = listMigrationFiles()
     expect(files).toContain("0033_health.sql")

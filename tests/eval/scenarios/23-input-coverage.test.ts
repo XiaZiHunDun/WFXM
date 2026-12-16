@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 125,
-      planned: 25,
+      supported: 127,
+      planned: 23,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -171,8 +171,7 @@ describe("eval/23 管家输入语料覆盖基线", () => {
       expect(current?.gaps, `case ${id} 仍有记账缺口`).toBeUndefined()
       expect(current?.tools).toContain(tool)
     }
-    // 用例 50 的「超支时提醒」仍依赖条件触发，保留 planned。
-    expect(byId.get(50)?.gaps).toEqual(["conditional_trigger"])
+    expect(byId.get(50)?.gaps).toBeUndefined()
   })
 
   it("P1 天气/AQI 已毕业：天气用例改成引用稳定 MCP 工具名", () => {
@@ -227,6 +226,21 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_list")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_update")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_delete")
+  })
+
+  it("P1 条件触发本地子集已毕业：预算超支与固定间隔提醒", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const budgetCase = byId.get(50)
+    expect(budgetCase?.gaps, "case 50 仍有条件触发缺口").toBeUndefined()
+    expect(budgetCase?.tools).toContain("budget_set")
+    const intervalCase = byId.get(61)
+    expect(intervalCase?.gaps, "case 61 仍有条件触发缺口").toBeUndefined()
+    expect(intervalCase?.tools).toContain("create_reminder")
+    // 其余依赖天气/日程事件流的条件触发用例仍保留缺口。
+    expect(byId.get(34)?.gaps).toEqual(["conditional_trigger"])
+    expect(byId.get(36)?.gaps).toEqual(["conditional_trigger"])
+    expect(byId.get(30)?.gaps).toEqual(["conditional_trigger"])
+    expect(PLUGIN_GAPS).toHaveProperty("conditional_trigger")
   })
 
   it("P1 本地健康档案已毕业：手工记录与本地汇总用例改成引用真实工具", () => {

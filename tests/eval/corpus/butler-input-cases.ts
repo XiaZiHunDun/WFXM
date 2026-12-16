@@ -127,7 +127,7 @@ export const PLUGIN_GAPS = {
   conditional_trigger: {
     priority: "P1",
     sideEffect: "execute",
-    summary: "条件触发（会议中顺延/久坐提醒）",
+    summary: "条件触发（会议中顺延/天气条件等）",
   },
 
   // P2 外部副作用（必须二次确认）
@@ -450,9 +450,9 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(50, "finance", "life", "设置本月娱乐预算800元，超支时提醒。", "butler_tool", {
     tools: ["budget_set"],
-    gaps: ["conditional_trigger"],
     risk: "R1_local_write",
     state: "session",
+    note: "budget_set 传 alertOnOverspend=true；当月首次超支会创建一次性提醒",
   }),
   c(51, "finance", "life", "帮我生成这个月的消费报告，按周对比。", "butler_tool", {
     tools: ["ledger_summary"],
@@ -496,8 +496,8 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(61, "health", "life", "我久坐超过2小时就提醒我站起来活动。", "butler_tool", {
     tools: ["create_reminder"],
-    gaps: ["conditional_trigger"],
     risk: "R1_local_write",
+    note: "固定间隔提醒：repeat=interval + intervalMinutes=120",
   }),
   c(62, "health", "life", "帮我总结这周睡眠，给一个改善建议。", "butler_tool", {
     tools: ["health_summary"],

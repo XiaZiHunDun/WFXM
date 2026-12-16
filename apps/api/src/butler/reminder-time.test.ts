@@ -136,6 +136,26 @@ describe("formatReminderTime / schedule", () => {
     expect(nextReminderFireAtMs(TOMORROW_0930, "weekly")).toBe(TOMORROW_0930 + 7 * 86_400_000)
   })
 
+  it("handles fixed interval reminders", () => {
+    expect(formatReminderSchedule(TOMORROW_0930, "interval", null, null, null, 120)).toBe(
+      "每 2 小时（首次 2026-11-24 09:30）",
+    )
+    expect(formatReminderSchedule(TOMORROW_0930, "interval", null, null, null, 90)).toBe(
+      "每 90 分钟（首次 2026-11-24 09:30）",
+    )
+    expect(nextReminderFireAtMs(TOMORROW_0930, "interval", null, null, 0, 120)).toBe(
+      TOMORROW_0930 + 2 * 60 * 60 * 1000,
+    )
+    // 2026-11-23 08:00 已过去，按 2 小时步进到 14:00（Asia/Shanghai）。
+    const rolled = parseReminderTime({
+      text: "2026-11-23 08:00",
+      repeat: "interval",
+      nowMs: NOW,
+      intervalMinutes: 120,
+    })
+    expect(rolled).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 10, 23, 6, 0) })
+  })
+
   it("advances workday reminders across the weekend", () => {
     const friday = Date.UTC(2026, 0, 2, 1, 0)
     expect(nextReminderFireAtMs(friday, "weekdays")).toBe(Date.UTC(2026, 0, 5, 1, 0))

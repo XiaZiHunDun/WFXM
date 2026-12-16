@@ -239,7 +239,7 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 
 - 网页检索 `web_search` 改为**无 key 优先**：主方案为 Playwright MCP + Chromium 打开公开搜索页，不新增需用户填写 key 的配置；部署环境联网并安装 Chromium 即可。
 - 移除旧的 Tavily API key 依赖与 Firecrawl `firecrawl_search` MCP 映射；`web_search` 不再属于 `MCP_INTEGRATED_CAPABILITIES` 或 `PLANNED_CAPABILITIES`，由任务层与管家层共同复用同一实现。
-- 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案已改为本地手工记录 + 本地汇总落地（不接外部运动设备），条件触发仍在暂缓清单；P2 外发类保持「草稿 + 参数回显 + 显式确认」。
+- 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案已改为本地手工记录 + 本地汇总落地（不接外部运动设备），条件触发已落地本地可判定子集（预算超支提醒 + 固定间隔提醒），其余依赖外部事件流的条件触发仍暂缓；P2 外发类保持「草稿 + 参数回显 + 显式确认」。
 
 ## 15. 实施进展（2026-12-16，P1 本地生日 / 库存已落地）
 
@@ -347,3 +347,19 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 只支持手工录入与汇总，不接入运动设备、健康平台或可穿戴数据；不会自动采集或推断运动/睡眠。
 - 仅提供 `health_log` 与 `health_summary`，暂不支持修改/删除历史记录。
 - 汇总最多读取区间内最近 500 条记录；运动等不同单位按单位分组汇总，不做单位换算。
+
+## 21. 实施进展（2026-12-17，P1 条件触发本地子集落地）
+
+### 设计结论（仅本地可判定事件）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 预算超支提醒 | `migrations/0035_budget_alert.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` | `ledger_budgets` 新增 `alert_on_overspend`；`budget_set` 增加布尔参数 `alertOnOverspend`（用户说「超支时提醒」时为 true）。记账为支出时检查开启提醒且类别匹配（或总预算）的预算，仅当本次支出使当月已用从 ≤ 额度 变为 > 额度时创建一次性提醒（`fire_at = now`，writer 后续 tick 推送）；同一预算当月只触发一次，已超支后继续消费不重复提醒；提醒数量受 `maxPerOwner` 限制，未启用或达到上限时只在回执里说明 |
+| 固定间隔提醒 | `migrations/0034_reminder_interval.sql`、`reminder-store.ts`、`butler/reminder-time.ts`、`butler/reminder-tools.ts`、`butler/reminder-worker.ts` | `reminders` 新增 `interval_minutes`；`ReminderRepeat` 增加 `interval`；`create_reminder` 支持 `repeat=interval` + `intervalMinutes`（整数 1-1440），`fireAt` 对 interval 可选（缺省为 now + intervalMinutes）；展示为「每 2 小时（首次 …）」；worker 触发后按 `fire_at + interval` 推进，若错过多次则从当前时刻重新计时避免积压连续补发 |
+| 描述符与语料 | `packages/runtime/src/butler/tool-descriptor.ts`、`tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` | 更新 `create_reminder` / `budget_set` 描述符；用例 50/61 摘掉 `conditional_trigger` 并补充说明；`PLUGIN_GAPS` 保留 `conditional_trigger`（30/34/36/68 仍依赖外部事件流）；基线 125/25 → **127/23**，场景 23 新增「P1 条件触发本地子集已毕业」断言 |
+
+已知边界：
+
+- 预算超支提醒仅在 `ledger_add` 写入支出时检查，且只回溯「本次支出导致首次突破」；设置预算时若当月已超支不会立即补发提醒。
+- 固定间隔提醒为全天候固定间隔重复，不识别工作时间段/节假日，也不感知真实久坐状态；取消方式与普通提醒相同（`cancel_reminder`）。
+- 其余条件触发用例（30 邮件关键词自动待办、34/36 天气条件、68 位置联动智能家居）依赖外部事件源，继续保持 planned。

@@ -97,6 +97,7 @@ describe("ledger store", () => {
         period: "monthly",
         category: "",
         amountCents: 300_000,
+        alertOnOverspend: false,
         createdAtMs: NOW,
         updatedAtMs: NOW,
       })
@@ -105,6 +106,7 @@ describe("ledger store", () => {
         period: "monthly",
         category: "娱乐",
         amountCents: 80_000,
+        alertOnOverspend: false,
         createdAtMs: NOW,
         updatedAtMs: NOW,
       })
@@ -113,6 +115,7 @@ describe("ledger store", () => {
         period: "monthly",
         category: "娱乐",
         amountCents: 100_000,
+        alertOnOverspend: true,
         createdAtMs: NOW,
         updatedAtMs: NOW,
       })
@@ -124,7 +127,7 @@ describe("ledger store", () => {
       ])
       expect(
         await store.getBudget({ subject: "owner", period: "monthly", category: "娱乐" }),
-      ).toMatchObject({ amountCents: 100_000 })
+      ).toMatchObject({ amountCents: 100_000, alertOnOverspend: true })
       expect(
         await store.getBudget({ subject: "owner", period: "monthly", category: "餐饮" }),
       ).toBeNull()

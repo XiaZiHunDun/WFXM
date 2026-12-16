@@ -219,6 +219,8 @@ export function createButlerExtraTools(args: {
         conversationId: input.conversationId,
         ...(input.userId ? { wechatUserId: input.userId } : {}),
         ledgerStore,
+        reminderStore: args.wiring.reminderStore,
+        env: args.env,
       }
       for (const tool of makeLedgerTools(ledgerCtx)) {
         const spec = descriptors.get(tool.name)

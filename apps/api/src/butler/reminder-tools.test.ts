@@ -114,6 +114,49 @@ describe("reminder tools", () => {
     }
   })
 
+  it("creates fixed interval reminders with an optional first fire time", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createReminderStore(db.db)
+      const tool = makeCreateReminderTool(context(store))
+      const before = Date.now()
+      const result = await run(tool, {
+        content: "站起来活动一下",
+        repeat: "interval",
+        intervalMinutes: 120,
+      })
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("已设置提醒")
+      expect(result.output).toContain("每 2 小时")
+      expect(result.meta).toMatchObject({ repeat: "interval", intervalMinutes: 120 })
+
+      const rows = await store.listActiveBySubject({ subject: "u-owner" })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ repeat: "interval", intervalMinutes: 120 })
+      expect(rows[0]?.fireAtMs).toBeGreaterThanOrEqual(before + 7_200_000)
+      expect(rows[0]?.fireAtMs).toBeLessThanOrEqual(Date.now() + 7_200_000)
+
+      const explicit = await run(tool, {
+        content: "喝水",
+        fireAt: "2999-01-01 09:00",
+        repeat: "interval",
+        intervalMinutes: 90,
+      })
+      expect(explicit.ok).toBe(true)
+      expect(explicit.output).toContain("每 90 分钟（首次 2999-01-01 09:00）")
+
+      expect((await run(tool, { content: "x", repeat: "interval" })).ok).toBe(false)
+      expect((await run(tool, { content: "x", repeat: "interval", intervalMinutes: 0 })).ok).toBe(
+        false,
+      )
+      expect(
+        (await run(tool, { content: "x", repeat: "interval", intervalMinutes: 1441 })).ok,
+      ).toBe(false)
+    } finally {
+      await db.close()
+    }
+  })
+
   it("enforces the per-owner limit from env", async () => {
     const db = await makeTestDb()
     try {
@@ -238,6 +281,7 @@ describe("reminder record shape", () => {
         dayOfMonth: null,
         monthOfYear: null,
         advanceDays: 0,
+        intervalMinutes: null,
         status: "active",
         attemptCount: 0,
         lastAttemptAtMs: null,

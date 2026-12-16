@@ -15,6 +15,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     dayOfMonth: null,
     monthOfYear: null,
     advanceDays: 0,
+    intervalMinutes: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -95,8 +96,15 @@ describe("reminderStore", () => {
       await store.create(monthly)
       await store.create(weekly)
 
+      const interval = record({ repeat: "interval", intervalMinutes: 120 })
+      await store.create(interval)
+
       expect(await store.get(monthly.id)).toMatchObject({ repeat: "monthly", dayOfMonth: 31 })
       expect(await store.get(weekly.id)).toMatchObject({ repeat: "weekdays", dayOfMonth: null })
+      expect(await store.get(interval.id)).toMatchObject({
+        repeat: "interval",
+        intervalMinutes: 120,
+      })
     } finally {
       await db.close()
     }
