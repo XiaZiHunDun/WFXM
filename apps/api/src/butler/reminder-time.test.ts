@@ -69,6 +69,51 @@ describe("parseReminderTime", () => {
     })
     expect(weekly).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 10, 30, 0, 0) })
   })
+
+  it("skips weekends for workday reminders", () => {
+    // 2026-11-23 是周一；周六 08:00 应顺延到周一 08:00。
+    const future = parseReminderTime({
+      text: "2026-11-28 08:00",
+      repeat: "weekdays",
+      nowMs: NOW,
+    })
+    expect(future).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 10, 30, 0, 0) })
+
+    // 周六且已过去：先补到周一 08:00（已过去），再顺延到周二 08:00。
+    const past = parseReminderTime({
+      text: "2026-11-21 08:00",
+      repeat: "weekdays",
+      nowMs: NOW,
+    })
+    expect(past).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 10, 24, 0, 0) })
+
+    const workday = parseReminderTime({
+      text: "2026-11-24 08:00",
+      repeat: "weekdays",
+      nowMs: NOW,
+    })
+    expect(workday).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 10, 24, 0, 0) })
+  })
+
+  it("rolls past monthly times to the next month and keeps the day", () => {
+    const result = parseReminderTime({
+      text: "2026-11-05 09:00",
+      repeat: "monthly",
+      nowMs: NOW,
+    })
+    expect(result).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 11, 5, 1, 0), dayOfMonth: 5 })
+  })
+
+  it("clamps monthly reminders in short months without losing the day", () => {
+    // 2026-02-10 12:00 Asia/Shanghai；每月 31 号 → 2 月 28 号。
+    const febNow = Date.UTC(2026, 1, 10, 4, 0)
+    const result = parseReminderTime({
+      text: "2026-01-31 09:00",
+      repeat: "monthly",
+      nowMs: febNow,
+    })
+    expect(result).toEqual({ ok: true, fireAtMs: Date.UTC(2026, 1, 28, 1, 0), dayOfMonth: 31 })
+  })
 })
 
 describe("formatReminderTime / schedule", () => {
@@ -77,11 +122,28 @@ describe("formatReminderTime / schedule", () => {
     expect(formatReminderSchedule(TOMORROW_0930, "once")).toBe("2026-11-24 09:30")
     expect(formatReminderSchedule(TOMORROW_0930, "daily")).toBe("每天 09:30")
     expect(formatReminderSchedule(TOMORROW_0930, "weekly")).toMatch(/^每周[一二三四五六日] 09:30$/)
+    expect(formatReminderSchedule(TOMORROW_0930, "weekdays")).toBe("每个工作日 09:30")
+    // 2 月夹到 28 号，展示仍用用户说的 31 号。
+    expect(formatReminderSchedule(Date.UTC(2026, 1, 28, 1, 30), "monthly", 31)).toBe(
+      "每月 31 号 09:30",
+    )
   })
 
   it("advances recurring reminders", () => {
     expect(nextReminderFireAtMs(TOMORROW_0930, "once")).toBeUndefined()
     expect(nextReminderFireAtMs(TOMORROW_0930, "daily")).toBe(TOMORROW_0930 + 86_400_000)
     expect(nextReminderFireAtMs(TOMORROW_0930, "weekly")).toBe(TOMORROW_0930 + 7 * 86_400_000)
+  })
+
+  it("advances workday reminders across the weekend", () => {
+    const friday = Date.UTC(2026, 0, 2, 1, 0)
+    expect(nextReminderFireAtMs(friday, "weekdays")).toBe(Date.UTC(2026, 0, 5, 1, 0))
+  })
+
+  it("advances monthly reminders and restores the intended day", () => {
+    const jan31 = Date.UTC(2026, 0, 31, 1, 0)
+    const feb28 = nextReminderFireAtMs(jan31, "monthly", 31)
+    expect(feb28).toBe(Date.UTC(2026, 1, 28, 1, 0))
+    expect(nextReminderFireAtMs(feb28 as number, "monthly", 31)).toBe(Date.UTC(2026, 2, 31, 1, 0))
   })
 })

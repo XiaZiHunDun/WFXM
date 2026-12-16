@@ -15,7 +15,8 @@ const ISO_WITH_ZONE_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/
 
 export type ReminderTimeParseResult =
-  { readonly ok: true; readonly fireAtMs: number } | { readonly ok: false; readonly reason: string }
+  | { readonly ok: true; readonly fireAtMs: number; readonly dayOfMonth?: number }
+  | { readonly ok: false; readonly reason: string }
 
 interface ShanghaiParts {
   readonly year: number
@@ -44,18 +45,67 @@ function pad(n: number): string {
   return n.toString().padStart(2, "0")
 }
 
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+/** Asia/Shanghai 周一至周五（无调休），周六/周日不算工作日。 */
+function isWorkday(weekday: number): boolean {
+  return weekday >= 1 && weekday <= 5
+}
+
+/** 同一个墙上时间（Asia/Shanghai，无夏令时）的下一天。 */
+function dayAfterMs(ms: number): number {
+  const p = shanghaiParts(ms)
+  return Date.UTC(p.year, p.month - 1, p.day + 1, p.hour, p.minute, p.second) - SHANGHAI_OFFSET_MS
+}
+
+/** 下一个工作日（严格晚于当前时刻），跳过周六/周日。 */
+function nextWorkdayFireAtMs(ms: number): number {
+  let next = dayAfterMs(ms)
+  for (let i = 0; i < 7 && !isWorkday(shanghaiParts(next).weekday); i += 1) {
+    next = dayAfterMs(next)
+  }
+  return next
+}
+
+/**
+ * 平移 N 个月并把日期夹到当月最后一天（`每月 31 号` 在 2 月落到 28/29 号），
+ * 墙上时间保持不变。dayOfMonth 由调用方保留，所以 3 月会回到 31 号。
+ */
+function monthShiftedMs(ms: number, months: number, dayOfMonth: number): number {
+  const p = shanghaiParts(ms)
+  const index = p.year * 12 + (p.month - 1) + months
+  const year = Math.floor(index / 12)
+  const month = (index % 12) + 1
+  const day = Math.min(Math.max(dayOfMonth, 1), daysInMonth(year, month))
+  return Date.UTC(year, month - 1, day, p.hour, p.minute, p.second) - SHANGHAI_OFFSET_MS
+}
+
+/** 严格晚于 `ms` 的下一次「每月 dayOfMonth 号」时刻。 */
+function nextMonthlyFireAtMs(ms: number, dayOfMonth: number): number {
+  const sameMonth = monthShiftedMs(ms, 0, dayOfMonth)
+  return sameMonth > ms ? sameMonth : monthShiftedMs(ms, 1, dayOfMonth)
+}
+
 /** `2026-11-24 09:30` in Asia/Shanghai. */
 export function formatReminderTime(ms: number): string {
   const p = shanghaiParts(ms)
   return `${p.year}-${pad(p.month)}-${pad(p.day)} ${pad(p.hour)}:${pad(p.minute)}`
 }
 
-/** Owner-facing fire description, e.g. `每天 08:00` / `每周一 09:00`. */
-export function formatReminderSchedule(ms: number, repeat: ReminderRepeat): string {
+/** Owner-facing fire description, e.g. `每天 08:00` / `每周一 09:00` / `每月 5 号 09:00`. */
+export function formatReminderSchedule(
+  ms: number,
+  repeat: ReminderRepeat,
+  dayOfMonth?: number | null,
+): string {
   const p = shanghaiParts(ms)
   const time = `${pad(p.hour)}:${pad(p.minute)}`
   if (repeat === "daily") return `每天 ${time}`
   if (repeat === "weekly") return `每${WEEKDAY_LABELS[p.weekday] ?? "周"} ${time}`
+  if (repeat === "weekdays") return `每个工作日 ${time}`
+  if (repeat === "monthly") return `每月 ${dayOfMonth ?? p.day} 号 ${time}`
   return formatReminderTime(ms)
 }
 
@@ -110,7 +160,8 @@ export function parseShanghaiDateTime(text: string): ReminderTimeParseResult {
 /**
  * Parses owner/LLM supplied absolute time. Accepts `YYYY-MM-DD HH:mm`
  * (Asia/Shanghai) or a full ISO timestamp with an explicit offset.
- * Past times are rejected for `once` and rolled forward for daily/weekly.
+ * Past times are rejected for `once` and rolled forward for every repeat kind;
+ * `weekdays` also skips weekends, `monthly` keeps the day-of-month.
  */
 export function parseReminderTime(input: {
   readonly text: string
@@ -121,6 +172,33 @@ export function parseReminderTime(input: {
   if (!parsed.ok) return parsed
 
   let fireAtMs = parsed.fireAtMs
+
+  if (input.repeat === "weekdays") {
+    // 最多推进两周：跨越最长周末 + 过去时间。
+    for (
+      let i = 0;
+      i < 14 && (fireAtMs <= input.nowMs || !isWorkday(shanghaiParts(fireAtMs).weekday));
+      i += 1
+    ) {
+      fireAtMs = dayAfterMs(fireAtMs)
+    }
+    if (fireAtMs <= input.nowMs || !isWorkday(shanghaiParts(fireAtMs).weekday)) {
+      return { ok: false, reason: "提醒时间已过去，请给出未来时间" }
+    }
+    return { ok: true, fireAtMs }
+  }
+
+  if (input.repeat === "monthly") {
+    const dayOfMonth = shanghaiParts(parsed.fireAtMs).day
+    for (let i = 0; i < 2 && fireAtMs <= input.nowMs; i += 1) {
+      fireAtMs = nextMonthlyFireAtMs(fireAtMs, dayOfMonth)
+    }
+    if (fireAtMs <= input.nowMs) {
+      return { ok: false, reason: "提醒时间已过去，请给出未来时间" }
+    }
+    return { ok: true, fireAtMs, dayOfMonth }
+  }
+
   if (fireAtMs > input.nowMs) return { ok: true, fireAtMs }
 
   if (input.repeat === "once") {
@@ -138,8 +216,16 @@ export function parseReminderTime(input: {
 }
 
 /** Next occurrence for recurring reminders; undefined for `once`. */
-export function nextReminderFireAtMs(fireAtMs: number, repeat: ReminderRepeat): number | undefined {
+export function nextReminderFireAtMs(
+  fireAtMs: number,
+  repeat: ReminderRepeat,
+  dayOfMonth?: number | null,
+): number | undefined {
   if (repeat === "daily") return fireAtMs + DAY_MS
   if (repeat === "weekly") return fireAtMs + WEEK_MS
+  if (repeat === "weekdays") return nextWorkdayFireAtMs(fireAtMs)
+  if (repeat === "monthly") {
+    return nextMonthlyFireAtMs(fireAtMs, dayOfMonth ?? shanghaiParts(fireAtMs).day)
+  }
   return undefined
 }

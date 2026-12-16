@@ -18,6 +18,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     content: "喝水",
     fireAtMs: now - 1_000,
     repeat: "once",
+    dayOfMonth: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -74,6 +75,63 @@ describe("runReminderTick", () => {
       expect(await store.get(reminder.id)).toMatchObject({
         status: "active",
         fireAtMs: reminder.fireAtMs + 86_400_000,
+      })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("skips weekends for workday reminders", async () => {
+    const { db, store, wiring } = await setup()
+    try {
+      // 2026-01-02 是周五 09:00（Asia/Shanghai）。
+      const friday = Date.UTC(2026, 0, 2, 1, 0)
+      const reminder = record({ repeat: "weekdays", fireAtMs: friday })
+      await store.create(reminder)
+      const stats = await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => friday + 60_000,
+        send: async () => ({ ok: true }),
+      })
+      expect(stats).toEqual({ fired: 1, failed: 0 })
+      expect(await store.get(reminder.id)).toMatchObject({
+        status: "active",
+        fireAtMs: Date.UTC(2026, 0, 5, 1, 0),
+      })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("clamps monthly reminders to the last day and restores the intended day", async () => {
+    const { db, store, wiring } = await setup()
+    try {
+      // 2026-01-31 09:00（Asia/Shanghai），每月 31 号。
+      const jan31 = Date.UTC(2026, 0, 31, 1, 0)
+      const reminder = record({ repeat: "monthly", dayOfMonth: 31, fireAtMs: jan31 })
+      await store.create(reminder)
+
+      await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => jan31 + 60_000,
+        send: async () => ({ ok: true }),
+      })
+      const feb = await store.get(reminder.id)
+      expect(feb).toMatchObject({ status: "active", fireAtMs: Date.UTC(2026, 1, 28, 1, 0) })
+      expect(feb?.dayOfMonth).toBe(31)
+
+      // 2 月 28 号触发后应回到 3 月 31 号，而不是继续漂移。
+      await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => Date.UTC(2026, 1, 28, 1, 0) + 60_000,
+        send: async () => ({ ok: true }),
+      })
+      expect(await store.get(reminder.id)).toMatchObject({
+        status: "active",
+        fireAtMs: Date.UTC(2026, 2, 31, 1, 0),
       })
     } finally {
       await db.close()

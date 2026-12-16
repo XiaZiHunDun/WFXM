@@ -21,7 +21,7 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "create_reminder",
     description:
-      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily or weekly. Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
+      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only) or monthly (same day-of-month; short months fire on the last day). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
     parameters: {
       type: "object",
       properties: {
@@ -29,12 +29,13 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
         fireAt: {
           type: "string",
           description:
-            "Absolute time in Asia/Shanghai, formatted as YYYY-MM-DD HH:mm (e.g. 2026-11-24 09:30).",
+            "Absolute time in Asia/Shanghai, formatted as YYYY-MM-DD HH:mm (e.g. 2026-11-24 09:30). For repeated reminders this is the first occurrence.",
         },
         repeat: {
           type: "string",
-          enum: ["once", "daily", "weekly"],
-          description: "once (default), daily, or weekly at the same time.",
+          enum: ["once", "daily", "weekly", "weekdays", "monthly"],
+          description:
+            "once (default), daily, weekly, weekdays (workdays only) or monthly at the same time.",
         },
       },
       required: ["content", "fireAt"],
@@ -68,7 +69,15 @@ export type ReminderToolContext = Pick<
 
 function repeatOf(raw: unknown): ReminderRepeat | null {
   if (raw === undefined || raw === null || raw === "") return "once"
-  if (raw === "once" || raw === "daily" || raw === "weekly") return raw
+  if (
+    raw === "once" ||
+    raw === "daily" ||
+    raw === "weekly" ||
+    raw === "weekdays" ||
+    raw === "monthly"
+  ) {
+    return raw
+  }
   return null
 }
 
@@ -106,7 +115,7 @@ function requireStore(ctx: ReminderToolContext): ReminderStore | null {
 }
 
 function lineFor(reminder: ReminderRecord): string {
-  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat)} ${reminder.content}`
+  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth)} ${reminder.content}`
 }
 
 export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition {
@@ -128,7 +137,10 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
 
         const repeat = repeatOf(args["repeat"])
         if (repeat === null) {
-          return { ok: false, reason: "重复方式只支持 once、daily 或 weekly。" }
+          return {
+            ok: false,
+            reason: "重复方式只支持 once、daily、weekly、weekdays 或 monthly。",
+          }
         }
         const fireAtRaw = typeof args["fireAt"] === "string" ? args["fireAt"] : ""
         const nowMs = Date.now()
@@ -156,6 +168,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           content,
           fireAtMs: parsed.fireAtMs,
           repeat,
+          dayOfMonth: repeat === "monthly" ? (parsed.dayOfMonth ?? null) : null,
           status: "active",
           attemptCount: 0,
           lastAttemptAtMs: null,
@@ -169,11 +182,17 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           reminderId: record.id,
           repeat,
           fireAt: new Date(record.fireAtMs).toISOString(),
+          ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
         })
         return {
           ok: true,
           output: `已设置提醒：${lineFor(record)}`,
-          meta: { reminderId: record.id, repeat, fireAtMs: record.fireAtMs },
+          meta: {
+            reminderId: record.id,
+            repeat,
+            fireAtMs: record.fireAtMs,
+            ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
+          },
         }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }

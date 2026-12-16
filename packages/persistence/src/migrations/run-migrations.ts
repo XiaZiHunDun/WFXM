@@ -31,6 +31,7 @@ const MIGRATION_FILES = [
   "0026_inbound_receipts.sql",
   "0027_todos.sql",
   "0028_calendar_events.sql",
+  "0029_reminder_day_of_month.sql",
 ] as const
 
 export type MigrationFileName = (typeof MIGRATION_FILES)[number]

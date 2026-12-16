@@ -516,6 +516,8 @@ export const reminders = pgTable(
     content: text("content").notNull(),
     fireAt: timestamp("fire_at", { withTimezone: true }).notNull(),
     repeat: text("repeat").notNull(),
+    /** Phase 20 P1: intended day-of-month for `monthly` reminders; null otherwise. */
+    dayOfMonth: integer("day_of_month"),
     status: text("status").notNull(),
     attemptCount: integer("attempt_count").notNull().default(0),
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),

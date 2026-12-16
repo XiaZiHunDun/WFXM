@@ -87,7 +87,8 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
  */
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
-  // plan_mode / read_only_mode），语料里对应 gaps 已摘除。
+  // plan_mode / read_only_mode），P1 提醒增强（weekdays / monthly）也已毕业，
+  // 语料里对应 gaps 均已摘除。
   // P1 生活域
   weather: { priority: "P1", sideEffect: "read", summary: "天气与空气质量" },
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
@@ -107,9 +108,8 @@ export const PLUGIN_GAPS = {
     sideEffect: "execute",
     summary: "条件触发（会议中顺延/久坐提醒）",
   },
-  reminder_weekdays: { priority: "P1", sideEffect: "write", summary: "仅工作日重复提醒" },
-  reminder_monthly: { priority: "P1", sideEffect: "write", summary: "每月固定日提醒" },
   git_host: { priority: "P1", sideEffect: "read", summary: "Issue/PR/CI 平台读取" },
+
   // P2 外部副作用（必须二次确认）
   email_send: { priority: "P2", sideEffect: "external", summary: "发送/回复/抄送邮件" },
   im_send: { priority: "P2", sideEffect: "external", summary: "向团队/同行人发消息" },
@@ -192,7 +192,6 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(3, "schedule", "life", "每个工作日早上8点提醒我看日报。", "butler_tool", {
     tools: ["create_reminder"],
-    gaps: ["reminder_weekdays"],
     risk: "R1_local_write",
     state: "session",
   }),
@@ -409,7 +408,6 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(45, "finance", "life", "提醒我每月5号还信用卡。", "butler_tool", {
     tools: ["create_reminder"],
-    gaps: ["reminder_monthly"],
     risk: "R1_local_write",
     state: "session",
   }),

@@ -81,7 +81,7 @@ interface ButlerInputCase {
 
 | 组 | id | 目标路由 | 当前状态 |
 |---|---|---|---|
-| 提醒与日程 | 1-10 | `butler_tool`（提醒） | 部分（仅 once/daily/weekly） |
+| 提醒与日程 | 1-10 | `butler_tool`（提醒） | 可用（once/daily/weekly/weekdays/monthly） |
 | 待办与个人项目 | 11-18 | `butler_tool` | 缺口（无个人待办） |
 | 邮件与消息 | 19-30 | `butler_tool` + `clarify` | 缺口 |
 | 天气出行 | 31-42 | `butler_tool` | 缺口 |
@@ -100,12 +100,12 @@ interface ButlerInputCase {
 
 语料中每条用例的状态由 `gaps` 决定：
 
-- `supported`：无缺口，期望工具全部可用（95 条）
-- `planned`：存在 `gaps`，等插件实现后毕业为可执行断言（55 条）
+- `supported`：无缺口，期望工具全部可用（97 条）
+- `planned`：存在 `gaps`，等插件实现后毕业为可执行断言（53 条）
 
-P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）。
+P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）；P1 提醒增强落地后为 97/53（+2，见第 10 节）。
 
-「部分支持」不单独建模：能力受限（如提醒只有日/周重复）直接用 `gaps`（`reminder_weekdays` / `reminder_monthly`）表达，避免状态与实现脱节。
+「部分支持」不单独建模：能力受限（如健康只有 `answer` 没有记录）直接用 `gaps`（`health_log` / `health_summary`）表达，避免状态与实现脱节。
 
 ## 6. 缺口插件清单与占位
 
@@ -121,7 +121,9 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 | `plan_mode` / `read_only_mode` | execute mode | `start_task(mode)`，保证“先给方案/只列清单”不落写 |
 
 ### P1：生活域
-`weather`、`aqi`（并入 weather）、`maps_route`、`transit`、`places`、`web_search`、`email_read`、`email_search`、`email_draft`、`ledger`、`budget`、`subscription`、`health_log`、`health_summary`、`conditional_trigger`、`reminder_weekdays`、`reminder_monthly`、`git_host`。
+`weather`、`aqi`（并入 weather）、`maps_route`、`transit`、`places`、`web_search`、`email_read`、`email_search`、`email_draft`、`ledger`、`budget`、`subscription`、`health_log`、`health_summary`、`conditional_trigger`、`git_host`。
+
+（`reminder_weekdays` / `reminder_monthly` 已在 P1 第一项落地，见第 10 节。）
 
 ### P2：外部副作用（必须二次确认）
 `email_send`、`im_send`、`booking`、`payments`、`smart_home`、`inventory`、`movie_search`、`restaurant_search`、`birthday_store`、`travel_plan`、`travel_compare`。
@@ -139,7 +141,7 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
   - 校验 150 条、域分布 90/52/8、id 连续唯一、16 个分组；
   - 校验工具/缺口引用都存在，且每个缺口至少被一条用例使用；
   - 校验 `clarify` 必带 `clarifyAbout`、`R3` 必须澄清、`R2` 有确认门；
-  - 锚定 `supported=95 / planned=55`，并检查 P1/P2 都有计划用例、P0 缺口已清空；
+  - 锚定 `supported=97 / planned=53`，并检查 P1/P2 都有计划用例、P0 缺口已清空；
   - 选 2 条 `supported` 用例（85 纯回答、101 任务派发）跑 `runEvalScenario`。
 - 晋升规则：插件实现后，把用例的 `gaps` 删掉并补脚本模型，场景即可从静态断言变为运行时断言。
 
@@ -170,3 +172,17 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - `plan_mode` / `read_only_mode` 对**已存在**的任务只能追加约束（能力快照在 `open` 时固化），新建任务才完整收窄。
 - 待办与日历按 owner 主体隔离，未做跨设备同步。
 - `butler-runtime.ts` 仍为冻结基线 1912 行（本轮 +1 行用于透传 `mode`）。
+
+## 10. 实施进展（2026-12-16，P1 提醒增强已落地）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 仅工作日重复 | `reminder-time.ts`（`weekdays`）、`reminder-tools.ts`、`reminder-worker.ts` | `create_reminder(repeat="weekdays")`；创建与推进都跳过周六/周日（无调休），跨周末自动顺延到周一同一时刻 |
+| 每月固定日 | `migrations/0029_reminder_day_of_month.sql`、`reminder-store.ts`、`reminder-time.ts` | 新增 `reminders.day_of_month` 保存用户说的日期；短月夹到当月最后一天（31 号 → 2 月 28/29 号），下个月自动回到 31 号，不漂移 |
+
+语料变化：用例 3（工作日早 8 点看日报）、45（每月 5 号还信用卡）摘掉 `gaps` 并保留 `create_reminder`；`PLUGIN_GAPS` 删除 `reminder_weekdays` / `reminder_monthly`，基线锚点改为 97/53，场景 23 新增「P1 提醒增强已毕业」断言。
+
+已知边界：
+
+- `weekdays` 只按自然周一周五判断，不识别法定节假日与调休。
+- `monthly` 的日期上限 31；短月夹到月末，`29/30/31` 号在 2 月都会落到 28 或 29 号。
