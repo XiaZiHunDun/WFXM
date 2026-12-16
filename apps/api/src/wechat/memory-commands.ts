@@ -188,7 +188,7 @@ export async function tryWechatMemoryCommand(args: {
   // optimistic "已记住" while nothing is persisted (L4-4), and later turns
   // contradict it. Only an explicit remember marker + separator qualifies,
   // so "你还记得吗" / "记住我刚才说的" stay on the conversational path.
-  const naturalRemember = /^(?:请?帮我记住|记住|记一下)\s*[:：,，]\s*([\s\S]+)$/.exec(trimmed)
+  const naturalRemember = /^(?:请?帮我记住|记住)\s*[:：,，]\s*([\s\S]+)$/.exec(trimmed)
   if (trimmed.startsWith("/记住") || naturalRemember) {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
