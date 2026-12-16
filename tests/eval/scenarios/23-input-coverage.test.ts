@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 121,
-      planned: 29,
+      supported: 125,
+      planned: 25,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -227,6 +227,25 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_list")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_update")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_delete")
+  })
+
+  it("P1 本地健康档案已毕业：手工记录与本地汇总用例改成引用真实工具", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const expected: Readonly<Record<number, string>> = {
+      53: "health_log",
+      55: "health_summary",
+      60: "health_log",
+      62: "health_summary",
+    }
+    for (const [id, tool] of Object.entries(expected)) {
+      const current = byId.get(Number(id))
+      expect(current?.gaps, `case ${id} 仍有健康档案缺口`).toBeUndefined()
+      expect(current?.tools).toContain(tool)
+    }
+    expect(PLUGIN_GAPS).not.toHaveProperty("health_log")
+    expect(PLUGIN_GAPS).not.toHaveProperty("health_summary")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("health_log")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("health_summary")
   })
 
   it("P1/P2 邮件已毕业：只读/草稿/附件下载/确认发送，条件触发保留", () => {

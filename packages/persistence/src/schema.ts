@@ -795,3 +795,31 @@ export const inventoryItems = pgTable(
     subjectExpiresIdx: index("inventory_items_subject_expires_idx").on(t.subject, t.expiresAt),
   }),
 )
+
+/**
+ * Phase 20 P1：本地健康档案（手工记录）。纯本地状态，不接入外部运动设备。
+ * value1 为主数值（血压为收缩压），value2 仅血压的舒张压使用。
+ */
+export const healthEntries = pgTable(
+  "health_entries",
+  {
+    entryId: uuid("entry_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    kind: text("kind").notNull(),
+    value1: doublePrecision("value1").notNull(),
+    value2: doublePrecision("value2"),
+    unit: text("unit").notNull().default(""),
+    note: text("note").notNull().default(""),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectOccurredIdx: index("health_entries_subject_occurred_idx").on(t.subject, t.occurredAt),
+    subjectKindOccurredIdx: index("health_entries_subject_kind_occurred_idx").on(
+      t.subject,
+      t.kind,
+      t.occurredAt,
+    ),
+  }),
+)

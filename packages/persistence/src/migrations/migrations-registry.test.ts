@@ -68,6 +68,15 @@ describe("migrations registry", () => {
     expect(sql).toContain("capability_installs_scope_uniq")
   })
 
+  it("includes Phase 20 local health migration with indexes", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0033_health.sql")
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS health_entries")
+    expect(sql).toContain("health_entries_subject_occurred_idx")
+    expect(sql).toContain("health_entries_subject_kind_occurred_idx")
+  })
+
   it("includes the Phase 17 artifacts migration with indexes", () => {
     const files = listMigrationFiles()
     expect(files).toContain("0023_artifacts.sql")

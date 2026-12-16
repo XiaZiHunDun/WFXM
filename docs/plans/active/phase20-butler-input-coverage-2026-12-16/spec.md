@@ -239,7 +239,7 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 
 - 网页检索 `web_search` 改为**无 key 优先**：主方案为 Playwright MCP + Chromium 打开公开搜索页，不新增需用户填写 key 的配置；部署环境联网并安装 Chromium 即可。
 - 移除旧的 Tavily API key 依赖与 Firecrawl `firecrawl_search` MCP 映射；`web_search` 不再属于 `MCP_INTEGRATED_CAPABILITIES` 或 `PLANNED_CAPABILITIES`，由任务层与管家层共同复用同一实现。
-- 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案与条件触发仍在暂缓清单；P2 外发类保持「草稿 + 参数回显 + 显式确认」。
+- 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案已改为本地手工记录 + 本地汇总落地（不接外部运动设备），条件触发仍在暂缓清单；P2 外发类保持「草稿 + 参数回显 + 显式确认」。
 
 ## 15. 实施进展（2026-12-16，P1 本地生日 / 库存已落地）
 
@@ -327,3 +327,23 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 | 配置查看 | `cli/src/index.ts`（`wfxm mail show`、`wfxm config show`）、`apps/api/src/wechat/config-commands.ts`（`/config`） | 显示邮箱账号、IMAP/SMTP host 与是否已配置授权码，授权码始终脱敏；微信 `/set mail` 明确拒绝并引导去终端运行 `wfxm mail setup`，避免授权码进入聊天记录 |
 | 配置读写修复 | `packages/adapters/src/config/*`、`cli/src/config/template.ts`、`cli/src/deploy-ops.ts` | `config.yaml` `mail` 段支持并校验 `smtpHost/smtpPort/smtpSecure`，投影为 `BUTLER_V5_MAIL_SMTP_*`，迁移与模板同步；`credentialsFromConfig` 保留 `mail.password`，避免 `wfxm setup` 重写凭据时丢失授权码；`credentials.yaml`/`config.yaml` 文本编辑保留注释与 `${VAR}` 引用 |
 | doctor | `cli/src/deploy-ops.ts` | 新增 `mail` 检查项：未配置/不完整仅告警并提示 `wfxm mail setup`，已配置显示账号与 host（不含授权码） |
+
+## 20. 实施进展（2026-12-17，P1 本地健康档案落地）
+
+### 设计结论（本地手工记录 + 本地汇总）
+
+| 环节 | 落点 | 说明 |
+|---|---|---|
+| 存储 | `packages/persistence/src/migrations/0033_health.sql`、`health-store.ts` | 新增 `health_entries`（按 owner 主体隔离）；`value1` 为主数值（血压为收缩压），`value2` 仅血压舒张压使用；索引 `(subject, occurred_at desc)` 与 `(subject, kind, occurred_at desc)`；纯本地状态，不接外部运动设备或健康平台 |
+| 写入工具 | `apps/api/src/butler/health-tools.ts`（`health_log`） | `kind` 支持 `water` / `weight` / `blood_pressure` / `sleep` / `exercise` / `other`；血压支持 `value="120/80"` 或 `value` + `value2`，校验收缩压 50-300、舒张压 30-200 且收缩压高于舒张压；睡眠不超过 24 小时；默认单位 water 杯、weight kg、blood_pressure mmHg、sleep 小时、exercise 分钟；`occurredAt` 默认现在；`note` ≤200 字 |
+| 汇总工具 | 同上（`health_summary`） | 支持 `period`（this_week 默认 / last_week / this_month / last_month / last_7_days / all）与自定义 `from`/`to`、可选 `kind`；输出条数、合计、平均、最新值/范围；空结果与正常结果都明确说明「仅来自本地手工录入，未接入运动设备/健康平台」 |
+| 描述符与接线 | `packages/runtime/src/butler/tool-descriptor-local.ts`、`apps/api/src/butler/extra-tools.ts`、`bootstrap/wiring.ts`、`bootstrap-wiring.ts` | `health_log`（write，maxCallsPerTurn 5）、`health_summary`（read，幂等，outputBudget 3000），scopes 均 `["owner"]`；`wiring.healthStore` 判空后注入 |
+| 能力缺口 | `packages/runtime/src/butler/capability-gap.ts` | 从 `PLANNED_CAPABILITIES` 移除 `health_log` 计划项（含别名 `health_summary` / `health` / `sleep_summary` / `workout_log`） |
+
+语料变化：用例 53/60 改为引用 `health_log`（保留 R1 本地写），用例 55/62 改为引用 `health_summary` 并注明仅基于本地手工记录汇总；`PLUGIN_GAPS` 删除 `health_log` / `health_summary`；基线 121/29 → **125/25**，场景 23 新增「P1 本地健康档案已毕业」断言。
+
+已知边界：
+
+- 只支持手工录入与汇总，不接入运动设备、健康平台或可穿戴数据；不会自动采集或推断运动/睡眠。
+- 仅提供 `health_log` 与 `health_summary`，暂不支持修改/删除历史记录。
+- 汇总最多读取区间内最近 500 条记录；运动等不同单位按单位分组汇总，不做单位换算。
