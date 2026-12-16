@@ -108,8 +108,25 @@ function clipSection(id: PromptSectionId, body: string, budget: number): string 
   return `${body.slice(0, budget - 1)}…`
 }
 
+/** 从 S2 能力目录文本里提取工具名（`- name：summary` / `- name`）。 */
+function catalogToolNames(catalog: string | undefined): ReadonlySet<string> {
+  const names = new Set<string>()
+  if (catalog === undefined || catalog.trim().length === 0) return names
+  for (const rawLine of catalog.split("\n")) {
+    const line = rawLine.trim()
+    if (!line.startsWith("- ")) continue
+    const body = line.slice(2)
+    const name = body.split(/[：:]/)[0]?.trim() ?? ""
+    if (name.length > 0) names.add(name)
+  }
+  return names
+}
+
 function runtimeContext(input: PromptBuildInput): string {
-  const lines = [shanghaiNowLine(input.now), describePlannedCapabilities()]
+  const lines = [
+    shanghaiNowLine(input.now),
+    describePlannedCapabilities(catalogToolNames(input.capabilityCatalog)),
+  ]
   if (input.projectId !== undefined) {
     lines.push(
       `当前项目：${input.projectId}。创建任务或写文件时只面向当前项目；历史消息里出现的其他项目名已经过时，不要把任务目标写成其他项目。`,

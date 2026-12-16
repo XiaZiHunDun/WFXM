@@ -58,6 +58,7 @@
     "./butler/hooks.js": "./src/butler/hooks.ts",
     "./butler/run-guard.js": "./src/butler/run-guard.ts",
     "./butler/tool-descriptor.js": "./src/butler/tool-descriptor.ts",
+    "./butler/capability-gap.js": "./src/butler/capability-gap.ts",
     "./butler/tool-gateway.js": "./src/butler/tool-gateway.ts",
     "./butler/read-only-tools.js": "./src/butler/read-only-tools.ts",
     "./butler/context-window.js": "./src/butler/context-window.ts",

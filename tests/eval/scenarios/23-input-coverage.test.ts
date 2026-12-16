@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 103,
-      planned: 47,
+      supported: 104,
+      planned: 46,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -173,6 +173,16 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     }
     // 用例 50 的「超支时提醒」仍依赖条件触发，保留 planned。
     expect(byId.get(50)?.gaps).toEqual(["conditional_trigger"])
+  })
+
+  it("P1 Git 平台读取已毕业：issue 用例改成引用稳定 MCP 工具名", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const current = byId.get(92)
+    expect(current?.gaps, "case 92 仍有 Git 平台缺口").toBeUndefined()
+    expect(current?.tools).toContain("git_list_issues")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_list_issues")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_list_pull_requests")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("git_ci_status")
   })
 
   it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {

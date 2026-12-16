@@ -77,6 +77,9 @@ export const BUTLER_TOOL_CATALOG = {
   calendar_delete: { layer: "butler", sideEffect: "write", approval: "none" },
   calendar_find_slot: { layer: "butler", sideEffect: "read", approval: "none" },
   calendar_shift: { layer: "butler", sideEffect: "write", approval: "none" },
+  git_list_issues: { layer: "butler", sideEffect: "read", approval: "none" },
+  git_list_pull_requests: { layer: "butler", sideEffect: "read", approval: "none" },
+  git_ci_status: { layer: "butler", sideEffect: "read", approval: "none" },
   ledger_add: { layer: "butler", sideEffect: "write", approval: "none" },
   ledger_query: { layer: "butler", sideEffect: "read", approval: "none" },
   ledger_summary: { layer: "butler", sideEffect: "read", approval: "none" },
@@ -95,8 +98,8 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
  */
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
-  // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）与本地
-  // 记账/预算/订阅也已毕业，语料里对应 gaps 均已摘除。
+  // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
+  // 记账/预算/订阅与 Git 平台读取（MCP）也已毕业，语料里对应 gaps 均已摘除。
   // P1 生活域
   weather: { priority: "P1", sideEffect: "read", summary: "天气与空气质量" },
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
@@ -113,7 +116,6 @@ export const PLUGIN_GAPS = {
     sideEffect: "execute",
     summary: "条件触发（会议中顺延/久坐提醒）",
   },
-  git_host: { priority: "P1", sideEffect: "read", summary: "Issue/PR/CI 平台读取" },
 
   // P2 外部副作用（必须二次确认）
   email_send: { priority: "P2", sideEffect: "external", summary: "发送/回复/抄送邮件" },
@@ -590,8 +592,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   // ── 二、软件开发（91-142） ─────────────────────────────────
   c(91, "dev-plan", "dev", "根据我口述的需求，生成用户故事、验收标准和需要澄清的问题。", "answer"),
   c(92, "dev-plan", "dev", "读一下项目README和issues，帮我拆一个两周迭代计划。", "butler_tool", {
-    tools: ["read_file"],
-    gaps: ["git_host"],
+    tools: ["read_file", "git_list_issues"],
   }),
   c(93, "dev-plan", "dev", "对比方案A和方案B的技术取舍，给推荐、风险和回滚方案。", "answer"),
   c(94, "dev-plan", "dev", "这个需求很模糊，先别写代码，列出歧义点和测试清单。", "start_task", {

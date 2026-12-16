@@ -12,6 +12,7 @@ import { createCapabilityManageTool } from "../project/capability-tool.js"
 import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js"
 import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
+import { makeMcpCapabilityTools } from "./mcp-capability-tools.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { makeRememberTool, REMEMBER_LLM_TOOLS, type StageMemoryResult } from "./memory-tools.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
@@ -185,13 +186,16 @@ export function createButlerExtraTools(args: {
     if (projectId === undefined) return tools
     const bundle = args.wiring.mcpFor?.(projectId) ?? args.wiring.mcp
     const readOnly = readOnlyMcpTools(args.env)
+    const allowed =
+      bundle === undefined
+        ? undefined
+        : resolveWechatAllowedToolNames({
+            projectId,
+            env: args.env,
+            mcpBundle: bundle,
+          })
 
     if (bundle !== undefined && bundle.runtimeTools.length > 0 && readOnly.size > 0) {
-      const allowed = resolveWechatAllowedToolNames({
-        projectId,
-        env: args.env,
-        mcpBundle: bundle,
-      })
       for (const tool of bundle.runtimeTools) {
         const name = tool.name as string
         if (!readOnly.has(name)) continue
@@ -216,6 +220,16 @@ export function createButlerExtraTools(args: {
           },
         })
       }
+    }
+
+    if (bundle !== undefined) {
+      tools.push(
+        ...makeMcpCapabilityTools({
+          bundle,
+          readOnly,
+          ...(allowed === undefined ? {} : { allowed }),
+        }),
+      )
     }
 
     const workspaceRoot = args.projects[projectId]
