@@ -54,5 +54,7 @@ export interface ButlerMemoryPort {
     query: string,
     limit?: number,
     userId?: string,
+    /** P19-E4：按项目隔离召回；与 `session_search` 的项目口径一致。 */
+    projectId?: string,
   ): Promise<readonly RecalledUserMemory[]>
 }

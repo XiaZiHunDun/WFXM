@@ -1,3 +1,13 @@
+/**
+ * @deprecated P19-H3：legacy 执行骨架（AgentKernel + RunEngine 循环）。
+ *
+ * 微信 / Slack / Telegram / CLI 四条入口已全部收敛到 `ButlerRuntime`
+ * （见 `channel-inbound.ts`、`cli-run.ts`）。本模块只被两处剩余引用：
+ *   - `butler/schedule-run.ts`：定时任务的 per-run 工具白名单尚未由任务端口承载（M2b）；
+ *   - `approval-resume.ts`：仅用 `stubReply` 生成占位文案。
+ * 待任务端口支持 per-run allowlist 后整体删除；在那之前新增入口**不得**再调用
+ * `runButlerLoop`。回滚：`git revert` 收敛 commit 即可恢复旧入口。
+ */
 import { Effect } from "effect"
 import type { EventBridge } from "@butler/persistence/event-bridge.js"
 import type { WorkingSetResult } from "@butler/runtime/working-set.js"

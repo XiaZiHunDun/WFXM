@@ -8,6 +8,9 @@ import { makeTestDb } from "@butler/persistence/testing.js"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
+import { ButlerRuntime } from "@butler/runtime/butler/index.js"
+import type { ButlerAssembly } from "../butler/assembly.js"
+import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { createRoutes } from "../http/routes.js"
 
 vi.mock("../wechat/inbound-butler.js", () => ({
@@ -56,10 +59,31 @@ function withInboundAuthHeaders(app: Hono): Hono {
   return wrapper
 }
 
+/**
+ * P19-F1：渠道入站只有 ButlerRuntime 一条路径，测试用固定文案模型替代真实 LLM。
+ * legacy 循环的 mock 仍保留给 `BUTLER_V5_LEGACY_INBOUND` 夹具路由。
+ */
+function stubButlerProvider(): ButlerRuntimeProvider {
+  const butler = new ButlerRuntime({
+    model: {
+      async complete() {
+        return { content: "stub-reply" }
+      },
+    },
+    clock: () => "2026-12-16T02:00:00.000Z",
+  })
+  return {
+    async assembly() {
+      return { butler } as unknown as ButlerAssembly
+    },
+    rememberOwner() {},
+  } as ButlerRuntimeProvider
+}
+
 /** Build a Hono app + createRoutes + apply inbound-auth header injection. */
 function makeWiringTestApp(wiring: Wiring): Hono {
   const app = new Hono()
-  createRoutes(app, wiring)
+  createRoutes(app, wiring, { butler: stubButlerProvider() })
   return withInboundAuthHeaders(app)
 }
 

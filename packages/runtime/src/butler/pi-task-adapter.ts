@@ -480,6 +480,18 @@ export function createPiTaskPortAdapter(
       }
     },
 
+    /**
+     * G1：取消任务。running 走 runner 的 abort 路径；其它状态直接置 closed。
+     * 终态沿用 `closed`（outcome `dropped`），不新增状态值。
+     */
+    async cancel(taskId): Promise<ButlerTaskRef | null> {
+      const record = await runner.load(taskId)
+      if (!record) return null
+      if (record.status === "closed") return toRef(record)
+      await runner.pause(taskId, "用户取消任务", { close: true })
+      return (await statusOf(taskId)) ?? { ...toRef(record), status: "closed", outcome: "dropped" }
+    },
+
     async idle(): Promise<void> {
       await Promise.allSettled([...pending])
     },

@@ -337,6 +337,14 @@ export interface ButlerAssemblyOptions {
   readonly resolveProjectName?: (raw: string) => string | null
   /** Per-turn extra tools (read-only MCP allowlist, file sending). */
   readonly extraTools?: ButlerRuntimeOptions["extraTools"]
+  /** P19-C：渠道 hook（垃圾检测、审批疲劳）。 */
+  readonly hooks?: ButlerRuntimeOptions["hooks"]
+  /** P19-E：显式记忆候选化。 */
+  readonly stageMemory?: ButlerRuntimeOptions["stageMemory"]
+  /** P19-E3：自动投影节流间隔（毫秒）。 */
+  readonly summaryMinIntervalMs?: number
+  /** P19-D：只读文件工具的工作区解析。 */
+  readonly resolveWorkspaceRoot?: ButlerRuntimeOptions["resolveWorkspaceRoot"]
   /** 按任务追加的媒体工具；与 web/browser 工具合并。 */
   readonly extraTaskTools?: (input: {
     readonly cwd: string
@@ -531,6 +539,15 @@ export async function createButlerAssembly(
       ? {}
       : { onProcedureSettled: options.onProcedureSettled }),
     ...(options.preTurn === undefined ? {} : { preTurn: options.preTurn }),
+    ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
+    ...(options.stageMemory === undefined ? {} : { stageMemory: options.stageMemory }),
+    ...(options.summaryMinIntervalMs === undefined
+      ? {}
+      : { summaryMinIntervalMs: options.summaryMinIntervalMs }),
+    // D4：只读文件工具需要知道项目工作区根目录；未知项目返回 undefined。
+    resolveWorkspaceRoot:
+      options.resolveWorkspaceRoot ??
+      ((projectId) => (projectId === undefined ? undefined : options.projects[projectId])),
     ...(options.onIncident === undefined ? {} : { onIncident: options.onIncident }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })

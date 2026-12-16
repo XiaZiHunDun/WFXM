@@ -29,6 +29,13 @@ export type ButlerDecision =
       readonly sourceRef: string
     }
   | { readonly kind: "stop_task"; readonly taskId: string }
+  | { readonly kind: "cancel_task"; readonly taskId?: string }
+  | { readonly kind: "project_status" }
+  | {
+      readonly kind: "task_log"
+      readonly taskId?: string
+      readonly lines?: number
+    }
   | { readonly kind: "approve"; readonly taskId: string; readonly approved: boolean }
 
 export interface ButlerDecisionContext {
@@ -43,6 +50,9 @@ export const BUTLER_ROUTING_TOOLS = [
   "continue_task",
   "list_tasks",
   "task_status",
+  "cancel_task",
+  "project_status",
+  "task_log",
   "reply",
   "clarify",
 ] as const
@@ -124,6 +134,26 @@ export function resolveButlerDecision(
   if (name === "task_status") {
     const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])
     return taskId === undefined ? { kind: "task_status" } : { kind: "task_status", taskId }
+  }
+  if (name === "cancel_task") {
+    const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])
+    return taskId === undefined ? { kind: "cancel_task" } : { kind: "cancel_task", taskId }
+  }
+  if (name === "project_status") {
+    return { kind: "project_status" }
+  }
+  if (name === "task_log") {
+    const taskId = nonEmpty(call.args["taskId"]) ?? nonEmpty(call.args["task_id"])
+    const rawLines = call.args["lines"]
+    const lines =
+      typeof rawLines === "number" && Number.isFinite(rawLines) && rawLines > 0
+        ? Math.min(Math.floor(rawLines), 80)
+        : undefined
+    return {
+      kind: "task_log",
+      ...(taskId === undefined ? {} : { taskId }),
+      ...(lines === undefined ? {} : { lines }),
+    }
   }
   // start_task: create a task at the task port.
   const goal = nonEmpty(call.args["goal"])

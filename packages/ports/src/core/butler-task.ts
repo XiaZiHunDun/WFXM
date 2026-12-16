@@ -133,4 +133,9 @@ export interface ButlerTaskPort {
    * Returns null when the task is unknown or cannot be retried.
    */
   retry?(taskId: string): Promise<ButlerTaskRef | null>
+  /**
+   * 取消任务（G1）：非 running 直接置终态；running 中止当前回合。
+   * 终态沿用 `closed`（outcome `dropped`），不新增状态值。
+   */
+  cancel?(taskId: string): Promise<ButlerTaskRef | null>
 }

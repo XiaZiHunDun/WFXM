@@ -39,9 +39,13 @@ import {
 import { parseBooleanFlag } from "../bootstrap/env-util.js"
 import { resolveWechatProjectAlias } from "../wechat/active-project.js"
 import { tryWechatInboundCommand } from "../wechat/inbound-commands.js"
+import { composeButlerHelp } from "../wechat/command-help.js"
 import { resolveWechatShortcut } from "../wechat/intake.js"
 import { sendWechatProactiveNotify } from "../wechat/run-notify.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
+import { createButlerHooks } from "./butler-hooks.js"
+import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
+import { makeDedupChecker } from "../http/owner-routes/memory-dedup.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 /** Where a conversation's owner lives, used for proactive pushes. */
@@ -149,6 +153,11 @@ function loopToTurn(
 const CHANNEL_MEMORY_COMMAND =
   /^(?:\/(?:记住|纠错|确认记忆|记忆候选|记忆)(?:$|\s)|(?:请?帮我记住|记住|记一下)\s*[:：,，])/
 
+/** 记忆命令即使在 rule 命中时也必须落到渠道处理器。 */
+function isChannelMemoryCommand(content: string): boolean {
+  return CHANNEL_MEMORY_COMMAND.test(content.trim())
+}
+
 export function createButlerRuntimeProvider(
   wiring: Wiring,
   options: ButlerRuntimeProviderOptions = {},
@@ -204,6 +213,44 @@ export function createButlerRuntimeProvider(
           budget: mediaBudget,
         })
   const cacheCleanTools = createCacheCleanTools({ env })
+  // P19-C：垃圾检测与审批疲劳作为渠道 hook 注入，runtime 不再写死。
+  const hooks = createButlerHooks({
+    env,
+    ...(wiring.runtimeStore === undefined ? {} : { runtimeStore: wiring.runtimeStore }),
+  })
+  // P19-E3：`记住：…` 写候选而不是直写长期记忆，回执编号交给 `/确认记忆`。
+  const dedup = makeDedupChecker()
+  const stageMemory = async (input: {
+    readonly userId: string
+    readonly text: string
+    readonly projectId?: string
+  }): Promise<{ readonly id: string } | { readonly duplicate: string } | null> => {
+    const store = wiring.durableMemoryStore
+    if (!store) return null
+    const created = createDurableMemoryRecord({
+      subject: input.userId,
+      content: input.text,
+      sourceKind: "owner",
+      status: "candidate",
+      provenance: { note: input.projectId === undefined ? "wechat" : `project:${input.projectId}` },
+    })
+    if (!created.ok) return null
+    const hit = await dedup({
+      store,
+      subject: created.value.subject,
+      content: created.value.content,
+      force: undefined,
+    })
+    if (hit !== null) {
+      return {
+        duplicate: `已有相似记忆（${hit.existingMemoryId.slice(0, 8)}，相似度 ${Math.round(
+          hit.similarity * 100,
+        )}%）`,
+      }
+    }
+    const saved = await store.create(created.value)
+    return { id: saved.id }
+  }
   const extraTools =
     options.extraTools ??
     createButlerExtraTools({
@@ -213,46 +260,101 @@ export function createButlerRuntimeProvider(
       imageTools: imageTools.butlerTools,
       speechTools: speechTools.butlerTools,
     })
-  // Channel commands and shortcuts run inside the butler turn, so the HTTP
-  // entry stays protocol-only.
-  const preTurn =
-    options.preTurn ??
-    (async (input: ButlerTurnInput): Promise<ButlerTurnResult | null> => {
-      // Phase 15：能力管理命令优先，安装类操作只创建请求。
-      const capability = await tryCapabilityCommand({
-        wiring,
-        content: input.content,
-        userId: input.userId,
-        conversationId: input.conversationId,
-        ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
-      })
-      if (capability) return loopToTurn(capability, "command")
+  /**
+   * A4：preTurn 的判定顺序显式化。
+   *
+   * handled = 本阶段直接出站（不再进 rule / agent）；
+   * stop    = 本阶段判定“该由 ButlerRuntime 的 rule 层处理”，直接返回 null；
+   * null    = 本阶段不命中，继续下一阶段。
+   */
+  type PreTurnOutcome =
+    { readonly kind: "handled"; readonly result: ButlerTurnResult } | { readonly kind: "stop" }
+
+  interface PreTurnStage {
+    readonly id: string
+    run(input: ButlerTurnInput): Promise<PreTurnOutcome | null>
+  }
+
+  const preTurnStages: readonly PreTurnStage[] = [
+    {
+      // A5：/help 由 rule 命令表 + 渠道命令表合成；rule 层保留兜底文案，
+      // 直接调用 ButlerRuntime（无 preTurn）时仍可命中。
+      id: "help-command",
+      async run(input) {
+        const rule = matchButlerRule({ content: input.content })
+        if (rule?.kind !== "reply" || rule.name !== "help") return null
+        return {
+          kind: "handled",
+          result: loopToTurn({ reply: composeButlerHelp(), traces: ["help:composed"] }, "command"),
+        }
+      },
+    },
+    {
+      id: "capability-command",
+      async run(input) {
+        // Phase 15：能力管理命令优先，安装类操作只创建请求。
+        const capability = await tryCapabilityCommand({
+          wiring,
+          content: input.content,
+          userId: input.userId,
+          conversationId: input.conversationId,
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        })
+        return capability === null
+          ? null
+          : { kind: "handled", result: loopToTurn(capability, "command") }
+      },
+    },
+    {
       // Butler rules win: commands that are now routed (e.g. /验) must not be
       // intercepted by the legacy channel command handler. 记忆命令例外：
       // 它们必须落到 wechat-memory-commands，才能走 candidate → /确认记忆。
-      if (
-        !CHANNEL_MEMORY_COMMAND.test(input.content.trim()) &&
-        matchButlerRule({ content: input.content }) !== null
-      ) {
-        return null
+      id: "butler-rule",
+      async run(input) {
+        if (isChannelMemoryCommand(input.content)) return null
+        return matchButlerRule({ content: input.content }) === null ? null : { kind: "stop" }
+      },
+    },
+    {
+      id: "channel-command",
+      async run(input) {
+        const command = await tryWechatInboundCommand({
+          wiring,
+          fromUserId: input.userId,
+          content: input.content,
+          conversationId: input.conversationId,
+          env,
+          mcpBundle: wiring.mcp,
+        })
+        return command === null ? null : { kind: "handled", result: loopToTurn(command, "command") }
+      },
+    },
+    {
+      id: "wechat-shortcut",
+      async run(input) {
+        const shortcut = await resolveWechatShortcut({
+          wiring,
+          content: input.content,
+          fromUserId: input.userId,
+          env,
+          mcpBundle: wiring.mcp,
+        })
+        return shortcut === null
+          ? null
+          : { kind: "handled", result: loopToTurn(shortcut, "shortcut") }
+      },
+    },
+  ]
+
+  const preTurn =
+    options.preTurn ??
+    (async (input: ButlerTurnInput): Promise<ButlerTurnResult | null> => {
+      for (const stage of preTurnStages) {
+        const outcome = await stage.run(input)
+        if (outcome === null) continue
+        return outcome.kind === "handled" ? outcome.result : null
       }
-      const command = await tryWechatInboundCommand({
-        wiring,
-        fromUserId: input.userId,
-        content: input.content,
-        conversationId: input.conversationId,
-        env,
-        mcpBundle: wiring.mcp,
-      })
-      if (command) return loopToTurn(command, "command")
-      const shortcut = await resolveWechatShortcut({
-        wiring,
-        content: input.content,
-        fromUserId: input.userId,
-        env,
-        mcpBundle: wiring.mcp,
-      })
-      return shortcut ? loopToTurn(shortcut, "shortcut") : null
+      return null
     })
   let cached: Promise<ButlerAssembly> | null = null
   let cachedVersion: string | null = null
@@ -299,6 +401,10 @@ export function createButlerRuntimeProvider(
                   : { butlerMemory: options.memory.butler }),
                 ...(options.memory?.task === undefined ? {} : { taskMemory: options.memory.task }),
                 extraTools,
+                hooks,
+                stageMemory,
+                // E3：同一会话 10 分钟内不重复投影记忆。
+                summaryMinIntervalMs: 600_000,
                 extraTaskTools: (input) => [
                   ...imageTools.taskTools(input),
                   ...speechTools.taskTools(input),

@@ -1,3 +1,10 @@
+/**
+ * @deprecated P19-H3：legacy 入站消息/占位回复辅助。
+ *
+ * 生产链路已收敛到 `ButlerRuntime`（提示词由 `prompt-builder.ts` 组装）。
+ * 目前仅 `approval-resume.ts` 还在用 `stubReply` 生成占位文案；等审批恢复
+ * 改走管家写路径后与本模块一起删除。新增代码请勿再引用。
+ */
 import { createMediaAdapters, createSpeechAdapters, type LLMMessage } from "@butler/adapters"
 import { shouldAdvertiseDelegate } from "./tool-profile.js"
 

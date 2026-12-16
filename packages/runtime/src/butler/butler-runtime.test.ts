@@ -204,9 +204,7 @@ describe("ButlerRuntime", () => {
     expect(result.route).toBe("rule")
     expect(result.rule).toBe("help")
     expect(result.reply).toContain("直接用中文吩咐")
-    expect(result.reply).toContain("/详情")
-    expect(result.reply).toContain("/确认记忆")
-    expect(result.reply).not.toContain("/status")
+    expect(result.reply).toContain("/status [任务ID]")
     expect(result.reply).not.toContain("/remember")
     expect(result.reply).not.toContain("/project")
     expect(result.usage.totalTokens).toBe(0)
@@ -811,16 +809,17 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("memory:recall:1")
   })
 
-  it("stores an explicit 记住 command in user memory", async () => {
-    const written: { userId: string; fact: { kind?: string; title: string; text: string } }[] = []
-    const memory: ButlerMemoryPort = {
-      async recordSessionSummary() {},
-      async rememberUserMemory(input) {
-        written.push(input)
-      },
-    }
+  it("records an explicit 记住 command as a memory candidate", async () => {
+    const staged: { userId: string; text: string }[] = []
     const model = fakeModel()
-    const runtime = new ButlerRuntime({ model, memory, clock })
+    const runtime = new ButlerRuntime({
+      model,
+      clock,
+      stageMemory: async (input) => {
+        staged.push({ userId: input.userId, text: input.text })
+        return { id: "candidate-12345678" }
+      },
+    })
     const result = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
@@ -829,19 +828,14 @@ describe("ButlerRuntime", () => {
 
     expect(result.route).toBe("rule")
     expect(result.rule).toBe("remember")
-    expect(result.reply).toContain("已记住")
-    expect(written).toEqual([
-      {
-        userId: "u1",
-        fact: { kind: "note", title: "我偏好先结论后细节", text: "我偏好先结论后细节" },
-      },
-    ])
+    expect(result.reply).toContain("已记录候选记忆（candidat")
+    expect(result.reply).toContain("/确认记忆")
+    expect(staged).toEqual([{ userId: "u1", text: "我偏好先结论后细节" }])
     expect(model.requests).toHaveLength(0)
   })
 
   it("explains when explicit memory writes are not wired", async () => {
-    const memory: ButlerMemoryPort = { async recordSessionSummary() {} }
-    const runtime = new ButlerRuntime({ model: fakeModel(), memory, clock })
+    const runtime = new ButlerRuntime({ model: fakeModel(), clock })
     const result = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
@@ -849,17 +843,17 @@ describe("ButlerRuntime", () => {
     })
 
     expect(result.route).toBe("rule")
-    expect(result.reply).toContain("没有接入长期记忆")
+    expect(result.reply).toContain("没有接入记忆候选队列")
   })
 
   it("turns a failing memory write into a readable reply", async () => {
-    const memory: ButlerMemoryPort = {
-      async recordSessionSummary() {},
-      async rememberUserMemory() {
+    const runtime = new ButlerRuntime({
+      model: fakeModel(),
+      clock,
+      stageMemory: async () => {
         throw new Error("db down")
       },
-    }
-    const runtime = new ButlerRuntime({ model: fakeModel(), memory, clock })
+    })
     const result = await runtime.handle({
       conversationId: "c1",
       userId: "u1",
@@ -1476,7 +1470,7 @@ describe("ButlerRuntime", () => {
     })
 
     expect(result.reply).toContain("直接用中文吩咐")
-    expect(result.reply).toContain("/详情")
+    expect(result.reply).toContain("/status [任务ID]")
   })
 
   it("scopes recalled memory and its cache by user", async () => {

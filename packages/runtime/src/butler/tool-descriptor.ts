@@ -1,0 +1,543 @@
+/**
+ * Phase 19-D：管家工具描述符。
+ *
+ * 新增工具 = 一条描述符 + 一个 executor；权限、副作用、预算、超时、
+ * 审计口径全部集中在这里，不再散落在 `toolSpecs` 与 `executeTool` 两处。
+ *
+ * 权限边界（spec §4.2）：管家层只有只读 / 任务路由 / 外发 / 记忆 / 能力管理；
+ * `write_file` / `edit_file` / `run_command` 永不出现，写工作区归任务层。
+ */
+import type { ButlerToolSpec } from "./model-port.js"
+import type { ButlerSideEffect } from "./hooks.js"
+
+export type ButlerToolLayer = "butler" | "task" | "both"
+
+export type ButlerToolScope = "turn" | "session" | "project" | "owner"
+
+export interface ButlerToolDescriptor extends ButlerToolSpec {
+  readonly layer: ButlerToolLayer
+  readonly sideEffect: ButlerSideEffect
+  readonly requiresApproval?: boolean
+  readonly idempotent?: boolean
+  readonly maxCallsPerTurn?: number
+  readonly timeoutMs?: number
+  readonly outputBudgetChars?: number
+  readonly scopes: readonly ButlerToolScope[]
+  /** 一句话摘要，供 S2 能力目录使用。 */
+  readonly summary: string
+}
+
+function spec(
+  name: string,
+  description: string,
+  properties: Readonly<Record<string, unknown>> | undefined,
+  required: readonly string[] | undefined,
+): Pick<ButlerToolDescriptor, "name" | "description" | "parameters"> {
+  return {
+    name,
+    description,
+    parameters: {
+      type: "object",
+      ...(properties === undefined ? {} : { properties }),
+      ...(required === undefined ? {} : { required }),
+    },
+  }
+}
+
+const SEARCH_TOOL = spec(
+  "session_search",
+  "检索本用户过去的会话历史，用于回答“上次那个问题怎么处理的”这类问题。只读，不修改任何状态。",
+  {
+    query: { type: "string", description: "检索关键词或短句" },
+    limit: { type: "number", description: "最多返回几条，默认 5" },
+  },
+  ["query"],
+)
+
+const START_TASK_TOOL = spec(
+  "start_task",
+  "把编码任务交给任务层执行。目标需要具体、可验证。",
+  {
+    goal: { type: "string", description: "任务目标" },
+    constraints: {
+      type: "array",
+      items: { type: "string" },
+      description: "用户明确提出的约束，可选",
+    },
+  },
+  ["goal"],
+)
+
+const CONTINUE_TASK_TOOL = spec(
+  "continue_task",
+  "在最近的任务上继续追加要求，复用该任务的上下文。",
+  {
+    goal: { type: "string", description: "追加要求；缺省表示继续完成原任务" },
+    taskId: { type: "string", description: "可选任务 ID，缺省用最近任务" },
+    constraints: { type: "array", items: { type: "string" }, description: "新增约束，可选" },
+  },
+  undefined,
+)
+
+const LIST_TASKS_TOOL = spec("list_tasks", "列出当前项目的任务及状态。", undefined, undefined)
+
+const TASK_STATUS_TOOL = spec(
+  "task_status",
+  "查询单个任务的状态。",
+  { taskId: { type: "string", description: "任务 ID" } },
+  ["taskId"],
+)
+
+const CANCEL_TASK_TOOL = spec(
+  "cancel_task",
+  "取消一个任务；正在执行的任务会被中止，不留后续执行。",
+  { taskId: { type: "string", description: "任务 ID；缺省用本会话最近任务" } },
+  undefined,
+)
+
+const PROJECT_STATUS_TOOL = spec(
+  "project_status",
+  "查看当前项目概况：任务计数、待审批、最近失败。",
+  undefined,
+  undefined,
+)
+
+const TASK_LOG_TOOL = spec(
+  "task_log",
+  "查看任务日志尾部或失败摘要。",
+  {
+    taskId: { type: "string", description: "任务 ID；缺省用本会话最近任务" },
+    lines: { type: "number", description: "返回最后几行，默认 20，上限 80" },
+  },
+  undefined,
+)
+
+const READ_FILE_TOOL = spec(
+  "read_file",
+  "读取工作区内的 UTF-8 文本文件；敏感文件与超大文件会被拒绝或截断。只读。",
+  {
+    path: { type: "string", description: "相对项目工作区的路径" },
+    offset: { type: "number", description: "起始行号（从 0 开始），可选" },
+    limit: { type: "number", description: "最多读取行数，可选" },
+  },
+  ["path"],
+)
+
+const LIST_DIR_TOOL = spec(
+  "list_dir",
+  "列出工作区目录内容（目录在前，隐藏点文件与构建产物）。只读。",
+  { path: { type: "string", description: "相对路径，默认工作区根目录" } },
+  undefined,
+)
+
+const RECALL_HISTORY_TOOL = spec(
+  "recall_history",
+  "检索本用户的历史会话片段。只读。",
+  {
+    query: { type: "string", description: "检索关键词" },
+    limit: { type: "number", description: "最多返回几条" },
+  },
+  ["query"],
+)
+
+const RECALL_MEMORY_TOOL = spec(
+  "recall_durable_memory",
+  "检索长期记忆（用户画像、项目约定）。只读。",
+  {
+    query: { type: "string", description: "检索关键词" },
+    limit: { type: "number", description: "最多返回几条" },
+  },
+  ["query"],
+)
+
+const RECALL_DOCUMENT_TOOL = spec(
+  "recall_document",
+  "检索项目文档片段。只读；未接入文档来源时不可用。",
+  { query: { type: "string", description: "检索关键词" }, limit: { type: "number" } },
+  ["query"],
+)
+
+const RECALL_PROJECT_KNOWLEDGE_TOOL = spec(
+  "recall_project_knowledge",
+  "检索项目知识（约定、决策记录）。只读；未接入知识来源时不可用。",
+  { query: { type: "string", description: "检索关键词" }, limit: { type: "number" } },
+  ["query"],
+)
+
+const CURRENT_TIME_TOOL = spec(
+  "get_current_time",
+  "获取当前时间（Asia/Shanghai）。",
+  undefined,
+  undefined,
+)
+
+const SUMMARIZE_TODAY_TOOL = spec(
+  "summarize_today",
+  "汇总当前项目今天的任务概况。只读。",
+  undefined,
+  undefined,
+)
+
+const SEND_FILE_TOOL = spec(
+  "send_wechat_file",
+  "把工作区里的文件、图片，或统一产物库里的文件发回给当前微信用户。path 与 artifactId 二选一；caption 可选。",
+  {
+    path: { type: "string", description: "相对项目工作区的文件路径" },
+    artifactId: { type: "string", description: "统一产物库的 artifactId（与 path 二选一）" },
+    caption: { type: "string", description: "可选说明文字" },
+    confirm: { type: "boolean", description: "开启发送前确认时，必须显式传 true" },
+  },
+  undefined,
+)
+
+const SKILL_TOOL = spec(
+  "skill",
+  "加载一个 Skill 的完整说明。任务匹配某个 Skill，或用户点名某个 Skill 时先加载。",
+  {
+    name: { type: "string", description: "Skill 名称，取自可用列表" },
+    reload: { type: "boolean", description: "新增/修改 Skill 文件后先重载目录" },
+  },
+  undefined,
+)
+
+const CAPABILITY_TOOL = spec(
+  "capability_manage",
+  "管理能力中心（安装/启停/卸载 Skill 与工具包）。安装类操作只创建请求。",
+  undefined,
+  undefined,
+)
+
+const CACHE_CLEAN_TOOL = spec(
+  "cache_clean",
+  "清理缓存文件。写操作，仅作用于缓存目录。",
+  undefined,
+  undefined,
+)
+
+const CREATE_REMINDER_TOOL = spec(
+  "create_reminder",
+  "创建提醒。用户说“明早提醒我”时使用。",
+  undefined,
+  undefined,
+)
+
+const LIST_REMINDERS_TOOL = spec("list_reminders", "列出尚未触发的提醒。", undefined, undefined)
+
+const CANCEL_REMINDER_TOOL = spec(
+  "cancel_reminder",
+  "取消一个提醒。",
+  { id: { type: "string", description: "提醒 ID" } },
+  undefined,
+)
+
+/** 描述符表：管家层工具面的唯一事实源。 */
+export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor>> = {
+  session_search: {
+    ...SEARCH_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["owner", "session"],
+    summary: "检索历史会话",
+  },
+  start_task: {
+    ...START_TASK_TOOL,
+    layer: "task",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 60_000,
+    scopes: ["project", "session"],
+    summary: "把编码任务交给任务层",
+  },
+  continue_task: {
+    ...CONTINUE_TASK_TOOL,
+    layer: "task",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 60_000,
+    scopes: ["project", "session"],
+    summary: "在最近任务上继续追加要求",
+  },
+  list_tasks: {
+    ...LIST_TASKS_TOOL,
+    layer: "task",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["project", "session"],
+    summary: "列出任务",
+  },
+  task_status: {
+    ...TASK_STATUS_TOOL,
+    layer: "task",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["project", "session"],
+    summary: "查询任务状态",
+  },
+  cancel_task: {
+    ...CANCEL_TASK_TOOL,
+    layer: "task",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 30_000,
+    scopes: ["project", "session"],
+    summary: "取消任务",
+  },
+  project_status: {
+    ...PROJECT_STATUS_TOOL,
+    layer: "task",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["project"],
+    summary: "查看项目概况",
+  },
+  task_log: {
+    ...TASK_LOG_TOOL,
+    layer: "task",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project", "session"],
+    summary: "查看任务日志",
+  },
+  read_file: {
+    ...READ_FILE_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project"],
+    summary: "读取工作区文件（受护栏）",
+  },
+  list_dir: {
+    ...LIST_DIR_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project"],
+    summary: "列出工作区目录（受护栏）",
+  },
+  recall_history: {
+    ...RECALL_HISTORY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["owner", "session", "project"],
+    summary: "检索历史会话",
+  },
+  recall_durable_memory: {
+    ...RECALL_MEMORY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 1_500,
+    scopes: ["owner"],
+    summary: "检索长期记忆",
+  },
+  recall_document: {
+    ...RECALL_DOCUMENT_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 1_500,
+    scopes: ["project"],
+    summary: "检索项目文档",
+  },
+  recall_project_knowledge: {
+    ...RECALL_PROJECT_KNOWLEDGE_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 1_500,
+    scopes: ["project"],
+    summary: "检索项目知识",
+  },
+  get_current_time: {
+    ...CURRENT_TIME_TOOL,
+    layer: "butler",
+    sideEffect: "none",
+    idempotent: true,
+    outputBudgetChars: 200,
+    scopes: ["turn"],
+    summary: "获取当前时间",
+  },
+  summarize_today: {
+    ...SUMMARIZE_TODAY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 2_000,
+    scopes: ["project", "session"],
+    summary: "汇总今天的任务",
+  },
+  send_wechat_file: {
+    ...SEND_FILE_TOOL,
+    layer: "butler",
+    sideEffect: "external",
+    requiresApproval: true,
+    maxCallsPerTurn: 3,
+    timeoutMs: 30_000,
+    scopes: ["turn", "project"],
+    summary: "把文件发回微信",
+  },
+  skill: {
+    ...SKILL_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project"],
+    summary: "加载 Skill 说明",
+  },
+  capability_manage: {
+    ...CAPABILITY_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 30_000,
+    scopes: ["project", "owner"],
+    summary: "管理能力中心",
+  },
+  cache_clean: {
+    ...CACHE_CLEAN_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 1,
+    timeoutMs: 30_000,
+    scopes: ["project"],
+    summary: "清理缓存",
+  },
+  create_reminder: {
+    ...CREATE_REMINDER_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner", "session"],
+    summary: "创建提醒",
+  },
+  list_reminders: {
+    ...LIST_REMINDERS_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 1_500,
+    scopes: ["owner"],
+    summary: "列出提醒",
+  },
+  cancel_reminder: {
+    ...CANCEL_REMINDER_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "取消提醒",
+  },
+}
+
+/** 渠道注入的媒体工具：只有工具名，没有描述符，按副作用归类。 */
+const EXTERNAL_TOOL_PATTERN = /(?:^|_)(?:generate|synthesize)$|^send_/
+
+const READ_ONLY_TOOL_PATTERN = /(?:^|_)(?:transcribe|understand|list|recall|search)(?:_|$)/
+
+/**
+ * 解析工具副作用。
+ *
+ * 未登记的工具（MCP、渠道扩展）默认 `external`：门禁 hook 按 fail-closed
+ * 处理，宁可阻断一次也不要静默放行未知副作用。
+ */
+export function resolveToolSideEffect(name: string): ButlerSideEffect {
+  const descriptor = BUTLER_TOOL_DESCRIPTORS[name]
+  if (descriptor !== undefined) return descriptor.sideEffect
+  if (READ_ONLY_TOOL_PATTERN.test(name)) return "read"
+  if (EXTERNAL_TOOL_PATTERN.test(name)) return "external"
+  return "external"
+}
+
+/** 未登记工具的默认描述符：仍然受预算与审计约束。 */
+export function descriptorOf(name: string): ButlerToolDescriptor {
+  const described = BUTLER_TOOL_DESCRIPTORS[name]
+  if (described !== undefined) return described
+  const sideEffect = resolveToolSideEffect(name)
+  return {
+    name,
+    description: "",
+    parameters: { type: "object" },
+    layer: "butler",
+    sideEffect,
+    ...(sideEffect === "external" ? { requiresApproval: true } : {}),
+    outputBudgetChars: 4_000,
+    scopes: ["turn"],
+    summary: "渠道扩展工具",
+  }
+}
+
+/** 管家层可执行的只读工具名（D4）。 */
+export const BUTLER_READ_ONLY_TOOLS = [
+  "recall_history",
+  "recall_durable_memory",
+  "recall_document",
+  "recall_project_knowledge",
+  "get_current_time",
+  "summarize_today",
+  "read_file",
+  "list_dir",
+] as const
+
+/** 永不出现于管家路径的写工作区工具（D5，仅用于测试与文档）。 */
+export const BUTLER_FORBIDDEN_TOOLS = ["write_file", "edit_file", "run_command"] as const
+
+export function isForbiddenButlerTool(name: string): boolean {
+  return (BUTLER_FORBIDDEN_TOOLS as readonly string[]).includes(name)
+}
+
+export interface ButlerToolSpecInput {
+  readonly hasTasks: boolean
+  readonly memoryRecall: boolean
+  readonly workspaceRead: boolean
+  readonly documentRecall: boolean
+  readonly projectKnowledgeRecall: boolean
+  readonly extras?: readonly ButlerToolSpec[]
+}
+
+/**
+ * 生成本轮 toolSpecs：只读工具只在依赖齐备时出现，避免模型看到必然失败的入口；
+ * 写工作区工具即便被渠道误注入也在这里剔除（D5）。
+ */
+export function buildButlerToolSpecs(input: ButlerToolSpecInput): readonly ButlerToolSpec[] {
+  const names = ["session_search"]
+  if (input.hasTasks) {
+    names.push(
+      "start_task",
+      "continue_task",
+      "list_tasks",
+      "task_status",
+      "cancel_task",
+      "project_status",
+      "task_log",
+      "summarize_today",
+    )
+  }
+  names.push("get_current_time", "recall_history")
+  if (input.memoryRecall) names.push("recall_durable_memory")
+  if (input.workspaceRead) names.push("read_file", "list_dir")
+  if (input.documentRecall) names.push("recall_document")
+  if (input.projectKnowledgeRecall) names.push("recall_project_knowledge")
+  const specs: ButlerToolSpec[] = names.map((name) => {
+    const descriptor = descriptorOf(name)
+    return {
+      name: descriptor.name,
+      description: descriptor.description,
+      parameters: descriptor.parameters,
+    }
+  })
+  specs.push(...(input.extras ?? []))
+  return specs.filter((tool) => !isForbiddenButlerTool(tool.name))
+}
