@@ -11,8 +11,10 @@ type FakeInvoke = (args: Record<string, unknown>) => Promise<RunResult>
 function makeBundle(options: {
   readonly mounted?: boolean
   readonly tools?: Readonly<Record<string, FakeInvoke>>
+  readonly serverId?: string
 }): McpToolBundle {
   const mounted = options.mounted ?? true
+  const serverId = options.serverId ?? "github"
   const runtimeTools: ToolDefinition[] = Object.entries(options.tools ?? {}).map(
     ([name, invoke]) => ({
       name: name as ToolDefinition["name"],
@@ -28,14 +30,14 @@ function makeBundle(options: {
     servers: mounted
       ? [
           {
-            serverId: "github",
+            serverId,
             mode: "stdio",
             discovered: [],
           },
         ]
       : [],
     serverIdByCapability: Object.fromEntries(
-      runtimeTools.map((tool) => [tool.name as string, "github"]),
+      runtimeTools.map((tool) => [tool.name as string, serverId]),
     ),
   }
 }
@@ -175,5 +177,130 @@ describe("MCP 能力桥（Git 平台只读）", () => {
     }
     const tools = extraTools(input)
     expect(tools.map((tool) => tool.spec.name)).toContain("git_list_issues")
+  })
+})
+
+const OPEN_METEO_TOOLS = [
+  "mcp_open_meteo_weather_forecast",
+  "mcp_open_meteo_air_quality",
+  "mcp_open_meteo_geocoding",
+] as const
+
+type RecordedCall = { readonly tool: string; readonly args: Record<string, unknown> }
+
+function openMeteoBundle(calls: RecordedCall[]): McpToolBundle {
+  return makeBundle({
+    serverId: "open_meteo",
+    tools: {
+      mcp_open_meteo_geocoding: async (args) => {
+        calls.push({ tool: "geocoding", args })
+        return {
+          ok: true,
+          output: JSON.stringify({
+            results: [{ name: "北京", latitude: 39.9, longitude: 116.4 }],
+          }),
+        }
+      },
+      mcp_open_meteo_weather_forecast: async (args) => {
+        calls.push({ tool: "weather_forecast", args })
+        return { ok: true, output: "forecast-ok" }
+      },
+      mcp_open_meteo_air_quality: async (args) => {
+        calls.push({ tool: "air_quality", args })
+        return { ok: true, output: "aqi-ok" }
+      },
+    },
+  })
+}
+
+describe("MCP 能力桥（天气/AQI）", () => {
+  it("地名解析后调用 forecast，并按参数控制天数与逐小时", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: openMeteoBundle(calls),
+      readOnly: new Set(OPEN_METEO_TOOLS),
+    })
+    const forecast = tools.find((tool) => tool.spec.name === "weather_forecast")
+    expect(forecast).toBeDefined()
+    await expect(
+      forecast?.execute({ location: "北京", days: 5, includeHourly: true }, {} as never),
+    ).resolves.toBe("forecast-ok")
+    expect(calls[0]).toEqual({
+      tool: "geocoding",
+      args: { name: "北京", count: 1, language: "zh" },
+    })
+    expect(calls[1]?.tool).toBe("weather_forecast")
+    expect(calls[1]?.args).toMatchObject({
+      latitude: 39.9,
+      longitude: 116.4,
+      forecast_days: 5,
+      timezone: "auto",
+    })
+    expect(Array.isArray(calls[1]?.args["current"])).toBe(true)
+    expect(Array.isArray(calls[1]?.args["daily"])).toBe(true)
+    expect(Array.isArray(calls[1]?.args["hourly"])).toBe(true)
+  })
+
+  it("提供经纬度时跳过 geocoding；缺地点或查无结果返回可读错误", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: openMeteoBundle(calls),
+      readOnly: new Set(OPEN_METEO_TOOLS),
+    })
+    const forecast = tools.find((tool) => tool.spec.name === "weather_forecast")
+    await expect(
+      forecast?.execute({ latitude: 31.2, longitude: 121.5, days: 2 }, {} as never),
+    ).resolves.toBe("forecast-ok")
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.tool).toBe("weather_forecast")
+    expect(calls[0]?.args).toMatchObject({ latitude: 31.2, longitude: 121.5, forecast_days: 2 })
+    expect(calls[0]?.args["hourly"]).toBeUndefined()
+
+    await expect(forecast?.execute({}, {} as never)).resolves.toContain("[error]")
+
+    const emptyGeo = makeBundle({
+      serverId: "open_meteo",
+      tools: {
+        mcp_open_meteo_geocoding: async () => ({ ok: true, output: JSON.stringify({}) }),
+        mcp_open_meteo_weather_forecast: async () => ({ ok: true, output: "unused" }),
+        mcp_open_meteo_air_quality: async () => ({ ok: true, output: "unused" }),
+      },
+    })
+    const emptyTools = makeMcpCapabilityTools({
+      bundle: emptyGeo,
+      readOnly: new Set(OPEN_METEO_TOOLS),
+    })
+    const emptyForecast = emptyTools.find((tool) => tool.spec.name === "weather_forecast")
+    await expect(emptyForecast?.execute({ location: "不存在" }, {} as never)).resolves.toContain(
+      "没有找到地点",
+    )
+  })
+
+  it("空气质量走 air_quality 并传当前 AQI 字段", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: openMeteoBundle(calls),
+      readOnly: new Set(OPEN_METEO_TOOLS),
+    })
+    const air = tools.find((tool) => tool.spec.name === "weather_air_quality")
+    expect(air).toBeDefined()
+    await expect(air?.execute({ location: "北京" }, {} as never)).resolves.toBe("aqi-ok")
+    expect(calls[0]?.tool).toBe("geocoding")
+    expect(calls[1]?.tool).toBe("air_quality")
+    expect(calls[1]?.args).toMatchObject({ latitude: 39.9, longitude: 116.4 })
+    expect(calls[1]?.args["current"]).toContain("european_aqi")
+  })
+
+  it("已挂载但缺少 geocoding 授权时返回暂不可用", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: openMeteoBundle(calls),
+      readOnly: new Set(["mcp_open_meteo_weather_forecast"]),
+    })
+    const forecast = tools.find((tool) => tool.spec.name === "weather_forecast")
+    await expect(forecast?.execute({ location: "北京" }, {} as never)).resolves.toContain(
+      "[暂不可用]",
+    )
+    expect(calls).toHaveLength(0)
   })
 })

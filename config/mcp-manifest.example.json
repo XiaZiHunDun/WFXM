@@ -76,6 +76,20 @@
         { "name": "lst-tasks", "risk": "low" },
         { "name": "get-task", "risk": "low" }
       ]
+    },
+    {
+      "id": "open_meteo",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "open-meteo-mcp-server"],
+      "defaultRisk": "low",
+      "auditPolicy": "summary",
+      "defaultSandboxProfile": "workspace-write-network-deny",
+      "tools": [
+        { "name": "weather_forecast", "risk": "low" },
+        { "name": "air_quality", "risk": "low" },
+        { "name": "geocoding", "risk": "low" }
+      ]
     }
   ]
 }

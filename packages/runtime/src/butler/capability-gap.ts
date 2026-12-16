@@ -27,13 +27,6 @@ export interface PlannedCapability {
 
 export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
   {
-    id: "weather",
-    label: "天气与空气质量",
-    summary: "实时天气、未来预报和空气质量需要外部数据源",
-    hint: "接入天气能力后即可查询，现在可以先帮你设与天气无关的提醒",
-    aliases: ["weather", "weather_forecast", "aqi", "air_quality", "forecast"],
-  },
-  {
     id: "maps_route",
     label: "地图与通勤路线",
     summary: "路线规划、通勤耗时和出门时间推算需要地图服务",
@@ -159,6 +152,23 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
  *      自动把它从「尚未接入」里过滤掉。
  */
 export const MCP_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
+  {
+    id: "weather",
+    label: "天气与空气质量",
+    summary: "实时天气、未来预报和空气质量需要外部数据源",
+    hint: "接入天气能力后即可查询，现在可以先帮你设与天气无关的提醒",
+    aliases: [
+      "weather",
+      "weather_forecast",
+      "weather_air_quality",
+      "aqi",
+      "air_quality",
+      "forecast",
+      "get_weather",
+      "air",
+    ],
+    toolNames: ["weather_forecast", "weather_air_quality"],
+  },
   {
     id: "git_host",
     label: "Git 平台读取",

@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 104,
-      planned: 46,
+      supported: 108,
+      planned: 42,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -173,6 +173,24 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     }
     // 用例 50 的「超支时提醒」仍依赖条件触发，保留 planned。
     expect(byId.get(50)?.gaps).toEqual(["conditional_trigger"])
+  })
+
+  it("P1 天气/AQI 已毕业：天气用例改成引用稳定 MCP 工具名", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    for (const id of [31, 33, 40]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有天气缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools).toContain("weather_forecast")
+    }
+    const air = byId.get(37)
+    expect(air?.gaps, "case 37 仍有天气缺口").toBeUndefined()
+    expect(air?.tools).toContain("weather_air_quality")
+    // 条件触发仍暂缓：用例 34 / 36 只摘掉 weather，保留 conditional_trigger。
+    for (const id of [34, 36]) {
+      expect(byId.get(id)?.gaps).toEqual(["conditional_trigger"])
+      expect(byId.get(id)?.tools).toContain("weather_forecast")
+    }
+    // 行程规划仍暂缓：用例 73 只摘掉 weather，保留 travel_plan。
+    expect(byId.get(73)?.gaps).toEqual(["travel_plan"])
   })
 
   it("P1 Git 平台读取已毕业：issue 用例改成引用稳定 MCP 工具名", () => {

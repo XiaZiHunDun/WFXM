@@ -467,6 +467,33 @@ const CANCEL_REMINDER_TOOL = spec(
   undefined,
 )
 
+const WEATHER_FORECAST_TOOL = spec(
+  "weather_forecast",
+  "查询指定地点的当前天气与未来天气预报（走已挂载的 Open-Meteo MCP 只读能力）。只读。",
+  {
+    location: { type: "string", description: "城市或地点名称，如「北京」「上海」" },
+    latitude: { type: "number", description: "可选纬度；与 longitude 一起提供时跳过地名解析" },
+    longitude: { type: "number", description: "可选经度" },
+    days: { type: "number", description: "预报天数 1-16，默认 3" },
+    includeHourly: {
+      type: "boolean",
+      description: "是否返回逐小时数据（判断具体时段是否下雨时设为 true）",
+    },
+  },
+  undefined,
+)
+
+const WEATHER_AIR_QUALITY_TOOL = spec(
+  "weather_air_quality",
+  "查询指定地点的当前空气质量与 AQI（走已挂载的 Open-Meteo MCP 只读能力）。只读。",
+  {
+    location: { type: "string", description: "城市或地点名称，如「北京」「上海」" },
+    latitude: { type: "number", description: "可选纬度；与 longitude 一起提供时跳过地名解析" },
+    longitude: { type: "number", description: "可选经度" },
+  },
+  undefined,
+)
+
 const GIT_LIST_ISSUES_TOOL = spec(
   "git_list_issues",
   "读取 Git 平台的 Issue 列表或按关键词检索 Issue（走已挂载的 MCP 只读能力）。只读。",
@@ -911,6 +938,24 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     timeoutMs: 20_000,
     scopes: ["owner"],
     summary: "整体顺延日程",
+  },
+  weather_forecast: {
+    ...WEATHER_FORECAST_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 6_000,
+    scopes: ["turn", "owner", "project"],
+    summary: "查询当前天气与预报",
+  },
+  weather_air_quality: {
+    ...WEATHER_AIR_QUALITY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["turn", "owner", "project"],
+    summary: "查询当前空气质量与 AQI",
   },
   git_list_issues: {
     ...GIT_LIST_ISSUES_TOOL,
