@@ -7,11 +7,11 @@
 
 ## 0. 一句话现状
 
-`main` 干净（`95651c17`，含 PR #49/#50）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（`5e3a0303`，含 PR #49/#50/#51）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly`）+
-P1 本地记账/预算/订阅 + P1 外部能力 MCP（Git 平台读取、天气/AQI、网页检索）已落地，
+P1 本地记账/预算/订阅 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索）已落地，
 语料基线 **supported=110 / planned=40**（场景 23 锚定）。
-P1 剩余全部是外部数据类（地图/POI/邮箱/交通），按产品决策走 **MCP 接入**；
+P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓；邮件按只读 + 草稿走 MCP 接入。
 健康档案与条件触发仍在暂缓清单。
 
 ## 1. 新对话先读顺序
@@ -59,7 +59,8 @@ P1 剩余全部是外部数据类（地图/POI/邮箱/交通），按产品决�
 |------|------|
 | 管家工具描述符（权限/副作用/预算/超时） | `packages/runtime/src/butler/tool-descriptor.ts` |
 | 能力缺口信封与未接入目录 | `packages/runtime/src/butler/capability-gap.ts` |
-| MCP 只读能力桥（Git / 天气 / 网页检索） | `apps/api/src/butler/mcp-capability-tools.ts`、`config/mcp-manifest.example.json`、`config/wechat-tool-allowlist.example.json` |
+| MCP 只读能力桥（Git / 天气） | `apps/api/src/butler/mcp-capability-tools.ts`、`config/mcp-manifest.example.json`、`config/wechat-tool-allowlist.example.json` |
+| 无 key 网页检索（`web_search`） | `packages/runtime/src/web/web-search.ts`、`web-tools.ts`、`apps/api/src/butler/web-search-tools.ts`、`extra-tools.ts` |
 | 个人待办 | `migrations/0027_todos.sql`、`packages/persistence/src/todo-store.ts`、`apps/api/src/butler/todo-tools.ts` |
 | 本地日程 | `migrations/0028_calendar_events.sql`、`calendar-store.ts`、`butler/calendar-tools.ts` |
 | 提醒（含 weekdays/monthly） | `migrations/0029_reminder_day_of_month.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
@@ -71,9 +72,9 @@ P1 剩余全部是外部数据类（地图/POI/邮箱/交通），按产品决�
 
 ## 6. 未完成 / 下一步
 
-1. **P1 剩余外部能力（MCP 优先）**：地图、POI、交通、邮件（只读 + 草稿）。
-   已落地：Git 平台读取、天气/AQI（Open-Meteo）、网页检索（Firecrawl，search/scrape 支持 keyless，生产可配 `FIRECRAWL_API_KEY`）。
-   下一步优先评估高德地图/POI（需 key）；邮件需先确定邮箱类型（IMAP 或 Microsoft Graph）。
+1. **P1 剩余外部能力**：地图/POI/交通暂缓（不引入需 key 配置）；邮件（只读 + 草稿）按 MCP 接入。
+   已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl `web_search` 映射已移除）。
+   下一步优先确认邮件类型（IMAP 或 Microsoft Graph）。
 2. **暂缓**：健康档案（需外部运动数据）、条件触发（「会议中顺延」「超支自动提醒」）。
 3. **P2 外部副作用**：发信 / 发消息 / 预订 / 支付，一律"草稿 + 参数回显 + 显式确认"。
 4. 每个插件落地后：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
@@ -116,7 +117,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
 - 金额一律以「分」整数存储（`ledger_*`），工具入参用「元」，避免浮点误差。
 - 提醒/日程/待办/账本都按 owner 主体隔离；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末。
-- Firecrawl MCP 的 `firecrawl_search` / `firecrawl_scrape` 无 key 也能运行（按 IP 限速）；生产启用网页检索需把 `mcp_firecrawl_firecrawl_search` 加入只读白名单与渠道 allowlist。
+- 网页检索 `web_search` 复用 `@playwright/mcp` + Chromium 打开公开搜索页（Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia），不使用任何搜索 API key；部署环境需联网并安装 Chromium。Firecrawl MCP 仍保留 scrape/map/crawl，已移除 `firecrawl_search` 映射。
 
 ## 9. 新对话开场白（可直接复制）
 
@@ -125,11 +126,11 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 > 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 20 小节 →
 > `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–13 节 → `AGENTS.md`。
 >
-> 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 MCP 的 Git 平台读取、
-> 天气/AQI（Open-Meteo）与网页检索（Firecrawl），语料基线锚定 `supported=110 / planned=40`
-> （`tests/eval/scenarios/23-input-coverage.test.ts`）。
+> 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、
+> 天气/AQI（Open-Meteo MCP）与网页检索（内置无 key 浏览器检索 `web_search`），语料基线锚定
+> `supported=110 / planned=40`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
 >
-> 下一步：P1 剩余外部数据类（地图/POI/交通/邮件只读+草稿）按决策走 MCP 接入，
+> 下一步：P1 剩余外部数据类中，邮件（只读 + 草稿）按决策走 MCP 接入；地图/POI/交通暂缓；
 > 动手前先和我确认要挂哪些 MCP server；健康档案与条件触发仍暂缓。
 >
 > 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；

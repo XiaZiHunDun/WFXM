@@ -12,6 +12,7 @@ import {
   validateFetchUrl,
   type WebFetchImpl,
 } from "./web-tools.js"
+import type { KeylessWebSearcher } from "./web-search.js"
 
 function fakeResponse(body: string, init: ResponseInit = {}): Response {
   return new Response(body, init)
@@ -22,10 +23,8 @@ describe("web config and url guards", () => {
     expect(resolveWebToolsConfig({}).enabled).toBe(true)
     expect(resolveWebToolsConfig({ BUTLER_V5_WEB: "off" }).enabled).toBe(false)
     const config = resolveWebToolsConfig({
-      BUTLER_V5_TAVILY_API_KEY: "k",
       BUTLER_V5_WEB_FETCH_ALLOWLIST: "Example.com, docs.example.com",
     })
-    expect(config.searchApiKey).toBe("k")
     expect(config.fetchAllowlist).toEqual(["example.com", "docs.example.com"])
   })
 
@@ -64,50 +63,55 @@ describe("web config and url guards", () => {
 })
 
 describe("web_search", () => {
-  it("reports a missing provider key without calling fetch", async () => {
-    let calls = 0
-    const fetchImpl: WebFetchImpl = async () => {
-      calls += 1
-      return fakeResponse("{}")
-    }
-    const [search] = createWebTools({ env: {}, fetchImpl })
-    const result = await search?.execute("call-1", { query: "登录超时" }, undefined)
-    expect(result?.isError).toBe(true)
-    expect(JSON.stringify(result?.content)).toContain("BUTLER_V5_TAVILY_API_KEY")
-    expect(calls).toBe(0)
-  })
-
-  it("formats results and caps maxResults", async () => {
-    const requested: unknown[] = []
-    const fetchImpl: WebFetchImpl = async (_input, init) => {
-      requested.push(JSON.parse(String(init.body)))
-      return fakeResponse(
-        JSON.stringify({
+  it("formats keyless search results and caps maxResults", async () => {
+    const calls: { readonly query: string; readonly maxResults: number }[] = []
+    const keylessSearch: KeylessWebSearcher = {
+      async search(query, maxResults) {
+        calls.push({ query, maxResults })
+        return {
+          ok: true,
+          engine: "bing",
           results: [
-            { title: "A", url: "https://a.example", content: "alpha" },
-            { title: "B", url: "https://b.example", content: "beta" },
+            { title: "A", url: "https://a.example", snippet: "alpha" },
+            { title: "B", url: "https://b.example", snippet: "beta" },
           ],
-        }),
-        { headers: { "content-type": "application/json" } },
-      )
+        }
+      },
     }
-    const [search] = createWebTools({ env: { BUTLER_V5_TAVILY_API_KEY: "k" }, fetchImpl })
+    const [search] = createWebTools({ env: {}, keylessSearch })
     const result = await search?.execute("call-1", { query: "q", maxResults: 99 }, undefined)
     expect(result?.isError).toBeFalsy()
     const text = JSON.stringify(result?.content)
     expect(text).toContain("非可信")
     expect(text).toContain("https://a.example")
-    expect((requested[0] as { max_results: number }).max_results).toBe(10)
+    expect(text).toContain("alpha")
+    expect(calls[0]).toEqual({ query: "q", maxResults: 10 })
   })
 
-  it("degrades to an error result when the provider fails", async () => {
-    const fetchImpl: WebFetchImpl = async () => {
-      throw new Error("network down")
+  it("rejects an empty query without starting a search", async () => {
+    let calls = 0
+    const keylessSearch: KeylessWebSearcher = {
+      async search() {
+        calls += 1
+        return { ok: false, reason: "should not run" }
+      },
     }
-    const [search] = createWebTools({ env: { BUTLER_V5_TAVILY_API_KEY: "k" }, fetchImpl })
+    const [search] = createWebTools({ env: {}, keylessSearch })
+    const result = await search?.execute("call-1", { query: "   " }, undefined)
+    expect(result?.isError).toBe(true)
+    expect(calls).toBe(0)
+  })
+
+  it("degrades to an error result when keyless search fails", async () => {
+    const keylessSearch: KeylessWebSearcher = {
+      async search() {
+        return { ok: false, reason: "browser unavailable" }
+      },
+    }
+    const [search] = createWebTools({ env: {}, keylessSearch })
     const result = await search?.execute("call-1", { query: "q" }, undefined)
     expect(result?.isError).toBe(true)
-    expect(JSON.stringify(result?.content)).toContain("network down")
+    expect(JSON.stringify(result?.content)).toContain("browser unavailable")
   })
 })
 

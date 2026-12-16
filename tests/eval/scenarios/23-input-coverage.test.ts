@@ -193,7 +193,7 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(byId.get(73)?.gaps).toEqual(["travel_plan"])
   })
 
-  it("P1 网页检索已毕业：检索用例改成引用稳定 MCP 工具名", () => {
+  it("P1 网页检索已毕业：检索用例改成引用稳定内置工具名", () => {
     const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
     for (const id of [64, 75]) {
       expect(byId.get(id)?.gaps, `case ${id} 仍有网页检索缺口`).toBeUndefined()
