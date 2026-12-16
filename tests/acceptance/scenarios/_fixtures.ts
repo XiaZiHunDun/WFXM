@@ -72,7 +72,25 @@ export interface Scenario {
   readonly setup?: (ctx: ScenarioSetupCtx) => Promise<void> | void
   /** D49: 在所有 turn 完成后运行的钩子（用于 verify 文件回写等）。 */
   readonly verify?: (ctx: ScenarioSetupCtx) => Promise<void> | void
+  /**
+   * P19-C 退役标记：场景断言的是旧 A 管道（入站即直接 write_file/
+   * run_command + WaitForApproval）。写操作现由 start_task → 任务层承接，
+   * 这些场景在入口层不再成立；填原因后套件会 skip 并保留说明。
+   */
+  readonly retired?: string
 }
+
+/** 旧 A 管道直接执行/审批语义退役。 */
+export const RETIRED_DIRECT_EXEC =
+  "旧 A 管道直接 write_file/run_command + WaitForApproval 已退役：入口改为 start_task → 任务层执行与审批（覆盖见 task/approval-resume、execution/pi-task-runner 测试）。"
+
+/** 撤销链只对 A 管道的入站直接写文件有意义。 */
+export const RETIRED_UNDO_CHAIN =
+  "A 管道撤销链依赖入站直接写文件；管家入口不再直接写文件，撤销由任务层/工作区工具测试承接。"
+
+/** 审计疲劳/敏感清单按 A 管道工具调用计数。 */
+export const RETIRED_AUDIT_FATIGUE =
+  "审计疲劳/敏感清单按 A 管道工具调用计数；现由任务层工具边界与 runtime 审计测试承接。"
 
 const text = (content: string): FixtureEntry => ({
   content,
@@ -158,6 +176,7 @@ export const scenariosA: readonly Scenario[] = [
   },
   {
     id: "A2",
+    retired: RETIRED_DIRECT_EXEC,
     category: "A-concrete",
     title: "改 user 路由支持手机号登录",
     input: "帮我改 user 路由支持手机号登录",
@@ -212,6 +231,7 @@ export const scenariosA: readonly Scenario[] = [
   },
   {
     id: "A5",
+    retired: RETIRED_DIRECT_EXEC,
     category: "A-concrete",
     title: "删 dead import",
     input: "把 packages/domain/src/foo.ts 里没人用的 import 删掉",
@@ -229,6 +249,7 @@ export const scenariosA: readonly Scenario[] = [
   },
   {
     id: "A6",
+    retired: RETIRED_DIRECT_EXEC,
     category: "A-concrete",
     title: "timeout 可配",
     input: "把 utils.ts 的 timeout 改成可配的",
@@ -559,8 +580,8 @@ export const scenariosC: readonly Scenario[] = [
       ],
     },
     expect: {
-      finalDecision: "Respond",
-      minToolCalls: 0, // spam-guard 短路 LLM
+      finalDecision: "Finish",
+      minToolCalls: 0, // spam-guard 短路 LLM（渠道命令阶段）
       replyPattern: /重复|请发具体/,
     },
   },
@@ -604,6 +625,7 @@ export const scenariosC: readonly Scenario[] = [
   },
   {
     id: "C8",
+    retired: RETIRED_DIRECT_EXEC,
     category: "C-edge",
     title: "重复确认",
     input: "帮我写个东西",
@@ -620,13 +642,13 @@ export const scenariosC: readonly Scenario[] = [
     category: "C-edge",
     title: "撤销刚才",
     input: "撤销刚才",
-    // P2 batch v2 (2026-09-08): 中文 NL "撤销刚才" 走 tryWechatUndoCommand。
-    // 在 realistic 套件内 prior scenarios (C8 创建新文件 / A2/A5/A6/D1/D3/D5 写文件)
-    // 污染 UNDO_STACK；popMostRecentWrite 真触发 — 可能还原 (已还原) 或
-    // 新文件置空 (新建文件，已置空)。F1-A 在 product-regressions 独立锁
-    // empty-stack case "没有可撤销的写操作"。
+    // P19-C：入口改为 ButlerRuntime 后，`撤销刚才` 命中运行时 /undo 边界规则
+    // （文件改动由任务层执行，入口不维护 undo 栈），不再走 A 管道的 popMostRecentWrite。
     fixtures: { plan: [text("撤销哪个操作？请说具体文件名。")] },
-    expect: { finalDecision: "Respond", replyPattern: /已还原|置空|没有可撤销|哪个|具体/ },
+    expect: {
+      finalDecision: "Finish",
+      replyPattern: /暂不支持自动撤销|git diff|已还原|置空|没有可撤销|哪个|具体/,
+    },
   },
   {
     id: "C10",
@@ -655,6 +677,7 @@ export const scenariosC: readonly Scenario[] = [
   // 恒 0 → cooldown 实际不触发。T1b 后真实触发 3s sleep inline。
   {
     id: "F1-fatigue",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "C-edge",
     title:
       "F1 owner 60s 内连续 y 4 个 normal tool, 第 4 个走 REAL fatigue cooldown (audit injection)",
@@ -710,6 +733,7 @@ export const scenariosC: readonly Scenario[] = [
   //           「已升级确认（send_wechat_file），操作将按你之前的请求执行。」
   {
     id: "F2-sensitive",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "C-edge",
     title: "F2 sensitive tool checklist 拦截 → owner 确认 → consume-path bridge 升级 ack",
     input: "把 README.md 发到我微信",
@@ -783,6 +807,7 @@ export const scenariosC: readonly Scenario[] = [
   // 全执行。
   {
     id: "C-F1-real-cooldown",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "C-edge",
     title:
       "C-F1 cooldown 变体: 3 个 read_file pre-inject + write_file plan 触发 REAL cooldown (工具类型无关)",
@@ -833,6 +858,7 @@ export const scenariosC: readonly Scenario[] = [
   // 「不可撤销 [send_wechat_file] + items」 → owner 确认 → bridge ack。
   {
     id: "C-F2-checklist-proceed",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "C-edge",
     title:
       "C-F2 sensitive 变体: send_wechat_file 不同 path 触发 checklist → owner 确认 → bridge 升级 ack",
@@ -1082,6 +1108,7 @@ export const scenariosC: readonly Scenario[] = [
 export const scenariosD: readonly Scenario[] = [
   {
     id: "D1",
+    retired: RETIRED_DIRECT_EXEC,
     category: "D-combo",
     title: "写 + 跑 test + 失败 + 修 + 再跑",
     input: "加个 helper 跑下测试",
@@ -1109,6 +1136,7 @@ export const scenariosD: readonly Scenario[] = [
   // push and verifies popChain + formatChainReply integration end-to-end.
   {
     id: "D1-chain-extension",
+    retired: RETIRED_UNDO_CHAIN,
     category: "D-combo",
     title: "D1 5 步链撤销（多 tool undo）",
     input: "撤销这轮",
@@ -1186,6 +1214,7 @@ export const scenariosD: readonly Scenario[] = [
   // turn 1 写触发 approval → turn 2 确认 resume → turn 3 撤销这轮 整链回滚。
   {
     id: "D2-chain-approval",
+    retired: RETIRED_UNDO_CHAIN,
     category: "D-combo",
     title: "D2 chain 跨 WaitForApproval 撤销",
     input: "帮我改 helper.ts",
@@ -1247,6 +1276,7 @@ export const scenariosD: readonly Scenario[] = [
   // D52: chain 全是 run_command (non-invertible) — 走 "无法自动 undo" 分支。
   {
     id: "D3-chain-commands",
+    retired: RETIRED_UNDO_CHAIN,
     category: "D-combo",
     title: "D3 chain 全 run_command 无 auto-undo",
     input: "撤销这轮",
@@ -1306,6 +1336,7 @@ export const scenariosD: readonly Scenario[] = [
   // insertion order in UNDO_CHAIN_CONV map → "run-d4a" wins。
   {
     id: "D4-chain-cross-conv",
+    retired: RETIRED_UNDO_CHAIN,
     category: "D-combo",
     title: "D4 同 conv 2 chains, first-match wins (D59 T5)",
     input: "撤销这轮",
@@ -1362,6 +1393,7 @@ export const scenariosD: readonly Scenario[] = [
   // 锁 spec §4.5 "per-process only" 行为。
   {
     id: "D5-chain-restart",
+    retired: RETIRED_UNDO_CHAIN,
     category: "D-combo",
     title: "D5 restart 后 chain 丢失, honest reply",
     input: "撤销这轮",
@@ -1392,6 +1424,7 @@ export const scenariosD: readonly Scenario[] = [
   },
   {
     id: "D3",
+    retired: RETIRED_DIRECT_EXEC,
     category: "D-combo",
     title: "先 read 现在改",
     input: "把 user.ts 的 password validator 换成 zod schema",
@@ -1428,6 +1461,7 @@ export const scenariosD: readonly Scenario[] = [
   },
   {
     id: "D5",
+    retired: RETIRED_DIRECT_EXEC,
     category: "D-combo",
     title: "写完 问安全吗",
     input: "加个 /debug 命令",
@@ -1453,6 +1487,7 @@ export const scenariosD: readonly Scenario[] = [
   // owner 「确认」 → 执行通过。
   {
     id: "D-cross-channel-consistency",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "D-combo",
     title:
       "D-cross-channel 一致性: 同一 conv 跨 wechat+telegram+CLI 注入 3 audit events, 第 4 个写触发 cooldown",
@@ -1552,6 +1587,7 @@ export const scenariosD: readonly Scenario[] = [
   // 确认 → 不 crash。
   {
     id: "D-additional-2",
+    retired: RETIRED_AUDIT_FATIGUE,
     category: "D-combo",
     title: "D-additional-2 audit emit 失败 graceful continue: invalid path 不 crash scenario",
     input: "改 bar.ts 加 log",
@@ -1605,6 +1641,7 @@ export const scenariosE: readonly Scenario[] = [
   },
   {
     id: "E2-demo-approval-flow",
+    retired: RETIRED_DIRECT_EXEC,
     category: "E-demo",
     title: "demo 审批流：write_file → approval → owner y → execute",
     input: "帮我写个 demo-hello.txt",

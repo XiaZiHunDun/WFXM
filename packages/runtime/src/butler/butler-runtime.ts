@@ -47,7 +47,7 @@ import {
 } from "./butler-decision.js"
 import { buildApprovalNotice, type ButlerApprovalNotice } from "./approval-notice.js"
 import type { ButlerApprovalResult } from "./approval-result.js"
-import { finalizeReply, taskStatusLabel } from "./presentation.js"
+import { finalizeReplyForChannel, taskStatusLabel } from "./presentation.js"
 import { MemoryButlerSessionStore } from "./session-store.js"
 import {
   ERROR_CODES,
@@ -143,6 +143,8 @@ export interface ButlerTurnInput {
   readonly activeTaskId?: string
   /** Inbound message id; the idempotency key for task dispatch. */
   readonly messageId?: string
+  /** 本次运行的工具白名单；未提供表示不限制（越权调用会被拒绝）。 */
+  readonly allowedTools?: readonly string[]
   /**
    * M4 shadow mode: run the decision path without writes, task creation or
    * notifications. Only read-only tools may touch the task port.
@@ -325,7 +327,7 @@ export class ButlerRuntime {
     }) ?? { kind: "start" as const, lease: { complete: () => {}, abort: () => {} } }
     if (guarded.kind !== "start") {
       return {
-        reply: finalizeReply(guarded.reply),
+        reply: finalizeReplyForChannel(guarded.reply),
         route: "rule",
         rule: `run-${guarded.kind}`,
         traces: [...guarded.traces],
@@ -344,7 +346,7 @@ export class ButlerRuntime {
       const final: ButlerTurnResult =
         rewritten.reply === result.reply
           ? result
-          : { ...result, reply: finalizeReply(rewritten.reply) }
+          : { ...result, reply: finalizeReplyForChannel(rewritten.reply) }
       guarded.lease.complete(final.reply)
       return hookTraces.length === 0
         ? final
@@ -396,7 +398,7 @@ export class ButlerRuntime {
     }
     const veto = await this.hooks.runBeforeTurn(this.hookContext(input, traces, effectiveProjectId))
     if (veto) {
-      const reply = finalizeReply(veto.reply)
+      const reply = finalizeReplyForChannel(veto.reply)
       traces.push(...(veto.traces ?? []))
       if (veto.rule !== undefined) traces.push(`hook:${veto.rule}`)
       await this.safePersist(
@@ -437,7 +439,7 @@ export class ButlerRuntime {
           reply: describeTaskAdmissionError(error) ?? "这个操作暂时没完成，请稍后再试。",
         }
       }
-      const reply = finalizeReply(outcome.reply)
+      const reply = finalizeReplyForChannel(outcome.reply)
       traces.push(`rule:${resolvedRule.name}`)
       await this.safePersist(
         session,
@@ -461,15 +463,12 @@ export class ButlerRuntime {
 
   /** Single text exit: sanitize, guarantee non-empty, cap length. */
   private finish(result: ButlerTurnResult): ButlerTurnResult {
-    return { ...result, reply: finalizeReply(result.reply) }
+    return { ...result, reply: finalizeReplyForChannel(result.reply) }
   }
 
   /**
-   * Projects a finished session into user memory.
-   *
-   * The model is asked for structured long-term facts; when it returns
-   * unusable JSON the runtime falls back to a deterministic summary so memory
-   * never silently loses the session.
+   * Projects a finished session into user memory. Unusable model JSON falls
+   * back to a deterministic summary so memory never silently loses a session.
    */
   async summarize(
     conversationId: string,
@@ -516,10 +515,7 @@ export class ButlerRuntime {
     return event
   }
 
-  /**
-   * Projects the session when enough messages accumulated since the last one.
-   * Callers can fire-and-forget: failures are logged and swallowed.
-   */
+  /** Projects the session when enough messages accumulated; safe to fire-and-forget. */
   async summarizeIfDue(conversationId: string): Promise<ButlerSessionSummaryEvent | null> {
     const every = this.options.summaryEveryMessages ?? DEFAULT_SUMMARY_EVERY_MESSAGES
     if (every <= 0) return null
@@ -687,7 +683,7 @@ export class ButlerRuntime {
       userId: input.userId,
       ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
     })
-    const reply = finalizeReply(result.reply)
+    const reply = finalizeReplyForChannel(result.reply)
     await this.safePersist(
       session,
       [userMessage, { role: "assistant", content: reply }],
@@ -1086,10 +1082,7 @@ export class ButlerRuntime {
     }
   }
 
-  /**
-   * Deterministic self-check: no model call, no state mutation. Reports what
-   * the conversation can act on right now so the owner can pick a command.
-   */
+  /** Deterministic self-check: no model call, no state mutation. */
   private async diagnose(
     session: ButlerSessionRecord,
     projectId: string | undefined,
@@ -1386,7 +1379,7 @@ export class ButlerRuntime {
   }
 
   private toolSpecs(input: ButlerTurnInput): readonly ButlerToolSpec[] {
-    return buildButlerToolSpecs({
+    const specs = buildButlerToolSpecs({
       hasTasks: this.options.tasks !== undefined,
       memoryRecall: this.options.memory?.recallUserMemory !== undefined,
       workspaceRead: this.options.resolveWorkspaceRoot !== undefined,
@@ -1394,6 +1387,8 @@ export class ButlerRuntime {
       projectKnowledgeRecall: this.options.knowledgeRecall?.projectKnowledge !== undefined,
       extras: (this.options.extraTools?.(input) ?? []).map((tool) => tool.spec),
     })
+    const allowed = input.allowedTools
+    return allowed === undefined ? specs : specs.filter((spec) => allowed.includes(spec.name))
   }
 
   /**
@@ -1417,6 +1412,10 @@ export class ButlerRuntime {
       name: call.name,
       args: call.args,
       sideEffect: resolveToolSideEffect(call.name),
+    }
+    if (input.allowedTools !== undefined && !input.allowedTools.includes(call.name)) {
+      hookCtx.traces.push(`tool:${call.name}:denied`)
+      return { output: "[error] 该工具不在本次运行的允许清单内", failed: true }
     }
     const veto = await this.hooks.runBeforeTool(hookCtx, view)
     if (veto) {

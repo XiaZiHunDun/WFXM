@@ -18,7 +18,7 @@ import {
 } from "@butler/domain/observability/scenario-draft.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import { isWechatObservabilityOwner } from "./observability-commands.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 const DAY_MS = 24 * 60 * 60 * 1000

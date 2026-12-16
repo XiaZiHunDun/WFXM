@@ -12,7 +12,6 @@ const POLICY_GATE = join(RUNTIME_SRC, "policy-gate.ts")
 const CAPABILITY_BOUNDARY = join(RUNTIME_SRC, "capability-boundary.ts")
 const BOOTSTRAP_WIRING = join(APPS_SRC, "bootstrap/bootstrap-wiring.ts")
 const TOOL_BOUNDARY = join(APPS_SRC, "project/tool-boundary.ts")
-const WECHAT_INBOUND_BUTLER = join(APPS_SRC, "wechat/inbound-butler.ts")
 
 function listProductionTs(root: string): string[] {
   const out: string[] = []
@@ -79,7 +78,7 @@ describe("side-effect throat", () => {
       /(?<!\w)gate\.evaluate\s*\(/,
     ]
     const violations: string[] = []
-    for (const file of listProductionTs(APPS_SRC).filter((f) => f !== WECHAT_INBOUND_BUTLER)) {
+    for (const file of listProductionTs(APPS_SRC)) {
       const src = readFileSync(file, "utf-8")
       for (const re of forbidden) {
         if (re.test(src)) violations.push(`${file}: ${re.source}`)

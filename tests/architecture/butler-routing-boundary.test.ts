@@ -44,7 +44,8 @@ describe("butler routing boundary", () => {
   it("keeps the WeChat entry on the shared butler pipeline", () => {
     const src = read("apps/api/src/http/routes/inbound.ts")
     expect(src).toContain("handleButlerInboundHttp")
-    // Commands/shortcuts may remain only in the legacy test fixture.
-    expect(src).toContain("BUTLER_V5_LEGACY_INBOUND")
+    // M2b：legacy 夹具路由已删除，入口只剩 C 一条。
+    expect(src).not.toContain("BUTLER_V5_LEGACY_INBOUND")
+    expect(src).not.toContain("runButlerLoop")
   })
 })

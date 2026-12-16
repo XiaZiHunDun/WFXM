@@ -181,6 +181,8 @@ export function createButlerRuntimeProvider(
     ...parseProjectRoots(env),
     // M2：legacy /任务 的 projectId 固定为 "task"，映射到工作区根目录。
     task: workspaceRoot,
+    // M2b：定时任务的 projectId 固定为 "schedule"，只读工具需要工作区。
+    schedule: workspaceRoot,
   }
   const media = createMediaAdapters({ env })
   const mediaBudget = createMediaBudget({ env })

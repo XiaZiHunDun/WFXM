@@ -5,7 +5,7 @@
 import { evaluateScheduleTick, type ScheduleJobSpec } from "@butler/domain/runtime.js"
 import { isActiveMainRunStatus } from "@butler/domain/runtime.js"
 import { parseScheduleWorkerConfig, type ScheduleWorkerConfig } from "./schedule-config.js"
-import { runScheduleJob } from "./schedule-run.js"
+import { runScheduleJob, type ScheduleRuntimeProvider } from "./schedule-run.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 export type ScheduleWorkerLogger = {
@@ -44,6 +44,8 @@ export interface ScheduleTickDeps {
   readonly isMainQueueBusy: () => boolean | Promise<boolean>
   readonly env?: NodeJS.ProcessEnv
   readonly logger?: ScheduleWorkerLogger
+  /** 测试接缝：注入假管家装配。 */
+  readonly provider?: ScheduleRuntimeProvider
 }
 
 export type ScheduleTickStats = {
@@ -111,6 +113,7 @@ export async function runScheduleTick(deps: ScheduleTickDeps): Promise<ScheduleT
         idempotencyKey: decision.idempotencyKey,
         deadline: decision.deadline,
         ...(deps.env === undefined ? {} : { env: deps.env }),
+        ...(deps.provider === undefined ? {} : { provider: deps.provider }),
       })
       fired += 1
       // D63 T3: track which jobs actually fired.
@@ -120,7 +123,7 @@ export async function runScheduleTick(deps: ScheduleTickDeps): Promise<ScheduleT
         logger.info(`[schedule] quiet success job=${job.id}`)
       } else {
         logger.info(
-          `[schedule] fired job=${job.id} decision=${result.loop.finalDecision} reply=${result.loop.reply.slice(0, 120)}`,
+          `[schedule] fired job=${job.id} route=${result.route} reply=${result.reply.slice(0, 120)}`,
         )
       }
     } catch (err) {

@@ -54,17 +54,20 @@ export function makeFixtureLLMAdapter(args: {
   readonly role: string
 }): LLMAdapter {
   const path = fixtureLLMPath(args.fixtureDir, args.role)
-  let responses: readonly FixtureEntry[] = []
-  if (existsSync(path)) {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as FixtureFile
-    responses = parsed.responses ?? []
-  }
   const key = fixtureKey(args.fixtureDir, args.role)
+  // 每次调用重新读取文件：装配层会在进程内长期复用同一个适配器，
+  // 而测试会在同一进程里多次改写剧本（setFixtures）。
+  const loadResponses = (): readonly FixtureEntry[] => {
+    if (!existsSync(path)) return []
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as FixtureFile
+    return parsed.responses ?? []
+  }
   return {
     complete: (
       _messages: readonly LLMMessage[],
       _opts?: { readonly tools?: readonly LLMTool[] },
     ) => {
+      const responses = loadResponses()
       const index = counters.get(key) ?? 0
       counters.set(key, index + 1)
       const entry = responses[index] ?? {

@@ -44,7 +44,9 @@ describe("acceptance/fault-tolerance (微信容错 / 降级路径)", () => {
     expect(text).toContain("invalid body")
   }, 30_000)
 
-  it("同 conversationId 上 run 处于 waiting_approval 时再次入站降级为「未完成审批」回复（ActiveMainRunConflict）", async () => {
+  // P19-C 退役：入站不再产生 waiting_approval 的 Run 行；并发冲突现在由
+  // ButlerRuntime RunGuard 处理（覆盖见 packages/runtime/src/butler/run-guard.test.ts）。
+  it.skip("同 conversationId 上 run 处于 waiting_approval 时再次入站降级为「未完成审批」回复（ActiveMainRunConflict）", async () => {
     // turn 1: 触发 write_file → policy Ask → waiting_approval（run 仍 active）
     app.setFixtures({
       plan: [toolCallEntry("write_file", { path: "race.txt", content: "first" })],

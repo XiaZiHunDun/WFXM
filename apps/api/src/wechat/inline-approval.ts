@@ -9,7 +9,7 @@ import { parseCsvIds } from "./ilink-config.js"
 import { isLoopResult, resumeApprovedCapability } from "../task/approval-resume.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 function canRespondToInlineApproval(

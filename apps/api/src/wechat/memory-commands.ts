@@ -9,7 +9,7 @@ import { getWechatActiveProjectId } from "./active-project.js"
 import { parseDedupConfig } from "../memory/dedup-config.js"
 import { resolveProjectLabel } from "../http/owner-jargon.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 function shortenReasons(

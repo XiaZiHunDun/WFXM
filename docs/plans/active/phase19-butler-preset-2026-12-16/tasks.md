@@ -166,11 +166,35 @@
 - [x] H2 差异清单：[`diff-report.md`](./diff-report.md) 逐条归因；回归 0，Q3 记忆候选化为已决差异
 - [x] H3 `inbound-butler.ts` / `inbound-llm.ts` 标记 `@deprecated` 并写明剩余引用
   - `channel-inbound.ts`、`cli-run.ts` 已无引用；`schedule-run.ts` 受 per-run allowlist（M2b）阻塞，`approval-resume.ts` 仅用 `stubReply`
-  - 未物理删除的原因写在文件头，避免定时任务静默失去工具白名单
+  - M2b 已完成：per-run `allowedTools` + `schedule-run` 迁移后，两个文件已物理删除（`stubReply` 迁到 `wechat/stub-reply.ts`）
 - [x] H4 全量门禁见文末记录
-- [x] H5 回滚方式：本次为纯增量 + 改线，`git revert` 对应 commit 即可恢复旧入口；legacy 删除留待 M2b 完成后单独提交
+- [x] H5 回滚方式：本次为纯增量 + 改线，`git revert` 对应 commit 即可恢复旧入口；legacy 删除在 M2b 的单独 PR 中
 
-**验收**：legacy 无生产入口引用（仅 schedule/approval 两个已登记引用）；全量门禁全绿；收敛动作可独立回滚。
+**验收**：legacy 无生产入口引用（M2b 后文件已删除）；全量门禁全绿；收敛动作可独立回滚。
+
+---
+
+## M2b 收尾（2026-12-16）
+
+- [x] `ButlerTurnInput.allowedTools`：工具清单过滤 + 越权调用直接拒绝（trace `tool:<name>:denied`）
+- [x] `schedule-run.ts` 改走 `createButlerRuntimeProvider` → `butler.handle`，保留 RunTrigger 前置校验与 `isQuietScheduleReply`；`projectId="schedule"` 映射工作区
+- [x] `stubReply` 迁到 `apps/api/src/wechat/stub-reply.ts`；`approval-resume.ts` 改导入
+- [x] 删除 `inbound-butler.ts` / `inbound-llm.ts` 及其测试；`ButlerLoopResult` 类型迁到 `wechat/loop-result.ts`
+- [x] 删除 `BUTLER_V5_LEGACY_INBOUND` 夹具路由、`routeWechatIntake`、`isWechatIntakeEnabled`、`shadow-diff.test.ts`
+- [x] `tests/eval/harness.ts` 改由 ButlerRuntime + ButlerModelPort 桥接脚本 adapter；场景 22 改为「窗口压缩 + 摘要保留」断言
+- [x] 两个 RunEngine 集成测试删除，新增 `tests/integration/butler-c-entry.integration.test.ts` 承接
+- [x] acceptance 改跑 C 入口；19 个旧 A 管道 direct-exec/undo 场景显式退役（`retired` 字段注明覆盖迁移）
+- [x] `presentation`：运行时收口改为渠道中立（`finalizeReplyForChannel`），Markdown 交 `present(profile)`，修复 demo profile 被提前剥离
+
+**门禁（M2b）**：
+- `pnpm format:check` / `lint` / `typecheck` / `typecheck:scripts`：通过
+- `bash scripts/typecheck-gate.sh`：通过（`butler-runtime.ts` 1911 ≤ 1912）
+- `pnpm audit:tests:ci`：53 / 预算 57（未超）
+- `pnpm test`：3456 passed / 36 skipped
+- `pnpm vitest run tests/integration`：2 passed
+- `pnpm test:acceptance`：79 passed / 31 skipped
+- `bash scripts/cutover/ci-smoke-regression.sh`：PASS
+
 
 ---
 

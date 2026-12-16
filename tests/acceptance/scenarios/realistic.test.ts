@@ -50,7 +50,7 @@ describe("acceptance/realistic (41 真实场景产品层行为)", () => {
     await app.close()
     // 只有全量运行才写 _analyze.md。用 `vitest -t <id>` 筛选场景时 metrics 只包含
     // 被选中的少量场景，据此重写会生成一份残缺报告并把工作区弄脏。
-    if (metrics.length !== ALL_SCENARIOS.length) return
+    if (metrics.length !== activeScenarios.length) return
     // 写 _analyze.md：仅在内容实质变化时落盘。
     // 生成物此前每次跑测试都会改日期 + 反格式化表格，导致 format:check 失败、
     // 工作区常驻脏文件。比较时忽略日期行与空白差异，无实质变化则不写。
@@ -206,7 +206,14 @@ describe("acceptance/realistic (41 真实场景产品层行为)", () => {
     }
   }
 
+  const activeScenarios = ALL_SCENARIOS.filter((scenario) => scenario.retired === undefined)
   for (const scenario of ALL_SCENARIOS) {
+    if (scenario.retired !== undefined) {
+      it.skip(`${scenario.id} ${scenario.title}（已退役：${scenario.retired}）`, () => {
+        /* 退役说明见 _fixtures.ts；不删除场景以保留迁移动机与覆盖指引。 */
+      })
+      continue
+    }
     it(`${scenario.id} ${scenario.title} [N=3]`, async () => {
       // D49: 透传 harness workspaceRoot 给 setup/verify 钩子（D1-chain-extension 用）。
       // D67 T1b: 透传 app 给 setup/verify 钩子（F3-replay HTTP API 用）。
@@ -245,6 +252,10 @@ describe("acceptance/realistic (41 真实场景产品层行为)", () => {
 
       // D68 T1: harness bug fix — multi-round.ts:78-79 契约要求 caller 读 result.passed
       // (helper 不 throw on aggregation=all failure); 此前 silently push passed=true 是 silent-failure
+      const failedRounds = result.rounds
+        .filter((round) => !round.passed)
+        .map((round, index) => `${index}: ${round.error?.message ?? "(no error)"}`)
+      expect(failedRounds.join("\n")).toBe("")
       expect(result.passed).toBe(true)
       metrics.push({
         id: scenario.id,

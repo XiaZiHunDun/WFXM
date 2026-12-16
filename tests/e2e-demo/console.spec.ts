@@ -36,7 +36,9 @@ test.describe("Butler v5 demo console", () => {
     await expect(page.getByTestId("pending-count")).toHaveText("0")
   })
 
-  test("触发审批并批准后清空待审批", async ({ page }) => {
+  // P19-C 退役：入口不再直接 write_file，demo 控制台不再产生「待审批」；
+  // 审批 UI 的覆盖由任务层审批测试承接（apps/api/src/task/approval-resume 等）。
+  test.skip("触发审批并批准后清空待审批", async ({ page }) => {
     await send(page, "你好")
     await expect(page.getByTestId("status")).toHaveText("就绪")
 
@@ -56,7 +58,7 @@ test.describe("Butler v5 demo console", () => {
     await expect(page.getByTestId("bubble-user").last()).toContainText("wrote demo-note.txt")
   })
 
-  test("拒绝后审批项消失", async ({ page }) => {
+  test.skip("拒绝后审批项消失", async ({ page }) => {
     await send(page, "你好")
     await send(page, "帮我写个文件")
 
@@ -70,7 +72,7 @@ test.describe("Butler v5 demo console", () => {
     await expect(page.getByTestId("approval-empty")).toBeVisible()
   })
 
-  test("聊天框文字「确认」完成审批", async ({ page }) => {
+  test.skip("聊天框文字「确认」完成审批", async ({ page }) => {
     await send(page, "你好")
     await expect(page.getByTestId("status")).toHaveText("就绪")
 

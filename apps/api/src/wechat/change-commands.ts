@@ -7,7 +7,7 @@
  * 未跟踪文件。
  */
 import { execFileSync } from "node:child_process"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import { getWechatActiveProjectId, resolveWechatProjectLabel } from "./active-project.js"
 import { parseProjectRoots } from "../butler/projects.js"
 

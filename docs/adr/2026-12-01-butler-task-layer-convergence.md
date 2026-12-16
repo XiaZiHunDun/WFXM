@@ -105,6 +105,7 @@ Phase 9 的呈现/审计/通知链目前接在路径 A 的出口与 subagent 通
   - `runButlerLoop` 仍服务 `cli-run`、`channel-inbound`（Slack/Telegram/generic）与 `schedule-run`（M2b）。
   - 子代理旧链（worker/outbox/delegate-runtime/WS）删除；`ChildRunCreated` 不再由管家层产生。
   - 测试夹具例外：`BUTLER_V5_LEGACY_INBOUND=1` 时注册 `/v1/wechat/legacy/inbound`（仅 acceptance/回归用，生产默认不存在）。
+    > M2b（2026-12-16）已补齐 per-run 工具白名单并删除 legacy 骨架，该测试夹具路由与 `BUTLER_V5_LEGACY_INBOUND` 一并移除；acceptance 改跑 C 入口。
   - 影子代码（`shadow-compare`/`shadow-metrics`）与 `BUTLER_V5_SHADOW` 删除。
   - `BUTLER_V5_TASK_LEGACY_LOOP` 删除；`task-run` 只走任务端口。
 

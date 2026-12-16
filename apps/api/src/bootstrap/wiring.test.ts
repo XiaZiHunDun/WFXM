@@ -11,20 +11,13 @@ import { RunEngine } from "@butler/runtime/run-engine.js"
 import { ButlerRuntime } from "@butler/runtime/butler/index.js"
 import type { ButlerAssembly } from "../butler/assembly.js"
 import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
+import { createButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { createRoutes } from "../http/routes.js"
-
-vi.mock("../wechat/inbound-butler.js", () => ({
-  runButlerLoop: vi.fn(async () => ({
-    reply: "stub-reply",
-    iterations: 1,
-    toolCalls: 0,
-    finalDecision: "Respond" as const,
-    traces: [],
-  })),
-}))
+import { resolveWechatShortcut } from "../wechat/intake.js"
+import { tryWechatInboundCommand } from "../wechat/inbound-commands.js"
 
 // D63 T4 (audit #9 F-03) post-fix: BUTLER_V5_INBOUND_SHARED_SECRET must
-// be set for /v1/wechat/legacy/inbound + BUTLER_V5_CHANNEL_INBOUND_SECRET for
+// be set for /v1/wechat/inbound + BUTLER_V5_CHANNEL_INBOUND_SECRET for
 // /v1/channel/inbound. Test app injects the matching x-* headers via a
 // small Hono middleware so individual tests don't need to repeat the
 // header on every app.request() call.
@@ -33,7 +26,7 @@ const TEST_CHANNEL_SECRET = "test-channel-secret-7a8b"
 
 /**
  * Wrap a Hono app with auto-injection of the D63 T4 shared-secret headers
- * for /v1/wechat/legacy/inbound and /v1/channel/inbound. Tests that explicitly
+ * for /v1/wechat/inbound and /v1/channel/inbound. Tests that explicitly
  * want to verify the FAIL-CLOSED path (e.g. slack-intake.test.ts) bypass
  * this wrapper.
  */
@@ -41,7 +34,7 @@ function withInboundAuthHeaders(app: Hono): Hono {
   const wrapper = new Hono()
   wrapper.use("*", async (c, next) => {
     const path = new URL(c.req.url).pathname
-    if (path === "/v1/wechat/legacy/inbound" && c.req.header("x-inbound-secret") === undefined) {
+    if (path === "/v1/wechat/inbound" && c.req.header("x-inbound-secret") === undefined) {
       const headers = new Headers(c.req.raw.headers)
       headers.set("x-inbound-secret", TEST_INBOUND_SECRET)
       const raw = new Request(c.req.raw, { headers })
@@ -61,9 +54,9 @@ function withInboundAuthHeaders(app: Hono): Hono {
 
 /**
  * P19-F1：渠道入站只有 ButlerRuntime 一条路径，测试用固定文案模型替代真实 LLM。
- * legacy 循环的 mock 仍保留给 `BUTLER_V5_LEGACY_INBOUND` 夹具路由。
+ * preTurn（/切换、渠道命令等）仍由真实 provider 装配，只替换模型与任务端口。
  */
-function stubButlerProvider(): ButlerRuntimeProvider {
+function stubButlerProvider(wiring: Wiring): ButlerRuntimeProvider {
   const butler = new ButlerRuntime({
     model: {
       async complete() {
@@ -71,19 +64,49 @@ function stubButlerProvider(): ButlerRuntimeProvider {
       },
     },
     clock: () => "2026-12-16T02:00:00.000Z",
-  })
-  return {
-    async assembly() {
-      return { butler } as unknown as ButlerAssembly
+    // 真实装配把渠道命令/快捷路径注入 preTurn；这里只保留命令 + 快捷路径，
+    // 让测试覆盖「请求进入模型之前就完成项目切换」的行为。
+    preTurn: async (input) => {
+      const command = await tryWechatInboundCommand({
+        wiring,
+        fromUserId: input.userId,
+        content: input.content,
+        conversationId: input.conversationId,
+        env: process.env,
+        mcpBundle: wiring.mcp,
+      })
+      if (command !== null) {
+        return {
+          reply: command.reply,
+          route: "rule",
+          traces: command.traces,
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        }
+      }
+      const shortcut = await resolveWechatShortcut({
+        wiring,
+        content: input.content,
+        fromUserId: input.userId,
+        env: process.env,
+      })
+      if (shortcut === null) return null
+      return {
+        reply: shortcut.reply,
+        route: "rule",
+        traces: shortcut.traces,
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      }
     },
-    rememberOwner() {},
-  } as ButlerRuntimeProvider
+  })
+  return createButlerRuntimeProvider(wiring, {
+    createAssembly: async () => ({ butler }) as unknown as ButlerAssembly,
+  })
 }
 
 /** Build a Hono app + createRoutes + apply inbound-auth header injection. */
 function makeWiringTestApp(wiring: Wiring): Hono {
   const app = new Hono()
-  createRoutes(app, wiring, { butler: stubButlerProvider() })
+  createRoutes(app, wiring, { butler: stubButlerProvider(wiring) })
   return withInboundAuthHeaders(app)
 }
 
@@ -95,7 +118,6 @@ describe("v5 wiring", () => {
   let prevInboundSecretEnv: string | undefined
   let prevChannelSecretEnv: string | undefined
   let prevChannelApiEnabledEnv: string | undefined
-  let prevLegacyInboundEnv: string | undefined
 
   beforeEach(async () => {
     db = await makeTestDb()
@@ -124,9 +146,6 @@ describe("v5 wiring", () => {
     prevInboundSecretEnv = process.env["BUTLER_V5_INBOUND_SHARED_SECRET"]
     prevChannelSecretEnv = process.env["BUTLER_V5_CHANNEL_INBOUND_SECRET"]
     prevChannelApiEnabledEnv = process.env["BUTLER_V5_CHANNEL_API_ENABLED"]
-    // M5: these cases assert pre-loop A behavior; register the test-only route.
-    prevLegacyInboundEnv = process.env["BUTLER_V5_LEGACY_INBOUND"]
-    process.env["BUTLER_V5_LEGACY_INBOUND"] = "1"
     process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = TEST_INBOUND_SECRET
     process.env["BUTLER_V5_CHANNEL_INBOUND_SECRET"] = TEST_CHANNEL_SECRET
   })
@@ -153,11 +172,6 @@ describe("v5 wiring", () => {
       delete process.env["BUTLER_V5_CHANNEL_API_ENABLED"]
     } else {
       process.env["BUTLER_V5_CHANNEL_API_ENABLED"] = prevChannelApiEnabledEnv
-    }
-    if (prevLegacyInboundEnv === undefined) {
-      delete process.env["BUTLER_V5_LEGACY_INBOUND"]
-    } else {
-      process.env["BUTLER_V5_LEGACY_INBOUND"] = prevLegacyInboundEnv
     }
   })
 
@@ -227,7 +241,7 @@ describe("v5 wiring", () => {
 
   it("R8.x.11: wechat inbound without conversationId generates a server id", async () => {
     const app = makeWiringTestApp(wiring)
-    const res = await app.request("/v1/wechat/legacy/inbound", {
+    const res = await app.request("/v1/wechat/inbound", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -251,12 +265,12 @@ describe("v5 wiring", () => {
       content: "hello",
       projectId: "wechat",
     }
-    const first = await app.request("/v1/wechat/legacy/inbound", {
+    const first = await app.request("/v1/wechat/inbound", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     })
-    const second = await app.request("/v1/wechat/legacy/inbound", {
+    const second = await app.request("/v1/wechat/inbound", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...body, content: "follow up" }),
@@ -270,7 +284,7 @@ describe("v5 wiring", () => {
   it("R8.x.11: wechat inbound echoes a valid client conversationId", async () => {
     const app = makeWiringTestApp(wiring)
     const clientId = "c-r8x11-presub-client-1"
-    const res = await app.request("/v1/wechat/legacy/inbound", {
+    const res = await app.request("/v1/wechat/inbound", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -290,7 +304,7 @@ describe("v5 wiring", () => {
 
   it("R8.x.11: wechat inbound rejects an invalid conversationId with 400", async () => {
     const app = makeWiringTestApp(wiring)
-    const res = await app.request("/v1/wechat/legacy/inbound", {
+    const res = await app.request("/v1/wechat/inbound", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -314,7 +328,7 @@ describe("v5 wiring", () => {
       "wechat:WFXM,LingWen1:LingWen,灵文1号:LingWen"
     try {
       const app = makeWiringTestApp(wiring)
-      const res = await app.request("/v1/wechat/legacy/inbound", {
+      const res = await app.request("/v1/wechat/inbound", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -329,7 +343,7 @@ describe("v5 wiring", () => {
       expect(body.reply).toContain("已切换到项目")
       expect(body.conversationId).toBe("c-wechat-u-switch")
 
-      const follow = await app.request("/v1/wechat/legacy/inbound", {
+      const follow = await app.request("/v1/wechat/inbound", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

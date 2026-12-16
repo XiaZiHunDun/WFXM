@@ -1,12 +1,12 @@
 /**
  * P4 real-path acceptance (no iLink, no Web UI).
- * Simulates WeChat HTTP inbound + Schedule fire + Task/Procedure + Owner traces.
+ * 覆盖 Schedule fire（管家运行时）+ Task/Procedure Owner API。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
+import { ButlerRuntime } from "@butler/runtime/butler/index.js"
 import { resetSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import {
   createProcedureStore,
@@ -14,7 +14,6 @@ import {
   createTaskStore,
   listMigrationFiles,
 } from "@butler/persistence"
-import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { createRoutes } from "../http/routes.js"
@@ -37,8 +36,6 @@ describe("P4 acceptance harness", () => {
     // so the FAIL-CLOSED auth checks pass.
     vi.stubEnv("BUTLER_V5_INBOUND_SHARED_SECRET", "test-inbound-secret-9c2f")
     vi.stubEnv("BUTLER_V5_CHANNEL_INBOUND_SECRET", "test-channel-secret-7a8b")
-    // M5: this acceptance case asserts path-A Run rows; use the test-only route.
-    vi.stubEnv("BUTLER_V5_LEGACY_INBOUND", "1")
     resetSharedLocalTracer({
       BUTLER_V5_TRACE: "1",
       BUTLER_V5_TRACE_REDACT: "1",
@@ -98,40 +95,7 @@ describe("P4 acceptance harness", () => {
       "content-type": "application/json",
     }
 
-    // 1) Simulate WeChat message (HTTP intake, no iLink)
-    const wxConversationId = "c-p4-wechat-accept"
-    const wxRes = await app.request("/v1/wechat/legacy/inbound", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        // D63 T4 (audit #9 F-03) post-fix: must include the inbound
-        // shared secret so the FAIL-CLOSED auth check passes.
-        "x-inbound-secret": "test-inbound-secret-9c2f",
-      },
-      body: JSON.stringify({
-        apiVersion: "v1",
-        fromUserId: "wx-owner-1",
-        content: "帮我只读巡检一下",
-        projectId: "wechat",
-        conversationId: wxConversationId,
-        messageId: "msg-p4-accept-1",
-      }),
-    })
-    expect(wxRes.status).toBe(201)
-    const wxBody = (await wxRes.json()) as {
-      conversationId: string
-      reply: string
-      meta: { finalDecision: string }
-    }
-    expect(wxBody.conversationId).toBe(wxConversationId)
-    expect(wxBody.reply.length).toBeGreaterThan(0)
-    expect(wxBody.meta.finalDecision).toBeTruthy()
-
-    const [wxRun] = await db.select().from(runs).where(eq(runs.conversationId, wxConversationId))
-    expect(wxRun?.triggerSource).toBe("channel")
-    expect(wxRun?.subject).toBe("wx-owner-1")
-
-    // 2) Schedule fire (same RunEngine path, source=schedule)
+    // 1) Schedule fire：走管家运行时 + 只读白名单
     const job: ScheduleJobSpec = {
       id: "p4-heartbeat",
       everyMs: 60_000,
@@ -143,22 +107,25 @@ describe("P4 acceptance harness", () => {
       enabled: true,
     }
     const scheduleConversationId = "schedule-p4-heartbeat"
-    await runScheduleJob({
+    const fired = await runScheduleJob({
       wiring,
       job,
       conversationId: scheduleConversationId,
       idempotencyKey: "schedule:p4-heartbeat:accept",
       deadline: new Date("2026-08-21T12:02:00Z"),
       env: {},
+      provider: {
+        async assembly() {
+          return {
+            butler: new ButlerRuntime({ model: { complete: async () => ({ content: "无事" }) } }),
+          }
+        },
+      },
     })
-    const [schedRun] = await db
-      .select()
-      .from(runs)
-      .where(eq(runs.conversationId, scheduleConversationId))
-    expect(schedRun?.triggerSource).toBe("schedule")
-    expect(schedRun?.subject).toBe("system:scheduler")
+    expect(fired.reply).toBe("无事")
+    expect(fired.quiet).toBe(true)
 
-    // 3) Task + Procedure step via Owner API
+    // 2) Task + Procedure step via Owner API
     const procRes = await app.request("/v1/owner/procedures", {
       method: "POST",
       headers: ownerHeaders,
@@ -205,20 +172,5 @@ describe("P4 acceptance harness", () => {
     expect(runBody.stepKey).toBe("check")
     expect(runBody.task.procedureStepIndex).toBe(1)
     expect(runBody.task.goal).toBe("写摘要")
-
-    // 4) Traces visible via Owner API for each conversation
-    for (const conversationId of [wxConversationId, scheduleConversationId]) {
-      const tr = await app.request(
-        `/v1/owner/traces?conversationId=${encodeURIComponent(conversationId)}`,
-      )
-      expect(tr.status).toBe(200)
-      const body = (await tr.json()) as {
-        enabled: boolean
-        items: readonly { kind: string; name: string }[]
-      }
-      expect(body.enabled).toBe(true)
-      expect(body.items.some((e) => e.kind === "run" && e.name === "start")).toBe(true)
-      expect(body.items.some((e) => e.kind === "run" && e.name === "finish")).toBe(true)
-    }
   })
 })

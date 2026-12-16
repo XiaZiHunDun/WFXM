@@ -5,7 +5,7 @@ import {
   type TaskRecord,
 } from "@butler/domain/knowledge/task-procedure.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
-import type { ButlerLoopResult } from "../wechat/inbound-butler.js"
+import type { ButlerLoopResult } from "../wechat/loop-result.js"
 import { resolveTaskLayerPort } from "./layer.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"

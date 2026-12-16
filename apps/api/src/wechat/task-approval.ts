@@ -5,7 +5,7 @@
  * `pendingStep` 只存在于任务层会话。这里按 conversationId + projectId="task"
  * 找回唯一的暂停任务，转发 approve/deny，并校验任务归属。
  */
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import { resolveTaskLayerPort } from "../task/layer.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"

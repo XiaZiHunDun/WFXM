@@ -1,7 +1,7 @@
 import { ERROR_CODES, type TraceErrorCode } from "@butler/domain/observability/error-codes.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 
 /**
  * Phase 1：自然语言「上次怎么了」查询。优先于模型执行，只返回该 owner

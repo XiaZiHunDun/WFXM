@@ -1,5 +1,5 @@
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import type { ButlerLoopResult } from "../wechat/inbound-butler.js"
+import type { ButlerLoopResult } from "../wechat/loop-result.js"
 import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { createButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import type { Wiring } from "./wiring.js"

@@ -116,8 +116,8 @@ export async function makeAcceptanceApp(opts?: {
    */
   readonly noFixture?: boolean
   /**
-   * 可选：打开真实 intake 分类路径（默认 false，走 runButlerLoop 回退）。
-   * 用于覆盖 dev_task → 委派子代理 → 子代理审批链路。
+   * 可选：保留字段。分类/委派已统一在 ButlerRuntime 的 preTurn 中处理，
+   * 该开关不再改变路由行为。
    */
   readonly intake?: boolean
   /**
@@ -161,16 +161,7 @@ export async function makeAcceptanceApp(opts?: {
   // "u-owner"；不钉住会让测试用户被当成非 owner，连 `rg` 都触发审批。
   const prevOwnerEnv = process.env["BUTLER_OWNER_WECHAT_ID"]
   process.env["BUTLER_OWNER_WECHAT_ID"] = "u-owner"
-  // M5: legacy path-A pipeline is a test-only route. Register it and point
-  // acceptance traffic at `/v1/wechat/legacy/inbound`; production uses C.
-  const prevLegacyEnv = process.env["BUTLER_V5_LEGACY_INBOUND"]
-  process.env["BUTLER_V5_LEGACY_INBOUND"] = "1"
-  // 路由以 process.env 判 isWechatIntakeEnabled（默认 1 → routeWechatIntake）。
-  // 默认关闭，走 runButlerLoop 真实回退路径（含完整微信工具集 + 审批链路）；
-  // 传 intake: true 时才走真实分类/委派路径。
-  const prevIntakeEnv = process.env["BUTLER_V5_INTAKE_ENABLED"]
-  const intakeEnabled = opts?.intake === true
-  process.env["BUTLER_V5_INTAKE_ENABLED"] = intakeEnabled ? "1" : "0"
+  // 验收流量统一走生产 C 入口 `/v1/wechat/inbound`（ButlerRuntime）。
   // overrides 同时写入 process.env：inbound 路由与工具边界默认读 process.env，
   // 只合并进下方局部 env 无法让 subagent / 授权开关在真实路径生效。
   // 保存旧值供 close() 复原，避免跨 app 泄漏。
@@ -207,10 +198,6 @@ export async function makeAcceptanceApp(opts?: {
     BUTLER_V5_LLM_FIXTURE_DIR: fixtureDir,
     BUTLER_V5_WORKSPACE_ROOT: workspaceRoot,
     BUTLER_V5_MCP_ENABLED: "0",
-    // HTTP 路由默认走 runButlerLoop 回退路径（含完整微信工具集 write_file +
-    // 审批链路）；intake: true 时改走 wechat-intake 分类/委派路径。
-    BUTLER_V5_INTAKE_ENABLED: intakeEnabled ? "1" : "0",
-    BUTLER_V5_LEGACY_INBOUND: "1",
     BUTLER_V5_WECHAT_SESSION_STATE: sessionStatePath,
     ...(opts?.overrides ?? {}),
     ...(opts?.pgliteDataDir ? { BUTLER_V5_PGLITE_DATA_DIR: opts.pgliteDataDir } : {}),
@@ -310,16 +297,6 @@ export async function makeAcceptanceApp(opts?: {
         process.env[key] = value
       }
     }
-    if (prevIntakeEnv === undefined) {
-      delete process.env["BUTLER_V5_INTAKE_ENABLED"]
-    } else {
-      process.env["BUTLER_V5_INTAKE_ENABLED"] = prevIntakeEnv
-    }
-    if (prevLegacyEnv === undefined) {
-      delete process.env["BUTLER_V5_LEGACY_INBOUND"]
-    } else {
-      process.env["BUTLER_V5_LEGACY_INBOUND"] = prevLegacyEnv
-    }
     if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true })
     rmSync(workspaceRoot, { recursive: true, force: true })
     // 还原 caller 可能预设的 BUTLER_V5_WECHAT_SESSION_STATE；本 app 的 tmpdir
@@ -352,9 +329,8 @@ export async function makeAcceptanceApp(opts?: {
 let msgSeq = 0
 
 /**
- * POST the legacy path-A fixture route, returning status + parsed fields.
- * M5: acceptance suites still assert A semantics; production traffic now
- * goes to `/v1/wechat/inbound` (C) — see `sendWechatMessageC`.
+ * POST the production C entry (`/v1/wechat/inbound`), returning status + parsed
+ * fields. 响应仍是 legacy 兼容形状（`meta.*`），调用方可复用 `InboundResult`。
  */
 export async function sendWechatMessage(
   app: AcceptanceApp,
@@ -363,14 +339,14 @@ export async function sendWechatMessage(
     readonly conversationId?: string
     /** Optional fixed messageId (idempotency / replay trajectories). */
     readonly messageId?: string
-    /** Optional Run budget forwarded to the inbound route. */
+    /** @deprecated Run 预算已不再由入站路由承载；保留字段兼容旧用例。 */
     readonly budget?: Readonly<Record<string, unknown>>
     /** Phase 9 P3: 显式声明 demo 呈现 profile（保留 Markdown）。 */
     readonly presentationProfile?: "demo"
   },
 ): Promise<InboundResult> {
   msgSeq += 1
-  const res = await app.request("/v1/wechat/legacy/inbound", {
+  const res = await app.request("/v1/wechat/inbound", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -389,7 +365,6 @@ export async function sendWechatMessage(
       content: msg.content,
       messageId: msg.messageId ?? `m-${Date.now()}-${msgSeq}`,
       ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
-      ...(msg.budget ? { budget: msg.budget } : {}),
       projectId: "wechat",
     }),
   })

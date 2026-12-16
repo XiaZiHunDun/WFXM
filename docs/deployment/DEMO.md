@@ -48,11 +48,11 @@ BUTLER_V5_DEMO_PORT=4600 pnpm demo:web
 |------|------|-----|--------|---------------|--------|
 | 脚本化（默认） | `pnpm demo:web` | fixture 回放 | 关 | 不启动 | 临时目录，退出清理 |
 | 真实 LLM | `BUTLER_V5_DEMO_REAL_LLM=1 pnpm demo:real` | `.env` 中的真实模型 | **默认开**（`BUTLER_V5_DEMO_INTAKE=0` 关回） | **默认启动**（`BUTLER_V5_SUBAGENT_ENABLED=1`） | `BUTLER_V5_DEMO_WORKSPACE`，默认 `projects/ledger-lite` |
-| 真机微信 | 网关 systemd 服务 | 真实模型 | 开（`BUTLER_V5_INTAKE_ENABLED`，默认 1） | 开 | 生产工作区 |
+| 真机微信 | 网关 systemd 服务 | 真实模型 | 开（`ButlerRuntime` preTurn） | 开 | 生产工作区 |
 
-真实模式默认打开 intake，是为了让「开发任务 → 委派子代理 → 子代理审批」这条
-真机链路在浏览器里也能复现。若不希望委派（例如只测主循环直接调用工具），
-用 `BUTLER_V5_DEMO_INTAKE=0` 回到旧的 `runButlerLoop` 回退路径。
+脚本化与真实模式都 POST 生产 C 入口 `/v1/wechat/inbound`；分类/命令/委派由
+`ButlerRuntime` 的 preTurn 统一处理，`BUTLER_V5_INTAKE_ENABLED` /
+`BUTLER_V5_DEMO_INTAKE` 已随 legacy A 管道一起移除。
 
 ```bash
 BUTLER_V5_DEMO_REAL_LLM=1 \

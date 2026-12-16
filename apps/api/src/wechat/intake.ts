@@ -1,32 +1,24 @@
 /**
- * WeChat inbound intent classification and routing (P2).
+ * WeChat inbound intent classification and deterministic shortcuts.
  *
- * Deterministic rules first; optional LLM intake when BUTLER_V5_INTAKE_LLM=1.
+ * 生产链路的执行由 `ButlerRuntime` 承担；本模块只做规则分类、可选 LLM 分类
+ * 以及 /切换、开发会话、任务摘要这些不调用工具循环的快捷路径。
  */
-import type { RunTrigger } from "@butler/domain/runtime.js"
-import { buildWechatRunTrigger } from "@butler/domain/runtime.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
-import { runButlerLoop } from "./inbound-butler.js"
-import type { ButlerMemoryPort } from "@butler/ports/core/butler-memory.js"
-import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import {
-  devSessionAutoGrantEnabled,
   ensureDevSessionGrants,
   formatDevSessionEnabledReply,
   isDevSessionPhrase,
 } from "../dev/dev-session-grant.js"
 import {
-  getWechatActiveProjectId,
   parseWechatProjectCatalog,
   resolveWechatProjectAlias,
   setWechatActiveProjectId,
 } from "./active-project.js"
 import { normalizeWechatSwitchCommand } from "./project-switch.js"
 import { summarizeWechatToolProfile } from "./project-surface.js"
-import { updateProjectState } from "../project/state.js"
 import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { resolveToolNamesForIntake, isDevWorkIntent } from "./tool-profile.js"
-import { enrichDevRunResult } from "../dev/dev-quality-gate.js"
 import { classifyWechatIntentWithLlm } from "./intake-llm.js"
 import { formatTaskDigestReply } from "./task-digest-reply.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
@@ -247,134 +239,4 @@ export function resolveIntakeLoopOptions(args: {
     allowedToolNames,
     traces: [`intake:${args.intent.kind}`],
   }
-}
-
-const DELEGATE_ASYNC_NOTICE = "（已转到后台继续处理，完成后我会在这里回复你）"
-
-function enrichDelegateAsyncNotice(loop: ButlerLoopResult): ButlerLoopResult {
-  const delegated = loop.traces.some((t) => t.startsWith("delegate_to_subagent@"))
-  if (!delegated) return loop
-  if (loop.reply.includes("【开发验收】") || loop.reply.includes("转到后台")) {
-    return loop
-  }
-  const body = loop.reply.trim()
-  return {
-    ...loop,
-    reply: body ? `${body}\n\n${DELEGATE_ASYNC_NOTICE}` : DELEGATE_ASYNC_NOTICE,
-    traces: [...loop.traces, "intake:delegate-async-notice"],
-  }
-}
-
-export async function routeWechatIntake(args: {
-  readonly wiring: Wiring
-  readonly conversationId: string
-  readonly content: string
-  readonly fromUserId: string
-  readonly projectId: string
-  readonly idempotencyKey?: string
-  readonly turnId?: string
-  readonly runTrigger?: RunTrigger
-  readonly budget?: Readonly<Record<string, unknown>>
-  readonly env?: NodeJS.ProcessEnv
-  readonly mcpBundle?: McpToolBundle
-  readonly memory?: {
-    readonly butler?: ButlerMemoryPort
-    readonly task?: TaskMemoryPort
-  }
-}): Promise<ButlerLoopResult> {
-  const env = args.env ?? process.env
-  const shortcut = await resolveWechatShortcut({
-    wiring: args.wiring,
-    content: args.content,
-    fromUserId: args.fromUserId,
-    env,
-    ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
-  })
-  if (shortcut) return shortcut
-
-  const ruleIntent = classifyWechatIntent(args.content)
-  const classified = await classifyWechatIntentWithLlm({
-    content: args.content,
-    fallback: ruleIntent,
-    env,
-  })
-  const intent = classified.intent
-  const loopOpts = resolveIntakeLoopOptions({
-    intent,
-    projectId: args.projectId,
-    env,
-    ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
-  })
-  const intakeTraces = [
-    `intake:${intent.kind}`,
-    `intake-source:${classified.source}`,
-    ...loopOpts.traces.filter((t) => !t.startsWith("intake:")),
-  ]
-
-  if (loopOpts.requiresDevSession) {
-    if (devSessionAutoGrantEnabled(env)) {
-      await ensureDevSessionGrants({
-        store: args.wiring.runtimeStore,
-        subject: args.fromUserId,
-        env,
-      })
-    }
-    updateProjectState({
-      userId: args.fromUserId,
-      projectId: args.projectId,
-      patch: { wipSummary: args.content.trim().slice(0, 200) },
-      env,
-    })
-  }
-
-  const activeProject = getWechatActiveProjectId(args.fromUserId, env)
-  const intakeRunTrigger: RunTrigger =
-    args.runTrigger ??
-    buildWechatRunTrigger({
-      userId: args.fromUserId,
-      conversationId: args.conversationId,
-      content: args.content,
-      ...(args.idempotencyKey ? { messageId: args.idempotencyKey } : {}),
-      ...(loopOpts.requiresDevSession ? { extraPayload: { workingSetMode: "dev" as const } } : {}),
-    })
-  if (loopOpts.requiresDevSession) {
-    intakeTraces.push("working-set:dev")
-  }
-  const loopResult = enrichDelegateAsyncNotice(
-    await runButlerLoop({
-      wiring: args.wiring,
-      conversationId: args.conversationId,
-      content: args.content,
-      fromUserId: args.fromUserId,
-      projectId: activeProject,
-      ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-      ...(args.turnId ? { turnId: args.turnId } : {}),
-      runTrigger: intakeRunTrigger,
-      allowedToolNames: loopOpts.allowedToolNames,
-      ...(loopOpts.goal ? { goal: loopOpts.goal } : {}),
-      ...(args.budget ? { budget: args.budget } : {}),
-      ...(args.memory === undefined ? {} : { memory: args.memory }),
-      env,
-    }),
-  )
-
-  const enriched = await enrichDevRunResult({
-    projectId: activeProject,
-    fromUserId: args.fromUserId,
-    includeExecTools: loopOpts.includeExecTools,
-    loop: loopResult,
-    env,
-    runtimeStore: args.wiring.runtimeStore,
-  })
-
-  return {
-    ...enriched,
-    traces: [...intakeTraces, ...enriched.traces],
-  }
-}
-
-/** When true, routes non-slash inbound through intake (default on). */
-export function isWechatIntakeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = (env["BUTLER_V5_INTAKE_ENABLED"] ?? "1").trim().toLowerCase()
-  return raw !== "0" && raw !== "false" && raw !== "off"
 }

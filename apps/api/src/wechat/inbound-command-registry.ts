@@ -9,7 +9,7 @@
 import { resolveAsyncCommand, type AsyncCommandSpec } from "@butler/runtime/butler/index.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 import type { Wiring } from "../bootstrap/wiring.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import { tryWechatChangeCommand } from "./change-commands.js"
 import { tryWechatConfigCommand } from "./config-commands.js"
 import { tryWechatDetailCommand } from "./detail-command.js"

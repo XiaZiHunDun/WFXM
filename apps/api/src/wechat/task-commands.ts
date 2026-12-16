@@ -4,7 +4,7 @@ import { formatDecision, resolveProjectLabel } from "../http/owner-jargon.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
 import { isTaskRunAsyncEnabled, scheduleBackgroundTaskRun } from "../task/run-background.js"
 import { runTaskGoal } from "../task/run.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 function taskProjectPrefix(projectId: string): string {

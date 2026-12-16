@@ -173,7 +173,6 @@ docker compose exec postgres pg_isready -U butler -d butler_v5
 | `BUTLER_ENV_FILE` | — | `.env`，回退 `~/.config/butler-v5/env` | CLI 读取的 env 文件 |
 | `BUTLER_V5_MEMORY_PATH` | — | `~/.butler/memory/memory.json`；容器内 `/app/data/memory/memory.json` | 本地记忆文件 |
 | `BUTLER_V5_ATTACHMENTS_DIR` | — | `./.butler/attachments`；容器内 `/app/data/attachments` | 附件目录 |
-| `BUTLER_V5_INTAKE_ENABLED` | — | `1` | 微信入站开关（`0` = 仅 CLI / HTTP） |
 
 完整变量以 [`../ENV.md`](../ENV.md) 和 [`.env.example`](../../.env.example) 为准。
 

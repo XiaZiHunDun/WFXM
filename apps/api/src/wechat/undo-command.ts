@@ -26,7 +26,7 @@ import {
   type ChainRevertResult,
 } from "../project/workspace-tools-undo.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 // Match an undo intent at the start of trimmed content, optionally followed
