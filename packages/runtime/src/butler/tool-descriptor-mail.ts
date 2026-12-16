@@ -1,5 +1,5 @@
 /**
- * Phase 20 P1：邮件工具（只读 + 附件下载 + 草稿）描述符。
+ * Phase 20 P1/P2：邮件工具（只读 + 附件下载 + 草稿 + 确认发送）描述符。
  *
  * 独立于 `tool-descriptor.ts` 以控制单文件体积；由 `BUTLER_TOOL_DESCRIPTORS`
  * 展开合并，仍是管家工具面的唯一事实源。
@@ -60,6 +60,18 @@ const EMAIL_DOWNLOAD_TOOL = spec(
   ["uid"],
 )
 
+const EMAIL_SEND_TOOL = spec(
+  "email_send",
+  "准备发送邮件：只校验并暂存待发内容并回显草稿预览（收件人/抄送/主题/正文），不会立即发送；用户必须在后续消息明确回复「确认发送」后才由系统发出（10 分钟内有效），回复「取消发送」取消。",
+  {
+    to: { type: "string", description: "收件人邮箱地址（单个）。" },
+    cc: { type: "string", description: "抄送邮箱地址（单个），可选。" },
+    subject: { type: "string", description: "邮件主题（1-200 字，不能含换行）。" },
+    body: { type: "string", description: "邮件正文（不超过 4000 字）。" },
+  },
+  ["to", "subject", "body"],
+)
+
 const EMAIL_DRAFT_TOOL = spec(
   "email_draft",
   "把邮件保存到草稿箱，只写草稿、绝不发送；保存后回显收件人、主题、正文与草稿夹。",
@@ -104,6 +116,17 @@ export const MAIL_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor
     outputBudgetChars: 1_500,
     scopes: ["owner"],
     summary: "下载邮件附件到本地",
+  },
+  email_send: {
+    ...EMAIL_SEND_TOOL,
+    layer: "butler",
+    sideEffect: "external",
+    requiresApproval: true,
+    maxCallsPerTurn: 2,
+    timeoutMs: 30_000,
+    outputBudgetChars: 2_500,
+    scopes: ["owner"],
+    summary: "预览并在用户确认后发送邮件",
   },
   email_draft: {
     ...EMAIL_DRAFT_TOOL,

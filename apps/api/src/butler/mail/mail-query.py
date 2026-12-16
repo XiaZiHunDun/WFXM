@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""WFXM 邮件只读 + 草稿 + 附件下载适配（163 邮箱 / IMAP，Python 3 标准库，无第三方依赖）。
+"""WFXM 邮件只读 + 草稿 + 附件下载 + 确认发送适配（163 邮箱 / IMAP / SMTP，Python 3 标准库，无第三方依赖）。
 
 协议：从 stdin 读一个 JSON，向 stdout 写一个 JSON。密码只在 stdin 里，
 不会出现在 argv / 进程列表中；IMAP 始终以只读方式打开收件箱，不发送、不删除、
 不标记已读、不移动；草稿只 APPEND 到草稿夹；附件下载只通过 BODY.PEEK 读取并
-把内容（base64）交回 Node 写盘，脚本自身不写文件。
+把内容（base64）交回 Node 写盘，脚本自身不写文件；`send` 只在 Node 侧确定性
+确认（用户回复「确认发送」）之后才被调用，经 SMTP 发出。
 
 输入：
   {"action":"search","account":{host,port,secure,user,password,draftFolder?},"request":{query?,from?,subject?,since?,before?,unread?,limit?}}
   {"action":"read","account":{...},"request":{"uid":123,"maxChars":4000}}
   {"action":"download","account":{...},"request":{"uid":123,"index?":1,"name?":"invoice.pdf"}}
   {"action":"draft","account":{...},"request":{"to":"a@example.com","cc?":"b@example.com","subject":"...","body":"..."}}
+  {"action":"send","account":{...},"request":{"to":"a@example.com","cc?":"b@example.com","subject":"...","body":"..."}}
   {"action":"self-test"}
 
 输出：
@@ -25,7 +27,9 @@ import email.policy
 import imaplib
 import json
 import re
+import smtplib
 import socket
+import ssl
 import sys
 import time
 from datetime import datetime
@@ -44,6 +48,9 @@ DEFAULT_DRAFT_FOLDER = "Drafts"
 MAX_SUBJECT = 200
 MAX_OUTGOING_BODY = 4000
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+SMTP_TIMEOUT_SECONDS = 15
+DEFAULT_SMTP_SSL_PORT = 465
+DEFAULT_SMTP_STARTTLS_PORT = 587
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ADDRESS_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -556,6 +563,94 @@ def draft_mail(imap, account: dict, request: dict) -> dict:
     return result
 
 
+def smtp_endpoint(account: dict) -> tuple[str, int, bool]:
+    """IMAP host 为 `imap.*` 时自动派生 `smtp.*`；可用 smtpHost/smtpPort/smtpSecure 覆盖。"""
+    imap_host = str(account.get("host") or "").strip()
+    explicit_host = str(account.get("smtpHost") or "").strip()
+    if explicit_host != "":
+        host = explicit_host
+    elif imap_host.startswith("imap."):
+        host = "smtp." + imap_host[5:]
+    else:
+        host = imap_host
+    if host == "":
+        raise MailError("config", "mail account is missing SMTP host")
+    raw_secure = account.get("smtpSecure")
+    if raw_secure is None:
+        raw_secure = account.get("secure")
+    secure = raw_secure is not False
+    raw_port = account.get("smtpPort")
+    if raw_port is None or raw_port == "":
+        port = DEFAULT_SMTP_SSL_PORT if secure else DEFAULT_SMTP_STARTTLS_PORT
+    else:
+        if isinstance(raw_port, bool):
+            raise MailError("config", "smtpPort must be an integer")
+        try:
+            port = int(raw_port)
+        except (TypeError, ValueError) as error:
+            raise MailError("config", "smtpPort must be an integer") from error
+        if port <= 0 or port > 65535:
+            raise MailError("config", "smtpPort must be an integer between 1 and 65535")
+    return host, port, secure
+
+
+def send_mail(account: dict, request: dict) -> dict:
+    """经 SMTP 发送一封邮件；仅由 Node 侧在用户显式确认后调用。"""
+    message, _raw = build_message(account, request)
+    fields = validate_outgoing(request)
+    user = str(account.get("user") or "").strip()
+    password = account.get("password")
+    if not isinstance(password, str) or password == "":
+        raise MailError("config", "mail account is missing password")
+    host, port, secure = smtp_endpoint(account)
+    recipients = [fields["to"]]
+    if fields["cc"] != "":
+        recipients.append(fields["cc"])
+    client = None
+    try:
+        try:
+            if secure:
+                client = smtplib.SMTP_SSL(
+                    host,
+                    port,
+                    timeout=SMTP_TIMEOUT_SECONDS,
+                    context=ssl.create_default_context(),
+                )
+            else:
+                client = smtplib.SMTP(host, port, timeout=SMTP_TIMEOUT_SECONDS)
+                client.starttls(context=ssl.create_default_context())
+        except (socket.timeout, TimeoutError) as error:
+            raise MailError("timeout", f"connect to {host}:{port} timed out") from error
+        except (OSError, smtplib.SMTPException) as error:
+            raise MailError("network", f"cannot connect to {host}:{port}: {error}") from error
+        try:
+            client.login(user, password)
+        except smtplib.SMTPAuthenticationError as error:
+            raise MailError("auth", f"login failed: {error}") from error
+        except (smtplib.SMTPException, OSError) as error:
+            raise MailError("network", f"SMTP login failed: {error}") from error
+        try:
+            client.send_message(message, from_addr=user, to_addrs=recipients)
+        except smtplib.SMTPRecipientsRefused as error:
+            raise MailError("protocol", f"recipients refused: {error}") from error
+        except (smtplib.SMTPException, OSError) as error:
+            raise MailError("protocol", f"send failed: {error}") from error
+    finally:
+        if client is not None:
+            try:
+                client.quit()
+            except Exception:
+                pass
+    result = {
+        "to": fields["to"],
+        "subject": fields["subject"],
+        "messageId": str(message["Message-ID"]),
+    }
+    if fields["cc"] != "":
+        result["cc"] = fields["cc"]
+    return result
+
+
 def send_client_id(imap, user: str) -> None:
     """163/126 要求客户端先发 IMAP ID，否则 SELECT 返回 Unsafe Login。
 
@@ -721,6 +816,18 @@ def self_test() -> int:
     check("pick rejects wrong name", expect_error(lambda: pick_attachment(picked_parts, {"name": "b.txt"})))
     check("pick rejects no attachments", expect_error(lambda: pick_attachment([], {"index": 1})))
     check("attachment size cap", MAX_ATTACHMENT_BYTES == 10 * 1024 * 1024)
+    check(
+        "smtp derives 163 endpoint",
+        smtp_endpoint({"host": "imap.163.com"}) == ("smtp.163.com", 465, True),
+    )
+    check(
+        "smtp honors explicit overrides",
+        smtp_endpoint(
+            {"host": "imap.example.com", "smtpHost": "mail.example.com", "smtpPort": "587", "smtpSecure": False}
+        )
+        == ("mail.example.com", 587, False),
+    )
+    check("smtp rejects bad port", expect_error(lambda: smtp_endpoint({"host": "imap.163.com", "smtpPort": "0"})))
     check("subject decoded", decode_header_value(parsed.get("Subject")) == "你好")
     check(
         "local filter subject",
@@ -754,7 +861,7 @@ def main() -> int:
     action = payload.get("action")
     if action == "self-test":
         return self_test()
-    if action not in ("search", "read", "download", "draft"):
+    if action not in ("search", "read", "download", "draft", "send"):
         return emit_error("protocol", f"unknown action {action!r}")
 
     imap = None
@@ -763,6 +870,10 @@ def main() -> int:
         account = payload.get("account") or {}
         if not isinstance(request, dict) or not isinstance(account, dict):
             raise MailError("protocol", "request and account must be objects")
+        if action == "send":
+            result = send_mail(account, request)
+            print(json.dumps({"ok": True, **result}, ensure_ascii=False))
+            return 0
         imap = connect(account)
         if action == "search":
             result = search_mail(imap, request)

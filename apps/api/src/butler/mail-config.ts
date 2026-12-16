@@ -26,6 +26,10 @@ export interface MailAccount {
   /** 163 等使用 IMAP 授权码；只在内存与子进程 stdin 中流转。 */
   readonly password: string
   readonly draftFolder?: string
+  /** 可选 SMTP 覆盖；留空按 IMAP host 自动派生（imap.* → smtp.*）与 465/587 默认端口。 */
+  readonly smtpHost?: string
+  readonly smtpPort?: number
+  readonly smtpSecure?: boolean
 }
 
 export type MailAccountSource = "env" | "dsh-env" | "file"
@@ -58,6 +62,24 @@ function parseSecure(raw: string | undefined, fallback = true): boolean {
   return !FALSE_WORDS.has(raw.trim().toLowerCase())
 }
 
+function smtpOverrides(
+  env: NodeJS.ProcessEnv,
+  prefix: "BUTLER_V5_MAIL_" | "DSH_WFXM_MAIL_",
+): { smtpHost?: string; smtpPort?: number; smtpSecure?: boolean } {
+  const smtpHost = (env[`${prefix}SMTP_HOST`] ?? "").trim()
+  const rawPort = (env[`${prefix}SMTP_PORT`] ?? "").trim()
+  const parsedPort = rawPort === "" ? NaN : Number(rawPort)
+  const smtpPort =
+    Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : undefined
+  const rawSecure = (env[`${prefix}SMTP_SECURE`] ?? "").trim()
+  const smtpSecure = rawSecure === "" ? undefined : !FALSE_WORDS.has(rawSecure.toLowerCase())
+  return {
+    ...(smtpHost === "" ? {} : { smtpHost }),
+    ...(smtpPort === undefined ? {} : { smtpPort }),
+    ...(smtpSecure === undefined ? {} : { smtpSecure }),
+  }
+}
+
 function accountFromEnv(
   env: NodeJS.ProcessEnv,
   prefix: "BUTLER_V5_MAIL_" | "DSH_WFXM_MAIL_",
@@ -74,6 +96,7 @@ function accountFromEnv(
     user,
     password,
     ...(draftFolder === "" ? {} : { draftFolder }),
+    ...smtpOverrides(env, prefix),
   }
 }
 
@@ -185,6 +208,19 @@ function accountFromLegacyFile(env: NodeJS.ProcessEnv, home: string): MailConfig
     return { ok: false, code: "config", message: `account 缺少 secretRef（${configPath}）` }
   }
   const draftFolder = typeof record["draftFolder"] === "string" ? record["draftFolder"].trim() : ""
+  const smtpHost = typeof record["smtpHost"] === "string" ? record["smtpHost"].trim() : ""
+  const rawSmtpPort = record["smtpPort"]
+  const parsedSmtpPort =
+    typeof rawSmtpPort === "number"
+      ? rawSmtpPort
+      : typeof rawSmtpPort === "string" && rawSmtpPort.trim() !== ""
+        ? Number(rawSmtpPort)
+        : NaN
+  const smtpPort =
+    Number.isInteger(parsedSmtpPort) && parsedSmtpPort > 0 && parsedSmtpPort <= 65535
+      ? parsedSmtpPort
+      : undefined
+  const smtpSecure = typeof record["smtpSecure"] === "boolean" ? record["smtpSecure"] : undefined
   return {
     ok: true,
     source: "file",
@@ -195,6 +231,9 @@ function accountFromLegacyFile(env: NodeJS.ProcessEnv, home: string): MailConfig
       user,
       password,
       ...(draftFolder === "" ? {} : { draftFolder }),
+      ...(smtpHost === "" ? {} : { smtpHost }),
+      ...(smtpPort === undefined ? {} : { smtpPort }),
+      ...(smtpSecure === undefined ? {} : { smtpSecure }),
     },
   }
 }

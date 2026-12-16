@@ -25,10 +25,11 @@ describe("capability gap 信封（P20 P0）", () => {
   it("归一化工具名能映射到缺口，未知名字仍返回 null", () => {
     expect(formatCapabilityGapForTool("get_weather")).toContain("天气")
     expect(formatCapabilityGapForTool("query_email_search")).toContain("邮件")
-    expect(formatCapabilityGapForTool("send_email")).toContain("邮件发送")
+    expect(formatCapabilityGapForTool("send_email")).toContain("邮件读写与发送")
     expect(findPlannedCapability("email_read")?.id).toBe("email")
     expect(findPlannedCapability("email_download")?.id).toBe("email")
-    expect(findPlannedCapability("email_send")?.id).toBe("email_send")
+    expect(findPlannedCapability("email_send")?.id).toBe("email")
+    expect(formatCapabilityGapForTool("send_email")).not.toContain("[未接入] 邮件发送")
     expect(formatCapabilityUnavailable("email_search")).toContain("邮件读写")
     expect(formatCapabilityGapForTool("start_task")).toBeNull()
     expect(formatCapabilityGapForTool("totally_unknown_tool")).toBeNull()
@@ -85,11 +86,9 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(line).not.toContain("Git 平台读取")
     expect(line).toContain("天气与空气质量")
     expect(line).not.toContain("网页检索")
-    expect(line).toContain("邮件读写")
-    expect(line).toContain("邮件发送")
+    expect(line).toContain("邮件读写与发送")
     const mailLine = describePlannedCapabilities(["email_search"])
-    expect(mailLine).not.toContain("邮件读写")
-    expect(mailLine).toContain("邮件发送")
+    expect(mailLine).not.toContain("邮件读写与发送")
     expect(describePlannedCapabilities(["weather_forecast"])).not.toContain("天气与空气质量")
     const built = buildSystemPrompt({
       now: "2026-12-16T02:00:00.000Z",
@@ -99,8 +98,7 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(built.text).not.toContain("Git 平台读取")
     expect(built.text).not.toContain("天气与空气质量")
     expect(built.text).not.toContain("网页检索")
-    expect(built.text).not.toContain("邮件读写")
-    expect(built.text).toContain("邮件发送")
+    expect(built.text).not.toContain("邮件读写与发送")
   })
 
   it("模型调用未接入能力工具时得到缺口信封而不是未知工具", () => {
