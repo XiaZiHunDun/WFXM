@@ -17,9 +17,9 @@ RUN pnpm build
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 
-# Runtime system deps (tini for signal handling; no Postgres client required)
+# Runtime system deps (tini for signal handling; python3 for the mail IMAP adapter; no Postgres client required)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tini ca-certificates \
+    tini ca-certificates python3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 butler \
     && useradd --system --uid 1001 --gid butler --no-create-home butler \

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  BUILTIN_INTEGRATED_CAPABILITIES,
   MCP_INTEGRATED_CAPABILITIES,
   PLANNED_CAPABILITIES,
   describePlannedCapabilities,
@@ -24,6 +25,10 @@ describe("capability gap 信封（P20 P0）", () => {
   it("归一化工具名能映射到缺口，未知名字仍返回 null", () => {
     expect(formatCapabilityGapForTool("get_weather")).toContain("天气")
     expect(formatCapabilityGapForTool("query_email_search")).toContain("邮件")
+    expect(formatCapabilityGapForTool("send_email")).toContain("邮件发送")
+    expect(findPlannedCapability("email_read")?.id).toBe("email")
+    expect(findPlannedCapability("email_send")?.id).toBe("email_send")
+    expect(formatCapabilityUnavailable("email_search")).toContain("邮件读写")
     expect(formatCapabilityGapForTool("start_task")).toBeNull()
     expect(formatCapabilityGapForTool("totally_unknown_tool")).toBeNull()
     expect(findPlannedCapability("weather_forecast")?.id).toBe("weather")
@@ -45,6 +50,8 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("git_host")
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("weather")
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("web_search")
+    expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("email")
+    expect(BUILTIN_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("email")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("git_host")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("weather")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).not.toContain(
@@ -72,15 +79,22 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(line).not.toContain("Git 平台读取")
     expect(line).toContain("天气与空气质量")
     expect(line).not.toContain("网页检索")
+    expect(line).toContain("邮件读写")
+    expect(line).toContain("邮件发送")
+    const mailLine = describePlannedCapabilities(["email_search"])
+    expect(mailLine).not.toContain("邮件读写")
+    expect(mailLine).toContain("邮件发送")
     expect(describePlannedCapabilities(["weather_forecast"])).not.toContain("天气与空气质量")
     const built = buildSystemPrompt({
       now: "2026-12-16T02:00:00.000Z",
       capabilityCatalog:
-        "本轮可用工具：\n- git_list_issues：读取 Issue\n- weather_forecast：查天气\n- web_search：检索网页",
+        "本轮可用工具：\n- git_list_issues：读取 Issue\n- weather_forecast：查天气\n- web_search：检索网页\n- email_search：检索邮件",
     })
     expect(built.text).not.toContain("Git 平台读取")
     expect(built.text).not.toContain("天气与空气质量")
     expect(built.text).not.toContain("网页检索")
+    expect(built.text).not.toContain("邮件读写")
+    expect(built.text).toContain("邮件发送")
   })
 
   it("模型调用未接入能力工具时得到缺口信封而不是未知工具", () => {

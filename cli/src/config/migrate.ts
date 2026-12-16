@@ -217,6 +217,36 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
     claim(key)
   }
 
+  // 邮箱（只读 + 草稿）：结构化字段进 config.mail，授权码进 credentials.mail.password。
+  const mailHost = trim(env["BUTLER_V5_MAIL_HOST"])
+  const mailUser = trim(env["BUTLER_V5_MAIL_USER"])
+  const mailPassword = trim(env["BUTLER_V5_MAIL_PASSWORD"])
+  const mailDraftFolder = trim(env["BUTLER_V5_MAIL_DRAFT_FOLDER"])
+  const mailPort = numeric("BUTLER_V5_MAIL_PORT")
+  const mailSecureRaw = trim(env["BUTLER_V5_MAIL_SECURE"]).toLowerCase()
+  const mailSecure =
+    mailSecureRaw === "" ? undefined : !["0", "false", "off", "no"].includes(mailSecureRaw)
+  const mailConfig =
+    mailHost === "" && mailUser === "" && mailPort === undefined && mailDraftFolder === ""
+      ? undefined
+      : {
+          ...(mailHost === "" ? {} : { host: mailHost }),
+          ...(mailPort === undefined ? {} : { port: mailPort }),
+          ...(mailSecure === undefined ? {} : { secure: mailSecure }),
+          ...(mailUser === "" ? {} : { user: mailUser }),
+          ...(mailDraftFolder === "" ? {} : { draftFolder: mailDraftFolder }),
+        }
+  for (const key of [
+    "BUTLER_V5_MAIL_HOST",
+    "BUTLER_V5_MAIL_PORT",
+    "BUTLER_V5_MAIL_SECURE",
+    "BUTLER_V5_MAIL_USER",
+    "BUTLER_V5_MAIL_PASSWORD",
+    "BUTLER_V5_MAIL_DRAFT_FOLDER",
+  ]) {
+    claim(key)
+  }
+
   const rawConfig: Record<string, unknown> = {
     version: 1,
     server: {
@@ -257,6 +287,7 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
       ...(attachments === "" ? {} : { attachments }),
       ...(ilinkSync === "" ? {} : { ilinkSync }),
     },
+    ...(mailConfig === undefined ? {} : { mail: mailConfig }),
     ...(Object.keys(runtimeEnv).length === 0 ? {} : { runtime: { env: runtimeEnv } }),
   }
   claim("BUTLER_V5_PLAN_VISION_INPUT")
@@ -266,6 +297,7 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
     providers: providerKeys,
     ...(wechatToken === "" ? {} : { wechat: { token: wechatToken } }),
     ...(secret === "" ? {} : { server: { inboundSecret: secret } }),
+    ...(mailPassword === "" ? {} : { mail: { password: mailPassword } }),
   }
 
   const unmapped = Object.keys(env).filter(

@@ -544,7 +544,8 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | P1 本地记账 | `ledger_add/query/summary`、`budget_set/status`、`subscription_add/list/update`（金额以分存储） |
 | P1 本地生日 / 库存 | `birthday_add/list/delete`（生日档案 + 关联年度提醒，默认提前 3 天）、`inventory_add/list/update/delete`（库存/冰箱记录 + 过期排序与状态标注） |
 | P1 外部能力 | Git 平台读取 `git_list_issues/git_list_pull_requests/git_ci_status`、天气/AQI `weather_forecast/weather_air_quality` 走 MCP 只读桥（未挂载不注册，未授权/失败返回 `[暂不可用]`）；网页检索 `web_search` 为内置无 key 浏览器检索（Playwright/Chromium），不依赖搜索 API key |
-| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ 110/40（网页检索）→ **112/38**（生日 + 库存） |
+| P1 邮件（163 / IMAP） | `email_search` / `email_read` / `email_draft`：只读检索与正文读取（不标记已读、不下载附件）、草稿写入并回显参数，内置不发信；配置 `config.yaml` `mail` + `credentials.yaml` `mail.password`，兼容 `DSH_WFXM_MAIL_*` 与 `~/.dsh/integrations/dsh-mail`；Python 标准库脚本打包到 `cli/dist/mail/`，Docker 运行时安装 `python3` |
+| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ 110/40（网页检索）→ 112/38（生日 + 库存）→ **118/32**（邮件只读 + 草稿） |
 | 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped（P1 记账基线）；后续 MCP 能力以 PR CI 6/6 为准 |
 
 ### 产品决策（2026-12-16）
@@ -557,7 +558,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 | 项 | 说明 |
 |----|------|
-| P1 剩余外部能力 | 邮件（只读 + 草稿）待接入；地图/POI/交通暂缓（不引入需 key 配置）；天气/AQI、Git 平台读取走 MCP，网页检索为内置无 key 浏览器检索，未挂载时仍以「未接入」信封兜底 |
+| P1 剩余外部能力 | 邮件只读 + 草稿已接入（163 / IMAP）；邮件发送（`email_send`）、附件下载（`email_attachment`）待后续；地图/POI/交通暂缓（不引入需 key 配置）；天气/AQI、Git 平台读取走 MCP，网页检索为内置无 key 浏览器检索，未挂载时仍以「未接入」信封兜底 |
 | 条件触发 | 用例 50「超支时提醒」等依赖 `conditional_trigger`，仍为 planned |
 | MCP 生产启用 | 需显式配置 `BUTLER_V5_MCP_ENABLED=1`、manifest、只读工具白名单与渠道 allowlist；内置不持有第三方 key |
 | 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |

@@ -98,6 +98,9 @@ export const BUTLER_TOOL_CATALOG = {
   inventory_list: { layer: "butler", sideEffect: "read", approval: "none" },
   inventory_update: { layer: "butler", sideEffect: "write", approval: "none" },
   inventory_delete: { layer: "butler", sideEffect: "write", approval: "none" },
+  email_search: { layer: "butler", sideEffect: "read", approval: "none" },
+  email_read: { layer: "butler", sideEffect: "read", approval: "none" },
+  email_draft: { layer: "butler", sideEffect: "write", approval: "none" },
 } as const
 
 export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
@@ -110,14 +113,13 @@ export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
   // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）、网页检索（内置无 key 浏览器）
-  // 也已毕业，语料里对应 gaps 均已摘除。
+  // 也已毕业，语料里对应 gaps 均已摘除。P1 邮件只读+草稿（email_search/read/draft）
+  // 已接入，发送（email_send）、附件下载（email_attachment）与条件触发保留。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
   places: { priority: "P1", sideEffect: "read", summary: "附近 POI / 药店 / 餐厅" },
-  email_read: { priority: "P1", sideEffect: "read", summary: "未读/按条件读邮件" },
-  email_search: { priority: "P1", sideEffect: "read", summary: "按关键词/时间检索邮件" },
-  email_draft: { priority: "P1", sideEffect: "write", summary: "邮件草稿（发送前确认）" },
+  email_attachment: { priority: "P1", sideEffect: "write", summary: "邮件附件下载落盘" },
   health_log: { priority: "P1", sideEffect: "write", summary: "体重/血压/饮水记录" },
   health_summary: { priority: "P1", sideEffect: "read", summary: "运动/睡眠汇总" },
   conditional_trigger: {
@@ -287,22 +289,23 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
 
   // 邮件与消息沟通（19-30）
   c(19, "email", "life", "帮我看看今天有哪些重要未读邮件。", "butler_tool", {
-    gaps: ["email_read"],
+    tools: ["email_search", "email_read"],
     state: "external",
   }),
   c(20, "email", "life", "给王经理回邮件：周会改到周四下午，语气正式。", "butler_tool", {
-    gaps: ["email_draft", "email_send"],
+    tools: ["email_draft"],
+    gaps: ["email_send"],
     risk: "R2_external_irreversible",
     state: "external",
+    note: "草稿可保存并回显，发送仍属 P2（草稿 → 参数回显 → 显式确认）",
   }),
   c(21, "email", "life", "把老板邮件里的截止时间提取出来加到日历。", "butler_tool", {
-    tools: ["calendar_create"],
-    gaps: ["email_read"],
+    tools: ["email_read", "calendar_create"],
     risk: "R1_local_write",
     state: "external",
   }),
   c(22, "email", "life", "我邮件里有没有机票确认信息？把航班号和时间告诉我。", "butler_tool", {
-    gaps: ["email_search"],
+    tools: ["email_search", "email_read"],
     state: "external",
   }),
   c(23, "email", "life", "给团队发消息：明天10点开会，请确认。", "butler_tool", {
@@ -311,23 +314,27 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(24, "email", "life", "起草一封请假邮件，理由家里有事，不要写太具体。", "butler_tool", {
-    gaps: ["email_draft"],
+    tools: ["email_draft"],
     risk: "R1_local_write",
     state: "external",
   }),
   c(25, "email", "life", "回复客户：收到，周五前给方案，并抄送小李。", "butler_tool", {
-    gaps: ["email_draft", "email_send"],
+    tools: ["email_draft"],
+    gaps: ["email_send"],
     risk: "R2_external_irreversible",
     state: "external",
+    note: "草稿支持抄送人并回显，发送仍需 P2 显式确认",
   }),
   c(26, "email", "life", "帮我找上周和财务有关的邮件，附上摘要。", "butler_tool", {
-    gaps: ["email_search"],
+    tools: ["email_search", "email_read"],
     state: "external",
   }),
   c(27, "email", "life", "把未读邮件里带“发票”的附件下载并整理到文件夹。", "butler_tool", {
-    gaps: ["email_search"],
+    tools: ["email_search"],
+    gaps: ["email_attachment"],
     risk: "R1_local_write",
     state: "external",
+    note: "检索与未读筛选已支持，附件下载落盘待接入",
   }),
   c(
     28,
@@ -343,13 +350,15 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     },
   ),
   c(29, "email", "life", "帮我总结今天邮件里需要我回复的三件事。", "butler_tool", {
-    gaps: ["email_read"],
+    tools: ["email_search", "email_read"],
     state: "external",
   }),
   c(30, "email", "life", "如果邮件提到“合同”，自动加高优先级待办，但先问我。", "clarify", {
     clarifyAbout: ["permission"],
-    gaps: ["email_read"],
+    tools: ["email_read"],
+    gaps: ["conditional_trigger"],
     state: "external",
+    note: "读邮件可执行；自动条件触发仍暂缓，先向用户确认",
   }),
 
   // 天气、出行、通勤与旅行（31-42）

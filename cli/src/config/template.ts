@@ -93,6 +93,16 @@ export function renderConfigYaml(config: WfxmConfig): string {
       attachments: config.paths.attachments,
       ilinkSync: config.paths.ilinkSync,
     }),
+    mail:
+      config.mail === undefined
+        ? undefined
+        : compact({
+            host: config.mail.host,
+            port: config.mail.port,
+            secure: config.mail.secure,
+            user: config.mail.user,
+            draftFolder: config.mail.draftFolder,
+          }),
     runtime:
       Object.keys(config.runtime.env).length === 0 ? undefined : { env: { ...config.runtime.env } },
   })
@@ -114,6 +124,10 @@ export function renderCredentialsYaml(credentials: Credentials): string {
       credentials.server?.inboundSecret === undefined
         ? undefined
         : { inboundSecret: credentials.server.inboundSecret },
+    mail:
+      credentials.mail?.password === undefined
+        ? undefined
+        : { password: credentials.mail.password },
   })
   return `${CREDENTIALS_HEADER}\n${stringify(document)}`
 }
