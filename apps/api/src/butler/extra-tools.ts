@@ -12,6 +12,7 @@ import { createCapabilityManageTool } from "../project/capability-tool.js"
 import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js"
 import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
+import { makeHealthTools, HEALTH_LLM_TOOLS } from "./health-tools.js"
 import { makeBirthdayTools, BIRTHDAY_LLM_TOOLS } from "./birthday-tools.js"
 import { makeInventoryTools, INVENTORY_LLM_TOOLS } from "./inventory-tools.js"
 import { isMailToolsEnabled, readMailAccount } from "./mail-config.js"
@@ -220,6 +221,28 @@ export function createButlerExtraTools(args: {
         ledgerStore,
       }
       for (const tool of makeLedgerTools(ledgerCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P1：本地健康档案（手工记录与汇总），纯本地状态。
+    const healthStore = args.wiring.healthStore
+    if (healthStore !== null && healthStore !== undefined) {
+      const descriptors = new Map(HEALTH_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const healthCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        healthStore,
+      }
+      for (const tool of makeHealthTools(healthCtx)) {
         const spec = descriptors.get(tool.name)
         if (!spec) continue
         tools.push({

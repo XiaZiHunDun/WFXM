@@ -48,13 +48,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["places", "nearby", "poi", "places_search"],
   },
   {
-    id: "health_log",
-    label: "健康档案",
-    summary: "体重、血压、饮水、睡眠等需要健康记录存储",
-    hint: "接入健康记录能力后即可写入并汇总",
-    aliases: ["health_log", "health_summary", "health", "sleep_summary", "workout_log"],
-  },
-  {
     id: "conditional_trigger",
     label: "条件触发",
     summary: "「如果我在开会就顺延」「下雨就改室内」这类条件触发还不支持",

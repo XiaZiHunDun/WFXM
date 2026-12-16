@@ -18,6 +18,7 @@ import {
   createLedgerStore,
   createBirthdayStore,
   createInventoryStore,
+  createHealthStore,
   createTraceStore,
   createCapabilityStore,
   createIncidentStore,
@@ -195,6 +196,7 @@ export async function createProductionWiring(
   const ledgerStore = createLedgerStore(db)
   const birthdayStore = createBirthdayStore(db)
   const inventoryStore = createInventoryStore(db)
+  const healthStore = createHealthStore(db)
   // Startup retention prune; a failure only logs and never blocks boot.
   try {
     await traceStore.prune(parseTraceRetention(env))
@@ -316,6 +318,7 @@ export async function createProductionWiring(
     ledgerStore,
     birthdayStore,
     inventoryStore,
+    healthStore,
     traceStore,
     inboundReceiptStore,
     incidentService,

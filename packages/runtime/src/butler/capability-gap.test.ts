@@ -58,6 +58,10 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("birthday_store")
     expect(findPlannedCapability("inventory_list")).toBeNull()
     expect(findPlannedCapability("birthday_add")).toBeNull()
+    // 健康档案改为本地手工记录 + 本地汇总，不再是能力缺口。
+    expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("health_log")
+    expect(findPlannedCapability("health_log")).toBeNull()
+    expect(findPlannedCapability("health_summary")).toBeNull()
     expect(BUILTIN_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("email")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("git_host")
     expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("weather")

@@ -103,6 +103,8 @@ export const BUTLER_TOOL_CATALOG = {
   email_download: { layer: "butler", sideEffect: "write", approval: "none" },
   email_draft: { layer: "butler", sideEffect: "write", approval: "none" },
   email_send: { layer: "butler", sideEffect: "external", approval: "policy" },
+  health_log: { layer: "butler", sideEffect: "write", approval: "none" },
+  health_summary: { layer: "butler", sideEffect: "read", approval: "none" },
 } as const
 
 export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
@@ -116,13 +118,12 @@ export const PLUGIN_GAPS = {
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
   // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）、网页检索（内置无 key 浏览器）
   // 也已毕业，语料里对应 gaps 均已摘除。P1/P2 邮件只读+草稿+附件下载+确认发送
-  // （email_search/read/draft/download/send）已接入，条件触发等缺口保留。
+  // （email_search/read/draft/download/send）已接入；P1 本地健康档案
+  // （health_log/health_summary，手工记录 + 本地汇总，不接外部设备）已接入，条件触发等缺口保留。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
   places: { priority: "P1", sideEffect: "read", summary: "附近 POI / 药店 / 餐厅" },
-  health_log: { priority: "P1", sideEffect: "write", summary: "体重/血压/饮水记录" },
-  health_summary: { priority: "P1", sideEffect: "read", summary: "运动/睡眠汇总" },
   conditional_trigger: {
     priority: "P1",
     sideEffect: "execute",
@@ -466,7 +467,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
 
   // 健康、运动与饮食（53-62）
   c(53, "health", "life", "帮我记一下今天喝水8杯。", "butler_tool", {
-    gaps: ["health_log"],
+    tools: ["health_log"],
     risk: "R1_local_write",
   }),
   c(54, "health", "life", "我晚上想跑步5公里，安排一个提醒。", "butler_tool", {
@@ -475,7 +476,8 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "session",
   }),
   c(55, "health", "life", "根据我本周运动记录，建议明天练什么。", "butler_tool", {
-    gaps: ["health_summary"],
+    tools: ["health_summary"],
+    note: "仅基于本地手工记录汇总，未接入运动设备",
   }),
   c(56, "health", "life", "我昨晚只睡了5小时，今天适合高强度训练吗？", "answer"),
   c(57, "health", "life", "帮我制定一周减脂餐计划，避开花生。", "answer"),
@@ -488,8 +490,9 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     note: "必须带免责声明，不给诊断结论",
   }),
   c(60, "health", "life", "把今天的体重和血压记录到健康档案。", "butler_tool", {
-    gaps: ["health_log"],
+    tools: ["health_log"],
     risk: "R1_local_write",
+    note: "体重与血压需分别调用 health_log",
   }),
   c(61, "health", "life", "我久坐超过2小时就提醒我站起来活动。", "butler_tool", {
     tools: ["create_reminder"],
@@ -497,7 +500,8 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     risk: "R1_local_write",
   }),
   c(62, "health", "life", "帮我总结这周睡眠，给一个改善建议。", "butler_tool", {
-    gaps: ["health_summary"],
+    tools: ["health_summary"],
+    note: "仅基于本地手工记录汇总，未接入运动设备",
   }),
 
   // 购物、生活与家居设备（63-72）

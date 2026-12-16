@@ -1,5 +1,5 @@
 /**
- * Phase 20：本地生活工具（生日 / 库存）描述符。
+ * Phase 20：本地生活工具（生日 / 库存 / 健康档案）描述符。
  *
  * 独立于 `tool-descriptor.ts` 以控制单文件体积；由 `BUTLER_TOOL_DESCRIPTORS`
  * 展开合并，仍是管家工具面的唯一事实源。
@@ -97,6 +97,44 @@ const INVENTORY_DELETE_TOOL = spec(
   undefined,
 )
 
+const HEALTH_LOG_TOOL = spec(
+  "health_log",
+  "手工记录一条本地健康数据（饮水/体重/血压/睡眠/运动等）；不接入外部运动设备。",
+  {
+    kind: {
+      type: "string",
+      enum: ["water", "weight", "blood_pressure", "sleep", "exercise", "other"],
+    },
+    value: { type: "number", description: '主数值；血压为收缩压，也可传 "120/80"' },
+    value2: { type: "number", description: "血压舒张压" },
+    unit: {
+      type: "string",
+      description: "单位，默认 water 杯 / weight kg / sleep 小时 / exercise 分钟",
+    },
+    occurredAt: { type: "string", description: "发生时间 YYYY-MM-DD HH:mm（Asia/Shanghai）" },
+    note: { type: "string", description: "备注，可选" },
+  },
+  ["kind", "value"],
+)
+
+const HEALTH_SUMMARY_TOOL = spec(
+  "health_summary",
+  "汇总本地手工健康记录（仅本地录入数据，不接入外部运动设备）；支持按周/月与类型筛选。只读。",
+  {
+    period: {
+      type: "string",
+      enum: ["this_week", "last_week", "this_month", "last_month", "last_7_days", "all"],
+    },
+    from: { type: "string", description: "自定义起始时间" },
+    to: { type: "string", description: "自定义结束时间" },
+    kind: {
+      type: "string",
+      enum: ["water", "weight", "blood_pressure", "sleep", "exercise", "other"],
+    },
+  },
+  undefined,
+)
+
 export const LOCAL_LIFE_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor>> = {
   birthday_add: {
     ...BIRTHDAY_ADD_TOOL,
@@ -160,5 +198,23 @@ export const LOCAL_LIFE_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDesc
     timeoutMs: 15_000,
     scopes: ["owner"],
     summary: "删除库存记录",
+  },
+  health_log: {
+    ...HEALTH_LOG_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 5,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "手工记录本地健康数据",
+  },
+  health_summary: {
+    ...HEALTH_SUMMARY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "汇总本地手工健康记录",
   },
 }
