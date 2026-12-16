@@ -326,7 +326,7 @@ export function createButlerRuntimeProvider(
         if (rule?.kind !== "reply" || rule.name !== "help") return null
         return {
           kind: "handled",
-          result: loopToTurn({ reply: composeButlerHelp(), traces: ["help:composed"] }, "command"),
+          result: loopToTurn({ reply: composeButlerHelp(), traces: ["help:composed"] }, "help"),
         }
       },
     },
