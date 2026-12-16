@@ -131,6 +131,33 @@ describe("projectConfig", () => {
     expect(parsed?.providers["company-gw"]?.apiKey).toBe("gw-1")
     expect(runtime.providers["company-gw"]?.api).toBe("openai")
   })
+
+  it("projects MiniMax deepseek-flash for plan/exec/intake", () => {
+    const { config } = normalizeConfig({
+      providers: {
+        minimax: {
+          apiKey: "sk-mm",
+          models: [{ id: "deepseek-flash", input: ["text", "image"] }],
+        },
+      },
+      model: {
+        plan: { provider: "minimax", model: "deepseek-flash" },
+        exec: { provider: "minimax", model: "deepseek-flash" },
+        intake: { provider: "minimax", model: "deepseek-flash" },
+      },
+    })
+    const { values, runtime } = projectConfig(config, { env: {} })
+    expect(values["BUTLER_V5_MODEL_PLAN_PROVIDER"]).toBe("minimax")
+    expect(values["BUTLER_V5_MODEL_PLAN"]).toBe("deepseek-flash")
+    expect(values["BUTLER_V5_MODEL_EXEC_PROVIDER"]).toBe("minimax")
+    expect(values["BUTLER_V5_MODEL_EXEC"]).toBe("deepseek-flash")
+    expect(values["BUTLER_V5_MODEL_INTAKE_PROVIDER"]).toBe("minimax")
+    expect(values["BUTLER_V5_MODEL_INTAKE"]).toBe("deepseek-flash")
+    expect(values["MINIMAX_CN_API_KEY"]).toBe("sk-mm")
+    expect(runtime.roles.plan).toEqual({ provider: "minimax", model: "deepseek-flash" })
+    expect(runtime.roles.exec).toEqual({ provider: "minimax", model: "deepseek-flash" })
+    expect(runtime.providers["minimax"]?.models.map((item) => item.id)).toContain("deepseek-flash")
+  })
 })
 
 describe("migrateLegacyEnv", () => {

@@ -44,12 +44,12 @@
 | provider | API key | 模型名示例 | 兼容网关 |
 |---|---|---|---|
 | DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-flash` | `DEEPSEEK_BASE_URL` |
-| MiniMax 国内 | `MINIMAX_CN_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
-| MiniMax 国际 | `MINIMAX_API_KEY` | `MiniMax-M3.1-Flash` | `MINIMAX_BASE_URL` |
+| MiniMax 国内 | `MINIMAX_CN_API_KEY` | `MiniMax-M3.1-Flash` / `deepseek-flash` | `MINIMAX_BASE_URL` |
+| MiniMax 国际 | `MINIMAX_API_KEY` | `MiniMax-M3.1-Flash` / `deepseek-flash` | `MINIMAX_BASE_URL` |
 | Anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | `ANTHROPIC_BASE_URL` |
 | DashScope（通义千问） | `DASHSCOPE_API_KEY` | `qwen-turbo` | — |
 
-> 模型名以 `deepseek` 开头路由到 DeepSeek，以 `minimax` / `abab` 开头路由到 MiniMax；其余名称按已配置的 key 归属选择。兼容网关必须是 OpenAI / Anthropic 兼容端点。
+> 模型名以 `deepseek` 开头路由到 DeepSeek，以 `minimax` / `abab` 开头路由到 MiniMax；其余名称按已配置的 key 归属选择。显式 provider 优先于模型名前缀（`BUTLER_V5_MODEL_<ROLE>_PROVIDER` 或 config `model.<role>.provider`），例如两个 key 共存时要用 MiniMax 的 `deepseek-flash`，需指定 provider 为 `minimax`。兼容网关必须是 OpenAI / Anthropic 兼容端点。
 
 | 组 | 变量 | 默认 | 必填条件 | doctor 校验 |
 |---|---|---|---|---|

@@ -32,11 +32,13 @@ providers:
       - id: deepseek-chat
       - id: deepseek-reasoner
 
-  # MiniMax（国内）：图片生成也可用同一 key。
+  # MiniMax（国内）：图片生成也可用同一 key；也可跑 deepseek-flash。
   # minimax:
   #   api: openai
   #   baseUrl: https://api.minimaxi.com
   #   models:
+  #     - id: deepseek-flash
+  #       input: [text, image]
   #     - id: MiniMax-M3.1-Flash
   #       input: [text, image]
 

@@ -88,6 +88,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     baseUrl: "https://api.minimaxi.com",
     apiKeyEnv: ["MINIMAX_CN_API_KEY", "MINIMAX_API_KEY"],
     models: [
+      model("deepseek-flash", TEXT_IMAGE),
       model("MiniMax-M4", TEXT_IMAGE),
       model("MiniMax-M4-Highspeed", TEXT_IMAGE),
       model("MiniMax-Internal-Model", TEXT_IMAGE),
@@ -105,6 +106,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     baseUrl: "https://api.minimax.io",
     apiKeyEnv: ["MINIMAX_API_KEY", "MINIMAX_CN_API_KEY"],
     models: [
+      model("deepseek-flash", TEXT_IMAGE),
       model("MiniMax-M4", TEXT_IMAGE),
       model("MiniMax-M4-Highspeed", TEXT_IMAGE),
       model("MiniMax-Internal-Model", TEXT_IMAGE),
