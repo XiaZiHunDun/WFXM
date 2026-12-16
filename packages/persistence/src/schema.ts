@@ -679,3 +679,71 @@ export const supportTickets = pgTable(
     statusCreatedIdx: index("support_tickets_status_created_idx").on(t.status, t.createdAt),
   }),
 )
+
+/**
+ * Phase 20 P1：本地记账。金额以「分」整数存储；category 为空表示未分类。
+ * 纯本地状态，由 `ledger_*` 工具写入与汇总。
+ */
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    entryId: uuid("entry_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    direction: text("direction").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    category: text("category").notNull().default(""),
+    merchant: text("merchant").notNull().default(""),
+    note: text("note").notNull().default(""),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectOccurredIdx: index("ledger_entries_subject_occurred_idx").on(t.subject, t.occurredAt),
+    subjectCategoryIdx: index("ledger_entries_subject_category_idx").on(
+      t.subject,
+      t.category,
+      t.occurredAt,
+    ),
+  }),
+)
+
+/** Phase 20 P1：本地预算（按「月份 + 类别」唯一；category 为空表示总预算）。 */
+export const ledgerBudgets = pgTable(
+  "ledger_budgets",
+  {
+    subject: text("subject").notNull(),
+    period: text("period").notNull(),
+    category: text("category").notNull().default(""),
+    amountCents: integer("amount_cents").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    budgetPk: primaryKey({ columns: [t.subject, t.period, t.category] }),
+  }),
+)
+
+/** Phase 20 P1：本地订阅清单（只记录周期与下次扣款日，不执行扣款）。 */
+export const ledgerSubscriptions = pgTable(
+  "ledger_subscriptions",
+  {
+    subscriptionId: uuid("subscription_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    name: text("name").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    cycle: text("cycle").notNull(),
+    nextChargeAt: timestamp("next_charge_at", { withTimezone: true }),
+    status: text("status").notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectStatusIdx: index("ledger_subscriptions_subject_status_idx").on(
+      t.subject,
+      t.status,
+      t.nextChargeAt,
+    ),
+  }),
+)

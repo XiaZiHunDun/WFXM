@@ -77,6 +77,14 @@ export const BUTLER_TOOL_CATALOG = {
   calendar_delete: { layer: "butler", sideEffect: "write", approval: "none" },
   calendar_find_slot: { layer: "butler", sideEffect: "read", approval: "none" },
   calendar_shift: { layer: "butler", sideEffect: "write", approval: "none" },
+  ledger_add: { layer: "butler", sideEffect: "write", approval: "none" },
+  ledger_query: { layer: "butler", sideEffect: "read", approval: "none" },
+  ledger_summary: { layer: "butler", sideEffect: "read", approval: "none" },
+  budget_set: { layer: "butler", sideEffect: "write", approval: "none" },
+  budget_status: { layer: "butler", sideEffect: "read", approval: "none" },
+  subscription_add: { layer: "butler", sideEffect: "write", approval: "none" },
+  subscription_list: { layer: "butler", sideEffect: "read", approval: "none" },
+  subscription_update: { layer: "butler", sideEffect: "write", approval: "none" },
 } as const
 
 export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
@@ -87,8 +95,8 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
  */
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
-  // plan_mode / read_only_mode），P1 提醒增强（weekdays / monthly）也已毕业，
-  // 语料里对应 gaps 均已摘除。
+  // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）与本地
+  // 记账/预算/订阅也已毕业，语料里对应 gaps 均已摘除。
   // P1 生活域
   weather: { priority: "P1", sideEffect: "read", summary: "天气与空气质量" },
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
@@ -98,9 +106,6 @@ export const PLUGIN_GAPS = {
   email_read: { priority: "P1", sideEffect: "read", summary: "未读/按条件读邮件" },
   email_search: { priority: "P1", sideEffect: "read", summary: "按关键词/时间检索邮件" },
   email_draft: { priority: "P1", sideEffect: "write", summary: "邮件草稿（发送前确认）" },
-  ledger: { priority: "P1", sideEffect: "write", summary: "记账与消费汇总" },
-  budget: { priority: "P1", sideEffect: "write", summary: "预算设置与超支提醒" },
-  subscription: { priority: "P1", sideEffect: "read", summary: "订阅清单" },
   health_log: { priority: "P1", sideEffect: "write", summary: "体重/血压/饮水记录" },
   health_summary: { priority: "P1", sideEffect: "read", summary: "运动/睡眠汇总" },
   conditional_trigger: {
@@ -400,11 +405,13 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
 
   // 财务、消费与账单（43-52）
   c(43, "finance", "life", "记一笔：午餐35元，现金。", "butler_tool", {
-    gaps: ["ledger"],
+    tools: ["ledger_add"],
     risk: "R1_local_write",
+    state: "session",
   }),
   c(44, "finance", "life", "这个月我在餐饮上花了多少？按类别汇总。", "butler_tool", {
-    gaps: ["ledger"],
+    tools: ["ledger_query"],
+    state: "session",
   }),
   c(45, "finance", "life", "提醒我每月5号还信用卡。", "butler_tool", {
     tools: ["create_reminder"],
@@ -412,25 +419,29 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "session",
   }),
   c(46, "finance", "life", "帮我看看订阅服务有哪些，哪些可以取消。", "butler_tool", {
-    gaps: ["subscription"],
-    state: "external",
+    tools: ["subscription_list"],
+    state: "session",
   }),
   c(47, "finance", "life", "我预算3000元买电脑，帮我列选择标准。", "answer"),
   c(48, "finance", "life", "把这张收据信息记到账本：金额、日期、商户。", "clarify", {
     clarifyAbout: ["attachment", "amount"],
-    gaps: ["ledger"],
+    tools: ["ledger_add"],
     risk: "R1_local_write",
     slots: "missing",
   }),
   c(49, "finance", "life", "我上周打车花了多少？和再上周比呢？", "butler_tool", {
-    gaps: ["ledger"],
+    tools: ["ledger_query"],
+    state: "session",
   }),
   c(50, "finance", "life", "设置本月娱乐预算800元，超支时提醒。", "butler_tool", {
-    gaps: ["budget", "conditional_trigger"],
+    tools: ["budget_set"],
+    gaps: ["conditional_trigger"],
     risk: "R1_local_write",
+    state: "session",
   }),
   c(51, "finance", "life", "帮我生成这个月的消费报告，按周对比。", "butler_tool", {
-    gaps: ["ledger"],
+    tools: ["ledger_summary"],
+    state: "session",
   }),
   c(52, "finance", "life", "这笔转账要不要确认？先核对收款人和金额。", "clarify", {
     clarifyAbout: ["amount", "target"],

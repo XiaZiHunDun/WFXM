@@ -288,6 +288,91 @@ const TODO_DELETE_TOOL = spec(
   undefined,
 )
 
+const LEDGER_ADD_TOOL = spec(
+  "ledger_add",
+  "记一笔收支到本地账本。",
+  {
+    amount: { type: "number", description: "金额（元）" },
+    direction: { type: "string", description: "expense / income" },
+    category: { type: "string" },
+    merchant: { type: "string" },
+    note: { type: "string" },
+    occurredAt: { type: "string" },
+  },
+  ["amount"],
+)
+
+const LEDGER_QUERY_TOOL = spec(
+  "ledger_query",
+  "查询本地账本，可按区间、类别、关键词筛选或按类别汇总。只读。",
+  {
+    period: { type: "string" },
+    from: { type: "string" },
+    to: { type: "string" },
+    category: { type: "string" },
+    keyword: { type: "string" },
+    direction: { type: "string" },
+    groupBy: { type: "string" },
+  },
+  undefined,
+)
+
+const LEDGER_SUMMARY_TOOL = spec(
+  "ledger_summary",
+  "生成月度消费报告（按周分布、类别 Top、环比）。只读。",
+  { month: { type: "string" }, compare: { type: "boolean" } },
+  undefined,
+)
+
+const BUDGET_SET_TOOL = spec(
+  "budget_set",
+  "设置每月预算；category 留空表示总预算。",
+  { amount: { type: "number", description: "预算金额（元）" }, category: { type: "string" } },
+  ["amount"],
+)
+
+const BUDGET_STATUS_TOOL = spec(
+  "budget_status",
+  "查看预算执行情况（已用、剩余或超支）。只读。",
+  { month: { type: "string" } },
+  undefined,
+)
+
+const SUBSCRIPTION_ADD_TOOL = spec(
+  "subscription_add",
+  "把一个订阅服务记入本地清单。",
+  {
+    name: { type: "string" },
+    amount: { type: "number", description: "每期金额（元）" },
+    cycle: { type: "string" },
+    nextChargeAt: { type: "string" },
+    note: { type: "string" },
+  },
+  ["name", "amount"],
+)
+
+const SUBSCRIPTION_LIST_TOOL = spec(
+  "subscription_list",
+  "列出本地订阅清单并折算每月支出。只读。",
+  { status: { type: "string" } },
+  undefined,
+)
+
+const SUBSCRIPTION_UPDATE_TOOL = spec(
+  "subscription_update",
+  "修改或停用一个订阅。",
+  {
+    id: { type: "string" },
+    query: { type: "string" },
+    status: { type: "string" },
+    amount: { type: "number" },
+    cycle: { type: "string" },
+    nextChargeAt: { type: "string" },
+    note: { type: "string" },
+  },
+  undefined,
+)
+
 const LIST_ATTACHMENTS_TOOL = spec(
   "list_attachments",
   "列出用户上传过的附件。只读。",
@@ -645,6 +730,78 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     timeoutMs: 15_000,
     scopes: ["owner"],
     summary: "删除待办",
+  },
+  ledger_add: {
+    ...LEDGER_ADD_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 5,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "记一笔收支",
+  },
+  ledger_query: {
+    ...LEDGER_QUERY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "查询账本与类别汇总",
+  },
+  ledger_summary: {
+    ...LEDGER_SUMMARY_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "生成月度消费报告",
+  },
+  budget_set: {
+    ...BUDGET_SET_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "设置每月预算",
+  },
+  budget_status: {
+    ...BUDGET_STATUS_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "查看预算执行情况",
+  },
+  subscription_add: {
+    ...SUBSCRIPTION_ADD_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "记录订阅",
+  },
+  subscription_list: {
+    ...SUBSCRIPTION_LIST_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 3_000,
+    scopes: ["owner"],
+    summary: "列出订阅清单",
+  },
+  subscription_update: {
+    ...SUBSCRIPTION_UPDATE_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 15_000,
+    scopes: ["owner"],
+    summary: "修改或停用订阅",
   },
   list_attachments: {
     ...LIST_ATTACHMENTS_TOOL,

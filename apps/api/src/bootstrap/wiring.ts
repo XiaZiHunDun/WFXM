@@ -14,6 +14,7 @@ import {
   type TaskStore,
   type TodoStore,
   type CalendarStore,
+  type LedgerStore,
   type TraceStore,
   type InboundReceiptStore,
 } from "@butler/persistence"
@@ -56,6 +57,8 @@ export interface WiringConfig {
   readonly todoStore?: TodoStore
   /** Phase 20 P0：本地日程（读、冲突检测、增删改）。 */
   readonly calendarStore?: CalendarStore
+  /** Phase 20 P1：本地记账 / 预算 / 订阅。 */
+  readonly ledgerStore?: LedgerStore
   /** Phase 5 P0: durable trace sink (optional; null disables dual-write). */
   readonly traceStore?: TraceStore
   /** Durable inbound idempotency; defaults to a store over `db`. */
@@ -94,6 +97,8 @@ export interface Wiring {
   readonly todoStore: TodoStore | null
   /** Phase 20 P0：本地日程；未注入时为 null（对应工具不出现）。 */
   readonly calendarStore: CalendarStore | null
+  /** Phase 20 P1：本地记账；未注入时为 null（对应工具不出现）。 */
+  readonly ledgerStore: LedgerStore | null
   readonly traceStore: TraceStore | null
   readonly inboundReceiptStore: InboundReceiptStore
   /** Phase 1: 失败编号与结构化记录；未注入时为 null。 */
@@ -146,6 +151,7 @@ export function makeWiring(config: WiringConfig): Wiring {
     reminderStore: config.reminderStore ?? null,
     todoStore: config.todoStore ?? null,
     calendarStore: config.calendarStore ?? null,
+    ledgerStore: config.ledgerStore ?? null,
     traceStore: config.traceStore ?? null,
     inboundReceiptStore: config.inboundReceiptStore ?? createInboundReceiptStore(config.db),
     incidentService: config.incidentService ?? null,
