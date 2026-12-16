@@ -12,6 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   applyEnvFile,
+  credentialsFromConfig,
   parseEnvFile,
   resolveDataDir,
   resolveEnvFilePath,
@@ -20,6 +21,7 @@ import {
   runInit,
   runRestore,
 } from "./deploy-ops.js"
+import { normalizeConfig } from "./config/index.js"
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "butler-deploy-ops-"))
@@ -343,6 +345,8 @@ describe("runDoctor onboarding checks", () => {
       BUTLER_V5_MEMORY_PATH: join(root, "memory.json"),
       BUTLER_V5_ATTACHMENTS_DIR: join(root, "attachments"),
       BUTLER_V5_ILINK_SYNC_BUF_PATH: join(root, "ilink", "ilink-sync.json"),
+      HOME: join(root, "home"),
+      XDG_CONFIG_HOME: join(root, "xdg"),
       DEEPSEEK_API_KEY: "sk-test",
       ...overrides,
     })
@@ -496,6 +500,60 @@ describe("runDoctor onboarding checks", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  it("reports mail configuration status without exposing the auth code", async () => {
+    const root = tempDir()
+    const isolated = baseEnv(root)
+    try {
+      const missing = await runDoctor({ cwd: root, env: isolated })
+      const missingMail = missing.checks.find((check) => check.id === "mail")
+      expect(missingMail?.status).toBe("warn")
+      expect(missingMail?.detail).toContain("wfxm mail setup")
+
+      const configured = await runDoctor({
+        cwd: root,
+        env: {
+          ...isolated,
+          BUTLER_V5_MAIL_HOST: "imap.163.com",
+          BUTLER_V5_MAIL_USER: "me@163.com",
+          BUTLER_V5_MAIL_PASSWORD: "auth-code-secret",
+          BUTLER_V5_MAIL_SMTP_HOST: "smtp.163.com",
+          BUTLER_V5_MAIL_SMTP_PORT: "465",
+        },
+      })
+      const mail = configured.checks.find((check) => check.id === "mail")
+      expect(mail?.status).toBe("ok")
+      expect(mail?.detail).toContain("me@163.com")
+      expect(mail?.detail).toContain("smtp.163.com:465")
+      expect(mail?.detail).not.toContain("auth-code-secret")
+
+      const incomplete = await runDoctor({
+        cwd: root,
+        env: { ...isolated, BUTLER_V5_MAIL_HOST: "imap.163.com" },
+      })
+      const partial = incomplete.checks.find((check) => check.id === "mail")
+      expect(partial?.status).toBe("warn")
+      expect(partial?.detail).toContain("缺少 user/授权码")
+
+      const disabled = await runDoctor({
+        cwd: root,
+        env: { ...isolated, BUTLER_V5_MAIL_ENABLED: "0" },
+      })
+      expect(disabled.checks.find((check) => check.id === "mail")?.status).toBe("ok")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("credentialsFromConfig", () => {
+  it("保留 mail.password，避免 setup 重写凭据时丢掉授权码", () => {
+    const { config } = normalizeConfig({
+      mail: { host: "imap.163.com", user: "me@163.com", password: "auth-code" },
+    })
+    const credentials = credentialsFromConfig(config)
+    expect(credentials.mail?.password).toBe("auth-code")
   })
 })
 

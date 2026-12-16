@@ -76,17 +76,21 @@ export interface PathsConfig {
   readonly ilinkSync?: string
 }
 
-/** 邮箱只读 + 草稿（IMAP）；授权码放 credentials.yaml 的 mail.password。 */
+/** 邮箱账号（IMAP 收信 + SMTP 发信）；授权码放 credentials.yaml 的 mail.password。 */
 export interface MailConfig {
   readonly host?: string
   readonly port?: number
   /** 默认 true（IMAPS）；false 时走明文 + STARTTLS。 */
   readonly secure?: boolean
   readonly user?: string
-  /** 163 等邮箱使用 IMAP 授权码；由 credentials.yaml 合并而来。 */
+  /** 163 等邮箱使用授权码；由 credentials.yaml 合并而来。 */
   readonly password?: string
   /** 草稿夹覆盖名；留空时按 Drafts / 草稿 / 草稿箱 自动发现。 */
   readonly draftFolder?: string
+  /** 可选 SMTP 覆盖；留空按 IMAP host 自动派生（imap.* → smtp.*）。 */
+  readonly smtpHost?: string
+  readonly smtpPort?: number
+  readonly smtpSecure?: boolean
 }
 
 /** 高级运行时开关：仍以中性 key 透传给进程环境，供现有实现读取。 */

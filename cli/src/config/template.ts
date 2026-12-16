@@ -102,6 +102,9 @@ export function renderConfigYaml(config: WfxmConfig): string {
             secure: config.mail.secure,
             user: config.mail.user,
             draftFolder: config.mail.draftFolder,
+            smtpHost: config.mail.smtpHost,
+            smtpPort: config.mail.smtpPort,
+            smtpSecure: config.mail.smtpSecure,
           }),
     runtime:
       Object.keys(config.runtime.env).length === 0 ? undefined : { env: { ...config.runtime.env } },

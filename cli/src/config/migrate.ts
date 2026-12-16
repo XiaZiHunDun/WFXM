@@ -226,8 +226,19 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
   const mailSecureRaw = trim(env["BUTLER_V5_MAIL_SECURE"]).toLowerCase()
   const mailSecure =
     mailSecureRaw === "" ? undefined : !["0", "false", "off", "no"].includes(mailSecureRaw)
+  const mailSmtpHost = trim(env["BUTLER_V5_MAIL_SMTP_HOST"])
+  const mailSmtpPort = numeric("BUTLER_V5_MAIL_SMTP_PORT")
+  const mailSmtpSecureRaw = trim(env["BUTLER_V5_MAIL_SMTP_SECURE"]).toLowerCase()
+  const mailSmtpSecure =
+    mailSmtpSecureRaw === "" ? undefined : !["0", "false", "off", "no"].includes(mailSmtpSecureRaw)
   const mailConfig =
-    mailHost === "" && mailUser === "" && mailPort === undefined && mailDraftFolder === ""
+    mailHost === "" &&
+    mailUser === "" &&
+    mailPort === undefined &&
+    mailDraftFolder === "" &&
+    mailSmtpHost === "" &&
+    mailSmtpPort === undefined &&
+    mailSmtpSecure === undefined
       ? undefined
       : {
           ...(mailHost === "" ? {} : { host: mailHost }),
@@ -235,6 +246,9 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
           ...(mailSecure === undefined ? {} : { secure: mailSecure }),
           ...(mailUser === "" ? {} : { user: mailUser }),
           ...(mailDraftFolder === "" ? {} : { draftFolder: mailDraftFolder }),
+          ...(mailSmtpHost === "" ? {} : { smtpHost: mailSmtpHost }),
+          ...(mailSmtpPort === undefined ? {} : { smtpPort: mailSmtpPort }),
+          ...(mailSmtpSecure === undefined ? {} : { smtpSecure: mailSmtpSecure }),
         }
   for (const key of [
     "BUTLER_V5_MAIL_HOST",
@@ -243,6 +257,9 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
     "BUTLER_V5_MAIL_USER",
     "BUTLER_V5_MAIL_PASSWORD",
     "BUTLER_V5_MAIL_DRAFT_FOLDER",
+    "BUTLER_V5_MAIL_SMTP_HOST",
+    "BUTLER_V5_MAIL_SMTP_PORT",
+    "BUTLER_V5_MAIL_SMTP_SECURE",
   ]) {
     claim(key)
   }

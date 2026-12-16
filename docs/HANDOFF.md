@@ -7,7 +7,7 @@
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#56）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#57）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
@@ -36,6 +36,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 | 提交 | 内容 |
 |------|------|
+| `cf5c3a41` | P20 P2：邮件确认发送（email_send 预览 + 确认）（PR #57） |
 | `d7e4dbd9` | P20 P1：邮件附件下载落盘（email_download）（PR #56） |
 | `553a9efe` | P20 清理：移除已落地 `inventory` / `birthday_store` 计划项并同步交接文档（PR #55） |
 | `4b9954af` | P20 P1：邮件只读与草稿（163/IMAP）（PR #54） |
@@ -72,7 +73,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 提醒（含 weekdays/monthly/yearly） | `migrations/0029_reminder_day_of_month.sql`、`0031_reminder_yearly.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
 | 记账 / 预算 / 订阅 | `migrations/0030_ledger.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
 | 生日档案 / 库存过期 | `migrations/0032_birthday_inventory.sql`、`birthday-store.ts`、`inventory-store.ts`、`butler/birthday-tools.ts`、`butler/inventory-tools.ts` |
-| 邮件（163 / IMAP/SMTP，只读 + 草稿 + 附件下载 + 确认发送） | `apps/api/src/butler/mail/mail-query.py`、`mail-config.ts`、`mail-query.ts`、`mail-tools.ts`、`mail-send.ts`、`packages/runtime/src/butler/tool-descriptor-mail.ts`；配置 `config.yaml` `mail` + `credentials.yaml` `mail.password`；附件默认落在 `<attachments>/mail`（可用 `BUTLER_V5_MAIL_DOWNLOAD_DIR` 覆盖）；发送由 `email_send` 暂存预览，用户回复「确认发送」后 hook 调 SMTP |
+| 邮件（163 / IMAP/SMTP，只读 + 草稿 + 附件下载 + 确认发送） | `apps/api/src/butler/mail/mail-query.py`、`mail-config.ts`、`mail-query.ts`、`mail-tools.ts`、`mail-send.ts`、`packages/runtime/src/butler/tool-descriptor-mail.ts`；配置 `config.yaml` `mail`（含可选 `smtpHost/smtpPort/smtpSecure`）+ `credentials.yaml` `mail.password`，推荐终端运行 `wfxm mail setup`（`cli/src/mail-setup.ts`，授权码不回显输入；`wfxm mail show` 脱敏查看；`/config` 显示配置状态）；附件默认落在 `<attachments>/mail`（可用 `BUTLER_V5_MAIL_DOWNLOAD_DIR` 覆盖）；发送由 `email_send` 暂存预览，用户回复「确认发送」后 hook 调 SMTP |
 | 工具注入 | `apps/api/src/butler/extra-tools.ts`（`wiring.*Store` 判空 → `descriptors.get` → `stringifyOutput`） |
 | Store 接线 | `apps/api/src/bootstrap/wiring.ts`、`bootstrap-wiring.ts` |
 | 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |

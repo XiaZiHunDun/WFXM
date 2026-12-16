@@ -119,8 +119,35 @@ export function formatConfigOverview(env: NodeJS.ProcessEnv): string {
     `图片直传管家层：${loaded.config.model.planVisionInput}`,
     `端口：${loaded.config.server.port}（ws ${loaded.config.server.wsPort}）`,
     `微信：${loaded.config.wechat.enabled ? "启用" : "未启用"}（改端口/微信开关需要重启，请改 config.yaml 后 bin/butler restart）`,
+    `邮箱：${describeMailConfig(loaded.config.mail, projected)}`,
   )
   return lines.join("\n")
+}
+
+function describeMailConfig(
+  mail: ReturnType<typeof loadConfig>["config"]["mail"],
+  env: NodeJS.ProcessEnv,
+): string {
+  const host = (mail?.host ?? env["BUTLER_V5_MAIL_HOST"] ?? env["DSH_WFXM_MAIL_HOST"] ?? "").trim()
+  const user = (mail?.user ?? env["BUTLER_V5_MAIL_USER"] ?? env["DSH_WFXM_MAIL_USER"] ?? "").trim()
+  const password = (
+    mail?.password ??
+    env["BUTLER_V5_MAIL_PASSWORD"] ??
+    env["DSH_WFXM_MAIL_PASSWORD"] ??
+    ""
+  ).trim()
+  if (host === "" && user === "" && password === "") {
+    return "未配置（在终端运行 wfxm mail setup 配置）"
+  }
+  const missing = [
+    host === "" ? "host" : "",
+    user === "" ? "user" : "",
+    password === "" ? "授权码" : "",
+  ].filter((item) => item !== "")
+  if (missing.length > 0) {
+    return `配置不完整（缺少 ${missing.join("/")}；运行 wfxm mail setup 重新配置）`
+  }
+  return `已配置（${user} @ ${host}）`
 }
 
 /** 显式配置照写；没写但运行时能解析到的，标出它跟随谁。 */
@@ -143,6 +170,7 @@ export const CONFIG_USAGE_TEXT = [
   "· /set model exec <provider>/<model> 切换任务层模型",
   "· 换模型 deepseek/deepseek-flash 也可以（默认管家层）",
   "角色：plan（管家层）、exec（任务层）、vision（图片理解）、image（图片生成）、intake（接入层）。",
+  "· 邮箱请在服务器终端运行 wfxm mail setup 配置（授权码不要发在微信里）。",
   "想看有哪些模型：/set model 后面直接写服务商名会提示候选，或运行 bin/butler model list <provider>。",
 ].join("\n")
 
@@ -249,11 +277,19 @@ export async function tryWechatConfigCommand(args: {
   if (command.kind === "show") return done(formatConfigOverview(env))
   if (command.kind === "usage") return done(CONFIG_USAGE_TEXT)
   if (command.kind === "unsupported") {
+    if (command.key === "mail") {
+      return done(
+        [
+          "邮箱配置包含授权码，请不要在微信里发送。",
+          "请在服务器终端运行 wfxm mail setup（授权码输入不回显，写入 credentials.yaml）。",
+        ].join("\n"),
+      )
+    }
     return done(
       [
         `暂不支持在微信里改「${command.key}」。`,
         "可以改的：/set model [plan|exec|vision|image] <provider>/<model>",
-        "端口、微信开关这类改完要重启的项，请编辑 config.yaml 后执行 bin/butler restart。",
+        "端口、微信开关、邮箱这类改完要重启或含授权的项，请在终端配置后执行 bin/butler restart。",
       ].join("\n"),
     )
   }

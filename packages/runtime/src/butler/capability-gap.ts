@@ -163,7 +163,7 @@ export const BUILTIN_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
     id: "email",
     label: "邮件读写与发送",
     summary: "读取、检索、起草、下载附件与发送邮件需要先配置邮箱账号",
-    hint: "在 config.yaml 添加 mail 段（host/user，如 imap.163.com / 163 邮箱地址）并在 credentials.yaml 填 mail.password（163 邮箱使用 IMAP/SMTP 授权码）；发送会先回显草稿，确认后才发出",
+    hint: "在终端运行 wfxm mail setup 配置邮箱地址与授权码（163 邮箱使用 IMAP/SMTP 授权码）；发送会先回显草稿，确认后才发出",
     aliases: [
       "email",
       "email_read",

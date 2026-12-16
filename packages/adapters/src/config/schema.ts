@@ -339,8 +339,21 @@ function normalizeMail(raw: unknown, issues: ConfigIssue[]): MailConfig | undefi
   const password = typeof raw["password"] === "string" ? raw["password"] : undefined
   const draftFolder = str(raw["draftFolder"])
   const port = num(raw["port"])
+  const smtpHost = str(raw["smtpHost"])
+  const smtpPort = num(raw["smtpPort"])
+  const smtpSecure = bool(raw["smtpSecure"])
   if (port !== undefined && (!Number.isInteger(port) || port <= 0 || port > 65535)) {
     issues.push({ level: "error", path: "mail.port", message: "mail.port 必须是 1-65535 的整数" })
+  }
+  if (
+    smtpPort !== undefined &&
+    (!Number.isInteger(smtpPort) || smtpPort <= 0 || smtpPort > 65535)
+  ) {
+    issues.push({
+      level: "error",
+      path: "mail.smtpPort",
+      message: "mail.smtpPort 必须是 1-65535 的整数",
+    })
   }
   if (host !== undefined && user === undefined) {
     issues.push({
@@ -363,7 +376,10 @@ function normalizeMail(raw: unknown, issues: ConfigIssue[]): MailConfig | undefi
     password === undefined &&
     port === undefined &&
     secure === undefined &&
-    draftFolder === undefined
+    draftFolder === undefined &&
+    smtpHost === undefined &&
+    smtpPort === undefined &&
+    smtpSecure === undefined
   ) {
     return undefined
   }
@@ -374,6 +390,9 @@ function normalizeMail(raw: unknown, issues: ConfigIssue[]): MailConfig | undefi
     ...(user !== undefined && user !== "" ? { user } : {}),
     ...(password === undefined || password === "" ? {} : { password }),
     ...(draftFolder !== undefined && draftFolder !== "" ? { draftFolder } : {}),
+    ...(smtpHost !== undefined && smtpHost !== "" ? { smtpHost } : {}),
+    ...(smtpPort === undefined ? {} : { smtpPort }),
+    ...(smtpSecure === undefined ? {} : { smtpSecure }),
   }
 }
 
