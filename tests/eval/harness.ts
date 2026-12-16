@@ -194,6 +194,7 @@ function summarizeTraces(traces: readonly string[]): {
 interface ScenarioRun {
   readonly reply: string
   readonly traces: readonly string[]
+  readonly route: "rule" | "agent"
 }
 
 async function runButlerTurn(
@@ -216,7 +217,7 @@ async function runButlerTurn(
     content: input.content,
     ...(input.allowedToolNames === undefined ? {} : { allowedTools: input.allowedToolNames }),
   })
-  return { reply: result.reply, traces: result.traces }
+  return { reply: result.reply, traces: result.traces, route: result.route }
 }
 
 function metricsFromRun(args: {
@@ -241,8 +242,9 @@ function metricsFromRun(args: {
     llmCalls: args.adapter.callCount(),
     capabilityCalls,
     capabilitiesByName,
-    // 管家运行时只有 rule / agent 两条路由；对外统一按 Respond 汇总。
-    finalDecision: "Respond" as ModelDecisionTag,
+    // 管家只有 rule / agent 两条路由：rule 视为确定性收口（Finish），
+    // agent 视为模型给出的 Respond。
+    finalDecision: (args.run.route === "agent" ? "Respond" : "Finish") as ModelDecisionTag,
     reply: args.run.reply,
     replyLength: args.run.reply.length,
     errors: [],
@@ -370,7 +372,7 @@ export async function runEvalConcurrent(
   })
   const store = new MemoryButlerSessionStore()
 
-  const tasks = inputs.map(async (input, idx): Promise<EvalResult> => {
+  const tasks = inputs.map(async (input, idx): Promise<EvalMetrics> => {
     const loopStart = Date.now()
     let metrics: EvalMetrics
     let successFlag = false
@@ -400,16 +402,16 @@ export async function runEvalConcurrent(
         errors: [err instanceof Error ? err.message : String(err)],
       })
     }
-    return { ...metrics, success: successFlag } as unknown as EvalResult
+    return { ...metrics, success: successFlag }
   })
 
   const results = await Promise.all(tasks)
   await db.close()
 
   const wallClockMs = Date.now() - totalStart
-  const envelope = results.map((m) => ({
-    metrics: m as unknown as EvalMetrics,
-    painPoints: detectPainPoints(m as unknown as EvalMetrics),
+  const envelope: EvalResult[] = results.map((metrics) => ({
+    metrics,
+    painPoints: detectPainPoints(metrics),
   }))
   // eslint-disable-next-line no-console -- optional concurrency timing
   if (process.env["EVAL_DEBUG"]) console.error(`[eval:concurrent:${name}] wall=${wallClockMs}ms`)
