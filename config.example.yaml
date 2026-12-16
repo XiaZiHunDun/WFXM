@@ -83,14 +83,19 @@ wechat:
 # 留空时按 dataDir 推导；一般无需修改。
 paths: {}
 
-# 邮箱（P20 P1：只读 + 草稿；163 邮箱 / 任意 IMAP，内置不发信）。
-# 授权码放 credentials.yaml 的 mail.password；163 邮箱需先开启 IMAP 并使用授权码。
+# 邮箱（IMAP 收信 + SMTP 发信；163 邮箱 / 任意 IMAP）。
+# 推荐直接运行 `wfxm mail setup`：交互选择服务商、不回显输入授权码，
+# 自动写入本文件的 mail 段与 credentials.yaml 的 mail.password。
+# 手动配置时授权码放 credentials.yaml；163 邮箱需先开启 IMAP/SMTP 并使用授权码。
 # mail:
 #   host: imap.163.com
 #   port: 993
 #   secure: true
 #   user: you@163.com
 #   draftFolder: 草稿箱   # 留空自动发现 Drafts / 草稿 / 草稿箱
+#   smtpHost: smtp.163.com # 留空按 IMAP host 自动派生（imap.* → smtp.*）
+#   smtpPort: 465          # 留空 SSL 465 / STARTTLS 587
+#   smtpSecure: true
 
 # 高级开关（不是厂商配置）：原样透传给进程环境。
 # runtime:

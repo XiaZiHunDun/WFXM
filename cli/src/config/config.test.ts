@@ -177,6 +177,31 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
       draftFolder: "草稿箱",
     })
 
+    const smtp = normalizeConfig({
+      mail: {
+        host: "imap.example.com",
+        user: "me@example.com",
+        smtpHost: "smtp.example.com",
+        smtpPort: "587",
+        smtpSecure: false,
+      },
+    })
+    expect(smtp.issues).toEqual([])
+    expect(smtp.config.mail).toEqual({
+      host: "imap.example.com",
+      user: "me@example.com",
+      smtpHost: "smtp.example.com",
+      smtpPort: 587,
+      smtpSecure: false,
+    })
+
+    const badSmtpPort = normalizeConfig({
+      mail: { host: "imap.163.com", user: "me@163.com", smtpPort: 99999 },
+    })
+    expect(
+      badSmtpPort.issues.some((issue) => issue.level === "error" && issue.path === "mail.smtpPort"),
+    ).toBe(true)
+
     const badPort = normalizeConfig({
       mail: { host: "imap.163.com", user: "me@163.com", port: 99999 },
     })
@@ -194,15 +219,24 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
     const cwd = tempDir()
     writeFileSync(
       join(cwd, "wfxm.yaml"),
-      ["version: 1", "mail:", "  host: imap.163.com", "  port: 993", "  user: me@163.com"].join(
-        "\n",
-      ),
+      [
+        "version: 1",
+        "mail:",
+        "  host: imap.163.com",
+        "  port: 993",
+        "  user: me@163.com",
+        "  smtpHost: smtp.163.com",
+        "  smtpPort: 465",
+        "  smtpSecure: true",
+      ].join("\n"),
     )
     writeFileSync(join(cwd, "credentials.yaml"), "mail:\n  password: auth-code-163\n")
     const loaded = loadConfig({ env: { XDG_CONFIG_HOME: join(cwd, "missing"), HOME: cwd }, cwd })
     expect(loaded.config.mail?.password).toBe("auth-code-163")
     const configText = renderConfigYaml(loaded.config)
     expect(configText).toContain("imap.163.com")
+    expect(configText).toContain("smtpHost: smtp.163.com")
+    expect(configText).toContain("smtpPort: 465")
     expect(configText).not.toContain("auth-code-163")
     const credentialsText = renderCredentialsYaml({
       providers: {},
@@ -221,6 +255,9 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
         user: "me@163.com",
         password: "auth-code",
         draftFolder: "草稿箱",
+        smtpHost: "smtp.163.com",
+        smtpPort: 465,
+        smtpSecure: true,
       },
     })
     const { values } = projectConfig(config, { env: {} })
@@ -230,6 +267,9 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
     expect(values["BUTLER_V5_MAIL_USER"]).toBe("me@163.com")
     expect(values["BUTLER_V5_MAIL_PASSWORD"]).toBe("auth-code")
     expect(values["BUTLER_V5_MAIL_DRAFT_FOLDER"]).toBe("草稿箱")
+    expect(values["BUTLER_V5_MAIL_SMTP_HOST"]).toBe("smtp.163.com")
+    expect(values["BUTLER_V5_MAIL_SMTP_PORT"]).toBe("465")
+    expect(values["BUTLER_V5_MAIL_SMTP_SECURE"]).toBe("1")
   })
 
   it("migrates BUTLER_V5_MAIL_* env into config.mail + credentials.mail.password", () => {
@@ -240,6 +280,9 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
       BUTLER_V5_MAIL_USER: "me@163.com",
       BUTLER_V5_MAIL_PASSWORD: "auth-code",
       BUTLER_V5_MAIL_DRAFT_FOLDER: "草稿箱",
+      BUTLER_V5_MAIL_SMTP_HOST: "smtp.163.com",
+      BUTLER_V5_MAIL_SMTP_PORT: "465",
+      BUTLER_V5_MAIL_SMTP_SECURE: "1",
     })
     expect(result.config.mail).toEqual({
       host: "imap.163.com",
@@ -247,9 +290,13 @@ describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
       secure: true,
       user: "me@163.com",
       draftFolder: "草稿箱",
+      smtpHost: "smtp.163.com",
+      smtpPort: 465,
+      smtpSecure: true,
     })
     expect(result.credentials.mail?.password).toBe("auth-code")
     expect(result.applied).toContain("BUTLER_V5_MAIL_PASSWORD")
+    expect(result.applied).toContain("BUTLER_V5_MAIL_SMTP_HOST")
     expect(result.unmapped).not.toContain("BUTLER_V5_MAIL_HOST")
   })
 })

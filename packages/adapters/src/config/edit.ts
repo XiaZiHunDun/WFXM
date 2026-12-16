@@ -10,7 +10,7 @@ import { dirname } from "node:path"
 import { parseDocument } from "yaml"
 import { applyModelRef, type ModelRoleName } from "./model.js"
 import { normalizeConfig } from "./schema.js"
-import type { ConfigIssue } from "./types.js"
+import type { ConfigIssue, MailConfig } from "./types.js"
 
 /** `config set` 允许直接改的键；其余项走对应命令或手工编辑。 */
 export const EDITABLE_CONFIG_KEYS = [
@@ -211,6 +211,77 @@ export function setModelRoleValue(
     warnings: applied.warnings,
     issues: normalizeConfig(document.toJS(), { env }).issues,
   }
+}
+
+export type MailConfigFields = Omit<MailConfig, "password">
+
+export type SetMailConfigResult =
+  | { readonly ok: true; readonly text: string; readonly issues: readonly ConfigIssue[] }
+  | { readonly ok: false; readonly reason: string }
+
+const MANAGED_MAIL_KEYS = [
+  "host",
+  "port",
+  "secure",
+  "user",
+  "draftFolder",
+  "smtpHost",
+  "smtpPort",
+  "smtpSecure",
+] as const
+
+/** 在 config.yaml 文本上写入 mail 段（不含授权码），保留注释与其它字段。 */
+export function setMailConfigFields(
+  text: string,
+  mail: MailConfigFields,
+  options: { readonly env?: Readonly<Record<string, string | undefined>> } = {},
+): SetMailConfigResult {
+  const document = parseDocument(text.trim() === "" ? "{}\n" : text)
+  if (document.errors.length > 0) {
+    return {
+      ok: false,
+      reason: `现有配置解析失败：${document.errors[0]?.message ?? "未知错误"}`,
+    }
+  }
+  const existingRaw = plainValue(document.getIn(["mail"]))
+  const existing =
+    typeof existingRaw === "object" && existingRaw !== null && !Array.isArray(existingRaw)
+      ? { ...(existingRaw as Record<string, unknown>) }
+      : {}
+  const next: Record<string, unknown> = { ...existing }
+  for (const key of MANAGED_MAIL_KEYS) {
+    const value = mail[key]
+    if (value === undefined) delete next[key]
+    else next[key] = value
+  }
+  document.setIn(["mail"], next)
+  return {
+    ok: true,
+    text: document.toString(),
+    issues: normalizeConfig(document.toJS(), { env: options.env ?? {} }).issues,
+  }
+}
+
+export type SetMailPasswordResult =
+  { readonly ok: true; readonly text: string } | { readonly ok: false; readonly reason: string }
+
+/** 在 credentials.yaml 文本上写入 mail.password，保留其它凭据与 `${VAR}` 引用。 */
+export function setMailPasswordValue(text: string, password: string): SetMailPasswordResult {
+  if (password === "") return { ok: false, reason: "授权码不能为空" }
+  const document = parseDocument(text.trim() === "" ? "{}\n" : text)
+  if (document.errors.length > 0) {
+    return {
+      ok: false,
+      reason: `现有凭据解析失败：${document.errors[0]?.message ?? "未知错误"}`,
+    }
+  }
+  const existingRaw = plainValue(document.getIn(["mail"]))
+  const existing =
+    typeof existingRaw === "object" && existingRaw !== null && !Array.isArray(existingRaw)
+      ? { ...(existingRaw as Record<string, unknown>) }
+      : {}
+  document.setIn(["mail"], { ...existing, password })
+  return { ok: true, text: document.toString() }
 }
 
 /** 写入 config.yaml：保持 0600（配置里可能有内联密钥）。 */

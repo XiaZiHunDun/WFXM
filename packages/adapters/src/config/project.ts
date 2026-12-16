@@ -254,6 +254,14 @@ export function projectConfig(config: WfxmConfig, options: ProjectOptions = {}):
     set("BUTLER_V5_MAIL_USER", config.mail.user)
     set("BUTLER_V5_MAIL_PASSWORD", config.mail.password)
     set("BUTLER_V5_MAIL_DRAFT_FOLDER", config.mail.draftFolder)
+    set("BUTLER_V5_MAIL_SMTP_HOST", config.mail.smtpHost)
+    set(
+      "BUTLER_V5_MAIL_SMTP_PORT",
+      config.mail.smtpPort === undefined ? undefined : String(config.mail.smtpPort),
+    )
+    if (config.mail.smtpSecure !== undefined) {
+      set("BUTLER_V5_MAIL_SMTP_SECURE", enabledFlag(config.mail.smtpSecure))
+    }
   }
 
   return { values, runtime }

@@ -317,4 +317,13 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 仅支持纯文本正文与单个收件人/抄送；不发送附件，不设置回复/引用线程头。
 - 发送前不强制在线校验收件人是否存在；发送失败会消费待发记录并回报原因，需要用户重新发起。
 - 进程重启或切换会话不会恢复待发送内容；同一会话 10 分钟内仅保留最新一封待发送预览。
-- 真实 163 邮箱已用授权码验证 SMTP 登录（不发信）；真实发信需用户明确指定收件人后验证。
+- 尚未执行真实 SMTP 发信与真实 163 SMTP 登录验证；真实发信需用户明确指定收件人后验证。
+
+## 19. 配置入口（2026-12-16，邮箱与授权码）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 配置向导 | `cli/src/index.ts`（`wfxm mail`）、`cli/src/mail-setup.ts` | `wfxm mail setup` 交互选择服务商（163/126/QQ/Gmail/Outlook/iCloud/自定义），邮箱地址带默认值；授权码用不回显输入，仅写入 `credentials.yaml` 的 `mail.password`（0600），不写 `config.yaml`、不打印；写盘前校验配置，按需重启服务；非交互环境提示手工编辑 |
+| 配置查看 | `cli/src/index.ts`（`wfxm mail show`、`wfxm config show`）、`apps/api/src/wechat/config-commands.ts`（`/config`） | 显示邮箱账号、IMAP/SMTP host 与是否已配置授权码，授权码始终脱敏；微信 `/set mail` 明确拒绝并引导去终端运行 `wfxm mail setup`，避免授权码进入聊天记录 |
+| 配置读写修复 | `packages/adapters/src/config/*`、`cli/src/config/template.ts`、`cli/src/deploy-ops.ts` | `config.yaml` `mail` 段支持并校验 `smtpHost/smtpPort/smtpSecure`，投影为 `BUTLER_V5_MAIL_SMTP_*`，迁移与模板同步；`credentialsFromConfig` 保留 `mail.password`，避免 `wfxm setup` 重写凭据时丢失授权码；`credentials.yaml`/`config.yaml` 文本编辑保留注释与 `${VAR}` 引用 |
+| doctor | `cli/src/deploy-ops.ts` | 新增 `mail` 检查项：未配置/不完整仅告警并提示 `wfxm mail setup`，已配置显示账号与 host（不含授权码） |

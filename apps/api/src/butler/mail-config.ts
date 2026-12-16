@@ -157,7 +157,7 @@ function accountFromLegacyFile(env: NodeJS.ProcessEnv, home: string): MailConfig
       ok: false,
       code: "config",
       message:
-        "未配置邮箱：请在 config.yaml 添加 mail（host/user，如 imap.163.com / 163 邮箱地址）并在 credentials.yaml 添加 mail.password（163 邮箱需使用 IMAP 授权码，不是登录密码）。",
+        "未配置邮箱：请在终端运行 wfxm mail setup 配置邮箱地址与授权码（163 邮箱需使用 IMAP/SMTP 授权码，不是登录密码）；也可手工编辑 config.yaml 的 mail 与 credentials.yaml 的 mail.password。",
     }
   }
   let parsed: unknown

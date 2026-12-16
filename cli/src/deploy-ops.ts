@@ -496,6 +496,49 @@ function wechatCheck(env: NodeJS.ProcessEnv): DoctorCheck {
   return { id: "wechat", status: "ok", detail: `iLink 已启用（DM 策略 ${policy}）` }
 }
 
+function mailCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const disabled = (
+    envValue(env, "BUTLER_V5_MAIL_ENABLED") || envValue(env, "DSH_WFXM_MAIL_ENABLED")
+  ).toLowerCase()
+  if (["0", "false", "no", "off"].includes(disabled)) {
+    return { id: "mail", status: "ok", detail: "已关闭（BUTLER_V5_MAIL_ENABLED）" }
+  }
+  const read = (key: string): string =>
+    envValue(env, `BUTLER_V5_MAIL_${key}`) || envValue(env, `DSH_WFXM_MAIL_${key}`)
+  const host = read("HOST")
+  const user = read("USER")
+  const password = read("PASSWORD")
+  if (host === "" && user === "" && password === "") {
+    return {
+      id: "mail",
+      status: "warn",
+      detail: "未配置邮箱（可选；终端运行 wfxm mail setup 配置）",
+    }
+  }
+  if (host === "" || user === "" || password === "") {
+    const missing = [
+      host === "" ? "host" : "",
+      user === "" ? "user" : "",
+      password === "" ? "授权码" : "",
+    ].filter((item) => item !== "")
+    return {
+      id: "mail",
+      status: "warn",
+      detail: `邮箱配置不完整（缺少 ${missing.join("/")}）；运行 wfxm mail setup 重新配置`,
+    }
+  }
+  const smtpHost = read("SMTP_HOST")
+  const smtpPort = read("SMTP_PORT")
+  const smtpSecure = read("SMTP_SECURE")
+  const smtpDetail =
+    smtpHost === "" && smtpPort === "" && smtpSecure === ""
+      ? "自动派生"
+      : `${smtpHost === "" ? "自动派生" : smtpHost}${smtpPort === "" ? "" : `:${smtpPort}`}${
+          smtpSecure === "" ? "" : `（${smtpSecure === "0" ? "STARTTLS" : "SSL/TLS"}）`
+        }`
+  return { id: "mail", status: "ok", detail: `${user} @ ${host}；SMTP ${smtpDetail}` }
+}
+
 function pathsCheck(env: NodeJS.ProcessEnv, cwd: string): DoctorCheck {
   const targets: readonly [string, string][] = [
     ["memory", resolveMemoryPath(env, cwd)],
@@ -770,6 +813,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   checks.push(modelRolesCheck(env))
   checks.push(mediaCheck(env))
   checks.push(wechatCheck(env))
+  checks.push(mailCheck(env))
   checks.push(pathsCheck(env, cwd))
   checks.push(inboundSecretCheck(env))
 
@@ -871,6 +915,9 @@ export function credentialsFromConfig(config: WfxmConfig): Credentials {
     ...(config.server.inboundSecret === undefined || config.server.inboundSecret === ""
       ? {}
       : { server: { inboundSecret: config.server.inboundSecret } }),
+    ...(config.mail?.password === undefined || config.mail.password === ""
+      ? {}
+      : { mail: { password: config.mail.password } }),
   }
 }
 

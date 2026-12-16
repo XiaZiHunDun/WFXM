@@ -200,14 +200,44 @@ describe("tryWechatConfigCommand", () => {
     ).toBeNull()
   })
 
-  it("概览会带出端口与微信开关", () => {
+  it("概览会带出端口、微信开关与邮箱状态", () => {
     const { dir, env } = sandbox()
     cleanups.push(dir)
     const overview = formatConfigOverview(env)
     expect(overview).toContain("微信：启用")
+    expect(overview).toContain("邮箱：未配置（在终端运行 wfxm mail setup 配置）")
     expect(overview).toContain("管家层（plan）：deepseek/deepseek-flash")
     // 没写进 config 的角色显示生效值，并标注跟随谁，而不是「未配置」
     expect(overview).toContain("接入层（intake）：deepseek/deepseek-flash（沿用任务层）")
     expect(overview).toContain("图片理解（vision）：未配置")
+  })
+
+  it("邮箱已配置时概览只显示账号与 host，不显示授权码", () => {
+    const { dir, configPath, env } = sandbox()
+    cleanups.push(dir)
+    writeFileSync(
+      configPath,
+      `${CONFIG}mail:
+  host: imap.163.com
+  port: 993
+  user: me@163.com
+`,
+    )
+    writeFileSync(join(dir, "credentials.yaml"), "mail:\n  password: auth-code-secret\n")
+    const overview = formatConfigOverview(env)
+    expect(overview).toContain("邮箱：已配置（me@163.com @ imap.163.com）")
+    expect(overview).not.toContain("auth-code-secret")
+  })
+
+  it("微信里 /set mail 不接收授权码，引导去终端配置", async () => {
+    const { dir, env } = sandbox()
+    cleanups.push(dir)
+    const result = await tryWechatConfigCommand({
+      fromUserId: OWNER,
+      content: "/set mail me@163.com auth-code",
+      env,
+    })
+    expect(result?.reply).toContain("请不要在微信里发送")
+    expect(result?.reply).toContain("wfxm mail setup")
   })
 })

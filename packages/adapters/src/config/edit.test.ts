@@ -8,6 +8,8 @@ import {
   parseConfigAssignment,
   resolveEditor,
   setConfigValue,
+  setMailConfigFields,
+  setMailPasswordValue,
   setModelRoleValue,
   writeConfigText,
 } from "./edit.js"
@@ -152,6 +154,68 @@ model:
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.reason).toContain("deepseek-chat")
+  })
+})
+
+describe("setMailConfigFields / setMailPasswordValue", () => {
+  it("写入 mail 段并保留注释与其它配置，不写授权码", () => {
+    const result = setMailConfigFields(SAMPLE, {
+      host: "imap.163.com",
+      port: 993,
+      secure: true,
+      user: "me@163.com",
+      smtpHost: "smtp.163.com",
+      smtpPort: 465,
+      smtpSecure: true,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.issues.filter((issue) => issue.level === "error")).toEqual([])
+    expect(result.text).toContain("# 管家配置：注释要保住")
+    expect(result.text).toContain("apiKey: ${DEEPSEEK_API_KEY}")
+    expect(result.text).toContain("host: imap.163.com")
+    expect(result.text).toContain("smtpHost: smtp.163.com")
+    expect(result.text).not.toContain("password")
+  })
+
+  it("未提供的可选字段会从 mail 段移除，而不是留下旧值", () => {
+    const withSmtp = `${SAMPLE}mail:
+  host: old.example.com
+  user: old@example.com
+  smtpHost: smtp.old.example.com
+`
+    const result = setMailConfigFields(withSmtp, {
+      host: "imap.163.com",
+      port: 993,
+      secure: true,
+      user: "me@163.com",
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.text).toContain("host: imap.163.com")
+    expect(result.text).not.toContain("smtp.old.example.com")
+  })
+
+  it("授权码只写入 credentials.yaml，保留其它凭据与 ${VAR} 引用", () => {
+    const credentials = `# 凭据注释
+providers:
+  deepseek:
+    apiKey: \${DEEPSEEK_API_KEY}
+wechat:
+  token: tok
+`
+    const result = setMailPasswordValue(credentials, "auth-code-163")
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.text).toContain("# 凭据注释")
+    expect(result.text).toContain("apiKey: ${DEEPSEEK_API_KEY}")
+    expect(result.text).toContain("token: tok")
+    expect(result.text).toContain("password: auth-code-163")
+  })
+
+  it("空授权码与空凭据文件分别处理", () => {
+    expect(setMailPasswordValue("", "auth-code").ok).toBe(true)
+    expect(setMailPasswordValue("providers: {}\n", "").ok).toBe(false)
   })
 })
 

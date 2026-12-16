@@ -19,6 +19,8 @@ import {
   parseConfigAssignment,
   resolveEditor,
   setConfigValue,
+  setMailConfigFields,
+  setMailPasswordValue,
   writeConfigText,
 } from "./config-edit.js"
 import {
@@ -36,6 +38,7 @@ import {
   collectSetupAnswers,
   createSetupIo,
 } from "./onboarding/setup.js"
+import { collectMailSetupAnswers, mailFieldsFromAnswers } from "./mail-setup.js"
 import { ask, askHidden } from "./onboarding/prompt-io.js"
 import { checkForUpdate, guessInstallDir } from "./update-check.js"
 import {
@@ -258,6 +261,198 @@ async function runConfigSet(
     return
   }
   await applyConfigAndRestart(opts.config, opts.env)
+}
+
+function mailShowData(config: ReturnType<typeof loadConfig>["config"]): Record<string, unknown> {
+  const mail = config.mail
+  const env = process.env
+  if (mail === undefined) {
+    const host = (env["BUTLER_V5_MAIL_HOST"] ?? env["DSH_WFXM_MAIL_HOST"] ?? "").trim()
+    const user = (env["BUTLER_V5_MAIL_USER"] ?? env["DSH_WFXM_MAIL_USER"] ?? "").trim()
+    const password = (env["BUTLER_V5_MAIL_PASSWORD"] ?? env["DSH_WFXM_MAIL_PASSWORD"] ?? "").trim()
+    if (host === "" && user === "" && password === "") return { configured: false }
+    const secureRaw = (env["BUTLER_V5_MAIL_SECURE"] ?? env["DSH_WFXM_MAIL_SECURE"] ?? "")
+      .trim()
+      .toLowerCase()
+    const portRaw = Number(env["BUTLER_V5_MAIL_PORT"] ?? env["DSH_WFXM_MAIL_PORT"] ?? "993")
+    return {
+      configured: host !== "" && user !== "" && password !== "",
+      source: "env",
+      host,
+      user,
+      passwordConfigured: password !== "",
+      secure: secureRaw === "" ? true : !["0", "false", "off", "no"].includes(secureRaw),
+      port: Number.isInteger(portRaw) && portRaw > 0 && portRaw <= 65535 ? portRaw : 993,
+    }
+  }
+  const password = (
+    mail.password ??
+    env["BUTLER_V5_MAIL_PASSWORD"] ??
+    env["DSH_WFXM_MAIL_PASSWORD"] ??
+    ""
+  ).trim()
+  return {
+    configured: (mail.host ?? "") !== "" && (mail.user ?? "") !== "" && password !== "",
+    source: "config",
+    host: mail.host ?? "",
+    port: mail.port ?? 993,
+    secure: mail.secure ?? true,
+    user: mail.user ?? "",
+    passwordConfigured: password !== "",
+    ...(mail.draftFolder === undefined ? {} : { draftFolder: mail.draftFolder }),
+    ...(mail.smtpHost === undefined ? {} : { smtpHost: mail.smtpHost }),
+    ...(mail.smtpPort === undefined ? {} : { smtpPort: mail.smtpPort }),
+    ...(mail.smtpSecure === undefined ? {} : { smtpSecure: mail.smtpSecure }),
+  }
+}
+
+async function runMailShow(opts: { config?: string; json?: boolean }): Promise<void> {
+  const loaded = loadConfig({
+    env: process.env,
+    cwd: process.cwd(),
+    ...(opts.config === undefined ? {} : { configPath: opts.config }),
+  })
+  const data = mailShowData(loaded.config)
+  const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+  if (opts.json === true) {
+    console.log(JSON.stringify({ config: location.primaryConfig, mail: data }, null, 2))
+    return
+  }
+  console.log(`config: ${location.primaryConfig}`)
+  if (data["configured"] === false && data["host"] === undefined && data["user"] === undefined) {
+    console.log("mail: 未配置（运行 wfxm mail setup 配置邮箱地址与授权码）")
+  } else {
+    const host = String(data["host"] ?? "(缺少 host)")
+    const user = String(data["user"] ?? "(缺少 user)")
+    const port = data["port"] ?? 993
+    const secure = data["secure"] !== false
+    console.log(
+      `mail: ${user} @ ${host}:${String(port)}（${secure ? "SSL/TLS" : "STARTTLS"}）` +
+        `${data["source"] === "env" ? "（来自环境变量 / 旧配置）" : ""}`,
+    )
+    console.log(`password: ${data["passwordConfigured"] === true ? "已配置" : "未配置"}`)
+    const smtpHost = data["smtpHost"]
+    const smtpPort = data["smtpPort"]
+    const smtpSecure = data["smtpSecure"]
+    console.log(
+      `smtp: ${typeof smtpHost === "string" && smtpHost !== "" ? smtpHost : "自动派生"}` +
+        `${smtpPort === undefined ? "" : `:${String(smtpPort)}`}` +
+        `${smtpSecure === undefined ? "" : `（${smtpSecure === false ? "STARTTLS" : "SSL/TLS"}）`}`,
+    )
+    if (typeof data["draftFolder"] === "string" && data["draftFolder"] !== "") {
+      console.log(`draftFolder: ${data["draftFolder"]}`)
+    }
+  }
+  for (const issue of loaded.issues) console.log(formatConfigIssue(issue))
+}
+
+async function runMailSetup(opts: {
+  config?: string
+  credentials?: string
+  restart?: boolean
+}): Promise<void> {
+  if (!process.stdin.isTTY) {
+    console.error(
+      "wfxm mail setup 需要交互式终端（授权码不回显输入）；非交互环境请编辑 config.yaml 与 credentials.yaml",
+    )
+    process.exit(1)
+  }
+  const location = resolveConfigLocation(process.env, process.cwd(), opts.config)
+  const credentialsPath =
+    opts.credentials !== undefined && opts.credentials !== ""
+      ? opts.credentials
+      : location.primaryCredentials
+  let loaded = loadConfig({
+    env: process.env,
+    cwd: process.cwd(),
+    ...(opts.config === undefined ? {} : { configPath: opts.config }),
+  })
+  if (!loaded.found) {
+    const created = runInit({
+      cwd: process.cwd(),
+      env: process.env,
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+      ...(opts.credentials === undefined ? {} : { credentialsPath: opts.credentials }),
+    })
+    console.log(`created ${created.configPath}`)
+    loaded = loadConfig({
+      env: process.env,
+      cwd: process.cwd(),
+      ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    })
+  }
+  const currentMail = loaded.config.mail
+  const answers = await collectMailSetupAnswers(createSetupIo(), currentMail)
+  if (!answers.user.includes("@")) {
+    console.error("邮箱地址格式不正确（需要包含 @），未保存任何改动。")
+    process.exit(1)
+  }
+  if (answers.host.trim() === "") {
+    console.error("IMAP 服务器不能为空，未保存任何改动。")
+    process.exit(1)
+  }
+  if (answers.smtpHost.trim() === "") {
+    console.error("SMTP 服务器不能为空，未保存任何改动。")
+    process.exit(1)
+  }
+  const existingPassword = (currentMail?.password ?? "").trim()
+  const password = answers.password === "" ? existingPassword : answers.password
+  if (password === "") {
+    console.error("未输入授权码，未保存任何改动；重新运行 wfxm mail setup 并在授权码步骤输入。")
+    process.exit(1)
+  }
+  if (!existsSync(location.primaryConfig)) {
+    console.error(`配置不存在：${location.primaryConfig}；先运行 wfxm init`)
+    process.exit(1)
+  }
+  const applied = setMailConfigFields(
+    readFileSync(location.primaryConfig, "utf8"),
+    mailFieldsFromAnswers(answers, currentMail),
+    { env: process.env },
+  )
+  if (!applied.ok) {
+    console.error(applied.reason)
+    process.exit(1)
+  }
+  const blocking = blockingIssues(applied.issues)
+  for (const issue of applied.issues) console.log(formatConfigIssue(issue))
+  if (blocking.length > 0) {
+    console.error(`改动会让配置有 ${blocking.length} 处错误，未写入`)
+    process.exit(1)
+  }
+  const credentialsText = existsSync(credentialsPath) ? readFileSync(credentialsPath, "utf8") : ""
+  const credentialsApplied = setMailPasswordValue(credentialsText, password)
+  if (!credentialsApplied.ok) {
+    console.error(credentialsApplied.reason)
+    process.exit(1)
+  }
+  writeConfigText(location.primaryConfig, applied.text)
+  writeConfigText(credentialsPath, credentialsApplied.text)
+  console.log(`配置已写入 ${location.primaryConfig}`)
+  console.log(`凭据已写入 ${credentialsPath}（权限 0600）`)
+  console.log(
+    `邮箱：${answers.user} @ ${answers.host}:${answers.port}` +
+      `（${answers.secure ? "SSL/TLS" : "STARTTLS"}）`,
+  )
+  console.log(
+    `发信：${answers.smtpHost}:${answers.smtpPort}` +
+      `（${answers.smtpSecure ? "SSL/TLS" : "STARTTLS"}）`,
+  )
+  loadAndApplyConfig({
+    env: process.env,
+    cwd: process.cwd(),
+    ...(opts.config === undefined ? {} : { configPath: opts.config }),
+    override: true,
+  })
+  if (opts.restart !== false && getButlerStatus(process.env).running) {
+    await restartService(process.env)
+    console.log("服务已重启，邮件工具下一轮消息生效。")
+  } else if (opts.restart === false) {
+    console.log("未重启服务；改动将在下次启动生效。")
+  } else {
+    console.log("服务未运行；下次 wfxm start 后生效。")
+  }
+  console.log("验证：在微信里让管家查未读邮件，或运行 wfxm doctor 查看 mail 检查项。")
 }
 
 // 所有子命令（含 wechat-login / memory / task）统一加载 env 与配置。
@@ -602,6 +797,13 @@ program
           token: loaded.config.wechat.token === undefined ? undefined : "***",
         },
         paths: loaded.config.paths,
+        mail:
+          loaded.config.mail === undefined
+            ? undefined
+            : {
+                ...loaded.config.mail,
+                password: loaded.config.mail.password === undefined ? undefined : "***",
+              },
         issues: loaded.issues,
       }
       if (opts.json) {
@@ -622,7 +824,47 @@ program
         `server: ${loaded.config.server.host}:${loaded.config.server.port} (ws ${loaded.config.server.wsPort})`,
       )
       console.log(`wechat: ${loaded.config.wechat.enabled ? "启用" : "未启用"}`)
+      if (loaded.config.mail === undefined) {
+        console.log("mail: 未配置（运行 wfxm mail setup 配置）")
+      } else {
+        console.log(
+          `mail: ${loaded.config.mail.user ?? "(缺少 user)"} @ ${loaded.config.mail.host ?? "(缺少 host)"}` +
+            `（授权码${loaded.config.mail.password === undefined ? "未配置" : "已配置"}）`,
+        )
+      }
       for (const issue of loaded.issues) console.log(formatConfigIssue(issue))
+    },
+  )
+
+program
+  .command("mail")
+  .description("查看或配置邮箱账号（show | setup）；授权码通过不回显输入写入 credentials.yaml")
+  .argument("[action]", "show | setup", "show")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--credentials <path>", "credentials.yaml 路径（setup）")
+  .option("--json", "show 时输出 JSON（授权码已脱敏）")
+  .option("--no-restart", "setup 后只写配置，不重启服务")
+  .action(
+    async (
+      action: string,
+      opts: {
+        config?: string
+        credentials?: string
+        json?: boolean
+        restart?: boolean
+      },
+    ) => {
+      prepareEnv(undefined, opts.config)
+      if (action === "show") {
+        await runMailShow(opts)
+        return
+      }
+      if (action === "setup") {
+        await runMailSetup(opts)
+        return
+      }
+      console.error("action must be show | setup")
+      process.exit(1)
     },
   )
 
