@@ -52,6 +52,19 @@ export const MCP_CAPABILITY_LLM_TOOLS: readonly LLMTool[] = [
     },
   },
   {
+    name: "web_search",
+    description:
+      "检索公开网页并返回标题、链接与摘要。用户问最新信息、新闻、产品参数对比、价格或推荐时使用。只读。",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "检索关键词或问题。" },
+        maxResults: { type: "number", description: "最多返回条数 1-10，默认 5。" },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "git_list_issues",
     description:
       "读取 Git 平台的 Issue 列表或按关键词检索 Issue。用户问「有哪些 issue」「查一下某个 issue」时使用。只读。",
@@ -230,6 +243,20 @@ function buildCiStatusCall(args: Readonly<Record<string, unknown>>): BuildCallRe
   }
 }
 
+function buildWebSearchCall(args: Readonly<Record<string, unknown>>): BuildCallResult {
+  const query = stringArg(args, "query")
+  if (query === undefined) {
+    return { ok: false, reason: "需要提供检索关键词 query。" }
+  }
+  const rawMax = positiveIntegerArg(args, "maxResults")
+  const limit = rawMax === undefined ? 5 : Math.min(Math.max(rawMax, 1), 10)
+  return {
+    ok: true,
+    mcpTool: "firecrawl_search",
+    args: { query, limit },
+  }
+}
+
 type CoordinatesResult =
   | { readonly ok: true; readonly latitude: number; readonly longitude: number }
   | { readonly ok: false; readonly message: string }
@@ -382,6 +409,13 @@ const MCP_CAPABILITY_ROUTES: readonly McpCapabilityRoute[] = [
     targets: ["geocoding", "air_quality"],
     targetPolicy: "all",
     execute: runWeatherAirQuality,
+  },
+  {
+    toolName: "web_search",
+    capabilityId: "web_search",
+    serverId: "firecrawl",
+    targets: ["firecrawl_search"],
+    buildCall: buildWebSearchCall,
   },
   {
     toolName: "git_list_issues",

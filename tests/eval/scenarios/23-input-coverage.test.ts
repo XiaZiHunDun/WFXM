@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 108,
-      planned: 42,
+      supported: 110,
+      planned: 40,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -191,6 +191,15 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     }
     // 行程规划仍暂缓：用例 73 只摘掉 weather，保留 travel_plan。
     expect(byId.get(73)?.gaps).toEqual(["travel_plan"])
+  })
+
+  it("P1 网页检索已毕业：检索用例改成引用稳定 MCP 工具名", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    for (const id of [64, 75]) {
+      expect(byId.get(id)?.gaps, `case ${id} 仍有网页检索缺口`).toBeUndefined()
+      expect(byId.get(id)?.tools).toContain("web_search")
+    }
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("web_search")
   })
 
   it("P1 Git 平台读取已毕业：issue 用例改成引用稳定 MCP 工具名", () => {

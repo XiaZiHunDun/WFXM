@@ -542,8 +542,9 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | P0 插件 | `capability_gap` 信封、`remember`、`todo_*`、`calendar_*`、附件读取、`start_task(mode)` 只读收窄 |
 | P1 提醒增强 | `repeat=weekdays`（跳过周末）、`repeat=monthly`（`day_of_month` 保留日期，短月夹月末、次月回到原日期） |
 | P1 本地记账 | `ledger_add/query/summary`、`budget_set/status`、`subscription_add/list/update`（金额以分存储） |
-| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ **103/47**（记账） |
-| 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped；typecheck、lint、acceptance、e2e、ci-smoke 全绿 |
+| P1 外部能力（MCP） | Git 平台读取 `git_list_issues/git_list_pull_requests/git_ci_status`、天气/AQI `weather_forecast/weather_air_quality`、网页检索 `web_search`；统一走 MCP 只读桥，未挂载不注册，未授权/失败返回 `[暂不可用]` |
+| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ **110/40**（网页检索） |
+| 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped（P1 记账基线）；后续 MCP 能力以 PR CI 6/6 为准 |
 
 ### 产品决策（2026-12-16）
 
@@ -555,8 +556,9 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 | 项 | 说明 |
 |----|------|
-| P1 外部能力 | 需先选定 MCP server；挂载后仍以「未接入」信封兜底 |
-| 用例 50 | 「超支时提醒」依赖 `conditional_trigger`，仍为 planned |
+| P1 剩余外部能力 | 地图/POI、交通、邮件（只读 + 草稿）待接入；天气/AQI、Git 平台读取、网页检索已通过 MCP 落地，未挂载时仍以「未接入」信封兜底 |
+| 条件触发 | 用例 50「超支时提醒」等依赖 `conditional_trigger`，仍为 planned |
+| MCP 生产启用 | 需显式配置 `BUTLER_V5_MCP_ENABLED=1`、manifest、只读工具白名单与渠道 allowlist；内置不持有第三方 key |
 | 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |
 | 金额精度 | 账本一律以「分」整数存储，展示层再转元 |
 

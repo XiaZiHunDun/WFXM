@@ -531,6 +531,16 @@ const GIT_CI_STATUS_TOOL = spec(
   ["owner", "repo", "number"],
 )
 
+const WEB_SEARCH_TOOL = spec(
+  "web_search",
+  "检索公开网页并返回标题、链接与摘要（走已挂载的 Firecrawl MCP 只读能力）。只读。",
+  {
+    query: { type: "string", description: "检索关键词或问题" },
+    maxResults: { type: "number", description: "最多返回条数 1-10，默认 5" },
+  },
+  ["query"],
+)
+
 /** 描述符表：管家层工具面的唯一事实源。 */
 export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor>> = {
   session_search: {
@@ -983,6 +993,15 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     outputBudgetChars: 4_000,
     scopes: ["project", "owner"],
     summary: "查看 PR 的 CI 状态",
+  },
+  web_search: {
+    ...WEB_SEARCH_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 6_000,
+    scopes: ["turn", "owner", "project"],
+    summary: "检索网页信息与摘要",
   },
 }
 
