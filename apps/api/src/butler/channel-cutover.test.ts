@@ -138,23 +138,77 @@ describe("channel cutover", () => {
     ).rejects.toBeInstanceOf(ChannelInboundError)
   })
 
-  it("never assembles the butler runtime in legacy mode", async () => {
+  it("ignores the legacy engine switch and still routes through the butler", async () => {
+    // P19-F1：收敛后只有一条执行路径，engine=legacy 只打印兼容 warn。
     const provider = fakeProvider(new ButlerRuntime({ model: fakeModel() }))
+    const result = await handleChannelInbound({
+      wiring: fakeWiring(),
+      channelId: "slack",
+      fromSubject: "U1",
+      content: "/help",
+      conversationId: "c1",
+      engine: "legacy",
+      butler: provider,
+      channel: fakeChannel(),
+    })
+
+    expect(result.meta.finalDecision).toBe("Respond")
+    expect(provider.assemblyCalls).toBe(1)
+  })
+
+  it("returns a fixed reply when the channel is rolled back", async () => {
+    const previous = process.env["BUTLER_V5_CHANNEL_ROLLBACK"]
+    process.env["BUTLER_V5_CHANNEL_ROLLBACK"] = "slack"
     try {
-      await handleChannelInbound({
+      const provider = fakeProvider(new ButlerRuntime({ model: fakeModel() }))
+      const result = await handleChannelInbound({
         wiring: fakeWiring(),
         channelId: "slack",
         fromSubject: "U1",
-        content: "你好",
+        content: "/help",
         conversationId: "c1",
-        engine: "legacy",
         butler: provider,
       })
-    } catch {
-      // The legacy pipeline needs the full RunEngine wiring; only the
-      // routing guard is under test here.
+
+      expect(result.meta.finalDecision).toBe("Rollback")
+      expect(result.reply).toContain("暂时停用")
+      expect(provider.assemblyCalls).toBe(0)
+    } finally {
+      if (previous === undefined) delete process.env["BUTLER_V5_CHANNEL_ROLLBACK"]
+      else process.env["BUTLER_V5_CHANNEL_ROLLBACK"] = previous
     }
-    expect(provider.assemblyCalls).toBe(0)
+  })
+
+  it("routes every channel through exactly one butler handle call (P19-F5)", async () => {
+    const previousAllowlistValue = process.env[ALLOWLIST_KEY]
+    process.env[ALLOWLIST_KEY] = "wechat,slack,telegram"
+    try {
+      for (const channelId of ["wechat", "slack", "telegram"]) {
+        const butler = new ButlerRuntime({ model: fakeModel() })
+        let calls = 0
+        const original = butler.handle.bind(butler)
+        butler.handle = async (input) => {
+          calls += 1
+          return original(input)
+        }
+        const provider = fakeProvider(butler)
+
+        const result = await handleChannelInbound({
+          wiring: fakeWiring(),
+          channelId,
+          fromSubject: "U1",
+          content: "/help",
+          conversationId: `c-${channelId}`,
+          butler: provider,
+        })
+
+        expect(result.meta.finalDecision, channelId).toBe("Respond")
+        expect(calls, channelId).toBe(1)
+      }
+    } finally {
+      if (previousAllowlistValue === undefined) delete process.env[ALLOWLIST_KEY]
+      else process.env[ALLOWLIST_KEY] = previousAllowlistValue
+    }
   })
 
   it("forwards a stable idempotency id without a transport message id", async () => {

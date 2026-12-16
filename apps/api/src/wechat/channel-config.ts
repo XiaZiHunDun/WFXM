@@ -64,8 +64,7 @@ export function resolveChannelEngine(env: NodeJS.ProcessEnv, channelId: string):
  * unmatched channels fall back to `BUTLER_V5_DEFAULT_PROJECT_ID`, then
  * "wechat". Malformed JSON is treated as unset so a typo cannot drop
  * inbound traffic.
- */
-export function resolveChannelProjectId(
+ */ export function resolveChannelProjectId(
   channelId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
@@ -83,4 +82,31 @@ export function resolveChannelProjectId(
   }
   const fallback = (env["BUTLER_V5_DEFAULT_PROJECT_ID"] ?? "").trim()
   return fallback || "wechat"
+}
+
+/**
+ * P19-F4：渠道灰度 / 回滚开关。
+ *
+ * 收敛后所有渠道只有 butler 一条执行路径，`BUTLER_V5_*_ENGINE` 不再切换
+ * 后端。`BUTLER_V5_CHANNEL_ROLLBACK` 列出需要临时停用的渠道，命中时直接
+ * 返回固定提示（不装配 runtime、不调模型）。
+ */
+export function parseRollbackChannelIds(env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  const raw = (env["BUTLER_V5_CHANNEL_ROLLBACK"] ?? "").trim()
+  return raw ? [...new Set(parseCsvIds(raw))] : []
+}
+
+export function isChannelButlerEnabled(
+  channelId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return !parseRollbackChannelIds(env).includes(channelId.trim())
+}
+
+/** 渠道停用时的固定话术；不暴露内部原因。 */
+export const CHANNEL_ROLLBACK_REPLY = "这个渠道暂时停用了，请用微信或稍后再试。"
+
+/** 旧开关是否还写着 legacy：只用于打印兼容 warn，不再切换后端。 */
+export function isLegacyEngineRequested(env: NodeJS.ProcessEnv, channelId: string): boolean {
+  return resolveChannelEngine(env, channelId) === "legacy"
 }

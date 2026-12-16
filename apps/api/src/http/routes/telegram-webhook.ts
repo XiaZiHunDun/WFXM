@@ -18,7 +18,7 @@ import {
   type ChannelPort,
 } from "@butler/ports/core/channel.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
-import { isTelegramChannelEnabled, resolveChannelEngine } from "../../wechat/channel-config.js"
+import { isTelegramChannelEnabled } from "../../wechat/channel-config.js"
 import {
   ChannelInboundError,
   handleChannelInbound,
@@ -72,53 +72,27 @@ export function registerTelegramWebhookRoutes(
     }
     try {
       const inboundContent = await resolveTelegramInboundContent(parsed, process.env)
-      const engine = resolveChannelEngine(process.env, "telegram")
-      if (engine === "butler") {
-        // D74 T4 (audit #20 SEC-006): see Slack handler above.
-        const telegramToken = telegramBotToken(process.env).unwrap()
-        const channel: ChannelPort = {
-          channelKind: "telegram",
-          async sendText({ content }) {
-            if (isBlankChannelText(content)) {
-              return { ok: false, reason: EMPTY_CHANNEL_TEXT_REASON }
-            }
-            if (!telegramToken) {
-              return { ok: false, reason: "BUTLER_V5_TELEGRAM_BOT_TOKEN 未配置" }
-            }
-            const outbound = await deliverTelegramChannelReply({
-              token: telegramToken,
-              chatId: parsed.fromSubject,
-              reply: content,
-            })
-            return outbound.delivered
-              ? { ok: true, messageId: null }
-              : { ok: false, reason: outbound.deliveryReason ?? "telegram delivery failed" }
-          },
-        }
-        const result = await handleChannelInbound({
-          wiring,
-          channelId: "telegram",
-          fromSubject: parsed.fromSubject,
-          content: inboundContent,
-          messageId: parsed.messageId,
-          ...(parsed.sequence === undefined ? {} : { sequence: parsed.sequence }),
-          ...(parsed.occurredAtMs === undefined ? {} : { occurredAtMs: parsed.occurredAtMs }),
-          engine,
-          ...(butler === undefined ? {} : { butler }),
-          channel,
-        })
-        return c.json(
-          {
-            ok: true,
-            reply: result.reply,
-            conversationId: result.conversationId,
-            delivered: result.delivered ?? false,
-            mediaCount: 0,
-            ...(result.skipped === true ? { skipped: true, skipReason: result.skipReason } : {}),
-            ...(result.deliveryReason ? { deliveryReason: result.deliveryReason } : {}),
-          },
-          200,
-        )
+      // P19-F1：只有 ButlerRuntime 一条执行路径；旧 engine 开关不再切换后端。
+      // D74 T4 (audit #20 SEC-006): see Slack handler above.
+      const telegramToken = telegramBotToken(process.env).unwrap()
+      const channel: ChannelPort = {
+        channelKind: "telegram",
+        async sendText({ content }) {
+          if (isBlankChannelText(content)) {
+            return { ok: false, reason: EMPTY_CHANNEL_TEXT_REASON }
+          }
+          if (!telegramToken) {
+            return { ok: false, reason: "BUTLER_V5_TELEGRAM_BOT_TOKEN 未配置" }
+          }
+          const outbound = await deliverTelegramChannelReply({
+            token: telegramToken,
+            chatId: parsed.fromSubject,
+            reply: content,
+          })
+          return outbound.delivered
+            ? { ok: true, messageId: null }
+            : { ok: false, reason: outbound.deliveryReason ?? "telegram delivery failed" }
+        },
       }
       const result = await handleChannelInbound({
         wiring,
@@ -128,31 +102,18 @@ export function registerTelegramWebhookRoutes(
         messageId: parsed.messageId,
         ...(parsed.sequence === undefined ? {} : { sequence: parsed.sequence }),
         ...(parsed.occurredAtMs === undefined ? {} : { occurredAtMs: parsed.occurredAtMs }),
+        ...(butler === undefined ? {} : { butler }),
+        channel,
       })
-      let delivered = false
-      let deliveryReason: string | undefined
-      let mediaCount = 0
-      // D74 T4 (audit #20 SEC-006): see Slack handler above.
-      const telegramToken = telegramBotToken(process.env).unwrap()
-      if (!result.skipped && telegramToken) {
-        const outbound = await deliverTelegramChannelReply({
-          token: telegramToken,
-          chatId: parsed.fromSubject,
-          reply: result.reply,
-        })
-        delivered = outbound.delivered
-        mediaCount = outbound.mediaCount
-        if (outbound.deliveryReason) deliveryReason = outbound.deliveryReason
-      }
       return c.json(
         {
           ok: true,
           reply: result.reply,
           conversationId: result.conversationId,
-          delivered,
-          mediaCount,
+          delivered: result.delivered ?? false,
+          mediaCount: 0,
           ...(result.skipped === true ? { skipped: true, skipReason: result.skipReason } : {}),
-          ...(deliveryReason ? { deliveryReason } : {}),
+          ...(result.deliveryReason ? { deliveryReason: result.deliveryReason } : {}),
         },
         200,
       )

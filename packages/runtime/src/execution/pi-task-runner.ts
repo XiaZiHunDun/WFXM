@@ -35,6 +35,7 @@ import { createSkillTool } from "../skills/skill-tool.js"
 import type { SkillRegistry } from "../skills/skill-registry.js"
 import { runVerify, type VerifyConfig } from "./write-verify.js"
 import { createDefaultApprovalPolicy, type PiApprovalPolicy } from "./pi-approval-policy.js"
+import { cloneMessages, nowIso, parseSnapshot } from "./pi-snapshot.js"
 
 export { DEFAULT_PI_TASK_SYSTEM_PROMPT }
 export {
@@ -395,61 +396,6 @@ interface TurnOptions {
   /** undefined = normal turn; true/false = resume a pending approval. */
   readonly approved?: boolean
   readonly approvalNote?: string
-}
-
-const SNAPSHOT_VERSION = 1
-const MESSAGE_ROLES = new Set(["system", "user", "assistant", "toolResult"])
-
-function nowIso(): string {
-  return new Date().toISOString()
-}
-
-function cloneMessages(messages: readonly AgentMessage[]): readonly unknown[] {
-  return JSON.parse(JSON.stringify(messages)) as unknown[]
-}
-
-/**
- * Validate the persisted transcript before it is handed back to the Agent.
- * A corrupted or newer snapshot must fail loudly; silently resetting the
- * session would drop the conversation and re-run side effects.
- */
-function parseSnapshot(record: PiTaskSessionRecord): AgentMessage[] {
-  const snapshot = record.snapshot
-  if (!snapshot || typeof snapshot !== "object") {
-    throw new Error(`task ${record.taskId}: session snapshot is missing`)
-  }
-  if (snapshot.version !== SNAPSHOT_VERSION) {
-    throw new Error(
-      `task ${record.taskId}: unsupported session snapshot version ${String(snapshot.version)}`,
-    )
-  }
-  if (!Array.isArray(snapshot.messages)) {
-    throw new Error(`task ${record.taskId}: session snapshot messages must be an array`)
-  }
-  const messages = JSON.parse(JSON.stringify(snapshot.messages)) as unknown[]
-  for (const [index, message] of messages.entries()) {
-    if (!message || typeof message !== "object") {
-      throw new Error(`task ${record.taskId}: invalid message at index ${index}`)
-    }
-    const role = (message as { role?: unknown }).role
-    if (typeof role !== "string" || !MESSAGE_ROLES.has(role)) {
-      throw new Error(
-        `task ${record.taskId}: invalid message role at index ${index}: ${String(role)}`,
-      )
-    }
-    if (index === 0 && role !== "system") {
-      throw new Error(`task ${record.taskId}: first message must be a system message`)
-    }
-    if (
-      role === "toolResult" &&
-      typeof (message as { toolCallId?: unknown }).toolCallId !== "string"
-    ) {
-      throw new Error(`task ${record.taskId}: tool result at index ${index} has no toolCallId`)
-    }
-  }
-  // pi-agent 在工具集变化时会插入额外的 system 消息声明 delta；
-  // 快照允许多个 system 消息，只要求首条是 system。
-  return messages as AgentMessage[]
 }
 
 function textOfAssistant(message: AgentMessage): string {
@@ -859,23 +805,35 @@ export class PiTaskRunner {
     })
   }
 
-  async pause(taskId: string, reason = "用户暂停"): Promise<void> {
+  /**
+   * 暂停当前回合。`close: true` 用于取消：中止后在跑回合不再落盘，
+   * 记录保持 `closed`（不留 running 孤儿）。
+   */
+  async pause(
+    taskId: string,
+    reason = "用户暂停",
+    opts: { readonly close?: boolean } = {},
+  ): Promise<void> {
     const session = await this.requireSession(taskId)
+    const closing = opts.close === true
     session.pauseRequested = true
+    if (closing) session.closed = true
     session.activeAgent?.abort()
-    const record: PiTaskSessionRecord = {
+    const snapshot = closing
+      ? session.record.snapshot
+      : {
+          ...session.record.snapshot,
+          messages: session.activeAgent
+            ? cloneMessages(session.activeAgent.state.messages)
+            : session.record.snapshot.messages,
+        }
+    this.logger.warn(`[pi-task-runner] ${closing ? "cancel" : "pause"} ${taskId}: ${reason}`)
+    await this.save(session, {
       ...session.record,
-      status: "paused",
-      snapshot: {
-        ...session.record.snapshot,
-        messages: session.activeAgent
-          ? cloneMessages(session.activeAgent.state.messages)
-          : session.record.snapshot.messages,
-      },
+      status: closing ? "closed" : "paused",
+      snapshot,
       updatedAt: nowIso(),
-    }
-    this.logger.warn(`[pi-task-runner] pause ${taskId}: ${reason}`)
-    await this.save(session, record)
+    })
   }
 
   /** Refresh host-owned routing/procedure metadata before a new goal turn. */

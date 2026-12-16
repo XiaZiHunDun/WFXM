@@ -2,7 +2,9 @@ import { normalizeChannelInbound } from "@butler/runtime/intake/index.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import {
+  CHANNEL_ROLLBACK_REPLY,
   isChannelAllowed,
+  isChannelButlerEnabled,
   parseAllowedChannelIds,
   resolveChannelProjectId,
   type ChannelEngine,
@@ -10,7 +12,6 @@ import {
 import type { ButlerAssembly } from "../butler/assembly.js"
 import { handleButlerInbound } from "../butler/inbound.js"
 import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
-import { runButlerLoop } from "./inbound-butler.js"
 import { describeTelegramMedia, type ChannelInboundMedia } from "./channel-media.js"
 import { checkInboundOrder, type InboundOrderSkipReason } from "./inbound-ordering.js"
 import { timingSafeEqualStrings } from "../lib/secure-compare.js"
@@ -59,18 +60,29 @@ function channelKindOf(channelId: string): ChannelKind {
     : "generic"
 }
 
+const legacyEngineWarned = new Set<string>()
+
+/** F1：旧 engine 开关只保留兼容提示，每个渠道只 warn 一次。 */
+function warnLegacyEngineSwitch(channelId: string, engine: ChannelEngine | undefined): void {
+  if (engine !== "legacy" || legacyEngineWarned.has(channelId)) return
+  legacyEngineWarned.add(channelId)
+  // eslint-disable-next-line no-console -- one-shot compatibility warning
+  console.warn(
+    `[channel-inbound] ${channelId}: engine 开关不再切换后端，统一走 ButlerRuntime（见 docs/ENV.md）`,
+  )
+}
+
 export async function handleChannelInbound(
   input: ChannelInboundInput,
 ): Promise<ChannelInboundResult> {
   // D64 T3 (audit #9 F-04 cross-channel wiring): telegram inbound
-  // inherits approval-fatigue mitigation wired inside `runButlerLoop`,
-  // dispatched as `channel: "telegram"` by channelId. Channel-specific
-  // prompt rendering is the caller's responsibility — this entry point
-  // does not call evaluateChannelApproval directly because tool name
-  // and args are only known at tool-execution time (inside the loop),
-  // not at intake. The fatigue decision lands as either an inline
-  // cooldown sleep or a RunPauseForApproval surfaced back to telegram
-  // via the existing approval-resume flow.
+  // inherits approval-fatigue mitigation, now wired as a `beforeTool`
+  // hook on the butler runtime (P19-C4) instead of the legacy loop.
+  // Channel-specific prompt rendering is the caller's responsibility —
+  // this entry point does not call evaluateChannelApproval directly
+  // because tool name and args are only known at tool-execution time,
+  // not at intake. The fatigue decision lands as a cooldown sleep or a
+  // veto that the model must confirm with the owner.
   const allowlist = parseAllowedChannelIds(process.env)
   const channelId = input.channelId.trim()
   if (!isChannelAllowed(channelId, allowlist)) {
@@ -128,86 +140,78 @@ export async function handleChannelInbound(
     },
   })
 
-  if (input.engine === "butler") {
-    const provider = input.butler
-    if (!provider) {
-      throw new ChannelInboundError("butler runtime unavailable: provider not configured", 503)
-    }
-    let runtime: ButlerAssembly
-    try {
-      runtime = await provider.assembly()
-    } catch (error) {
-      throw new ChannelInboundError(
-        `butler runtime unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        503,
-      )
-    }
-    const channelKind = channelKindOf(channelId)
-    provider.rememberOwner(value.conversationId, {
-      channelKind,
-      address: value.subject,
-      ...(input.ownerThreadTs === undefined ? {} : { threadTs: input.ownerThreadTs }),
-    })
-    const channel: ChannelPort = input.channel ?? {
-      channelKind,
-      async sendText() {
-        // Generic intake returns the reply in the HTTP body.
-        return { ok: true, messageId: null }
-      },
-    }
-    const outcome = await handleButlerInbound({
-      butler: runtime.butler,
-      channel,
-      recipient: { address: value.subject, channelKind },
-      input: {
-        conversationId: value.conversationId,
-        userId: value.subject,
-        projectId: resolveChannelProjectId(channelId, process.env),
-        content: value.content,
-        // F-04: the transport id when present; otherwise the content
-        // fingerprint window from normalize, so a webhook redelivery does
-        // not create a second task.
-        messageId: value.idempotencyKey,
-      },
-      runtimeStore: input.wiring.runtimeStore,
-    })
+  // P19-F1：收敛后只有 butler 一条执行路径。旧 `engine` 开关不再切换后端，
+  // 只打印一次兼容 warn；渠道级停用走 `BUTLER_V5_CHANNEL_ROLLBACK`。
+  warnLegacyEngineSwitch(channelId, input.engine)
+  if (!isChannelButlerEnabled(channelId, process.env)) {
     return {
       conversationId: value.conversationId,
       turnId: value.turnId,
       channelId,
-      reply: outcome.presented.parts.join("\n"),
+      reply: CHANNEL_ROLLBACK_REPLY,
       meta: {
         iterations: 0,
         toolCalls: 0,
-        finalDecision: "Respond",
-        traces: outcome.result.traces,
+        finalDecision: "Rollback",
+        traces: ["channel:rollback"],
       },
-      delivered: outcome.sent,
-      ...(outcome.sendError === undefined ? {} : { deliveryReason: outcome.sendError }),
     }
   }
-
-  const loopResult = await runButlerLoop({
-    wiring: input.wiring,
-    conversationId: value.conversationId,
-    content: value.content,
-    fromUserId: value.subject,
-    projectId: value.projectId,
-    idempotencyKey: value.idempotencyKey,
-    turnId: value.turnId,
-    runTrigger: value.runTrigger,
+  const provider = input.butler
+  if (!provider) {
+    throw new ChannelInboundError("butler runtime unavailable: provider not configured", 503)
+  }
+  let runtime: ButlerAssembly
+  try {
+    runtime = await provider.assembly()
+  } catch (error) {
+    throw new ChannelInboundError(
+      `butler runtime unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      503,
+    )
+  }
+  const channelKind = channelKindOf(channelId)
+  provider.rememberOwner(value.conversationId, {
+    channelKind,
+    address: value.subject,
+    ...(input.ownerThreadTs === undefined ? {} : { threadTs: input.ownerThreadTs }),
+  })
+  const channel: ChannelPort = input.channel ?? {
+    channelKind,
+    async sendText() {
+      // Generic intake returns the reply in the HTTP body.
+      return { ok: true, messageId: null }
+    },
+  }
+  const outcome = await handleButlerInbound({
+    butler: runtime.butler,
+    channel,
+    recipient: { address: value.subject, channelKind },
+    input: {
+      conversationId: value.conversationId,
+      userId: value.subject,
+      projectId: resolveChannelProjectId(channelId, process.env),
+      content: value.content,
+      // F-04: the transport id when present; otherwise the content
+      // fingerprint window from normalize, so a webhook redelivery does
+      // not create a second task.
+      messageId: value.idempotencyKey,
+    },
+    runtimeStore: input.wiring.runtimeStore,
   })
   return {
     conversationId: value.conversationId,
     turnId: value.turnId,
     channelId,
-    reply: loopResult.reply,
+    reply: outcome.presented.parts.join("\n"),
     meta: {
-      iterations: loopResult.iterations,
-      toolCalls: loopResult.toolCalls,
-      finalDecision: loopResult.finalDecision,
-      traces: loopResult.traces,
+      iterations: 0,
+      toolCalls: 0,
+      finalDecision: "Respond",
+      traces: outcome.result.traces,
     },
+    delivered: outcome.sent,
+    ...(outcome.sendError === undefined ? {} : { deliveryReason: outcome.sendError }),
   }
 }
 

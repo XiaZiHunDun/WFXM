@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest"
+import {
+  ToolCallLedger,
+  boundToolOutput,
+  createToolGateway,
+  validateToolArgs,
+} from "./tool-gateway.js"
+import {
+  BUTLER_FORBIDDEN_TOOLS,
+  BUTLER_TOOL_DESCRIPTORS,
+  descriptorOf,
+  isForbiddenButlerTool,
+} from "./tool-descriptor.js"
+
+const CALL = { id: "call-1", name: "list_tasks", args: {} }
+
+describe("tool gateway (P19-D)", () => {
+  it("refuses write-workspace tools that must never reach the butler", () => {
+    const gateway = createToolGateway()
+    const authorized = gateway.authorize(
+      { id: "c", name: "write_file", args: { path: "a", content: "b" } },
+      new ToolCallLedger(),
+    )
+
+    expect(authorized.reason).toContain("不提供写工作区工具")
+    expect(isForbiddenButlerTool("write_file")).toBe(true)
+    expect(isForbiddenButlerTool("run_command")).toBe(true)
+  })
+
+  it("rejects a missing required parameter with a readable reason", () => {
+    const gateway = createToolGateway()
+    const authorized = gateway.authorize(
+      { id: "c", name: "read_file", args: {} },
+      new ToolCallLedger(),
+    )
+
+    expect(authorized.reason).toContain("path")
+    expect(validateToolArgs(descriptorOf("read_file"), { path: "src/index.ts" })).toBeNull()
+  })
+
+  it("enforces maxCallsPerTurn from the descriptor", () => {
+    const gateway = createToolGateway()
+    const ledger = new ToolCallLedger()
+    // list_tasks 没有单轮上限。
+    expect(gateway.authorize(CALL, ledger).reason).toBeNull()
+    expect(gateway.authorize(CALL, ledger).reason).toBeNull()
+
+    const capped = { id: "c", name: "start_task", args: { goal: "x" } }
+    const twice = new ToolCallLedger()
+    expect(gateway.authorize(capped, twice).reason).toBeNull()
+    expect(gateway.authorize(capped, twice).reason).toContain("已达上限")
+  })
+
+  it("exposes no write-workspace tool in the descriptor table (D5)", () => {
+    for (const name of BUTLER_FORBIDDEN_TOOLS) {
+      expect(BUTLER_TOOL_DESCRIPTORS[name], name).toBeUndefined()
+    }
+    // 任务路由 / 外发工具允许存在，但必须声明副作用，才能被门禁 hook 识别。
+    for (const [name, descriptor] of Object.entries(BUTLER_TOOL_DESCRIPTORS)) {
+      expect(descriptor.sideEffect, name).toBeDefined()
+    }
+  })
+
+  it("bounds tool output by keeping head and tail", () => {
+    const bounded = boundToolOutput(`${"a".repeat(100)}${"b".repeat(100)}`, 60)
+
+    expect(bounded.truncated).toBe(true)
+    expect(bounded.text.startsWith("a")).toBe(true)
+    expect(bounded.text.endsWith("b")).toBe(true)
+    expect(bounded.text).toContain("省略")
+    expect(bounded.text.length).toBeLessThan(200)
+  })
+
+  it("truncates output through run() and reports the flag", async () => {
+    const gateway = createToolGateway({ outputBudgetChars: 20 })
+    const outcome = await gateway.run(CALL, async () => ({ output: "x".repeat(120) }))
+
+    expect(outcome.truncated).toBe(true)
+    expect(outcome.output.length).toBeLessThan(120)
+  })
+
+  it("turns a per-call timeout into a readable failure", async () => {
+    const gateway = createToolGateway({ timeoutMs: 5 })
+    const outcome = await gateway.run(CALL, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return { output: "late" }
+    })
+
+    expect(outcome.timedOut).toBe(true)
+    expect(outcome.failed).toBe(true)
+    expect(outcome.output).toContain("执行超时")
+  })
+})

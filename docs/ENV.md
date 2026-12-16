@@ -102,6 +102,8 @@
 | `BUTLER_V5_CHANNEL_INBOUND_SECRET` | string | 同上 alias | 通道内独立 secret（备用 alias） | [`apps/api/src/http/routes/inbound.ts:202`](../apps/api/src/http/routes/inbound.ts) | 🟡 |
 | `BUTLER_V5_CHANNEL_API_ENABLED` | bool | `0` | `1` 启用 `POST /v1/channel/inbound` | [`apps/api/src/http/routes/inbound.ts`](../apps/api/src/http/routes/inbound.ts) | 🟡 |
 | `BUTLER_V5_CHANNEL_ALLOWLIST` | csv | `[]` | 允许的 `channelId` 列表（空=不限制） | `routes/inbound.ts` | 🟡 |
+| `BUTLER_V5_CHANNEL_ROLLBACK` | csv | `[]` | 渠道级灰度/回滚：列出的 `channelId` 不装配 runtime，直接返回固定停用提示（P19-F4） | [`apps/api/src/wechat/channel-config.ts`](../apps/api/src/wechat/channel-config.ts) | 🟡 |
+| `BUTLER_V5_CHANNEL_ENGINE` / `BUTLER_V5_<CHANNEL>_ENGINE` | enum | — | **已废弃**：不再切换后端，所有渠道统一走 `ButlerRuntime`；读到 `legacy` 只打印一次兼容 warn（P19-F1） | [`apps/api/src/wechat/channel-inbound.ts`](../apps/api/src/wechat/channel-inbound.ts) | ⛔ 兼容 |
 | `BUTLER_V5_CHANNEL_OUTBOUND_MEDIA` | bool | `0` | `1` 时解析回复 `[[media:path]]` 经 Slack `files.upload` / Telegram `sendPhoto` 出站 | [`apps/api/src/wechat/channel-outbound-media.ts`](../apps/api/src/wechat/channel-outbound-media.ts) | 🟡 |
 | `BUTLER_V5_INBOUND_ALLOW_PRIVATE_HOSTS` | bool | `0` | `1` 时允许 iLink 解析内网 host | `apps/api/src/wechat/ilink-config.ts` | 🟡 |
 

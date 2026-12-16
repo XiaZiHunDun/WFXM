@@ -18,7 +18,7 @@ import {
   type ChannelPort,
 } from "@butler/ports/core/channel.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
-import { isSlackChannelEnabled, resolveChannelEngine } from "../../wechat/channel-config.js"
+import { isSlackChannelEnabled } from "../../wechat/channel-config.js"
 import { ChannelInboundError, handleChannelInbound } from "../../wechat/channel-inbound.js"
 import type { ButlerRuntimeProvider } from "../../butler/runtime-provider.js"
 import { deliverSlackChannelReply, slackBotToken } from "../../wechat/channel-outbound.js"
@@ -86,55 +86,28 @@ export function registerSlackEventsRoutes(
       return c.body(null, 204)
     }
     try {
-      const engine = resolveChannelEngine(process.env, "slack")
-      if (engine === "butler") {
-        // D74 T4 (audit #20 SEC-006): unwrap Secret<string> at the fetch
-        // call site. The verbose .unwrap() is intentional — every site is
-        // a code-review signal for where cleartext tokens flow.
-        const slackToken = slackBotToken(process.env).unwrap()
-        const channel: ChannelPort = {
-          channelKind: "slack",
-          async sendText({ content }) {
-            if (isBlankChannelText(content)) {
-              return { ok: false, reason: EMPTY_CHANNEL_TEXT_REASON }
-            }
-            if (!slackToken) return { ok: false, reason: "BUTLER_V5_SLACK_BOT_TOKEN 未配置" }
-            const outbound = await deliverSlackChannelReply({
-              token: slackToken,
-              channel: parsed.deliveryChannel,
-              reply: content,
-              ...(parsed.threadTs ? { threadTs: parsed.threadTs } : {}),
-            })
-            return outbound.delivered
-              ? { ok: true, messageId: null }
-              : { ok: false, reason: outbound.deliveryReason ?? "slack delivery failed" }
-          },
-        }
-        const result = await handleChannelInbound({
-          wiring,
-          channelId: "slack",
-          fromSubject: parsed.fromSubject,
-          content: parsed.content,
-          messageId: parsed.messageId,
-          ...(parsed.sequence === undefined ? {} : { sequence: parsed.sequence }),
-          ...(parsed.occurredAtMs === undefined ? {} : { occurredAtMs: parsed.occurredAtMs }),
-          engine,
-          ...(butler === undefined ? {} : { butler }),
-          channel,
-          ...(parsed.threadTs ? { ownerThreadTs: parsed.threadTs } : {}),
-        })
-        return c.json(
-          {
-            ok: true,
-            reply: result.reply,
-            conversationId: result.conversationId,
-            delivered: result.delivered ?? false,
-            mediaCount: 0,
-            ...(result.skipped === true ? { skipped: true, skipReason: result.skipReason } : {}),
-            ...(result.deliveryReason ? { deliveryReason: result.deliveryReason } : {}),
-          },
-          200,
-        )
+      // P19-F1：只有 ButlerRuntime 一条执行路径；旧 engine 开关不再切换后端。
+      // D74 T4 (audit #20 SEC-006): unwrap Secret<string> at the fetch
+      // call site. The verbose .unwrap() is intentional — every site is
+      // a code-review signal for where cleartext tokens flow.
+      const slackToken = slackBotToken(process.env).unwrap()
+      const channel: ChannelPort = {
+        channelKind: "slack",
+        async sendText({ content }) {
+          if (isBlankChannelText(content)) {
+            return { ok: false, reason: EMPTY_CHANNEL_TEXT_REASON }
+          }
+          if (!slackToken) return { ok: false, reason: "BUTLER_V5_SLACK_BOT_TOKEN 未配置" }
+          const outbound = await deliverSlackChannelReply({
+            token: slackToken,
+            channel: parsed.deliveryChannel,
+            reply: content,
+            ...(parsed.threadTs ? { threadTs: parsed.threadTs } : {}),
+          })
+          return outbound.delivered
+            ? { ok: true, messageId: null }
+            : { ok: false, reason: outbound.deliveryReason ?? "slack delivery failed" }
+        },
       }
       const result = await handleChannelInbound({
         wiring,
@@ -144,34 +117,19 @@ export function registerSlackEventsRoutes(
         messageId: parsed.messageId,
         ...(parsed.sequence === undefined ? {} : { sequence: parsed.sequence }),
         ...(parsed.occurredAtMs === undefined ? {} : { occurredAtMs: parsed.occurredAtMs }),
+        ...(butler === undefined ? {} : { butler }),
+        channel,
+        ...(parsed.threadTs ? { ownerThreadTs: parsed.threadTs } : {}),
       })
-      let delivered = false
-      let deliveryReason: string | undefined
-      let mediaCount = 0
-      // D74 T4 (audit #20 SEC-006): unwrap Secret<string> at the fetch
-      // call site. The verbose .unwrap() is intentional — every site is
-      // a code-review signal for where cleartext tokens flow.
-      const slackToken = slackBotToken(process.env).unwrap()
-      if (!result.skipped && slackToken) {
-        const outbound = await deliverSlackChannelReply({
-          token: slackToken,
-          channel: parsed.deliveryChannel,
-          reply: result.reply,
-          ...(parsed.threadTs ? { threadTs: parsed.threadTs } : {}),
-        })
-        delivered = outbound.delivered
-        mediaCount = outbound.mediaCount
-        if (outbound.deliveryReason) deliveryReason = outbound.deliveryReason
-      }
       return c.json(
         {
           ok: true,
           reply: result.reply,
           conversationId: result.conversationId,
-          delivered,
-          mediaCount,
+          delivered: result.delivered ?? false,
+          mediaCount: 0,
           ...(result.skipped === true ? { skipped: true, skipReason: result.skipReason } : {}),
-          ...(deliveryReason ? { deliveryReason } : {}),
+          ...(result.deliveryReason ? { deliveryReason: result.deliveryReason } : {}),
         },
         200,
       )

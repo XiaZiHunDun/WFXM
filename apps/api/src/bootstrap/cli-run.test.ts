@@ -1,55 +1,61 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { eq } from "drizzle-orm"
-import { EventBridge } from "@butler/persistence/event-bridge.js"
-import { RunEngine } from "@butler/runtime/run-engine.js"
-import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
-import { runs } from "@butler/persistence/schema.js"
-import { makeTestDb } from "@butler/persistence/testing.js"
-import { makeWiring, type Wiring } from "./wiring.js"
+import { describe, expect, it } from "vitest"
+import { ButlerRuntime } from "@butler/runtime/butler/index.js"
+import type { ButlerAssembly } from "../butler/assembly.js"
+import type { ButlerRuntimeProvider } from "../butler/runtime-provider.js"
 import { defaultCliConversationId, runCliGoal } from "./cli-run.js"
+import type { Wiring } from "./wiring.js"
 
-describe("runCliGoal", () => {
-  let db: Awaited<ReturnType<typeof makeTestDb>>
-  let wiring: Wiring
-
-  beforeEach(async () => {
-    db = await makeTestDb()
-    const bridge = new EventBridge({ db: db.db, workerId: "w-cli" })
-    const runtimeStore = createRuntimeStore(db.db)
-    wiring = makeWiring({
-      bridge,
-      workerId: "w-cli",
-      runtimeStore,
-      runEngine: new RunEngine(runtimeStore),
-      db: db.db,
-      backfillConversation: async () => undefined,
+function fakeProvider(
+  butler: ButlerRuntime,
+  seen: { conversationId?: string; projectId?: string; content?: string }[],
+): ButlerRuntimeProvider {
+  const original = butler.handle.bind(butler)
+  butler.handle = async (input) => {
+    seen.push({
+      conversationId: input.conversationId,
+      projectId: input.projectId,
+      content: input.content,
     })
-  })
+    return original(input)
+  }
+  return {
+    async assembly() {
+      return { butler } as unknown as ButlerAssembly
+    },
+    rememberOwner() {},
+  }
+}
 
-  afterEach(async () => {
-    await db.close()
-  })
-
+describe("runCliGoal (P19-F2)", () => {
   it("builds stable cli conversation ids from goal text", () => {
     expect(defaultCliConversationId("owner-1", "hello")).toMatch(/^cli-owner-1-/)
   })
 
-  it("persists cli RunTrigger metadata on inbound run", async () => {
-    const goal = "what time is it"
-    const subject = "cli-owner"
-    const conversationId = defaultCliConversationId(subject, goal)
-    await runCliGoal({
-      wiring,
-      goal,
-      subject,
-      conversationId,
+  it("routes the cli goal through ButlerRuntime.handle", async () => {
+    const seen: { conversationId?: string; projectId?: string; content?: string }[] = []
+    const butler = new ButlerRuntime({
+      model: {
+        async complete() {
+          return { content: "已收到" }
+        },
+      },
+      clock: () => "2026-12-16T02:00:00.000Z",
+    })
+    const provider = fakeProvider(butler, seen)
+
+    const result = await runCliGoal({
+      wiring: {} as Wiring,
+      goal: "what time is it",
+      subject: "cli-owner",
+      conversationId: "cli-c1",
       env: {},
+      provider,
     })
-    const [run] = await db.select().from(runs).where(eq(runs.conversationId, conversationId))
-    expect(run?.triggerSource).toBe("cli")
-    expect(run?.budget).toMatchObject({
-      trustLevel: "owner",
-      triggerPayload: { goal },
-    })
+
+    expect(result.reply).toBe("已收到")
+    expect(result.finalDecision).toBe("Respond")
+    expect(seen).toEqual([
+      { conversationId: "cli-c1", projectId: "cli", content: "what time is it" },
+    ])
   })
 })
