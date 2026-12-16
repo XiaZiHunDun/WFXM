@@ -77,13 +77,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     ],
   },
   {
-    id: "ledger",
-    label: "记账与消费汇总",
-    summary: "记账、分类汇总和预算需要账本数据",
-    hint: "接入记账能力后即可记录并汇总",
-    aliases: ["ledger", "budget", "subscription", "expense", "accounting", "bookkeeping"],
-  },
-  {
     id: "health_log",
     label: "健康档案",
     summary: "体重、血压、饮水、睡眠等需要健康记录存储",
@@ -96,13 +89,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     summary: "「如果我在开会就顺延」「下雨就改室内」这类条件触发还不支持",
     hint: "接入条件触发能力后才能按条件自动顺延",
     aliases: ["conditional_trigger", "conditional_reminder", "auto_reschedule"],
-  },
-  {
-    id: "reminder_repeat",
-    label: "复杂重复提醒",
-    summary: "仅工作日、每月固定日这类重复规则还不支持（现在支持一次/每天/每周）",
-    hint: "接入重复规则能力后即可按工作日或每月固定日提醒",
-    aliases: ["reminder_weekdays", "reminder_monthly", "weekday_reminder", "monthly_reminder"],
   },
   {
     id: "git_host",
