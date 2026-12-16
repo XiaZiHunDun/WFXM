@@ -1,121 +1,118 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-11-30** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-16** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）。
 
 ## 0. 一句话现状
 
-Phase 1–6 已完成。Phase 7（用 WFXM Web 对话驱动真实仓库 LingWen）已于 2026-11-30 收尾：
-修复 45 项闭环缺陷，LingWen 已成为可日常写作的产品（分支 `WFXM`，现状见其仓库 `docs/STATUS.md`）。
+`main` 干净（`329f32b3`）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+**Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly`）+
+P1 本地记账/预算/订阅已合并，语料基线 **supported=103 / planned=47**（场景 23 锚定）。
+P1 剩余全部是外部数据类（天气/地图/POI/搜索/邮件/交通/Git），按产品决策走 **MCP 接入**，
+需要先选 MCP server 再动代码；健康档案与条件触发仍在暂缓清单。
 
 ## 1. 新对话先读顺序
 
 1. 本文；
-2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 7 小节；
-3. [`plans/active/phase7-real-repo-loop-2026-11-25/README.md`](plans/active/phase7-real-repo-loop-2026-11-25/README.md)（收尾报告与遗留）；
+2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 20 小节；
+3. [`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/active/phase20-butler-input-coverage-2026-12-16/spec.md)
+   （第 9–12 节是已落地项、产品决策与已知边界）；
 4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
-## 2. 当前运行态（本机开发，2026-11-30 核对）
+## 2. 运行态（本机开发，2026-12-16 核对）
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| WFXM Demo 控制台 | 运行中，端口 4522，工作区 `/home/ailearn/projects/LingWen` | `curl -s http://127.0.0.1:4522/demo/api/status` |
-| LingWen 生产预览 | 运行中，端口 3210（`next start`） | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3210/` |
-| LingWen 仓库 | `/home/ailearn/projects/LingWen`，分支 `WFXM` | `git -C /home/ailearn/projects/LingWen log --oneline -3` |
-| 微信网关 | 本阶段未操作；`systemctl --user` 显示 `activating`，使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
+| 仓库 | `/home/ailearn/projects/WFXM`，`main` = `329f32b3` | `git log --oneline -3` |
+| Demo 控制台 | 按需启动（`pnpm demo:real`），端口默认 4521/4522 | `curl -s http://127.0.0.1:4522/demo/api/status` |
+| 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
+| CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
 
-## 3. 关键提交（主仓库）
+## 3. 关键提交（主仓库，近三代）
 
 | 提交 | 内容 |
 |------|------|
-| `72bcb2b8` | F45：子代理预算拆分（20 轮 / 40 次工具调用）+ `list_dir` 提示纠偏 |
-| `0ecae5ec` | F40/F41：门禁补跑 + 前端检查清单 |
-| `4574605a` | F39：子代理门禁核对（提示 + 运行期兜底） |
-| `90959072` | F37：完成回复附落盘证据 |
-| `f69eac88` | F35：拦截执行中重复派发 |
-| `b755c083` | Phase 7 启动：修复真实仓库闭环 P0 缺陷 |
+| `329f32b3` | P20 P1：本地记账 / 预算 / 订阅（PR #46） |
+| `8e5eeee2` | P20 P1：提醒支持工作日与每月重复（PR #45） |
+| `0260f34d` | P20 P0：管家个人事务插件与能力缺口信封（PR #44） |
 
-LingWen 仓库（`WFXM`）：`b99b0440`（STATUS 文档补充）、`485fe703`（产品现状）、`9a7784a4`（EPUB + 卷/分册）。
-
-## 4. 能力开关（默认全部关闭）
+## 4. 能力开关（默认开启，`=0` 关闭）
 
 | 能力 | 变量 | 默认 |
 |------|------|------|
-| 自然语言提醒 | `BUTLER_V5_REMINDERS_ENABLED` | `0` |
+| 自然语言提醒 | `BUTLER_V5_REMINDERS_ENABLED` | 开启（`0` 关闭） |
 | 审批前预览 | `BUTLER_V5_APPROVAL_PREVIEW` | `0` |
 | 每周周报 | `BUTLER_V5_WEEKLY_DIGEST_ENABLED` | `0` |
 | 周报接收人 | `BUTLER_V5_WEEKLY_DIGEST_TO` | 空 |
 
 关闭时对应工具 / worker / 命令不注册，已有数据保留。
 
-## 5. 重要文件地图
+## 5. 重要文件地图（Phase 20）
 
 | 主题 | 文件 |
 |------|------|
-| 沙箱 Git 身份 | `packages/adapters/src/sandbox/bubblewrap-runner.ts`（`resolveSandboxGitIdentityEnv`） |
-| 命令工具接线 | `apps/api/src/project/workspace-tools.ts` |
-| 提醒 worker | `apps/api/src/butler/reminder-worker.ts`、`reminder-config.ts`、`reminder-time.ts` |
-| 审批预览 | `apps/api/src/task/approval-preview.ts` |
-| 周报 | `apps/api/src/butler/weekly-digest.ts`、`weekly-digest-worker.ts`、`wechat-weekly-digest-command.ts` |
-| Demo 真实模式 | `scripts/demo-server.ts` |
-| Phase 4 spec | `docs/plans/active/phase4-real-project-2026-11-23/spec.md` |
-| Phase 2 选点 | `docs/plans/active/phase2-feature-deepening-2026-11-23.md` |
+| 管家工具描述符（权限/副作用/预算/超时） | `packages/runtime/src/butler/tool-descriptor.ts` |
+| 能力缺口信封与未接入目录 | `packages/runtime/src/butler/capability-gap.ts` |
+| 个人待办 | `migrations/0027_todos.sql`、`packages/persistence/src/todo-store.ts`、`apps/api/src/butler/todo-tools.ts` |
+| 本地日程 | `migrations/0028_calendar_events.sql`、`calendar-store.ts`、`butler/calendar-tools.ts` |
+| 提醒（含 weekdays/monthly） | `migrations/0029_reminder_day_of_month.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
+| 记账 / 预算 / 订阅 | `migrations/0030_ledger.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
+| 工具注入 | `apps/api/src/butler/extra-tools.ts`（`wiring.*Store` 判空 → `descriptors.get` → `stringifyOutput`） |
+| Store 接线 | `apps/api/src/bootstrap/wiring.ts`、`bootstrap-wiring.ts` |
+| 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |
+| 冻结文件 | `packages/runtime/src/butler/butler-runtime.ts`（基线 1912 行，非必要不改） |
 
 ## 6. 未完成 / 下一步
 
-1. ~~`wakeup-cli` 自动测试未补~~ 已补（2026-11-24）：`projects/wakeup-cli/apps/cli/test/wakeup.test.mjs`，
-   15 用例覆盖打卡 / 改时 / 连续天数 / 非法输入 / 损坏数据 / status，`node --test apps/cli/test/wakeup.test.mjs` 全过；
-   原先卡住的 4521 浏览器端到端仍未复跑。
-2. Ledger Lite 可选增强：CSV 金额统一两位小数、编辑交易、分页与图表、多用户鉴权。
-3. 若继续真实开发验证，优先用真实微信或浏览器控制台，而不是只跑单测。
-   2026-11-24 复验：浏览器可直连 `127.0.0.1:4521`，无需 SSH 端口转发；真实 LLM 完成
-   `write_file` / `run_command` 两轮审批闭环（`projects/water-cli`）。
+1. **P1 外部能力（MCP 优先）**：天气、地图、POI、网页检索、邮件（只读 + 草稿）、交通、Git 平台。
+   先确定要挂哪些 MCP server，再决定是否需要在 `PLANNED_CAPABILITIES` 里补"已挂载"提示。
+2. **暂缓**：健康档案（需外部运动数据）、条件触发（「会议中顺延」「超支自动提醒」）。
+3. **P2 外部副作用**：发信 / 发消息 / 预订 / 支付，一律"草稿 + 参数回显 + 显式确认"。
+4. 每个插件落地后：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
+   补运行时测试，并更新场景 23 的 supported/planned 锚点。
 
-## 7. 验证命令
+## 7. 验证命令（提交前全跑）
 
 ```bash
 pnpm format:check
-pnpm typecheck
 pnpm lint
-pnpm test
+pnpm typecheck
+pnpm typecheck:scripts
+bash scripts/typecheck-gate.sh
+pnpm audit:tests:ci          # internal-only 预算 57
+pnpm test                    # 2026-12-16 基线：402 文件 / 3519 passed / 36 skipped
+pnpm vitest run tests/integration
+pnpm test:acceptance
+pnpm test:e2e:demo
+bash scripts/cutover/ci-smoke-regression.sh
 ```
 
 单文件复跑：
 
 ```bash
-pnpm exec vitest run packages/adapters/src/sandbox/bubblewrap-runner.test.ts
+pnpm exec vitest run apps/api/src/butler/ledger-tools.test.ts
 ```
 
-Demo 真实 LLM（浏览器控制台）：
+改了 `packages/persistence/src/migrations/*` 后 pre-commit 会提示补跑：
 
 ```bash
-BUTLER_V5_DEMO_REAL_LLM=1 \
-BUTLER_V5_DEMO_WORKSPACE=/home/ailearn/projects/WFXM/projects/wakeup-cli \
-BUTLER_V5_DEMO_PORT=4521 \
-pnpm demo:real
-```
-
-重启网关：
-
-```bash
-systemctl --user restart butler-v5-gateway.service
+pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 ```
 
 ## 8. 约束与已知坑
 
 - 所有文档 / 回复用中文；代码注释沿用中文。
-- **不自动提交、不自动推送**；提交需 owner 明确指令。
+- **不自动提交、不自动推送**；提交需 owner 明确指令。`main` 受保护：分支 → PR → CI 6/6 绿 → squash 合并。
 - 受保护文件（见 `AGENTS.md`）修改后提交需在 message 加 `[MANUAL-OVERRIDE]` 并写明理由。
-- `pnpm test` 全量在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能 10s 超时；
-  单独复跑通常通过，先复跑再判断回归。
-- 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会导致 `format:check` 失败，
-  提交前先格式化或删除该生成物。
-- 浏览器代理在 SSH 重连后可能无法访问本机 4521；服务本身正常（`curl` 200），需恢复端口转发。
-- 沙箱 HOME 是临时目录；Git 身份通过环境变量注入，不再依赖 `~/.gitconfig`。
+- `pnpm test` 在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能超时；先单跑复验再判断回归。
+- 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
+- 金额一律以「分」整数存储（`ledger_*`），工具入参用「元」，避免浮点误差。
+- 提醒/日程/待办/账本都按 owner 主体隔离；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末。
 
 ## 9. 新对话开场白（可直接复制）
 
-> 先读 `docs/HANDOFF.md` 和 `docs/PROGRESS.md` 的 Phase 2–4 小节，确认当前状态后继续。
-> 不要自动提交或推送，完成一步先汇报。
+> 先读 `docs/HANDOFF.md` 和 `docs/PROGRESS.md` 的 Phase 20 小节，再读
+> `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–12 节，确认当前状态后继续。
+> 不要自动提交或推送；完成一步先汇报，提交/PR 前等 owner 确认。

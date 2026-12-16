@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-11-30
+> **最近更新**：2026-12-16
 
 ---
 
@@ -18,6 +18,8 @@
 | Phase 5 | 日志与轨迹信息收集体系 | ✅ P0 完成 / 🟡 P1 部分（微信 `/诊断` `/日志`、`trace:export`） | 2026-11-25 |
 | Phase 6 | 闭环飞轮体系检查与验证 | ✅ P0 + P1 完成（断裂点修复 + 告警/聚类/基线保鲜/纠错/复盘） | 2026-11-25 |
 | Phase 7 | 用 WFXM Web 对话驱动真实仓库（LingWen）开发 | ✅ 完成（45 项闭环缺陷修复 + LingWen 产品化） | 2026-11-30 |
+| Phase 8–19 | 分层架构、任务并发与任务层设计、附件沙箱告警、能力管理、媒体、产物、管家预设等收口项 | ✅ 已并入主线（逐项证据见 `plans/active/` 各阶段 spec） | — |
+| Phase 20 | 管家输入用例覆盖：把 150 条语料从 planned 推到可执行 | ✅ P0 + P1（提醒增强、本地记账/预算/订阅） | 2026-12-16 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
 
 ---
@@ -524,6 +526,40 @@ approval-resume / subagent-worker / routes）。
 | 验收依赖真实 LLM | 离线 fixture 可跑，但真实仓库闭环仍以 4522 + 真模型为准 |
 
 LingWen 产品待完善项（鉴权/备份/卷实体化/上下文工程/人物关系与时间线等）已记录在其仓库 `docs/STATUS.md`。
+
+## Phase 20 — 管家输入用例覆盖（✅ P0 + P1 2026-12-16）
+
+### 目标与验收口径
+
+用 150 条真实输入语料（生活 90 / 开发 52 / 安全 8）驱动管家层补齐能力缺口：
+每条用例在 `gaps` 为空时视为 `supported`，由场景 23 锚定基线并校验「无孤儿缺口」。
+spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/active/phase20-butler-input-coverage-2026-12-16/spec.md)。
+
+### 结果
+
+| 项 | 结果 |
+|----|------|
+| P0 插件 | `capability_gap` 信封、`remember`、`todo_*`、`calendar_*`、附件读取、`start_task(mode)` 只读收窄 |
+| P1 提醒增强 | `repeat=weekdays`（跳过周末）、`repeat=monthly`（`day_of_month` 保留日期，短月夹月末、次月回到原日期） |
+| P1 本地记账 | `ledger_add/query/summary`、`budget_set/status`、`subscription_add/list/update`（金额以分存储） |
+| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ **103/47**（记账） |
+| 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped；typecheck、lint、acceptance、e2e、ci-smoke 全绿 |
+
+### 产品决策（2026-12-16）
+
+1. 外部数据类（天气/地图/POI/搜索/邮件/交通/Git）统一走 **MCP 接入**，内置不持有第三方 key。
+2. 邮件 = 只读 + 草稿，内置不发信；发送留到 P2 的二次确认链路。
+3. 健康档案、条件触发自动顺延暂缓（依赖外部运动数据与日程事件流）。
+
+### 遗留与风险
+
+| 项 | 说明 |
+|----|------|
+| P1 外部能力 | 需先选定 MCP server；挂载后仍以「未接入」信封兜底 |
+| 用例 50 | 「超支时提醒」依赖 `conditional_trigger`，仍为 planned |
+| 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |
+| 金额精度 | 账本一律以「分」整数存储，展示层再转元 |
+
 
 
 
