@@ -240,3 +240,19 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 网页检索 `web_search` 改为**无 key 优先**：主方案为 Playwright MCP + Chromium 打开公开搜索页，不新增需用户填写 key 的配置；部署环境联网并安装 Chromium 即可。
 - 移除旧的 Tavily API key 依赖与 Firecrawl `firecrawl_search` MCP 映射；`web_search` 不再属于 `MCP_INTEGRATED_CAPABILITIES` 或 `PLANNED_CAPABILITIES`，由任务层与管家层共同复用同一实现。
 - 地图/POI/交通暂缓，不接高德 MCP、不引入 key；健康档案与条件触发仍在暂缓清单；P2 外发类保持「草稿 + 参数回显 + 显式确认」。
+
+## 15. 实施进展（2026-12-16，P1 本地生日 / 库存已落地）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 年度提醒 | `migrations/0031_reminder_yearly.sql`、`reminder-store.ts`、`reminder-time.ts`、`reminder-worker.ts`、`reminder-tools.ts` | `repeat=yearly` 保留 `month_of_year` / `day_of_month` 锚点，短月与 2 月 29 日夹到月末；`advance_days` 支持提前天数（普通年度提醒为 0） |
+| 生日档案 | `migrations/0032_birthday_inventory.sql`、`birthday-store.ts`、`butler/birthday-tools.ts` | `birthday_add` 解析 `YYYY-MM-DD` / `MM-DD`，默认提前 3 天 09:00 创建年度提醒并回写 `reminderId`；`birthday_list` 按距下次生日天数排序并支持 `withinDays`；`birthday_delete` 支持 id/query，命中多条返回候选并取消关联提醒 |
+| 库存 / 冰箱 | 同上（`inventory_items`）、`inventory-store.ts`、`butler/inventory-tools.ts` | `inventory_add/list/update/delete`；`expiresAt` 支持 `YYYY-MM-DD`（当天 23:59 Asia/Shanghai）与 `YYYY-MM-DD HH:mm`；列表按过期时间排序并标出「已过期 N 天 / 今天到期 / 还剩 N 天」，支持 `keyword` 与 `withinDays`；update/delete 支持 id/query 与多条候选 |
+
+语料变化：用例 72（冰箱快过期）与 74（记住生日并提前提醒）摘掉 `gaps` 并补上真实工具引用（`inventory_list` / `birthday_add` + `create_reminder`）；`PLUGIN_GAPS` 删除 `inventory` / `birthday_store`；基线 110/40 → **112/38**，场景 23 新增「P1 本地生日与库存已毕业」断言。
+
+已知边界：
+
+- 生日档案与库存在本地表按 owner 主体隔离，不依赖外部凭证。
+- `birthday_add` 需要当前渠道有 `wechatUserId` 才能创建年度提醒；无微信主体时只保存生日档案并在回执说明。
+- 库存 `quantity` 为正整数，单位与类别为自由文本；`inventory_list` 只做本地排序与状态标注，不自动触发条件提醒。

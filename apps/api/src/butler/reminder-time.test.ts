@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  firstYearlyReminderFireAtMs,
   formatReminderSchedule,
   formatReminderTime,
   nextReminderFireAtMs,
@@ -145,5 +146,77 @@ describe("formatReminderTime / schedule", () => {
     const feb28 = nextReminderFireAtMs(jan31, "monthly", 31)
     expect(feb28).toBe(Date.UTC(2026, 1, 28, 1, 0))
     expect(nextReminderFireAtMs(feb28 as number, "monthly", 31)).toBe(Date.UTC(2026, 2, 31, 1, 0))
+  })
+
+  it("parses yearly reminders and preserves month/day across short months", () => {
+    const future = parseReminderTime({
+      text: "2026-12-01 09:00",
+      repeat: "yearly",
+      nowMs: NOW,
+    })
+    expect(future).toEqual({
+      ok: true,
+      fireAtMs: Date.UTC(2026, 11, 1, 1, 0),
+      dayOfMonth: 1,
+      monthOfYear: 12,
+    })
+
+    // 2026-02-10 12:00 Asia/Shanghai；2024-02-29 的年度提醒在 2026 年夹到 2 月 28 号。
+    const febNow = Date.UTC(2026, 1, 10, 4, 0)
+    const leap = parseReminderTime({
+      text: "2024-02-29 09:00",
+      repeat: "yearly",
+      nowMs: febNow,
+    })
+    expect(leap).toEqual({
+      ok: true,
+      fireAtMs: Date.UTC(2026, 1, 28, 1, 0),
+      dayOfMonth: 29,
+      monthOfYear: 2,
+    })
+  })
+
+  it("formats and advances yearly reminders, restoring leap day", () => {
+    const feb28 = Date.UTC(2026, 1, 28, 1, 0)
+    expect(formatReminderSchedule(feb28, "yearly", 28, 2, 0)).toBe("每年 2 月 28 号 09:00")
+    expect(formatReminderSchedule(feb28, "yearly", 29, 2, 3)).toBe(
+      "每年 2 月 29 号 09:00（提前 3 天）",
+    )
+
+    const next2027 = nextReminderFireAtMs(feb28, "yearly", 29, 2, 0)
+    expect(next2027).toBe(Date.UTC(2027, 1, 28, 1, 0))
+    const leap2028 = nextReminderFireAtMs(next2027 as number, "yearly", 29, 2, 0)
+    expect(leap2028).toBe(Date.UTC(2028, 1, 29, 1, 0))
+  })
+
+  it("advances yearly reminders with advance days across year boundaries", () => {
+    const dec29 = Date.UTC(2025, 11, 29, 1, 0)
+    expect(nextReminderFireAtMs(dec29, "yearly", 1, 1, 3)).toBe(Date.UTC(2026, 11, 29, 1, 0))
+  })
+
+  it("computes the first yearly fire time with advance days", () => {
+    // 2026-12-16 10:00 Asia/Shanghai；3 月 1 日生日提前 3 天 → 2027-02-26 09:00。
+    const now = Date.UTC(2026, 11, 16, 2, 0)
+    expect(
+      firstYearlyReminderFireAtMs({
+        nowMs: now,
+        month: 3,
+        day: 1,
+        hour: 9,
+        minute: 0,
+        advanceDays: 3,
+      }),
+    ).toBe(Date.UTC(2027, 1, 26, 1, 0))
+    // 已过今年提前提醒窗口时滚到下一年。
+    expect(
+      firstYearlyReminderFireAtMs({
+        nowMs: Date.UTC(2026, 11, 20, 2, 0),
+        month: 12,
+        day: 22,
+        hour: 9,
+        minute: 0,
+        advanceDays: 3,
+      }),
+    ).toBe(Date.UTC(2027, 11, 19, 1, 0))
   })
 })

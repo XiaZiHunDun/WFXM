@@ -540,10 +540,11 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 项 | 结果 |
 |----|------|
 | P0 插件 | `capability_gap` 信封、`remember`、`todo_*`、`calendar_*`、附件读取、`start_task(mode)` 只读收窄 |
-| P1 提醒增强 | `repeat=weekdays`（跳过周末）、`repeat=monthly`（`day_of_month` 保留日期，短月夹月末、次月回到原日期） |
+| P1 提醒增强 | `repeat=weekdays`（跳过周末）、`repeat=monthly`（`day_of_month` 保留日期，短月夹月末、次月回到原日期）、`repeat=yearly`（`month_of_year` + `day_of_month` 保留锚点，`advance_days` 支持提前提醒） |
 | P1 本地记账 | `ledger_add/query/summary`、`budget_set/status`、`subscription_add/list/update`（金额以分存储） |
+| P1 本地生日 / 库存 | `birthday_add/list/delete`（生日档案 + 关联年度提醒，默认提前 3 天）、`inventory_add/list/update/delete`（库存/冰箱记录 + 过期排序与状态标注） |
 | P1 外部能力 | Git 平台读取 `git_list_issues/git_list_pull_requests/git_ci_status`、天气/AQI `weather_forecast/weather_air_quality` 走 MCP 只读桥（未挂载不注册，未授权/失败返回 `[暂不可用]`）；网页检索 `web_search` 为内置无 key 浏览器检索（Playwright/Chromium），不依赖搜索 API key |
-| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ **110/40**（网页检索） |
+| 语料基线 | 71/79 → 95/55（P0）→ 97/53（提醒）→ 103/47（记账）→ 108/42（Git + 天气/AQI）→ 110/40（网页检索）→ **112/38**（生日 + 库存） |
 | 回归 | `pnpm test` 402 文件 / 3519 passed / 36 skipped（P1 记账基线）；后续 MCP 能力以 PR CI 6/6 为准 |
 
 ### 产品决策（2026-12-16）

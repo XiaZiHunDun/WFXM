@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest"
+import { createBirthdayStore, createReminderStore, type ReminderStore } from "@butler/persistence"
+import { makeTestDb } from "@butler/persistence/testing.js"
+import { makeBirthdayTools, type BirthdayToolContext } from "./birthday-tools.js"
+
+const NOW = Date.UTC(2026, 11, 16, 2, 0) // 2026-12-16 10:00 +08:00
+
+function context(
+  store: ReturnType<typeof createBirthdayStore>,
+  reminderStore: ReminderStore | null,
+): BirthdayToolContext {
+  return {
+    conversationId: "c1",
+    wechatUserId: "u-owner",
+    birthdayStore: store,
+    reminderStore,
+    env: {},
+    nowMs: () => NOW,
+  }
+}
+
+function tool(
+  store: ReturnType<typeof createBirthdayStore>,
+  reminderStore: ReminderStore | null,
+  name: string,
+) {
+  const found = makeBirthdayTools(context(store, reminderStore)).find((item) => item.name === name)
+  if (!found) throw new Error(`tool not found: ${name}`)
+  return found
+}
+
+async function run(
+  store: ReturnType<typeof createBirthdayStore>,
+  reminderStore: ReminderStore | null,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ ok: boolean; output?: string; reason?: string; meta?: Record<string, unknown> }> {
+  return (await tool(store, reminderStore, name).run(args)) as {
+    ok: boolean
+    output?: string
+    reason?: string
+    meta?: Record<string, unknown>
+  }
+}
+
+describe("birthday tools", () => {
+  it("saves a birthday and creates a yearly reminder with advance days", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      const reminderStore = createReminderStore(db.db)
+      const result = await run(store, reminderStore, "birthday_add", {
+        name: "小王",
+        birthday: "1990-03-01",
+        advanceDays: 3,
+      })
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("已记住生日")
+      expect(result.output).toContain("小王")
+      expect(result.output).toContain("3 月 1 日")
+      expect(result.output).toContain("提前 3 天")
+      expect(result.meta?.birthdayId).toBeTruthy()
+      expect(result.meta?.reminderId).toBeTruthy()
+
+      const rows = await store.listBySubject({ subject: "u-owner" })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        name: "小王",
+        month: 3,
+        day: 1,
+        birthYear: 1990,
+        advanceDays: 3,
+        reminderId: result.meta?.reminderId,
+      })
+
+      const reminders = await reminderStore.listActiveBySubject({ subject: "u-owner" })
+      expect(reminders).toHaveLength(1)
+      // 2027-03-01 09:00 提前 3 天 → 2027-02-26 09:00 Asia/Shanghai。
+      expect(reminders[0]).toMatchObject({
+        repeat: "yearly",
+        dayOfMonth: 1,
+        monthOfYear: 3,
+        advanceDays: 3,
+        fireAtMs: Date.UTC(2027, 1, 26, 1, 0),
+      })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("lists upcoming birthdays sorted by days and filters withinDays", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      await run(store, null, "birthday_add", { name: "小王", birthday: "03-01" })
+      await run(store, null, "birthday_add", { name: "今天", birthday: "12-16" })
+      await run(store, null, "birthday_add", { name: "下周", birthday: "12-20" })
+
+      const all = await run(store, null, "birthday_list")
+      expect(all.ok).toBe(true)
+      const lines = (all.output ?? "").split("\n")
+      expect(lines[1]).toContain("今天")
+      expect(lines[2]).toContain("下周")
+      expect(lines[3]).toContain("小王")
+
+      const within = await run(store, null, "birthday_list", { withinDays: 5 })
+      expect(within.output).toContain("今天")
+      expect(within.output).toContain("下周")
+      expect(within.output).not.toContain("小王")
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("deletes by query and cancels the linked yearly reminder", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      const reminderStore = createReminderStore(db.db)
+      const added = await run(store, reminderStore, "birthday_add", {
+        name: "小王",
+        birthday: "03-01",
+      })
+      const reminderId = added.meta?.reminderId as string
+      expect(await reminderStore.get(reminderId)).toMatchObject({ status: "active" })
+
+      const removed = await run(store, reminderStore, "birthday_delete", { query: "小王" })
+      expect(removed.ok).toBe(true)
+      expect(removed.output).toContain("已删除生日档案")
+      expect(removed.output).toContain("已取消年度提醒")
+      expect(await store.listBySubject({ subject: "u-owner" })).toHaveLength(0)
+      expect(await reminderStore.get(reminderId)).toMatchObject({ status: "cancelled" })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("asks for a specific target when query matches several birthdays", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      await run(store, null, "birthday_add", { name: "小王", birthday: "03-01" })
+      await run(store, null, "birthday_add", { name: "小王姐姐", birthday: "04-02" })
+
+      const result = await run(store, null, "birthday_delete", { query: "小王" })
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("多条")
+      const ids = result.meta?.birthdayIds as string[]
+      expect(ids).toHaveLength(2)
+
+      const removed = await run(store, null, "birthday_delete", { id: ids[0] })
+      expect(removed.ok).toBe(true)
+      expect(await store.listBySubject({ subject: "u-owner" })).toHaveLength(1)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("rejects invalid dates, advance days and unknown targets", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      expect((await run(store, null, "birthday_add", { name: "x", birthday: "02-30" })).ok).toBe(
+        false,
+      )
+      expect(
+        (await run(store, null, "birthday_add", { name: "x", birthday: "03-01", advanceDays: 31 }))
+          .ok,
+      ).toBe(false)
+      expect((await run(store, null, "birthday_delete", { query: "不存在" })).ok).toBe(false)
+      expect((await run(store, null, "birthday_list")).output).toContain("还没有")
+    } finally {
+      await db.close()
+    }
+  })
+})

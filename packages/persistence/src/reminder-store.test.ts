@@ -13,6 +13,8 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     fireAtMs: now + 60_000,
     repeat: "once",
     dayOfMonth: null,
+    monthOfYear: null,
+    advanceDays: 0,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,

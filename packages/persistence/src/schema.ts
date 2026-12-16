@@ -518,6 +518,10 @@ export const reminders = pgTable(
     repeat: text("repeat").notNull(),
     /** Phase 20 P1: intended day-of-month for `monthly` reminders; null otherwise. */
     dayOfMonth: integer("day_of_month"),
+    /** Phase 20：年度重复锚点月（yearly 使用），其余为 null。 */
+    monthOfYear: integer("month_of_year"),
+    /** Phase 20：年度提醒提前天数（生日提前提醒）。 */
+    advanceDays: integer("advance_days").notNull().default(0),
     status: text("status").notNull(),
     attemptCount: integer("attempt_count").notNull().default(0),
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
@@ -745,5 +749,49 @@ export const ledgerSubscriptions = pgTable(
       t.status,
       t.nextChargeAt,
     ),
+  }),
+)
+
+/**
+ * Phase 20：本地生日档案。month/day 保存年度日期；advanceDays 用于提前提醒；
+ * reminderId 关联由 birthday_add 创建的年度提醒。
+ */
+export const birthdays = pgTable(
+  "birthdays",
+  {
+    birthdayId: uuid("birthday_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    name: text("name").notNull(),
+    month: integer("month").notNull(),
+    day: integer("day").notNull(),
+    birthYear: integer("birth_year"),
+    advanceDays: integer("advance_days").notNull().default(3),
+    notes: text("notes").notNull().default(""),
+    reminderId: uuid("reminder_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectBirthdayIdx: index("birthdays_subject_birthday_idx").on(t.subject, t.month, t.day),
+  }),
+)
+
+/** Phase 20：本地库存/冰箱记录；expiresAt 为空表示未设置过期时间。 */
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    itemId: uuid("item_id").primaryKey().notNull(),
+    subject: text("subject").notNull(),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    unit: text("unit").notNull().default("份"),
+    category: text("category").notNull().default(""),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    subjectExpiresIdx: index("inventory_items_subject_expires_idx").on(t.subject, t.expiresAt),
   }),
 )
