@@ -467,6 +467,43 @@ const CANCEL_REMINDER_TOOL = spec(
   undefined,
 )
 
+const GIT_LIST_ISSUES_TOOL = spec(
+  "git_list_issues",
+  "读取 Git 平台的 Issue 列表或按关键词检索 Issue（走已挂载的 MCP 只读能力）。只读。",
+  {
+    owner: { type: "string", description: "仓库 owner / 组织名" },
+    repo: { type: "string", description: "仓库名" },
+    query: { type: "string", description: "检索关键词；提供时走搜索" },
+    state: { type: "string", description: "open / closed / all，可选" },
+    limit: { type: "number", description: "最多返回条数，可选" },
+  },
+  undefined,
+)
+
+const GIT_LIST_PULL_REQUESTS_TOOL = spec(
+  "git_list_pull_requests",
+  "列出仓库 Pull Request，或按编号查看单个 PR 详情（走已挂载的 MCP 只读能力）。只读。",
+  {
+    owner: { type: "string", description: "仓库 owner / 组织名" },
+    repo: { type: "string", description: "仓库名" },
+    number: { type: "number", description: "PR 编号；提供时查看单个 PR" },
+    state: { type: "string", description: "open / closed / all，可选" },
+    limit: { type: "number", description: "最多返回条数，可选" },
+  },
+  undefined,
+)
+
+const GIT_CI_STATUS_TOOL = spec(
+  "git_ci_status",
+  "查看某个 Pull Request 的 CI 检查与流水线状态（走已挂载的 MCP 只读能力）。只读。",
+  {
+    owner: { type: "string", description: "仓库 owner / 组织名" },
+    repo: { type: "string", description: "仓库名" },
+    number: { type: "number", description: "PR 编号" },
+  },
+  ["owner", "repo", "number"],
+)
+
 /** 描述符表：管家层工具面的唯一事实源。 */
 export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor>> = {
   session_search: {
@@ -874,6 +911,33 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     timeoutMs: 20_000,
     scopes: ["owner"],
     summary: "整体顺延日程",
+  },
+  git_list_issues: {
+    ...GIT_LIST_ISSUES_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project", "owner"],
+    summary: "读取或检索 Git 平台 Issue",
+  },
+  git_list_pull_requests: {
+    ...GIT_LIST_PULL_REQUESTS_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project", "owner"],
+    summary: "列出或查看 Pull Request",
+  },
+  git_ci_status: {
+    ...GIT_CI_STATUS_TOOL,
+    layer: "butler",
+    sideEffect: "read",
+    idempotent: true,
+    outputBudgetChars: 4_000,
+    scopes: ["project", "owner"],
+    summary: "查看 PR 的 CI 状态",
   },
 }
 

@@ -21,6 +21,8 @@ export interface PlannedCapability {
   readonly hint: string
   /** 模型容易编造的工具名（归一化后参与匹配）。 */
   readonly aliases: readonly string[]
+  /** MCP 接入后暴露给管家的稳定工具名（仅 MCP 集成能力使用）。 */
+  readonly toolNames?: readonly string[]
 }
 
 export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
@@ -91,13 +93,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["conditional_trigger", "conditional_reminder", "auto_reschedule"],
   },
   {
-    id: "git_host",
-    label: "Git 平台读取",
-    summary: "Issue / PR / CI 状态需要 Git 平台访问",
-    hint: "接入 Git 平台能力后即可读取 Issue 与流水线",
-    aliases: ["git_host", "github", "gitlab", "list_issues", "list_pull_requests", "ci_status"],
-  },
-  {
     id: "im_send",
     label: "向他人发消息",
     summary: "给同事或同行人发消息属于外部不可逆动作",
@@ -155,6 +150,40 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
   },
 ]
 
+/**
+ * 已通过 MCP 接入的能力。
+ *
+ * 不再属于「待接入」清单，但元数据保留在这里，用于两件事：
+ *   1. 未挂载时，模型编造工具名仍能拿到 `[未接入]` 信封；
+ *   2. 已挂载但工具出现在本轮能力目录时，`describePlannedCapabilities`
+ *      自动把它从「尚未接入」里过滤掉。
+ */
+export const MCP_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
+  {
+    id: "git_host",
+    label: "Git 平台读取",
+    summary: "Issue / PR / CI 状态需要 Git 平台访问",
+    hint: "接入 Git 平台能力后即可读取 Issue 与流水线",
+    aliases: [
+      "git_host",
+      "github",
+      "gitlab",
+      "list_issues",
+      "list_pull_requests",
+      "ci_status",
+      "git_list_issues",
+      "git_list_pull_requests",
+      "git_ci_status",
+    ],
+    toolNames: ["git_list_issues", "git_list_pull_requests", "git_ci_status"],
+  },
+]
+
+const ALL_CAPABILITIES: readonly PlannedCapability[] = [
+  ...PLANNED_CAPABILITIES,
+  ...MCP_INTEGRATED_CAPABILITIES,
+]
+
 const VERB_PREFIXES = new Set([
   "get",
   "query",
@@ -189,8 +218,8 @@ function normalize(name: string): readonly string[] {
 }
 
 const CAPABILITY_BY_KEY: ReadonlyMap<string, PlannedCapability> = new Map(
-  PLANNED_CAPABILITIES.flatMap((capability) =>
-    [capability.id, ...capability.aliases].flatMap((alias) =>
+  ALL_CAPABILITIES.flatMap((capability) =>
+    [capability.id, ...capability.aliases, ...(capability.toolNames ?? [])].flatMap((alias) =>
       normalize(alias).map((key) => [key, capability] as const),
     ),
   ),
@@ -212,6 +241,15 @@ export function formatCapabilityGap(idOrToolName: string): string {
   return `[未接入] ${capability.label}：${capability.summary}。启用方式：${capability.hint}。`
 }
 
+/** 已接入但当前不可用（未授权 / 服务异常）的信封；与「未接入」区分开。 */
+export function formatCapabilityUnavailable(idOrToolName: string): string {
+  const capability = findPlannedCapability(idOrToolName)
+  if (capability === null) {
+    return `[暂不可用] ${idOrToolName}：当前暂时不可用，本步未执行，也不会用其它工具绕过。`
+  }
+  return `[暂不可用] ${capability.label}：已接入但当前暂时不可用（未授权或服务异常）。本步未执行，也不会用其它工具绕过。`
+}
+
 /** 未知工具名 → 缺口信封；不是已知缺口时返回 null（保持原有「未知工具」路径）。 */
 export function formatCapabilityGapForTool(toolName: string): string | null {
   const [raw, stripped] = normalize(toolName)
@@ -222,8 +260,27 @@ export function formatCapabilityGapForTool(toolName: string): string | null {
   return capability === null ? null : formatCapabilityGap(capability.id)
 }
 
-/** 未接入能力一句话清单（提示词 S1 用，控制预算）。 */
-export function describePlannedCapabilities(): string {
-  const labels = PLANNED_CAPABILITIES.map((capability) => capability.label).join("、")
+/**
+ * 未接入能力一句话清单（提示词 S1 用，控制预算）。
+ *
+ * `availableToolNames` 来自本轮能力目录（S2）：已挂载且工具可用的 MCP 能力
+ * 不再出现在「尚未接入」里；未挂载的仍列出，保证模型不会假装可用。
+ */
+export function describePlannedCapabilities(
+  availableToolNames?: ReadonlySet<string> | readonly string[],
+): string {
+  const available =
+    availableToolNames === undefined
+      ? undefined
+      : availableToolNames instanceof Set
+        ? availableToolNames
+        : new Set(availableToolNames)
+  const pendingIntegrated = MCP_INTEGRATED_CAPABILITIES.filter((capability) => {
+    const names = capability.toolNames ?? []
+    return names.length === 0 || !names.some((name) => available?.has(name) === true)
+  })
+  const labels = [...PLANNED_CAPABILITIES, ...pendingIntegrated]
+    .map((capability) => capability.label)
+    .join("、")
   return `尚未接入的能力：${labels}。用户需要这些能力时，直接说明「还没接入」并给出启用建议，不要编造结果，也不要用 read_file / bash 绕过。`
 }

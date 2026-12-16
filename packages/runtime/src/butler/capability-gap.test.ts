@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  MCP_INTEGRATED_CAPABILITIES,
   PLANNED_CAPABILITIES,
   describePlannedCapabilities,
   findPlannedCapability,
   formatCapabilityGap,
   formatCapabilityGapForTool,
+  formatCapabilityUnavailable,
 } from "./capability-gap.js"
 import { resolveButlerDecision } from "./butler-decision.js"
 import { buildSystemPrompt } from "./prompt-builder.js"
@@ -37,6 +39,30 @@ describe("capability gap 信封（P20 P0）", () => {
   it("提示词 S1 带上未接入能力清单", () => {
     const built = buildSystemPrompt({ now: "2026-12-16T02:00:00.000Z" })
     expect(built.text).toContain("尚未接入的能力")
+  })
+
+  it("MCP 已接入能力不在待接入清单，但保留未接入/暂不可用信封", () => {
+    expect(PLANNED_CAPABILITIES.map((capability) => capability.id)).not.toContain("git_host")
+    expect(MCP_INTEGRATED_CAPABILITIES.map((capability) => capability.id)).toContain("git_host")
+    expect(formatCapabilityGap("git_host").startsWith("[未接入]")).toBe(true)
+    const unavailable = formatCapabilityUnavailable("git_host")
+    expect(unavailable.startsWith("[暂不可用]")).toBe(true)
+    expect(unavailable).toContain("Git 平台读取")
+    expect(unavailable).not.toContain("未接入")
+    expect(formatCapabilityGapForTool("list_issues")).toContain("Git 平台读取")
+    expect(formatCapabilityGapForTool("git_list_issues")).toContain("Git 平台读取")
+    expect(findPlannedCapability("git_ci_status")?.id).toBe("git_host")
+  })
+
+  it("能力目录里已出现稳定工具时不再列入尚未接入", () => {
+    const line = describePlannedCapabilities(["git_list_issues"])
+    expect(line).not.toContain("Git 平台读取")
+    expect(line).toContain("天气与空气质量")
+    const built = buildSystemPrompt({
+      now: "2026-12-16T02:00:00.000Z",
+      capabilityCatalog: "本轮可用工具：\n- git_list_issues：读取 Issue",
+    })
+    expect(built.text).not.toContain("Git 平台读取")
   })
 
   it("模型调用未接入能力工具时得到缺口信封而不是未知工具", () => {
