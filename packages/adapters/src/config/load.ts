@@ -51,6 +51,10 @@ function mergeCredentials(config: WfxmConfig, credentials: Credentials): WfxmCon
   for (const [id, entry] of Object.entries(credentials.providers)) {
     providers[id] = { ...providers[id], apiKey: entry.apiKey }
   }
+  const mail =
+    credentials.mail?.password === undefined
+      ? config.mail
+      : { ...(config.mail ?? {}), password: credentials.mail.password }
   return {
     ...config,
     providers,
@@ -64,6 +68,7 @@ function mergeCredentials(config: WfxmConfig, credentials: Credentials): WfxmCon
       ...config.wechat,
       ...(credentials.wechat?.token === undefined ? {} : { token: credentials.wechat.token }),
     },
+    ...(mail === undefined ? {} : { mail }),
   }
 }
 
@@ -192,6 +197,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfigResult 
   let providerKeys: Record<string, { apiKey: string }> = {}
   let wechatToken: string | undefined
   let inboundSecret: string | undefined
+  let mailPassword: string | undefined
   for (const file of location.credentialsFiles) {
     const parsed = normalizeCredentials(readYamlObject(file, issues, "credentials"))
     issues.push(...parsed.issues)
@@ -202,11 +208,15 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfigResult 
     if (parsed.credentials.server?.inboundSecret !== undefined) {
       inboundSecret = parsed.credentials.server.inboundSecret
     }
+    if (parsed.credentials.mail?.password !== undefined) {
+      mailPassword = parsed.credentials.mail.password
+    }
   }
   const credentials: Credentials = {
     providers: providerKeys,
     ...(wechatToken === undefined ? {} : { wechat: { token: wechatToken } }),
     ...(inboundSecret === undefined ? {} : { server: { inboundSecret } }),
+    ...(mailPassword === undefined ? {} : { mail: { password: mailPassword } }),
   }
 
   merged = applyGenericEnvOverrides(merged, env)

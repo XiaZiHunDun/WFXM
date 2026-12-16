@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { loadConfig, normalizeConfig, projectConfig } from "@butler/adapters/config.js"
 import { migrateLegacyEnv } from "./migrate.js"
-import { renderConfigYaml } from "./template.js"
+import { renderConfigYaml, renderCredentialsYaml } from "./template.js"
 import { parseModelRuntime } from "@butler/ports/core/model-runtime.js"
 
 const roots: string[] = []
@@ -154,5 +154,102 @@ describe("migrateLegacyEnv", () => {
     expect(result.credentials.wechat?.token).toBe("wx-token")
     expect(result.unmapped).toContain("BUTLER_V5_SANDBOX")
     expect(result.unmapped).not.toContain("DEEPSEEK_API_KEY")
+  })
+})
+
+describe("mail config（163 邮箱 / IMAP 只读 + 草稿）", () => {
+  it("normalizes mail fields and validates port/incomplete config", () => {
+    const { config, issues } = normalizeConfig({
+      mail: {
+        host: "imap.163.com",
+        port: "993",
+        secure: true,
+        user: "me@163.com",
+        draftFolder: "草稿箱",
+      },
+    })
+    expect(issues).toEqual([])
+    expect(config.mail).toEqual({
+      host: "imap.163.com",
+      port: 993,
+      secure: true,
+      user: "me@163.com",
+      draftFolder: "草稿箱",
+    })
+
+    const badPort = normalizeConfig({
+      mail: { host: "imap.163.com", user: "me@163.com", port: 99999 },
+    })
+    expect(
+      badPort.issues.some((issue) => issue.level === "error" && issue.path === "mail.port"),
+    ).toBe(true)
+
+    const incomplete = normalizeConfig({ mail: { host: "imap.163.com" } })
+    expect(
+      incomplete.issues.some((issue) => issue.level === "warning" && issue.path === "mail.user"),
+    ).toBe(true)
+  })
+
+  it("merges credentials mail.password and never renders it into config.yaml", () => {
+    const cwd = tempDir()
+    writeFileSync(
+      join(cwd, "wfxm.yaml"),
+      ["version: 1", "mail:", "  host: imap.163.com", "  port: 993", "  user: me@163.com"].join(
+        "\n",
+      ),
+    )
+    writeFileSync(join(cwd, "credentials.yaml"), "mail:\n  password: auth-code-163\n")
+    const loaded = loadConfig({ env: { XDG_CONFIG_HOME: join(cwd, "missing"), HOME: cwd }, cwd })
+    expect(loaded.config.mail?.password).toBe("auth-code-163")
+    const configText = renderConfigYaml(loaded.config)
+    expect(configText).toContain("imap.163.com")
+    expect(configText).not.toContain("auth-code-163")
+    const credentialsText = renderCredentialsYaml({
+      providers: {},
+      mail: { password: "auth-code-163" },
+    })
+    expect(credentialsText).toContain("mail:")
+    expect(credentialsText).toContain("auth-code-163")
+  })
+
+  it("projects mail into BUTLER_V5_MAIL_* env", () => {
+    const { config } = normalizeConfig({
+      mail: {
+        host: "imap.163.com",
+        port: 993,
+        secure: false,
+        user: "me@163.com",
+        password: "auth-code",
+        draftFolder: "草稿箱",
+      },
+    })
+    const { values } = projectConfig(config, { env: {} })
+    expect(values["BUTLER_V5_MAIL_HOST"]).toBe("imap.163.com")
+    expect(values["BUTLER_V5_MAIL_PORT"]).toBe("993")
+    expect(values["BUTLER_V5_MAIL_SECURE"]).toBe("0")
+    expect(values["BUTLER_V5_MAIL_USER"]).toBe("me@163.com")
+    expect(values["BUTLER_V5_MAIL_PASSWORD"]).toBe("auth-code")
+    expect(values["BUTLER_V5_MAIL_DRAFT_FOLDER"]).toBe("草稿箱")
+  })
+
+  it("migrates BUTLER_V5_MAIL_* env into config.mail + credentials.mail.password", () => {
+    const result = migrateLegacyEnv({
+      BUTLER_V5_MAIL_HOST: "imap.163.com",
+      BUTLER_V5_MAIL_PORT: "993",
+      BUTLER_V5_MAIL_SECURE: "1",
+      BUTLER_V5_MAIL_USER: "me@163.com",
+      BUTLER_V5_MAIL_PASSWORD: "auth-code",
+      BUTLER_V5_MAIL_DRAFT_FOLDER: "草稿箱",
+    })
+    expect(result.config.mail).toEqual({
+      host: "imap.163.com",
+      port: 993,
+      secure: true,
+      user: "me@163.com",
+      draftFolder: "草稿箱",
+    })
+    expect(result.credentials.mail?.password).toBe("auth-code")
+    expect(result.applied).toContain("BUTLER_V5_MAIL_PASSWORD")
+    expect(result.unmapped).not.toContain("BUTLER_V5_MAIL_HOST")
   })
 })

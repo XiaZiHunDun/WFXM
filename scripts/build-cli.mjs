@@ -17,9 +17,12 @@ const outDir = join(root, "cli/dist")
 const rootPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const migrationsSrc = join(root, "packages/persistence/src/migrations")
 const migrationsOut = join(outDir, "migrations")
+const mailScriptSrc = join(root, "apps/api/src/butler/mail/mail-query.py")
+const mailScriptOut = join(outDir, "mail/mail-query.py")
 
 rmSync(outDir, { recursive: true, force: true })
 mkdirSync(migrationsOut, { recursive: true })
+mkdirSync(dirname(mailScriptOut), { recursive: true })
 
 await build({
   entryPoints: [join(root, "cli/src/index.ts")],
@@ -47,7 +50,15 @@ const npmPackage = {
   type: "module",
   bin: { wfxm: "index.js", butler: "index.js" },
   engines: { node: ">=22 <23" },
-  files: ["index.js", "migrations/", "postgres.data", "postgres.wasm", "README.md", "LICENSE"],
+  files: [
+    "index.js",
+    "migrations/",
+    "mail/",
+    "postgres.data",
+    "postgres.wasm",
+    "README.md",
+    "LICENSE",
+  ],
   repository: { type: "git", url: "git+https://github.com/XiaZiHunDun/WFXM.git" },
   homepage: "https://github.com/XiaZiHunDun/WFXM#readme",
   bugs: { url: "https://github.com/XiaZiHunDun/WFXM/issues" },
@@ -63,6 +74,9 @@ for (const name of readdirSync(migrationsSrc)) {
     copyFileSync(join(migrationsSrc, name), join(migrationsOut, name))
   }
 }
+
+// 邮件 163/IMAP 适配脚本（Python 3 标准库）；与 index.js 同目录的 mail/ 下。
+copyFileSync(mailScriptSrc, mailScriptOut)
 
 // PGlite 的 Emscripten 运行时按 locateFile 从产物目录加载这两个资源。
 const persistenceRequire = createRequire(join(root, "packages/persistence/package.json"))

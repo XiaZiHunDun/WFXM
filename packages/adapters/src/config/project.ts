@@ -241,6 +241,21 @@ export function projectConfig(config: WfxmConfig, options: ProjectOptions = {}):
     config.paths.ilinkSync === undefined ? undefined : expand(config.paths.ilinkSync),
   )
 
+  // 7. 邮箱（只读 + 草稿）：结构化字段投影为 BUTLER_V5_MAIL_*
+  if (config.mail !== undefined) {
+    set("BUTLER_V5_MAIL_HOST", config.mail.host)
+    set(
+      "BUTLER_V5_MAIL_PORT",
+      config.mail.port === undefined ? undefined : String(config.mail.port),
+    )
+    if (config.mail.secure !== undefined) {
+      set("BUTLER_V5_MAIL_SECURE", enabledFlag(config.mail.secure))
+    }
+    set("BUTLER_V5_MAIL_USER", config.mail.user)
+    set("BUTLER_V5_MAIL_PASSWORD", config.mail.password)
+    set("BUTLER_V5_MAIL_DRAFT_FOLDER", config.mail.draftFolder)
+  }
+
   return { values, runtime }
 }
 

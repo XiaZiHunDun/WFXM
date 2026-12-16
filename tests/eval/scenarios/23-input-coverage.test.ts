@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 112,
-      planned: 38,
+      supported: 118,
+      planned: 32,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -227,6 +227,32 @@ describe("eval/23 管家输入语料覆盖基线", () => {
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_list")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_update")
     expect(BUTLER_TOOL_CATALOG).toHaveProperty("inventory_delete")
+  })
+
+  it("P1 邮件只读+草稿已毕业：邮件用例改成引用真实工具，发送/附件/条件触发保留", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const expected: Readonly<Record<number, string>> = {
+      19: "email_search",
+      21: "email_read",
+      22: "email_search",
+      24: "email_draft",
+      26: "email_search",
+      29: "email_search",
+    }
+    for (const [id, tool] of Object.entries(expected)) {
+      const current = byId.get(Number(id))
+      expect(current?.gaps, `case ${id} 仍有邮件缺口`).toBeUndefined()
+      expect(current?.tools).toContain(tool)
+    }
+    expect(byId.get(19)?.tools).toContain("email_read")
+    expect(byId.get(21)?.tools).toContain("calendar_create")
+    expect(byId.get(20)?.gaps).toEqual(["email_send"])
+    expect(byId.get(25)?.gaps).toEqual(["email_send"])
+    expect(byId.get(27)?.gaps).toEqual(["email_attachment"])
+    expect(byId.get(30)?.gaps).toEqual(["conditional_trigger"])
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_search")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_read")
+    expect(BUTLER_TOOL_CATALOG).toHaveProperty("email_draft")
   })
 
   it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {

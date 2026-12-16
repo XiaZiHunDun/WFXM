@@ -10,6 +10,7 @@
 import type { ButlerToolSpec } from "./model-port.js"
 import type { ButlerSideEffect } from "./hooks.js"
 import { LOCAL_LIFE_TOOL_DESCRIPTORS } from "./tool-descriptor-local.js"
+import { MAIL_TOOL_DESCRIPTORS } from "./tool-descriptor-mail.js"
 
 export type ButlerToolLayer = "butler" | "task" | "both"
 
@@ -1005,6 +1006,7 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     summary: "检索网页信息与摘要",
   },
   ...LOCAL_LIFE_TOOL_DESCRIPTORS,
+  ...MAIL_TOOL_DESCRIPTORS,
 }
 
 /** 渠道注入的媒体工具：只有工具名，没有描述符，按副作用归类。 */

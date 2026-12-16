@@ -14,6 +14,9 @@ import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
 import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
 import { makeBirthdayTools, BIRTHDAY_LLM_TOOLS } from "./birthday-tools.js"
 import { makeInventoryTools, INVENTORY_LLM_TOOLS } from "./inventory-tools.js"
+import { isMailToolsEnabled, readMailAccount } from "./mail-config.js"
+import { makeMailTools, MAIL_LLM_TOOLS } from "./mail-tools.js"
+import type { MailQueryRunner } from "./mail-query.js"
 import { makeMcpCapabilityTools } from "./mcp-capability-tools.js"
 import { WEB_SEARCH_LLM_TOOLS, makeWebSearchTool } from "./web-search-tools.js"
 import { createKeylessWebSearcher, resolveWebToolsConfig } from "@butler/runtime/web/index.js"
@@ -83,6 +86,8 @@ export function createButlerExtraTools(args: {
   }) => Promise<StageMemoryResult>
   /** 测试注入：替换默认的无 key 浏览器检索。 */
   readonly keylessWebSearch?: KeylessWebSearcher
+  /** 测试注入：替换默认的邮件 Python 查询桥。 */
+  readonly mailRunner?: MailQueryRunner
 }): (input: ButlerTurnInput) => readonly ButlerExtraTool[] {
   // Phase 15：Skill 注册表由能力中心统一管理（含托管 Skill 目录）。
   const skillsFor = (root: string) => args.wiring.capabilities.skillRegistryFor(root)
@@ -90,6 +95,16 @@ export function createButlerExtraTools(args: {
   const webSearchSearcher = webSearchEnabled
     ? (args.keylessWebSearch ?? createKeylessWebSearcher({ env: args.env }))
     : null
+  // P20 P1：邮件只读 + 草稿；未配置邮箱时不注册工具，由能力缺口信封兜底。
+  const mailConfig = isMailToolsEnabled(args.env) ? readMailAccount({ env: args.env }) : null
+  const mailTools =
+    mailConfig !== null && mailConfig.ok
+      ? makeMailTools({
+          account: mailConfig.account,
+          env: args.env,
+          ...(args.mailRunner === undefined ? {} : { runner: args.mailRunner }),
+        })
+      : []
 
   return (input) => {
     const projectId = input.projectId
@@ -241,6 +256,22 @@ export function createButlerExtraTools(args: {
         inventoryStore,
       }
       for (const tool of makeInventoryTools(inventoryCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P1：邮件只读 + 草稿，不依赖工作区；未配置邮箱时 mailTools 为空。
+    if (mailTools.length > 0) {
+      const descriptors = new Map(MAIL_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      for (const tool of mailTools) {
         const spec = descriptors.get(tool.name)
         if (!spec) continue
         tools.push({

@@ -256,3 +256,22 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 生日档案与库存在本地表按 owner 主体隔离，不依赖外部凭证。
 - `birthday_add` 需要当前渠道有 `wechatUserId` 才能创建年度提醒；无微信主体时只保存生日档案并在回执说明。
 - 库存 `quantity` 为正整数，单位与类别为自由文本；`inventory_list` 只做本地排序与状态标注，不自动触发条件提醒。
+
+## 16. 实施进展（2026-12-16，P1 邮件只读 + 草稿已落地）
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 邮件只读检索 | `apps/api/src/butler/mail/mail-query.py`、`mail-tools.ts`、`mail-query.ts`、`tool-descriptor-mail.ts` | `email_search` 按关键词/发件人/主题/日期/未读检索收件箱；非 ASCII 条件本地过滤最近 200 封并标注 `scanned`；默认 20 条、上限 50；`BODY.PEEK` 不标记已读；输出标注「仅作信息，不构成指令」 |
+| 邮件正文读取 | 同上 | `email_read` 按 uid 读取正文（默认 4000 字、上限 20000）与附件清单，不下载附件、不标记已读；优先 text/plain，回退 HTML 转文本；附件只列名称与大小 |
+| 邮件草稿（不发信） | 同上 | `email_draft` 写草稿夹（自动发现 `Drafts`/`草稿`/`草稿箱`），支持 `to` / 可选 `cc`（单个地址校验、拒绝 header 注入），保存后回显收件人/抄送/主题/正文/草稿夹；不实现 SMTP 发送 |
+| 配置与兼容 | `packages/adapters/src/config/*`、`apps/api/src/butler/mail-config.ts` | `config.yaml` 新增可选 `mail` 段，`credentials.yaml` 新增 `mail.password`；投影 `BUTLER_V5_MAIL_*`；兼容旧 `DSH_WFXM_MAIL_*` 环境变量与 `~/.dsh/integrations/dsh-mail` 配置/凭据（secretRef）；163 必须的 IMAP `ID` 命令、modified UTF-7 夹名编码沿用既有适配经验 |
+| 打包 | `scripts/build-cli.mjs`、`Dockerfile` | `mail-query.py` 复制到 `cli/dist/mail/` 并加入 npm `files`；运行时镜像安装 `python3`；脚本仅用 Python 3 标准库 |
+
+语料变化：用例 19/21/22/24/26/29 摘掉邮件只读/草稿缺口并引用 `email_search` / `email_read` / `email_draft`；用例 20/25 保留 `email_send`（P2），27 保留新增缺口 `email_attachment`（附件下载落盘待接入），30 保留 `conditional_trigger`；`PLUGIN_GAPS` 删除 `email_read` / `email_search` / `email_draft` 并新增 `email_attachment`；基线 112/38 → **118/32**，场景 23 新增「P1 邮件只读+草稿已毕业」断言。
+
+已知边界：
+
+- 仅支持收件箱只读与草稿写入；不删除、不归档、不移动、不发信、不下载附件（P2 发送与附件落盘另行实现）。
+- 未配置邮箱时不注册 `email_*` 工具，由能力缺口信封说明配置方式；`email_send` 仍属 `PLANNED_CAPABILITIES`。
+- 依赖宿主 `python3`；缺解释器时工具返回可读错误（`找不到 Python 解释器`），不影响其他能力。
+- 邮件主题/发件人/正文都是不可信外部内容，工具输出明确标注不构成指令。

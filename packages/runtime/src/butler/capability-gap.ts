@@ -48,21 +48,11 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["places", "nearby", "poi", "places_search"],
   },
   {
-    id: "email",
-    label: "邮件读写",
-    summary: "收发和检索邮件需要接入邮箱账号",
-    hint: "接入邮箱后我可以读未读、起草草稿，发送前仍需你确认",
-    aliases: [
-      "email",
-      "email_read",
-      "email_search",
-      "email_draft",
-      "email_send",
-      "read_email",
-      "search_email",
-      "send_email",
-      "mail",
-    ],
+    id: "email_send",
+    label: "邮件发送",
+    summary: "发送、回复或转发邮件属于不可逆外部动作，当前只支持只读与草稿",
+    hint: "接入邮件发送后，也只做草稿 + 你确认后发送",
+    aliases: ["email_send", "send_email", "reply_email", "forward_email", "mail_send"],
   },
   {
     id: "health_log",
@@ -182,9 +172,37 @@ export const MCP_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
   },
 ]
 
+/**
+ * 内置但需要账号配置的能力（P20 P1 邮件只读 + 草稿）。
+ *
+ * 未配置邮箱时不注册工具，因此仍出现在「尚未接入」清单里；配置后工具进入
+ * 本轮能力目录，自动从清单过滤。`send_email` 仍由 `PLANNED_CAPABILITIES`
+ * 的 `email_send` 兜底（P2 外发）。
+ */
+export const BUILTIN_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
+  {
+    id: "email",
+    label: "邮件读写",
+    summary: "读取、检索和起草邮件需要先配置邮箱账号",
+    hint: "在 config.yaml 添加 mail 段（host/user，如 imap.163.com / 163 邮箱地址）并在 credentials.yaml 填 mail.password（163 邮箱使用 IMAP 授权码）",
+    aliases: [
+      "email",
+      "email_read",
+      "email_search",
+      "email_draft",
+      "read_email",
+      "search_email",
+      "draft_email",
+      "mail",
+    ],
+    toolNames: ["email_search", "email_read", "email_draft"],
+  },
+]
+
 const ALL_CAPABILITIES: readonly PlannedCapability[] = [
   ...PLANNED_CAPABILITIES,
   ...MCP_INTEGRATED_CAPABILITIES,
+  ...BUILTIN_INTEGRATED_CAPABILITIES,
 ]
 
 const VERB_PREFIXES = new Set([
@@ -278,7 +296,10 @@ export function describePlannedCapabilities(
       : availableToolNames instanceof Set
         ? availableToolNames
         : new Set(availableToolNames)
-  const pendingIntegrated = MCP_INTEGRATED_CAPABILITIES.filter((capability) => {
+  const pendingIntegrated = [
+    ...MCP_INTEGRATED_CAPABILITIES,
+    ...BUILTIN_INTEGRATED_CAPABILITIES,
+  ].filter((capability) => {
     const names = capability.toolNames ?? []
     return names.length === 0 || !names.some((name) => available?.has(name) === true)
   })

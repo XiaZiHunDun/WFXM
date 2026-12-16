@@ -9,6 +9,7 @@ import type {
   ConfigIssue,
   Credentials,
   DatabaseKind,
+  MailConfig,
   ModelConfig,
   ModelInput,
   ModelRef,
@@ -327,6 +328,55 @@ function normalizePaths(raw: unknown): PathsConfig {
   }
 }
 
+function normalizeMail(raw: unknown, issues: ConfigIssue[]): MailConfig | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!isRecord(raw)) {
+    issues.push({ level: "error", path: "mail", message: "mail 必须是对象" })
+    return undefined
+  }
+  const host = str(raw["host"])
+  const user = str(raw["user"])
+  const password = typeof raw["password"] === "string" ? raw["password"] : undefined
+  const draftFolder = str(raw["draftFolder"])
+  const port = num(raw["port"])
+  if (port !== undefined && (!Number.isInteger(port) || port <= 0 || port > 65535)) {
+    issues.push({ level: "error", path: "mail.port", message: "mail.port 必须是 1-65535 的整数" })
+  }
+  if (host !== undefined && user === undefined) {
+    issues.push({
+      level: "warning",
+      path: "mail.user",
+      message: "配置了 mail.host 但缺少 mail.user，邮件工具不会启用",
+    })
+  }
+  if (user !== undefined && host === undefined) {
+    issues.push({
+      level: "warning",
+      path: "mail.host",
+      message: "配置了 mail.user 但缺少 mail.host，邮件工具不会启用",
+    })
+  }
+  const secure = bool(raw["secure"])
+  if (
+    host === undefined &&
+    user === undefined &&
+    password === undefined &&
+    port === undefined &&
+    secure === undefined &&
+    draftFolder === undefined
+  ) {
+    return undefined
+  }
+  return {
+    ...(host !== undefined && host !== "" ? { host } : {}),
+    ...(port === undefined ? {} : { port }),
+    ...(secure === undefined ? {} : { secure }),
+    ...(user !== undefined && user !== "" ? { user } : {}),
+    ...(password === undefined || password === "" ? {} : { password }),
+    ...(draftFolder !== undefined && draftFolder !== "" ? { draftFolder } : {}),
+  }
+}
+
 function normalizeRuntimeEnv(raw: unknown, issues: ConfigIssue[]): Record<string, string> {
   if (raw === undefined) return {}
   if (!isRecord(raw)) {
@@ -388,6 +438,7 @@ export function normalizeConfig(
   const server = normalizeServer(input["server"], issues)
   const wechat = normalizeWechat(input["wechat"], issues)
   const paths = normalizePaths(input["paths"])
+  const mail = normalizeMail(input["mail"], issues)
 
   const config: WfxmConfig = {
     version: 1,
@@ -429,6 +480,16 @@ export function normalizeConfig(
         ? {}
         : { ilinkSync: expand(paths.ilinkSync, "paths.ilinkSync") }),
     },
+    ...(mail === undefined
+      ? {}
+      : {
+          mail: {
+            ...mail,
+            ...(mail.password === undefined
+              ? {}
+              : { password: expand(mail.password, "mail.password") }),
+          },
+        }),
     runtime: { env: normalizeRuntimeEnv(runtime["env"], issues) },
   }
 
@@ -484,11 +545,14 @@ export function normalizeCredentials(raw: unknown): {
   const token = str(wechatRaw?.["token"]) ?? ""
   const serverRaw = isRecord(raw["server"]) ? raw["server"] : undefined
   const inboundSecret = str(serverRaw?.["inboundSecret"]) ?? ""
+  const mailRaw = isRecord(raw["mail"]) ? raw["mail"] : undefined
+  const mailPassword = str(mailRaw?.["password"]) ?? ""
   return {
     credentials: {
       providers,
       ...(token === "" ? {} : { wechat: { token } }),
       ...(inboundSecret === "" ? {} : { server: { inboundSecret } }),
+      ...(mailPassword === "" ? {} : { mail: { password: mailPassword } }),
     },
     issues,
   }
