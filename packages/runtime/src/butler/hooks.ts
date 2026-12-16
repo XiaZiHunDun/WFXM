@@ -117,6 +117,8 @@ class HookTimeoutError extends Error {
 
 async function withTimeout<T>(name: string, timeoutMs: number, run: Promise<T>): Promise<T> {
   if (timeoutMs <= 0) return run
+  // 超时后原 promise 仍可能 reject；先标记为已处理，避免 unhandled rejection。
+  run.catch(() => undefined)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([

@@ -58,6 +58,9 @@ export function createFatigueHook(args: {
   return {
     name: "approval-fatigue",
     failPolicy: "closed",
+    // 该 hook 内部会按 legacy 语义 sleep 一次 cooldown（默认 3s），
+    // 必须给足超时，否则会被 hook 默认 2s 误杀并 fail-closed 拦掉工具。
+    timeoutMs: 15_000,
     async beforeTool(ctx, call) {
       const decision = await executeToolWithFatigue(
         call.name,
