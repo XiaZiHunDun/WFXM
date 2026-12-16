@@ -8,7 +8,13 @@
       "expect": {
         "route": "rule",
         "rule": "help",
-        "mustContain": ["/status [任务ID]", "/tasks", "/project", "/remember"]
+        "mustContain": [
+          "/status [任务ID]",
+          "/new <目标>",
+          "任务列表",
+          "记住：<内容>",
+          "切到 <项目名>"
+        ]
       }
     },
     {
@@ -30,7 +36,7 @@
       "expect": {
         "route": "rule",
         "rule": "new-usage",
-        "mustContain": ["用法"]
+        "mustContain": ["直接说", "新建任务：<目标>"]
       }
     },
     {
@@ -38,7 +44,7 @@
       "expect": {
         "route": "rule",
         "rule": "status",
-        "mustContain": ["没有找到任务 nope", "/tasks"]
+        "mustContain": ["没有找到任务 nope", "任务列表"]
       }
     },
     {

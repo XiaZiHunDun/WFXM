@@ -24,7 +24,7 @@
       "expect": {
         "route": "rule",
         "rule": "project",
-        "mustContain": ["没有找到项目 nope", "/project"]
+        "mustContain": ["没有找到项目 nope", "查看当前项目"]
       }
     }
   ]
