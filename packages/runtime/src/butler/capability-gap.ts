@@ -48,13 +48,6 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["places", "nearby", "poi", "places_search"],
   },
   {
-    id: "web_search",
-    label: "网页检索",
-    summary: "实时网页检索与摘要需要搜索服务",
-    hint: "接入网页检索能力后即可查最新信息",
-    aliases: ["web_search", "search_web", "browse", "web_lookup"],
-  },
-  {
     id: "email",
     label: "邮件读写",
     summary: "收发和检索邮件需要接入邮箱账号",
@@ -168,6 +161,21 @@ export const MCP_INTEGRATED_CAPABILITIES: readonly PlannedCapability[] = [
       "air",
     ],
     toolNames: ["weather_forecast", "weather_air_quality"],
+  },
+  {
+    id: "web_search",
+    label: "网页检索",
+    summary: "实时网页检索与摘要需要搜索服务",
+    hint: "接入网页检索能力后即可查最新信息",
+    aliases: [
+      "web_search",
+      "search_web",
+      "browse",
+      "web_lookup",
+      "firecrawl_search",
+      "mcp_firecrawl_firecrawl_search",
+    ],
+    toolNames: ["web_search"],
   },
   {
     id: "git_host",

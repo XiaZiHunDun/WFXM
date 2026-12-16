@@ -304,3 +304,105 @@ describe("MCP 能力桥（天气/AQI）", () => {
     expect(calls).toHaveLength(0)
   })
 })
+
+const FIRECRAWL_TOOLS = ["mcp_firecrawl_firecrawl_search"] as const
+
+function firecrawlBundle(
+  calls: RecordedCall[],
+  options?: { readonly fail?: boolean },
+): McpToolBundle {
+  return makeBundle({
+    serverId: "firecrawl",
+    tools: {
+      mcp_firecrawl_firecrawl_search: async (args) => {
+        calls.push({ tool: "firecrawl_search", args })
+        if (options?.fail === true) return { ok: false, reason: "upstream 503" }
+        return { ok: true, output: "search-ok" }
+      },
+    },
+  })
+}
+
+describe("MCP 能力桥（网页检索）", () => {
+  it("把 web_search 映射到 firecrawl_search，并限制返回条数", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: firecrawlBundle(calls),
+      readOnly: new Set(FIRECRAWL_TOOLS),
+    })
+    const search = tools.find((tool) => tool.spec.name === "web_search")
+    expect(search).toBeDefined()
+    await expect(search?.execute({ query: "空气净化器 参数对比" }, {} as never)).resolves.toBe(
+      "search-ok",
+    )
+    expect(calls[0]).toEqual({
+      tool: "firecrawl_search",
+      args: { query: "空气净化器 参数对比", limit: 5 },
+    })
+    await expect(
+      search?.execute({ query: "生日礼物 摄影", maxResults: 20 }, {} as never),
+    ).resolves.toBe("search-ok")
+    expect(calls[1]).toEqual({
+      tool: "firecrawl_search",
+      args: { query: "生日礼物 摄影", limit: 10 },
+    })
+    await expect(search?.execute({ query: "  " }, {} as never)).resolves.toContain("[error]")
+    await expect(search?.execute({}, {} as never)).resolves.toContain("[error]")
+  })
+
+  it("server 未挂载不注册；未授权、渠道拦截或调用失败返回暂不可用", async () => {
+    const calls: RecordedCall[] = []
+    const unmounted = makeMcpCapabilityTools({
+      bundle: makeBundle({ mounted: false, serverId: "firecrawl" }),
+      readOnly: new Set(FIRECRAWL_TOOLS),
+    })
+    expect(unmounted.some((tool) => tool.spec.name === "web_search")).toBe(false)
+
+    const bundle = firecrawlBundle(calls)
+    const noAllowlist = makeMcpCapabilityTools({ bundle, readOnly: new Set() })
+    const noAuth = noAllowlist.find((tool) => tool.spec.name === "web_search")
+    await expect(noAuth?.execute({ query: "新闻" }, {} as never)).resolves.toContain("[暂不可用]")
+
+    const blocked = makeMcpCapabilityTools({
+      bundle,
+      readOnly: new Set(FIRECRAWL_TOOLS),
+      allowed: ["read_file"],
+    })
+    const blockedTool = blocked.find((tool) => tool.spec.name === "web_search")
+    await expect(blockedTool?.execute({ query: "新闻" }, {} as never)).resolves.toContain(
+      "[暂不可用]",
+    )
+    expect(calls).toHaveLength(0)
+
+    const failingCalls: RecordedCall[] = []
+    const failing = makeMcpCapabilityTools({
+      bundle: firecrawlBundle(failingCalls, { fail: true }),
+      readOnly: new Set(FIRECRAWL_TOOLS),
+    })
+    const failingTool = failing.find((tool) => tool.spec.name === "web_search")
+    await expect(failingTool?.execute({ query: "新闻" }, {} as never)).resolves.toContain(
+      "[暂不可用]",
+    )
+  })
+
+  it("通过 extra-tools 注入到管家工具面", () => {
+    const bundle = firecrawlBundle([])
+    const wiring = {
+      mcp: bundle,
+      mcpFor: () => bundle,
+    } as unknown as Wiring
+    const extraTools = createButlerExtraTools({
+      wiring,
+      env: { BUTLER_V5_MCP_READONLY_TOOLS: "mcp_firecrawl_firecrawl_search" },
+      projects: {},
+    })
+    const input: ButlerTurnInput = {
+      conversationId: "conv-1",
+      userId: "u-owner",
+      projectId: "wechat",
+      content: "帮我查一下最新款空气净化器参数",
+    }
+    const tools = extraTools(input)
+    expect(tools.map((tool) => tool.spec.name)).toContain("web_search")
+  })
+})

@@ -79,6 +79,7 @@ export const BUTLER_TOOL_CATALOG = {
   calendar_shift: { layer: "butler", sideEffect: "write", approval: "none" },
   weather_forecast: { layer: "butler", sideEffect: "read", approval: "none" },
   weather_air_quality: { layer: "butler", sideEffect: "read", approval: "none" },
+  web_search: { layer: "butler", sideEffect: "read", approval: "none" },
   git_list_issues: { layer: "butler", sideEffect: "read", approval: "none" },
   git_list_pull_requests: { layer: "butler", sideEffect: "read", approval: "none" },
   git_ci_status: { layer: "butler", sideEffect: "read", approval: "none" },
@@ -101,12 +102,12 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
-  // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）也已毕业，语料里对应 gaps 均已摘除。
+  // 记账/预算/订阅与天气/AQI、网页检索、Git 平台读取（MCP）也已毕业，
+  // 语料里对应 gaps 均已摘除。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
   places: { priority: "P1", sideEffect: "read", summary: "附近 POI / 药店 / 餐厅" },
-  web_search: { priority: "P1", sideEffect: "read", summary: "网页检索与摘要" },
   email_read: { priority: "P1", sideEffect: "read", summary: "未读/按条件读邮件" },
   email_search: { priority: "P1", sideEffect: "read", summary: "按关键词/时间检索邮件" },
   email_draft: { priority: "P1", sideEffect: "write", summary: "邮件草稿（发送前确认）" },
@@ -494,7 +495,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     risk: "R1_local_write",
   }),
   c(64, "shopping", "life", "比较一下这两款空气净化器，预算2000。", "butler_tool", {
-    gaps: ["web_search"],
+    tools: ["web_search"],
     note: "参数对比需实时检索",
   }),
   c(65, "shopping", "life", "提醒我今晚下单猫粮，库存只剩一天。", "butler_tool", {
@@ -545,7 +546,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     risk: "R1_local_write",
   }),
   c(75, "social", "life", "给小王挑个生日礼物，预算300，喜欢摄影。", "butler_tool", {
-    gaps: ["web_search"],
+    tools: ["web_search"],
   }),
   c(76, "social", "life", "帮我找今晚附近评分高的电影。", "butler_tool", {
     gaps: ["movie_search", "places"],

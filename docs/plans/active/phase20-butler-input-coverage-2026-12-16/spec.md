@@ -218,3 +218,19 @@ P0 完成后基线由 71/79 变为 95/55（24 条用例毕业，见第 9 节）�
 - 账本/预算/订阅按 owner 主体隔离，未做跨设备同步。
 - 「超支时提醒」需要条件触发（未接入），当前只在回执里回告超支金额。
 - 订阅取消只是本地状态标记，不会代用户操作第三方服务。
+
+## 13. 实施进展（2026-12-16，P1 外部能力 MCP 已落地：Git / 天气 / 网页检索）
+
+| 能力 | MCP server / 工具 | 管家稳定工具名 | 说明 |
+|---|---|---|---|
+| Git 平台读取 | `github` / `list_issues`、`search_issues`、`list_pull_requests`、`get_pull_request`、`get_pull_request_status` | `git_list_issues`、`git_list_pull_requests`、`git_ci_status` | 只读；Issue 支持关键词检索，PR 支持列表与单条详情，CI 状态按 PR 查询 |
+| 天气/AQI | `open_meteo` / `geocoding`、`weather_forecast`、`air_quality` | `weather_forecast`、`weather_air_quality` | 地名先经 `geocoding` 解析，也支持直接传经纬度；预报默认 3 天、支持 `days` 与逐小时 |
+| 网页检索 | `firecrawl` / `firecrawl_search` | `web_search` | `query` 必填，`maxResults` 1–10 默认 5；只读，返回标题/链接/摘要 |
+
+统一约束：
+
+- 稳定工具名只在 MCP server 已挂载时注册；已挂载但目标工具缺失、未进只读白名单或被渠道 allowlist 拦截时返回 `[暂不可用]`。
+- 内置适配器不持有第三方 key；凭证由 MCP manifest / bootstrap / 环境负责。`firecrawl_search` 无 key 也可运行（按 IP 限速）。
+- 能力缺口：`weather`、`git_host`、`web_search` 移入 `MCP_INTEGRATED_CAPABILITIES`，保留未挂载时的 `[未接入]` 信封；`PLANNED_CAPABILITIES` 与 `PLUGIN_GAPS` 不再包含三项。
+
+语料变化：用例 31/33/34/36/37/40/73（天气）、92（Git 平台）、64/75（网页检索）摘掉对应 `gaps` 并引用真实稳定工具名；基线 103/47 → 108/42（Git + 天气/AQI）→ **110/40**（网页检索），场景 23 新增「P1 天气/AQI」「P1 Git 平台读取」「P1 网页检索」毕业断言。
