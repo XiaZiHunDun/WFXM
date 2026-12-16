@@ -21,7 +21,7 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "create_reminder",
     description:
-      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报' or '久坐超过2小时就提醒我站起来活动'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only), monthly (same day-of-month; short months fire on the last day), yearly (same month/day every year) or interval (fixed minutes apart, e.g. repeat=interval + intervalMinutes=120 for every 2 hours; fireAt is optional and defaults to now + interval). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
+      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报', '久坐超过2小时就提醒我站起来活动', or '今晚9点提醒我打电话；如果我在开会，就9:30再提醒'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only), monthly (same day-of-month; short months fire on the last day), yearly (same month/day every year) or interval (fixed minutes apart, e.g. repeat=interval + intervalMinutes=120 for every 2 hours; fireAt is optional and defaults to now + interval). When the user asks to defer if busy/in a meeting (e.g. '如果我在开会，就30分钟后再提醒'), set `delayIfBusyMinutes` to the deferral gap (e.g. 30); at fire time the butler checks local calendar conflicts and reschedules when busy. Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
     parameters: {
       type: "object",
       properties: {
@@ -41,6 +41,11 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
           type: "number",
           description:
             "For repeat=interval only: minutes between reminders (integer 1-1440, e.g. 120 for every 2 hours).",
+        },
+        delayIfBusyMinutes: {
+          type: "number",
+          description:
+            "Optional: if the user asks to defer when busy/in a meeting, minutes to postpone when a local calendar event conflicts at fire time (integer 1-240, e.g. 30).",
         },
       },
       required: ["content"],
@@ -97,6 +102,16 @@ function intervalMinutesOf(raw: unknown): number | null {
   return rounded
 }
 
+/** 忙时顺延分钟数：整数 1-240。 */
+function delayIfBusyMinutesOf(raw: unknown): number | null | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined
+  const value = typeof raw === "string" ? Number(raw) : raw
+  if (typeof value !== "number" || !Number.isFinite(value)) return null
+  const rounded = Math.round(value)
+  if (Math.abs(value - rounded) > 1e-9 || rounded < 1 || rounded > 240) return null
+  return rounded
+}
+
 function ownerSubject(ctx: ReminderToolContext): string {
   return ctx.wechatUserId?.trim() || "owner"
 }
@@ -131,7 +146,9 @@ function requireStore(ctx: ReminderToolContext): ReminderStore | null {
 }
 
 function lineFor(reminder: ReminderRecord): string {
-  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth, reminder.monthOfYear, reminder.advanceDays, reminder.intervalMinutes)} ${reminder.content}`
+  const busyNote =
+    reminder.delayIfBusyMinutes === null ? "" : `（冲突时顺延 ${reminder.delayIfBusyMinutes} 分钟）`
+  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth, reminder.monthOfYear, reminder.advanceDays, reminder.intervalMinutes)} ${reminder.content}${busyNote}`
 }
 
 export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition {
@@ -157,6 +174,18 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
             ok: false,
             reason: "重复方式只支持 once、daily、weekly、weekdays、monthly、yearly 或 interval。",
           }
+        }
+        let delayIfBusyMinutes: number | null = null
+        const delayRaw = args["delayIfBusyMinutes"]
+        if (delayRaw !== undefined && delayRaw !== null && delayRaw !== "") {
+          const parsedDelay = delayIfBusyMinutesOf(delayRaw)
+          if (parsedDelay === null || parsedDelay === undefined) {
+            return {
+              ok: false,
+              reason: "delayIfBusyMinutes 需要是 1-240 的整数（分钟）。",
+            }
+          }
+          delayIfBusyMinutes = parsedDelay
         }
         let intervalMinutes: number | null = null
         if (repeat === "interval") {
@@ -204,6 +233,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           monthOfYear: repeat === "yearly" ? (parsed.monthOfYear ?? null) : null,
           advanceDays: 0,
           intervalMinutes,
+          delayIfBusyMinutes,
           status: "active",
           attemptCount: 0,
           lastAttemptAtMs: null,
@@ -219,6 +249,9 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           fireAt: new Date(record.fireAtMs).toISOString(),
           ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
           ...(record.intervalMinutes === null ? {} : { intervalMinutes: record.intervalMinutes }),
+          ...(record.delayIfBusyMinutes === null
+            ? {}
+            : { delayIfBusyMinutes: record.delayIfBusyMinutes }),
         })
         return {
           ok: true,
@@ -229,6 +262,9 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
             fireAtMs: record.fireAtMs,
             ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
             ...(record.intervalMinutes === null ? {} : { intervalMinutes: record.intervalMinutes }),
+            ...(record.delayIfBusyMinutes === null
+              ? {}
+              : { delayIfBusyMinutes: record.delayIfBusyMinutes }),
           },
         }
       } catch (err) {

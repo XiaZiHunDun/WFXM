@@ -127,7 +127,7 @@ export const PLUGIN_GAPS = {
   conditional_trigger: {
     priority: "P1",
     sideEffect: "execute",
-    summary: "条件触发（会议中顺延/天气条件等）",
+    summary: "条件触发（天气/邮件/位置等外部条件）",
   },
 
   // P2 外部副作用（必须二次确认）
@@ -230,9 +230,9 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     "butler_tool",
     {
       tools: ["create_reminder"],
-      gaps: ["conditional_trigger"],
       risk: "R1_local_write",
       state: "external",
+      note: "忙时顺延：create_reminder 传 delayIfBusyMinutes=30；触发时若本地日历冲突则顺延",
     },
   ),
   c(7, "schedule", "life", "我明天7点出门去机场，帮我倒推提醒行程。", "butler_tool", {

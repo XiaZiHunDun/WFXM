@@ -157,6 +157,47 @@ describe("reminder tools", () => {
     }
   })
 
+  it("stores delayIfBusyMinutes and rejects out-of-range values", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createReminderStore(db.db)
+      const tool = makeCreateReminderTool(context(store))
+
+      const result = await run(tool, {
+        content: "给妈妈打电话",
+        fireAt: "2999-01-01 21:00",
+        delayIfBusyMinutes: 30,
+      })
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("（冲突时顺延 30 分钟）")
+      expect(result.meta).toMatchObject({ delayIfBusyMinutes: 30 })
+
+      const rows = await store.listActiveBySubject({ subject: "u-owner" })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ delayIfBusyMinutes: 30 })
+
+      const plain = await run(tool, {
+        content: "喝水",
+        fireAt: "2999-01-01 22:00",
+      })
+      expect(plain.ok).toBe(true)
+      expect(plain.output).not.toContain("顺延")
+      expect(plain.meta).not.toHaveProperty("delayIfBusyMinutes")
+
+      for (const bad of [0, 241, 1.5, -5, "abc"]) {
+        const rejected = await run(tool, {
+          content: "x",
+          fireAt: "2999-01-01 23:00",
+          delayIfBusyMinutes: bad,
+        })
+        expect(rejected.ok).toBe(false)
+        expect(rejected.reason).toContain("delayIfBusyMinutes")
+      }
+    } finally {
+      await db.close()
+    }
+  })
+
   it("enforces the per-owner limit from env", async () => {
     const db = await makeTestDb()
     try {
@@ -282,6 +323,7 @@ describe("reminder record shape", () => {
         monthOfYear: null,
         advanceDays: 0,
         intervalMinutes: null,
+        delayIfBusyMinutes: null,
         status: "active",
         attemptCount: 0,
         lastAttemptAtMs: null,

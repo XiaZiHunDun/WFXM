@@ -191,6 +191,7 @@ describe("owner list pagination (E3)", () => {
         monthOfYear: null,
         advanceDays: 0,
         intervalMinutes: null,
+        delayIfBusyMinutes: null,
         status: "active",
         attemptCount: 0,
         lastAttemptAtMs: null,

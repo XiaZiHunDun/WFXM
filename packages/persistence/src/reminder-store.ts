@@ -22,6 +22,8 @@ export interface ReminderRecord {
   readonly advanceDays: number
   /** `interval` only: 固定间隔分钟数（如 120 表示每 2 小时）。 */
   readonly intervalMinutes: number | null
+  /** 触发时若本地日历有冲突则顺延的分钟数；null 表示不检查。 */
+  readonly delayIfBusyMinutes: number | null
   readonly status: ReminderStatus
   readonly attemptCount: number
   readonly lastAttemptAtMs: number | null
@@ -61,6 +63,12 @@ export interface ReminderStore {
     readonly error: string
     readonly attemptedAtMs: number
   }) => Promise<void>
+  /** 因条件（如日历冲突）尚未触发时顺延 fire_at，保持 active。 */
+  readonly reschedule: (input: {
+    readonly id: string
+    readonly fireAtMs: number
+    readonly updatedAtMs: number
+  }) => Promise<boolean>
   readonly cancel: (input: { readonly id: string; readonly subject: string }) => Promise<boolean>
 }
 
@@ -77,6 +85,7 @@ function toRecord(row: typeof reminders.$inferSelect): ReminderRecord {
     monthOfYear: row.monthOfYear,
     advanceDays: row.advanceDays,
     intervalMinutes: row.intervalMinutes,
+    delayIfBusyMinutes: row.delayIfBusyMinutes,
     status: row.status as ReminderStatus,
     attemptCount: row.attemptCount,
     lastAttemptAtMs: row.lastAttemptAt?.getTime() ?? null,
@@ -102,6 +111,7 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
         monthOfYear: record.monthOfYear,
         advanceDays: record.advanceDays,
         intervalMinutes: record.intervalMinutes,
+        delayIfBusyMinutes: record.delayIfBusyMinutes,
         status: record.status,
         attemptCount: record.attemptCount,
         lastAttemptAt: record.lastAttemptAtMs === null ? null : new Date(record.lastAttemptAtMs),
@@ -191,6 +201,18 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
           updatedAt: new Date(input.attemptedAtMs),
         })
         .where(eq(reminders.reminderId, input.id))
+    },
+
+    async reschedule(input) {
+      const rows = await db
+        .update(reminders)
+        .set({
+          fireAt: new Date(input.fireAtMs),
+          updatedAt: new Date(input.updatedAtMs),
+        })
+        .where(and(eq(reminders.reminderId, input.id), eq(reminders.status, "active")))
+        .returning()
+      return rows.length > 0
     },
 
     async cancel(input) {

@@ -223,7 +223,7 @@ const CACHE_CLEAN_TOOL = spec(
 
 const CREATE_REMINDER_TOOL = spec(
   "create_reminder",
-  "创建提醒。用户说“明早提醒我”“久坐超过2小时就提醒我”时使用；固定间隔用 repeat=interval + intervalMinutes。",
+  "创建提醒。用户说“明早提醒我”“久坐超过2小时就提醒我”时使用；固定间隔用 repeat=interval + intervalMinutes；会议中等忙时顺延用 delayIfBusyMinutes。",
   undefined,
   undefined,
 )

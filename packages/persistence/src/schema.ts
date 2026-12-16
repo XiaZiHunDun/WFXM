@@ -524,6 +524,8 @@ export const reminders = pgTable(
     advanceDays: integer("advance_days").notNull().default(0),
     /** Phase 20：固定间隔提醒的间隔分钟数（repeat=interval 使用），其余为 null。 */
     intervalMinutes: integer("interval_minutes"),
+    /** Phase 20：触发时若本地日历冲突则顺延的分钟数；null 表示不检查。 */
+    delayIfBusyMinutes: integer("delay_if_busy_minutes"),
     status: text("status").notNull(),
     attemptCount: integer("attempt_count").notNull().default(0),
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
