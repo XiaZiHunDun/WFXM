@@ -28,6 +28,8 @@ export interface LedgerBudgetRecord {
   /** 空字符串表示总预算。 */
   readonly category: string
   readonly amountCents: number
+  /** 当月首次超支时是否创建提醒。 */
+  readonly alertOnOverspend: boolean
   readonly createdAtMs: number
   readonly updatedAtMs: number
 }
@@ -135,6 +137,7 @@ function toBudget(row: typeof ledgerBudgets.$inferSelect): LedgerBudgetRecord {
     period: row.period as LedgerPeriod,
     category: row.category,
     amountCents: row.amountCents,
+    alertOnOverspend: row.alertOnOverspend,
     createdAtMs: row.createdAt.getTime(),
     updatedAtMs: row.updatedAt.getTime(),
   }
@@ -255,12 +258,17 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
           period: record.period,
           category: record.category,
           amountCents: record.amountCents,
+          alertOnOverspend: record.alertOnOverspend,
           createdAt: new Date(record.createdAtMs),
           updatedAt: new Date(record.updatedAtMs),
         })
         .onConflictDoUpdate({
           target: [ledgerBudgets.subject, ledgerBudgets.period, ledgerBudgets.category],
-          set: { amountCents: record.amountCents, updatedAt: new Date(record.updatedAtMs) },
+          set: {
+            amountCents: record.amountCents,
+            alertOnOverspend: record.alertOnOverspend,
+            updatedAt: new Date(record.updatedAtMs),
+          },
         })
         .returning()
       const row = rows[0]

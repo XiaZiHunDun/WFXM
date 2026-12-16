@@ -21,7 +21,7 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "create_reminder",
     description:
-      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only), monthly (same day-of-month; short months fire on the last day) or yearly (same month/day every year). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
+      "Create a personal reminder that the butler pushes to the owner as a plain text message at the given time. Use when the user says things like '明天 9:30 提醒我交周报' or '久坐超过2小时就提醒我站起来活动'. Convert the natural-language time into an absolute Asia/Shanghai time and pass `fireAt` as `YYYY-MM-DD HH:mm`. `repeat` is once (default), daily (same time every day), weekly (same weekday), weekdays (Monday to Friday only), monthly (same day-of-month; short months fire on the last day), yearly (same month/day every year) or interval (fixed minutes apart, e.g. repeat=interval + intervalMinutes=120 for every 2 hours; fireAt is optional and defaults to now + interval). Do NOT guess: if the time is unclear or in the past, ask the user once for a concrete time instead of calling this tool.",
     parameters: {
       type: "object",
       properties: {
@@ -29,16 +29,21 @@ export const REMINDER_LLM_TOOLS: readonly LLMTool[] = [
         fireAt: {
           type: "string",
           description:
-            "Absolute time in Asia/Shanghai, formatted as YYYY-MM-DD HH:mm (e.g. 2026-11-24 09:30). For repeated reminders this is the first occurrence.",
+            "Absolute time in Asia/Shanghai, formatted as YYYY-MM-DD HH:mm (e.g. 2026-11-24 09:30). For repeated reminders this is the first occurrence; optional for repeat=interval (defaults to now + intervalMinutes).",
         },
         repeat: {
           type: "string",
-          enum: ["once", "daily", "weekly", "weekdays", "monthly", "yearly"],
+          enum: ["once", "daily", "weekly", "weekdays", "monthly", "yearly", "interval"],
           description:
-            "once (default), daily, weekly, weekdays (workdays only), monthly at the same day-of-month or yearly at the same month/day.",
+            "once (default), daily, weekly, weekdays (workdays only), monthly at the same day-of-month, yearly at the same month/day, or interval every N minutes (requires intervalMinutes).",
+        },
+        intervalMinutes: {
+          type: "number",
+          description:
+            "For repeat=interval only: minutes between reminders (integer 1-1440, e.g. 120 for every 2 hours).",
         },
       },
-      required: ["content", "fireAt"],
+      required: ["content"],
     },
   },
   {
@@ -75,11 +80,21 @@ function repeatOf(raw: unknown): ReminderRepeat | null {
     raw === "weekly" ||
     raw === "weekdays" ||
     raw === "monthly" ||
-    raw === "yearly"
+    raw === "yearly" ||
+    raw === "interval"
   ) {
     return raw
   }
   return null
+}
+
+/** 固定间隔分钟数：整数 1-1440（最长一天）。 */
+function intervalMinutesOf(raw: unknown): number | null {
+  const value = typeof raw === "string" && raw.trim().length > 0 ? Number(raw) : raw
+  if (typeof value !== "number" || !Number.isFinite(value)) return null
+  const rounded = Math.round(value)
+  if (Math.abs(value - rounded) > 1e-9 || rounded < 1 || rounded > 1440) return null
+  return rounded
 }
 
 function ownerSubject(ctx: ReminderToolContext): string {
@@ -116,7 +131,7 @@ function requireStore(ctx: ReminderToolContext): ReminderStore | null {
 }
 
 function lineFor(reminder: ReminderRecord): string {
-  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth, reminder.monthOfYear, reminder.advanceDays)} ${reminder.content}`
+  return `${formatReminderSchedule(reminder.fireAtMs, reminder.repeat, reminder.dayOfMonth, reminder.monthOfYear, reminder.advanceDays, reminder.intervalMinutes)} ${reminder.content}`
 }
 
 export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition {
@@ -140,16 +155,31 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
         if (repeat === null) {
           return {
             ok: false,
-            reason: "重复方式只支持 once、daily、weekly、weekdays、monthly 或 yearly。",
+            reason: "重复方式只支持 once、daily、weekly、weekdays、monthly、yearly 或 interval。",
           }
+        }
+        let intervalMinutes: number | null = null
+        if (repeat === "interval") {
+          const parsedInterval = intervalMinutesOf(args["intervalMinutes"])
+          if (parsedInterval === null) {
+            return {
+              ok: false,
+              reason: "repeat=interval 需要给出 1-1440 的 intervalMinutes（分钟）。",
+            }
+          }
+          intervalMinutes = parsedInterval
         }
         const fireAtRaw = typeof args["fireAt"] === "string" ? args["fireAt"] : ""
         const nowMs = Date.now()
-        const parsed: ReminderTimeParseResult = parseReminderTime({
-          text: fireAtRaw,
-          repeat,
-          nowMs,
-        })
+        const parsed: ReminderTimeParseResult =
+          fireAtRaw.trim().length === 0 && repeat === "interval" && intervalMinutes !== null
+            ? { ok: true, fireAtMs: nowMs + intervalMinutes * 60_000 }
+            : parseReminderTime({
+                text: fireAtRaw,
+                repeat,
+                nowMs,
+                ...(intervalMinutes === null ? {} : { intervalMinutes }),
+              })
         if (!parsed.ok) return { ok: false, reason: parsed.reason }
 
         const config = parseReminderConfig(ctx.env ?? process.env)
@@ -173,6 +203,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
             repeat === "monthly" || repeat === "yearly" ? (parsed.dayOfMonth ?? null) : null,
           monthOfYear: repeat === "yearly" ? (parsed.monthOfYear ?? null) : null,
           advanceDays: 0,
+          intervalMinutes,
           status: "active",
           attemptCount: 0,
           lastAttemptAtMs: null,
@@ -187,6 +218,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
           repeat,
           fireAt: new Date(record.fireAtMs).toISOString(),
           ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
+          ...(record.intervalMinutes === null ? {} : { intervalMinutes: record.intervalMinutes }),
         })
         return {
           ok: true,
@@ -196,6 +228,7 @@ export function makeCreateReminderTool(ctx: ReminderToolContext): ToolDefinition
             repeat,
             fireAtMs: record.fireAtMs,
             ...(record.dayOfMonth === null ? {} : { dayOfMonth: record.dayOfMonth }),
+            ...(record.intervalMinutes === null ? {} : { intervalMinutes: record.intervalMinutes }),
           },
         }
       } catch (err) {

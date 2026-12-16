@@ -223,7 +223,7 @@ const CACHE_CLEAN_TOOL = spec(
 
 const CREATE_REMINDER_TOOL = spec(
   "create_reminder",
-  "创建提醒。用户说“明早提醒我”时使用。",
+  "创建提醒。用户说“明早提醒我”“久坐超过2小时就提醒我”时使用；固定间隔用 repeat=interval + intervalMinutes。",
   undefined,
   undefined,
 )
@@ -328,8 +328,12 @@ const LEDGER_SUMMARY_TOOL = spec(
 
 const BUDGET_SET_TOOL = spec(
   "budget_set",
-  "设置每月预算；category 留空表示总预算。",
-  { amount: { type: "number", description: "预算金额（元）" }, category: { type: "string" } },
+  "设置每月预算；category 留空表示总预算；alertOnOverspend=true 时当月首次超支会创建提醒。",
+  {
+    amount: { type: "number", description: "预算金额（元）" },
+    category: { type: "string" },
+    alertOnOverspend: { type: "boolean", description: "超支时是否主动提醒" },
+  },
   ["amount"],
 )
 

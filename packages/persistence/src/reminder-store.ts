@@ -2,7 +2,8 @@ import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm"
 import type { ButlerDb } from "./db.js"
 import { reminders } from "./schema.js"
 
-export type ReminderRepeat = "once" | "daily" | "weekly" | "weekdays" | "monthly" | "yearly"
+export type ReminderRepeat =
+  "once" | "daily" | "weekly" | "weekdays" | "monthly" | "yearly" | "interval"
 export type ReminderStatus = "active" | "done" | "cancelled"
 
 export interface ReminderRecord {
@@ -19,6 +20,8 @@ export interface ReminderRecord {
   readonly monthOfYear: number | null
   /** `yearly` only: 提前多少天提醒（生日提醒使用，普通年度提醒为 0）。 */
   readonly advanceDays: number
+  /** `interval` only: 固定间隔分钟数（如 120 表示每 2 小时）。 */
+  readonly intervalMinutes: number | null
   readonly status: ReminderStatus
   readonly attemptCount: number
   readonly lastAttemptAtMs: number | null
@@ -73,6 +76,7 @@ function toRecord(row: typeof reminders.$inferSelect): ReminderRecord {
     dayOfMonth: row.dayOfMonth,
     monthOfYear: row.monthOfYear,
     advanceDays: row.advanceDays,
+    intervalMinutes: row.intervalMinutes,
     status: row.status as ReminderStatus,
     attemptCount: row.attemptCount,
     lastAttemptAtMs: row.lastAttemptAt?.getTime() ?? null,
@@ -97,6 +101,7 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
         dayOfMonth: record.dayOfMonth,
         monthOfYear: record.monthOfYear,
         advanceDays: record.advanceDays,
+        intervalMinutes: record.intervalMinutes,
         status: record.status,
         attemptCount: record.attemptCount,
         lastAttemptAt: record.lastAttemptAtMs === null ? null : new Date(record.lastAttemptAtMs),

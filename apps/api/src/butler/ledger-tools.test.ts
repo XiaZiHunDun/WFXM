@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { createLedgerStore, type LedgerStore } from "@butler/persistence"
+import {
+  createLedgerStore,
+  createReminderStore,
+  type LedgerStore,
+  type ReminderStore,
+} from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import {
   formatYuan,
@@ -10,17 +15,18 @@ import {
 
 const NOW = Date.UTC(2026, 11, 16, 2, 0) // 2026-12-16 10:00 +08:00
 
-function context(store: LedgerStore): LedgerToolContext {
+function context(store: LedgerStore, reminderStore?: ReminderStore): LedgerToolContext {
   return {
     conversationId: "c1",
     wechatUserId: "u-owner",
     ledgerStore: store,
+    ...(reminderStore === undefined ? {} : { reminderStore, env: {} }),
     nowMs: () => NOW,
   }
 }
 
-function tool(store: LedgerStore, name: string) {
-  const found = makeLedgerTools(context(store)).find((item) => item.name === name)
+function tool(store: LedgerStore, name: string, reminderStore?: ReminderStore) {
+  const found = makeLedgerTools(context(store, reminderStore)).find((item) => item.name === name)
   if (!found) throw new Error(`tool not found: ${name}`)
   return found
 }
@@ -29,8 +35,9 @@ async function run(
   store: LedgerStore,
   name: string,
   args: Record<string, unknown> = {},
+  reminderStore?: ReminderStore,
 ): Promise<{ ok: boolean; output?: string; reason?: string; meta?: Record<string, unknown> }> {
-  return (await tool(store, name).run(args)) as {
+  return (await tool(store, name, reminderStore).run(args)) as {
     ok: boolean
     output?: string
     reason?: string
@@ -158,6 +165,45 @@ describe("ledger tools", () => {
       expect(status.output).toContain("超支 ¥100.00")
       expect(status.output).toContain("总预算")
       expect(status.output).toContain("剩余 ¥2100.00")
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("creates a one-time reminder when an expense first crosses an alerted budget", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createLedgerStore(db.db)
+      const reminders = createReminderStore(db.db)
+      const set = await run(
+        store,
+        "budget_set",
+        { amount: 800, category: "娱乐", alertOnOverspend: true },
+        reminders,
+      )
+      expect(set.ok).toBe(true)
+      expect(set.output).toContain("超支时提醒已开启")
+
+      const first = await run(store, "ledger_add", { amount: 900, category: "娱乐" }, reminders)
+      expect(first.ok).toBe(true)
+      expect(first.output).toContain("已创建超支提醒")
+      expect(first.output).toContain("本月「娱乐」预算 ¥800.00 已超支")
+      const rows = await reminders.listActiveBySubject({ subject: "u-owner" })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        repeat: "once",
+        fireAtMs: NOW,
+        content: "本月「娱乐」预算 ¥800.00 已超支：已用 ¥900.00（超支 ¥100.00）",
+      })
+
+      // 已经超支后继续消费不重复提醒。
+      await run(store, "ledger_add", { amount: 50, category: "娱乐" }, reminders)
+      expect(await reminders.listActiveBySubject({ subject: "u-owner" })).toHaveLength(1)
+
+      // 未开启提醒的预算不创建提醒。
+      await run(store, "budget_set", { amount: 500 }, reminders)
+      await run(store, "ledger_add", { amount: 600, category: "餐饮" }, reminders)
+      expect(await reminders.listActiveBySubject({ subject: "u-owner" })).toHaveLength(1)
     } finally {
       await db.close()
     }

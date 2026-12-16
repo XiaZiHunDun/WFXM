@@ -7,13 +7,13 @@
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#58）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#59）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
-P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
+P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 条件触发本地子集（预算超支提醒 `alertOnOverspend` 与固定间隔提醒 `repeat=interval`）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
-语料基线 **supported=125 / planned=25**（场景 23 锚定）。
+语料基线 **supported=127 / planned=23**（场景 23 锚定）。
 P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
-条件触发仍在暂缓清单。
+条件触发仅剩依赖天气/邮件/日程/位置事件流的用例在暂缓清单。
 
 ## 1. 新对话先读顺序
 
@@ -36,6 +36,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 | 提交 | 内容 |
 |------|------|
+| `36bc8218` | P20 P1：本地健康档案（`health_log` / `health_summary` 手工记录与本地汇总）（PR #59） |
 | `ad013506` | P20 配置：邮箱配置向导（`wfxm mail setup/show`）（PR #58） |
 | `cf5c3a41` | P20 P2：邮件确认发送（email_send 预览 + 确认）（PR #57） |
 | `d7e4dbd9` | P20 P1：邮件附件下载落盘（email_download）（PR #56） |
@@ -71,8 +72,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 无 key 网页检索（`web_search`） | `packages/runtime/src/web/web-search.ts`、`web-tools.ts`、`apps/api/src/butler/web-search-tools.ts`、`extra-tools.ts` |
 | 个人待办 | `migrations/0027_todos.sql`、`packages/persistence/src/todo-store.ts`、`apps/api/src/butler/todo-tools.ts` |
 | 本地日程 | `migrations/0028_calendar_events.sql`、`calendar-store.ts`、`butler/calendar-tools.ts` |
-| 提醒（含 weekdays/monthly/yearly） | `migrations/0029_reminder_day_of_month.sql`、`0031_reminder_yearly.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
-| 记账 / 预算 / 订阅 | `migrations/0030_ledger.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
+| 提醒（含 weekdays/monthly/yearly/interval） | `migrations/0029_reminder_day_of_month.sql`、`0031_reminder_yearly.sql`、`reminder-store.ts`、`butler/reminder-tools.ts`、`reminder-time.ts`、`reminder-worker.ts` |
+| 记账 / 预算 / 订阅（含超支提醒） | `migrations/0030_ledger.sql`、`0035_budget_alert.sql`、`ledger-store.ts`、`butler/ledger-tools.ts` |
 | 生日档案 / 库存过期 | `migrations/0032_birthday_inventory.sql`、`birthday-store.ts`、`inventory-store.ts`、`butler/birthday-tools.ts`、`butler/inventory-tools.ts` |
 | 健康档案（手工记录 + 本地汇总） | `migrations/0033_health.sql`、`health-store.ts`、`butler/health-tools.ts`（`health_log` / `health_summary`，不接外部运动设备） |
 | 邮件（163 / IMAP/SMTP，只读 + 草稿 + 附件下载 + 确认发送） | `apps/api/src/butler/mail/mail-query.py`、`mail-config.ts`、`mail-query.ts`、`mail-tools.ts`、`mail-send.ts`、`packages/runtime/src/butler/tool-descriptor-mail.ts`；配置 `config.yaml` `mail`（含可选 `smtpHost/smtpPort/smtpSecure`）+ `credentials.yaml` `mail.password`，推荐终端运行 `wfxm mail setup`（`cli/src/mail-setup.ts`，授权码不回显输入；`wfxm mail show` 脱敏查看；`/config` 显示配置状态）；附件默认落在 `<attachments>/mail`（可用 `BUTLER_V5_MAIL_DOWNLOAD_DIR` 覆盖）；发送由 `email_send` 暂存预览，用户回复「确认发送」后 hook 调 SMTP |
@@ -86,7 +87,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 1. **P1 剩余外部能力**：地图/POI/交通暂缓（不引入需 key 配置）；邮件只读 + 草稿 + 附件下载 + 确认发送已落地（163 / IMAP/SMTP：`email_search` / `email_read` / `email_download` / `email_draft` / `email_send`，发送需用户显式回复「确认发送」，需 `python3` 与 163 授权码）。
    已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl `web_search` 映射已移除）、邮件只读 + 草稿 + 附件下载 + 确认发送。
    下一步：P2 其余外部副作用（`im_send` / `booking` / `payments` / `smart_home` 等），一律沿用「草稿 + 参数回显 + 显式确认」。
-2. **暂缓**：条件触发（「会议中顺延」「超支自动提醒」）；健康档案已改为本地手工记录 + 本地汇总落地，不接外部运动设备。
+2. **暂缓**：条件触发仅剩依赖天气/邮件/日程/位置事件流的用例（「会议中顺延」「下雨改室内」「邮件提到合同」等）；本地可判定的预算超支提醒与固定间隔提醒已落地。健康档案为本地手工记录 + 本地汇总，不接外部运动设备。
 3. **P2 外部副作用**：发信 / 发消息 / 预订 / 支付，一律"草稿 + 参数回显 + 显式确认"。
 4. 每个插件落地后：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
@@ -127,7 +128,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 - `pnpm test` 在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能超时；先单跑复验再判断回归。
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
 - 金额一律以「分」整数存储（`ledger_*`），工具入参用「元」，避免浮点误差。
-- 提醒/日程/待办/账本/生日/库存/健康档案都按 owner 主体隔离；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末，`yearly` 保留锚点月日（2 月 29 日在非闰年夹到 2 月 28 日），`birthday_*` 复用 `yearly` + `advance_days` 创建年度提醒；健康档案只汇总用户手工录入的本地记录，不接外部运动设备/健康平台。
+- 提醒/日程/待办/账本/生日/库存/健康档案都按 owner 主体隔离；`repeat=interval` 按 `intervalMinutes`（1-1440）固定间隔提醒，错过多次从当前时刻重新计时，不连续补发；预算 `alertOnOverspend=true` 时仅在当月首次突破预算创建一次性提醒；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末，`yearly` 保留锚点月日（2 月 29 日在非闰年夹到 2 月 28 日），`birthday_*` 复用 `yearly` + `advance_days` 创建年度提醒；健康档案只汇总用户手工录入的本地记录，不接外部运动设备/健康平台。
 - 网页检索 `web_search` 复用 `@playwright/mcp` + Chromium 打开公开搜索页（Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia），不使用任何搜索 API key；部署环境需联网并安装 Chromium。Firecrawl MCP 仍保留 scrape/map/crawl，已移除 `firecrawl_search` 映射。
 
 ## 9. 新对话开场白（可直接复制）
@@ -139,10 +140,10 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 >
 > 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、
 > 天气/AQI（Open-Meteo MCP）、网页检索（内置无 key 浏览器检索 `web_search`）、邮件只读/草稿/附件下载/确认发送
-> 与本地健康档案（手工记录 + 本地汇总），语料基线锚定 `supported=125 / planned=25`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
+> 与本地健康档案（手工记录 + 本地汇总）、条件触发本地子集（预算超支提醒 + 固定间隔提醒），语料基线锚定 `supported=127 / planned=23`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
 >
 > 下一步：P1 剩余外部数据类中，地图/POI/交通暂缓；P2 其余外部副作用（发消息/预订/支付等）待后续；
-> 动手前先和我确认要挂哪些 MCP server；条件触发仍暂缓。
+> 动手前先和我确认要挂哪些 MCP server；依赖外部事件流的条件触发仍暂缓。
 >
 > 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；
 > `main` 受保护（分支 → PR → CI 6/6 → squash）；**不要自动提交或推送**，完成一步先汇报，

@@ -21,6 +21,7 @@ function record(overrides: Partial<ReminderRecord> = {}): ReminderRecord {
     dayOfMonth: null,
     monthOfYear: null,
     advanceDays: 0,
+    intervalMinutes: null,
     status: "active",
     attemptCount: 0,
     lastAttemptAtMs: null,
@@ -58,6 +59,49 @@ describe("runReminderTick", () => {
       expect(stats).toEqual({ fired: 1, failed: 0 })
       expect(sent).toEqual([{ to: "u-owner", text: "【提醒】喝水" }])
       expect(await store.get(reminder.id)).toMatchObject({ status: "done", firedAtMs: 1_000_000 })
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("advances fixed interval reminders by intervalMinutes", async () => {
+    const { db, store, wiring } = await setup()
+    try {
+      const reminder = record({
+        repeat: "interval",
+        intervalMinutes: 120,
+        fireAtMs: 1_000_000 - 1_000,
+      })
+      await store.create(reminder)
+      const stats = await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => 1_000_000,
+        send: async () => ({ ok: true }),
+      })
+      expect(stats).toEqual({ fired: 1, failed: 0 })
+      expect((await store.get(reminder.id))?.fireAtMs).toBe(1_000_000 - 1_000 + 7_200_000)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("resets missed interval reminders from now to avoid burst catch-up", async () => {
+    const { db, store, wiring } = await setup()
+    try {
+      const reminder = record({
+        repeat: "interval",
+        intervalMinutes: 120,
+        fireAtMs: 1_000_000 - 10_800_000,
+      })
+      await store.create(reminder)
+      await runReminderTick({
+        wiring,
+        env: {},
+        nowMs: () => 1_000_000,
+        send: async () => ({ ok: true }),
+      })
+      expect((await store.get(reminder.id))?.fireAtMs).toBe(1_000_000 + 7_200_000)
     } finally {
       await db.close()
     }
