@@ -11,6 +11,7 @@ import { formatSkillCatalog } from "@butler/runtime/skills/index.js"
 import { createCapabilityManageTool } from "../project/capability-tool.js"
 import { makeAttachmentTools, ATTACHMENT_LLM_TOOLS } from "./attachment-tools.js"
 import { makeCalendarTools, CALENDAR_LLM_TOOLS } from "./calendar-tools.js"
+import { makeLedgerTools, LEDGER_LLM_TOOLS } from "./ledger-tools.js"
 import { isRemindersEnabled } from "./reminder-config.js"
 import { makeRememberTool, REMEMBER_LLM_TOOLS, type StageMemoryResult } from "./memory-tools.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
@@ -147,6 +148,28 @@ export function createButlerExtraTools(args: {
         calendarStore,
       }
       for (const tool of makeCalendarTools(calendarCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
+    // P20 P1：本地记账 / 预算 / 订阅，纯本地状态。
+    const ledgerStore = args.wiring.ledgerStore
+    if (ledgerStore !== null && ledgerStore !== undefined) {
+      const descriptors = new Map(LEDGER_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      const ledgerCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        ledgerStore,
+      }
+      for (const tool of makeLedgerTools(ledgerCtx)) {
         const spec = descriptors.get(tool.name)
         if (!spec) continue
         tools.push({

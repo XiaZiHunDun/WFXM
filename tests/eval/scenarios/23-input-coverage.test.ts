@@ -115,8 +115,8 @@ describe("eval/23 管家输入语料覆盖基线", () => {
   it("supported / planned 基线与插件路线图一致", () => {
     const stats = summarizeCases()
     expect({ supported: stats.supported, planned: stats.planned }).toEqual({
-      supported: 97,
-      planned: 53,
+      supported: 103,
+      planned: 47,
     })
     const plannedByPriority = BUTLER_INPUT_CASES.filter(
       (input) => caseStatus(input) === "planned",
@@ -154,6 +154,25 @@ describe("eval/23 管家输入语料覆盖基线", () => {
       expect(byId.get(id)?.gaps, `case ${id} 仍有提醒缺口`).toBeUndefined()
       expect(byId.get(id)?.tools).toContain("create_reminder")
     }
+  })
+
+  it("P1 本地记账已毕业：账本/预算/订阅用例改成引用真实工具", () => {
+    const byId = new Map(BUTLER_INPUT_CASES.map((input) => [input.id, input]))
+    const expected: Readonly<Record<number, string>> = {
+      43: "ledger_add",
+      44: "ledger_query",
+      46: "subscription_list",
+      48: "ledger_add",
+      49: "ledger_query",
+      51: "ledger_summary",
+    }
+    for (const [id, tool] of Object.entries(expected)) {
+      const current = byId.get(Number(id))
+      expect(current?.gaps, `case ${id} 仍有记账缺口`).toBeUndefined()
+      expect(current?.tools).toContain(tool)
+    }
+    // 用例 50 的「超支时提醒」仍依赖条件触发，保留 planned。
+    expect(byId.get(50)?.gaps).toEqual(["conditional_trigger"])
   })
 
   it("supported 用例可晋升为运行时断言：纯回答 / 任务派发", async () => {

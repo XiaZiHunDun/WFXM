@@ -123,4 +123,18 @@ describe("migrations registry", () => {
     expect(sql).toContain("ALTER TABLE reminders")
     expect(sql).toContain("ADD COLUMN IF NOT EXISTS day_of_month")
   })
+
+  it("includes the Phase 20 P1 ledger migration", () => {
+    const files = listMigrationFiles()
+    expect(files).toContain("0030_ledger.sql")
+    expect(files.indexOf("0029_reminder_day_of_month.sql")).toBeLessThan(
+      files.indexOf("0030_ledger.sql"),
+    )
+    const sql = migrationSql()
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS ledger_entries")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS ledger_budgets")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS ledger_subscriptions")
+    expect(sql).toContain("ledger_entries_subject_occurred_idx")
+    expect(sql).toContain("ledger_subscriptions_subject_status_idx")
+  })
 })
