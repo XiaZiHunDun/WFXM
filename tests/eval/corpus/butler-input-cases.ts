@@ -77,6 +77,8 @@ export const BUTLER_TOOL_CATALOG = {
   calendar_delete: { layer: "butler", sideEffect: "write", approval: "none" },
   calendar_find_slot: { layer: "butler", sideEffect: "read", approval: "none" },
   calendar_shift: { layer: "butler", sideEffect: "write", approval: "none" },
+  weather_forecast: { layer: "butler", sideEffect: "read", approval: "none" },
+  weather_air_quality: { layer: "butler", sideEffect: "read", approval: "none" },
   git_list_issues: { layer: "butler", sideEffect: "read", approval: "none" },
   git_list_pull_requests: { layer: "butler", sideEffect: "read", approval: "none" },
   git_ci_status: { layer: "butler", sideEffect: "read", approval: "none" },
@@ -99,9 +101,8 @@ export type ToolName = keyof typeof BUTLER_TOOL_CATALOG
 export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
-  // 记账/预算/订阅与 Git 平台读取（MCP）也已毕业，语料里对应 gaps 均已摘除。
+  // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）也已毕业，语料里对应 gaps 均已摘除。
   // P1 生活域
-  weather: { priority: "P1", sideEffect: "read", summary: "天气与空气质量" },
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
   places: { priority: "P1", sideEffect: "read", summary: "附近 POI / 药店 / 餐厅" },
@@ -347,7 +348,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
 
   // 天气、出行、通勤与旅行（31-42）
   c(31, "travel", "life", "明天早上北京会下雨吗？我需要带伞吗？", "butler_tool", {
-    gaps: ["weather"],
+    tools: ["weather_forecast"],
     state: "external",
   }),
   c(32, "travel", "life", "我8点从家去国贸，帮我估算通勤时间并建议出门时间。", "butler_tool", {
@@ -355,12 +356,12 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(33, "travel", "life", "查一下上海未来三天天气，周末适合户外吗？", "butler_tool", {
-    gaps: ["weather"],
+    tools: ["weather_forecast"],
     state: "external",
   }),
   c(34, "travel", "life", "如果下午下雨，就把跑步改到室内，并提醒我。", "butler_tool", {
-    tools: ["create_reminder"],
-    gaps: ["weather", "conditional_trigger"],
+    tools: ["weather_forecast", "create_reminder"],
+    gaps: ["conditional_trigger"],
     risk: "R1_local_write",
     state: "external",
     slots: "conflict",
@@ -370,13 +371,13 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(36, "travel", "life", "明天下雪的话，提醒我提前半小时出门。", "butler_tool", {
-    tools: ["create_reminder"],
-    gaps: ["weather", "conditional_trigger"],
+    tools: ["weather_forecast", "create_reminder"],
+    gaps: ["conditional_trigger"],
     risk: "R1_local_write",
     state: "external",
   }),
   c(37, "travel", "life", "查一下现在空气质量，适合开窗吗？", "butler_tool", {
-    gaps: ["weather"],
+    tools: ["weather_air_quality"],
     state: "external",
   }),
   c(38, "travel", "life", "我周末去杭州，帮我列个出行清单。", "butler_tool", {
@@ -390,8 +391,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(40, "travel", "life", "结合天气和日程，建议我明天穿什么、几点出门。", "butler_tool", {
-    tools: ["calendar_list"],
-    gaps: ["weather"],
+    tools: ["weather_forecast", "calendar_list"],
     state: "external",
   }),
   c(41, "travel", "life", "帮我比较高铁和飞机去成都，周五下午出发。", "butler_tool", {
@@ -535,7 +535,8 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
 
   // 社交、娱乐与家庭（73-80）
   c(73, "social", "life", "帮我规划周末两日杭州行程，不要太赶。", "butler_tool", {
-    gaps: ["travel_plan", "weather"],
+    tools: ["weather_forecast"],
+    gaps: ["travel_plan"],
     state: "external",
   }),
   c(74, "social", "life", "帮我记住朋友小王的生日，提前3天提醒。", "butler_tool", {

@@ -1,8 +1,8 @@
 /**
  * P20 P1：MCP 外部能力桥。
  *
- * 对外暴露稳定的管家工具名（如 `git_list_issues`），内部映射到已挂载的
- * MCP server 工具。这里不持有第三方 key，也不直接访问网络；凭证与连接由
+ * 对外暴露稳定的管家工具名（如 `weather_forecast` / `git_list_issues`），内部映射到
+ * 已挂载的 MCP server 工具。这里不持有第三方 key，也不直接访问网络；凭证与连接由
  * MCP manifest / bootstrap 负责。工具只在「只读白名单 + 微信允许清单」同时
  * 放行时执行，否则返回 `[暂不可用]` 信封。
  */
@@ -14,6 +14,43 @@ import type { ToolDefinition } from "@butler/runtime/tool-runtime.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 
 export const MCP_CAPABILITY_LLM_TOOLS: readonly LLMTool[] = [
+  {
+    name: "weather_forecast",
+    description:
+      "查询指定地点的当前天气与未来天气预报。用户问「明天会不会下雨」「未来三天天气」「要带伞吗」「穿什么」时使用。location 传城市名；需要判断具体时段（如明早）是否下雨时设 includeHourly=true。只读。",
+    parameters: {
+      type: "object",
+      properties: {
+        location: { type: "string", description: "城市或地点名称，如「北京」「上海」。" },
+        latitude: {
+          type: "number",
+          description: "可选纬度；与 longitude 一起提供时跳过地名解析。",
+        },
+        longitude: { type: "number", description: "可选经度。" },
+        days: { type: "number", description: "预报天数 1-16，默认 3。" },
+        includeHourly: {
+          type: "boolean",
+          description: "是否返回逐小时数据；判断具体时段天气时设为 true。",
+        },
+      },
+    },
+  },
+  {
+    name: "weather_air_quality",
+    description:
+      "查询指定地点的当前空气质量与 AQI（含 PM2.5、PM10、臭氧、UV）。用户问「空气质量怎么样」「适合开窗吗」时使用。只读。",
+    parameters: {
+      type: "object",
+      properties: {
+        location: { type: "string", description: "城市或地点名称，如「北京」「上海」。" },
+        latitude: {
+          type: "number",
+          description: "可选纬度；与 longitude 一起提供时跳过地名解析。",
+        },
+        longitude: { type: "number", description: "可选经度。" },
+      },
+    },
+  },
   {
     name: "git_list_issues",
     description:
@@ -76,12 +113,27 @@ type BuildCallResult =
     }
   | { readonly ok: false; readonly reason: string }
 
+type McpCallResult =
+  { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly reason: string }
+
+interface McpRouteRuntime {
+  readonly isExecutable: (target: string) => boolean
+  readonly call: (target: string, args: Record<string, unknown>) => Promise<McpCallResult>
+  readonly unavailable: () => string
+}
+
 interface McpCapabilityRoute {
   readonly toolName: string
   readonly capabilityId: string
   readonly serverId: string
   readonly targets: readonly string[]
-  readonly buildCall: (args: Readonly<Record<string, unknown>>) => BuildCallResult
+  /** any：任一目标可用即可；all：全部目标都可用才注册可执行工具。 */
+  readonly targetPolicy?: "any" | "all"
+  readonly buildCall?: (args: Readonly<Record<string, unknown>>) => BuildCallResult
+  readonly execute?: (
+    runtime: McpRouteRuntime,
+    args: Readonly<Record<string, unknown>>,
+  ) => Promise<string>
 }
 
 function stringArg(args: Readonly<Record<string, unknown>>, key: string): string | undefined {
@@ -89,6 +141,12 @@ function stringArg(args: Readonly<Record<string, unknown>>, key: string): string
   if (typeof value !== "string") return undefined
   const trimmed = value.trim()
   return trimmed.length > 0 ? trimmed : undefined
+}
+
+function numberArg(args: Readonly<Record<string, unknown>>, key: string): number | undefined {
+  const value = args[key]
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined
+  return value
 }
 
 function positiveIntegerArg(
@@ -172,7 +230,159 @@ function buildCiStatusCall(args: Readonly<Record<string, unknown>>): BuildCallRe
   }
 }
 
+type CoordinatesResult =
+  | { readonly ok: true; readonly latitude: number; readonly longitude: number }
+  | { readonly ok: false; readonly message: string }
+
+function parseJsonOutput(output: unknown): unknown {
+  if (typeof output !== "string") return output
+  try {
+    return JSON.parse(output)
+  } catch {
+    return null
+  }
+}
+
+function coordinatesFromGeocoding(output: unknown): { latitude: number; longitude: number } | null {
+  const parsed = parseJsonOutput(output)
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null
+  const results = (parsed as Record<string, unknown>)["results"]
+  if (!Array.isArray(results) || results.length === 0) return null
+  const first = results[0]
+  if (!first || typeof first !== "object" || Array.isArray(first)) return null
+  const record = first as Record<string, unknown>
+  const latitude = record["latitude"]
+  const longitude = record["longitude"]
+  if (typeof latitude !== "number" || typeof longitude !== "number") return null
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null
+  return { latitude, longitude }
+}
+
+async function resolveCoordinates(
+  runtime: McpRouteRuntime,
+  args: Readonly<Record<string, unknown>>,
+): Promise<CoordinatesResult> {
+  const latitude = numberArg(args, "latitude")
+  const longitude = numberArg(args, "longitude")
+  if ((latitude === undefined) !== (longitude === undefined)) {
+    return { ok: false, message: "[error] 纬度 latitude 和经度 longitude 需要同时提供。" }
+  }
+  if (latitude !== undefined && longitude !== undefined) {
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return { ok: false, message: "[error] 经纬度超出范围。" }
+    }
+    return { ok: true, latitude, longitude }
+  }
+  const location = stringArg(args, "location")
+  if (location === undefined) {
+    return {
+      ok: false,
+      message: "[error] 需要提供城市/地点 location，或经纬度 latitude 和 longitude。",
+    }
+  }
+  const geo = await runtime.call("geocoding", { name: location, count: 1, language: "zh" })
+  if (!geo.ok) return { ok: false, message: runtime.unavailable() }
+  const coords = coordinatesFromGeocoding(geo.output)
+  if (coords === null) {
+    return {
+      ok: false,
+      message: `[error] 没有找到地点「${location}」，请换个名称或提供经纬度。`,
+    }
+  }
+  return { ok: true, ...coords }
+}
+
+const WEATHER_CURRENT_VARIABLES = [
+  "temperature_2m",
+  "apparent_temperature",
+  "relative_humidity_2m",
+  "precipitation",
+  "weather_code",
+  "wind_speed_10m",
+]
+
+const WEATHER_DAILY_VARIABLES = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "precipitation_sum",
+  "precipitation_probability_max",
+  "wind_speed_10m_max",
+]
+
+const WEATHER_HOURLY_VARIABLES = [
+  "temperature_2m",
+  "precipitation_probability",
+  "precipitation",
+  "weather_code",
+]
+
+const AIR_QUALITY_CURRENT_VARIABLES = [
+  "european_aqi",
+  "us_aqi",
+  "pm2_5",
+  "pm10",
+  "ozone",
+  "uv_index",
+]
+
+async function runWeatherForecast(
+  runtime: McpRouteRuntime,
+  args: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const coords = await resolveCoordinates(runtime, args)
+  if (!coords.ok) return coords.message
+  const rawDays = positiveIntegerArg(args, "days")
+  const days = rawDays === undefined ? 3 : Math.min(Math.max(rawDays, 1), 16)
+  const callArgs: Record<string, unknown> = {
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    current: WEATHER_CURRENT_VARIABLES,
+    daily: WEATHER_DAILY_VARIABLES,
+    forecast_days: days,
+    timezone: "auto",
+  }
+  if (args["includeHourly"] === true) {
+    callArgs["hourly"] = WEATHER_HOURLY_VARIABLES
+  }
+  const result = await runtime.call("weather_forecast", callArgs)
+  if (!result.ok) return runtime.unavailable()
+  return stringifyOutput(result.output)
+}
+
+async function runWeatherAirQuality(
+  runtime: McpRouteRuntime,
+  args: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const coords = await resolveCoordinates(runtime, args)
+  if (!coords.ok) return coords.message
+  const result = await runtime.call("air_quality", {
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    current: AIR_QUALITY_CURRENT_VARIABLES,
+    timezone: "auto",
+  })
+  if (!result.ok) return runtime.unavailable()
+  return stringifyOutput(result.output)
+}
+
 const MCP_CAPABILITY_ROUTES: readonly McpCapabilityRoute[] = [
+  {
+    toolName: "weather_forecast",
+    capabilityId: "weather",
+    serverId: "open_meteo",
+    targets: ["geocoding", "weather_forecast"],
+    targetPolicy: "all",
+    execute: runWeatherForecast,
+  },
+  {
+    toolName: "weather_air_quality",
+    capabilityId: "weather",
+    serverId: "open_meteo",
+    targets: ["geocoding", "air_quality"],
+    targetPolicy: "all",
+    execute: runWeatherAirQuality,
+  },
   {
     toolName: "git_list_issues",
     capabilityId: "git_host",
@@ -256,20 +466,24 @@ export function makeMcpCapabilityTools(ctx: McpCapabilityToolContext): readonly 
       const actual = runtimeToolNameFor(ctx.bundle, route.serverId, target)
       if (actual !== null) actualByTarget.set(target, actual)
     }
-    const isExecutable = (actualName: string | undefined): boolean => {
+    const isTargetExecutable = (target: string): boolean => {
+      const actualName = actualByTarget.get(target)
       if (actualName === undefined) return false
       if (!ctx.readOnly.has(actualName)) return false
       if (allowed !== undefined && !allowed.has(actualName)) return false
       return runtimeByName.has(actualName)
     }
-    const hasExecutableTarget = [...actualByTarget.values()].some(isExecutable)
+    const runnable =
+      route.targetPolicy === "all"
+        ? route.targets.every(isTargetExecutable)
+        : route.targets.some(isTargetExecutable)
     const spec: ButlerToolSpec = {
       name: llm.name,
       description: llm.description,
       parameters: llm.parameters as ButlerToolSpec["parameters"],
     }
 
-    if (!hasExecutableTarget) {
+    if (!runnable) {
       tools.push({
         spec,
         async execute() {
@@ -279,24 +493,54 @@ export function makeMcpCapabilityTools(ctx: McpCapabilityToolContext): readonly 
       continue
     }
 
+    const runtime: McpRouteRuntime = {
+      isExecutable: isTargetExecutable,
+      unavailable: () => formatCapabilityUnavailable(route.capabilityId),
+      async call(target, args) {
+        if (!isTargetExecutable(target)) return { ok: false, reason: "unavailable" }
+        const actualName = actualByTarget.get(target)
+        if (actualName === undefined) return { ok: false, reason: "unavailable" }
+        const runtimeTool = runtimeByName.get(actualName)
+        if (runtimeTool === undefined) return { ok: false, reason: "unavailable" }
+        try {
+          const result = await runtimeTool.run(args)
+          return result.ok
+            ? { ok: true, output: result.output }
+            : { ok: false, reason: result.reason }
+        } catch (error) {
+          return {
+            ok: false,
+            reason: error instanceof Error ? error.message : String(error),
+          }
+        }
+      },
+    }
+
+    if (route.execute !== undefined) {
+      const executeRoute = route.execute
+      tools.push({
+        spec,
+        async execute(raw) {
+          try {
+            return await executeRoute(runtime, raw)
+          } catch {
+            return runtime.unavailable()
+          }
+        },
+      })
+      continue
+    }
+
+    const buildCall = route.buildCall
+    if (buildCall === undefined) continue
     tools.push({
       spec,
       async execute(raw) {
-        const built = route.buildCall(raw)
+        const built = buildCall(raw)
         if (!built.ok) return `[error] ${built.reason}`
-        const actualName = actualByTarget.get(built.mcpTool)
-        if (!isExecutable(actualName) || actualName === undefined) {
-          return formatCapabilityUnavailable(route.capabilityId)
-        }
-        const runtimeTool = runtimeByName.get(actualName)
-        if (runtimeTool === undefined) return formatCapabilityUnavailable(route.capabilityId)
-        try {
-          const result = await runtimeTool.run(built.args)
-          if (!result.ok) return formatCapabilityUnavailable(route.capabilityId)
-          return stringifyOutput(result.output)
-        } catch {
-          return formatCapabilityUnavailable(route.capabilityId)
-        }
+        const result = await runtime.call(built.mcpTool, built.args)
+        if (!result.ok) return runtime.unavailable()
+        return stringifyOutput(result.output)
       },
     })
   }
