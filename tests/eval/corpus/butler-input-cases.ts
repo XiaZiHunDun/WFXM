@@ -100,6 +100,7 @@ export const BUTLER_TOOL_CATALOG = {
   inventory_delete: { layer: "butler", sideEffect: "write", approval: "none" },
   email_search: { layer: "butler", sideEffect: "read", approval: "none" },
   email_read: { layer: "butler", sideEffect: "read", approval: "none" },
+  email_download: { layer: "butler", sideEffect: "write", approval: "none" },
   email_draft: { layer: "butler", sideEffect: "write", approval: "none" },
 } as const
 
@@ -113,13 +114,12 @@ export const PLUGIN_GAPS = {
   // P0 个人事务骨架已全部接入（todo / calendar / file_parse / memory_write /
   // plan_mode / read_only_mode），P1 的提醒增强（weekdays / monthly）、本地
   // 记账/预算/订阅与天气/AQI、Git 平台读取（MCP）、网页检索（内置无 key 浏览器）
-  // 也已毕业，语料里对应 gaps 均已摘除。P1 邮件只读+草稿（email_search/read/draft）
-  // 已接入，发送（email_send）、附件下载（email_attachment）与条件触发保留。
+  // 也已毕业，语料里对应 gaps 均已摘除。P1 邮件只读+草稿+附件下载
+  // （email_search/read/draft/download）已接入，发送（email_send）与条件触发保留。
   // P1 生活域
   maps_route: { priority: "P1", sideEffect: "read", summary: "通勤/路线与耗时估算" },
   transit: { priority: "P1", sideEffect: "read", summary: "地铁/公交实时状态" },
   places: { priority: "P1", sideEffect: "read", summary: "附近 POI / 药店 / 餐厅" },
-  email_attachment: { priority: "P1", sideEffect: "write", summary: "邮件附件下载落盘" },
   health_log: { priority: "P1", sideEffect: "write", summary: "体重/血压/饮水记录" },
   health_summary: { priority: "P1", sideEffect: "read", summary: "运动/睡眠汇总" },
   conditional_trigger: {
@@ -330,11 +330,10 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     state: "external",
   }),
   c(27, "email", "life", "把未读邮件里带“发票”的附件下载并整理到文件夹。", "butler_tool", {
-    tools: ["email_search"],
-    gaps: ["email_attachment"],
+    tools: ["email_search", "email_read", "email_download"],
     risk: "R1_local_write",
     state: "external",
-    note: "检索与未读筛选已支持，附件下载落盘待接入",
+    note: "检索未读邮件 → 读附件清单 → 下载附件到本地下载目录（folder 可整理子目录）",
   }),
   c(
     28,

@@ -27,6 +27,7 @@ describe("capability gap 信封（P20 P0）", () => {
     expect(formatCapabilityGapForTool("query_email_search")).toContain("邮件")
     expect(formatCapabilityGapForTool("send_email")).toContain("邮件发送")
     expect(findPlannedCapability("email_read")?.id).toBe("email")
+    expect(findPlannedCapability("email_download")?.id).toBe("email")
     expect(findPlannedCapability("email_send")?.id).toBe("email_send")
     expect(formatCapabilityUnavailable("email_search")).toContain("邮件读写")
     expect(formatCapabilityGapForTool("start_task")).toBeNull()

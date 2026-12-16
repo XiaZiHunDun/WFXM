@@ -1,5 +1,5 @@
 /**
- * Phase 20 P1：邮件工具（只读 + 草稿）描述符。
+ * Phase 20 P1：邮件工具（只读 + 附件下载 + 草稿）描述符。
  *
  * 独立于 `tool-descriptor.ts` 以控制单文件体积；由 `BUTLER_TOOL_DESCRIPTORS`
  * 展开合并，仍是管家工具面的唯一事实源。
@@ -48,6 +48,18 @@ const EMAIL_READ_TOOL = spec(
   ["uid"],
 )
 
+const EMAIL_DOWNLOAD_TOOL = spec(
+  "email_download",
+  "按 uid 把一个邮件附件下载到本地下载目录（不标记已读、不发送、不删除）；index 来自 email_read 附件清单或传 name；folder 可选单层子目录名。",
+  {
+    uid: { type: "number", description: "邮件 uid（来自 email_search）。" },
+    index: { type: "number", description: "附件序号（从 1 开始，来自 email_read）。" },
+    name: { type: "string", description: "附件文件名（精确匹配，忽略大小写）。" },
+    folder: { type: "string", description: "可选的单层子目录名，用于整理附件。" },
+  },
+  ["uid"],
+)
+
 const EMAIL_DRAFT_TOOL = spec(
   "email_draft",
   "把邮件保存到草稿箱，只写草稿、绝不发送；保存后回显收件人、主题、正文与草稿夹。",
@@ -82,6 +94,16 @@ export const MAIL_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescriptor
     outputBudgetChars: 8_000,
     scopes: ["owner"],
     summary: "读取单封邮件正文",
+  },
+  email_download: {
+    ...EMAIL_DOWNLOAD_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 3,
+    timeoutMs: 30_000,
+    outputBudgetChars: 1_500,
+    scopes: ["owner"],
+    summary: "下载邮件附件到本地",
   },
   email_draft: {
     ...EMAIL_DRAFT_TOOL,

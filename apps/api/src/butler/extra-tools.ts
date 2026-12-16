@@ -95,7 +95,7 @@ export function createButlerExtraTools(args: {
   const webSearchSearcher = webSearchEnabled
     ? (args.keylessWebSearch ?? createKeylessWebSearcher({ env: args.env }))
     : null
-  // P20 P1：邮件只读 + 草稿；未配置邮箱时不注册工具，由能力缺口信封兜底。
+  // P20 P1：邮件只读 + 草稿 + 附件下载；未配置邮箱时不注册工具，由能力缺口信封兜底。
   const mailConfig = isMailToolsEnabled(args.env) ? readMailAccount({ env: args.env }) : null
   const mailTools =
     mailConfig !== null && mailConfig.ok
@@ -268,7 +268,7 @@ export function createButlerExtraTools(args: {
       }
     }
 
-    // P20 P1：邮件只读 + 草稿，不依赖工作区；未配置邮箱时 mailTools 为空。
+    // P20 P1：邮件只读 + 草稿 + 附件下载，不依赖工作区；未配置邮箱时 mailTools 为空。
     if (mailTools.length > 0) {
       const descriptors = new Map(MAIL_LLM_TOOLS.map((tool) => [tool.name, tool]))
       for (const tool of mailTools) {
