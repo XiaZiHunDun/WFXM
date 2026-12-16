@@ -290,6 +290,34 @@ describe("runDoctor", () => {
     }
   })
 
+  it("accepts MiniMax deepseek-flash when role provider is explicit", async () => {
+    const root = tempDir()
+    try {
+      const result = await runDoctor({
+        cwd: root,
+        env: fileEnv({
+          XDG_CONFIG_HOME: join(root, "xdg"),
+          BUTLER_V5_PGLITE_DATA_DIR: join(root, "data"),
+          DEEPSEEK_API_KEY: "sk-test",
+          MINIMAX_API_KEY: "sk-mm",
+          BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+          BUTLER_V5_MODEL_PLAN_PROVIDER: "minimax",
+          BUTLER_V5_MODEL_EXEC: "deepseek-flash",
+          BUTLER_V5_MODEL_EXEC_PROVIDER: "minimax",
+          BUTLER_V5_MODEL_INTAKE: "deepseek-flash",
+          BUTLER_V5_MODEL_INTAKE_PROVIDER: "minimax",
+        }),
+        requireLLM: true,
+      })
+      const roles = result.checks.find((check) => check.id === "model-roles")
+      expect(roles?.status).toBe("ok")
+      expect(roles?.detail).toContain("plan=minimax/deepseek-flash")
+      expect(result.ok).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("does not probe the model API unless explicitly enabled", async () => {
     const modelProbe = vi.fn(async () => ({ id: "model-api", status: "ok" as const, detail: "ok" }))
     await runDoctor({

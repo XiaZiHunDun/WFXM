@@ -302,6 +302,11 @@ function modelRolesCheck(env: NodeJS.ProcessEnv): DoctorCheck {
     exec: "BUTLER_V5_MODEL_EXEC",
     intake: "BUTLER_V5_MODEL_INTAKE",
   } as const
+  const roleProviderEnv = {
+    plan: "BUTLER_V5_MODEL_PLAN_PROVIDER",
+    exec: "BUTLER_V5_MODEL_EXEC_PROVIDER",
+    intake: "BUTLER_V5_MODEL_INTAKE_PROVIDER",
+  } as const
   const details: string[] = []
   const mismatches: string[] = []
   for (const role of ["plan", "exec", "intake"] as const) {
@@ -312,7 +317,14 @@ function modelRolesCheck(env: NodeJS.ProcessEnv): DoctorCheck {
     }
     details.push(`${role}=${resolved.provider}/${resolved.model}`)
     const explicit = envValue(env, roleEnv[role])
-    const expectedProvider = explicit === "" ? undefined : explicitProviderOf(explicit)
+    const providerOverride = envValue(env, roleProviderEnv[role])
+    // 显式 provider 优先于模型名前缀（如 MiniMax 上的 deepseek-flash）。
+    const expectedProvider =
+      providerOverride !== ""
+        ? providerOverride
+        : explicit === ""
+          ? undefined
+          : explicitProviderOf(explicit)
     if (expectedProvider !== undefined && expectedProvider !== resolved.provider) {
       mismatches.push(
         `${roleEnv[role]}=${explicit} 属于 ${expectedProvider}，但当前解析到 ${resolved.provider}`,

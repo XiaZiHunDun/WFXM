@@ -63,6 +63,18 @@ describe("model-port (P5 Model Port — 角色级 provider+model 单一真相源
       ).toEqual({ provider: "minimax", model: "abab6.5" })
     })
 
+    it("honors explicit plan provider over model prefix (MiniMax deepseek-flash)", () => {
+      expect(
+        resolveModelForRole({
+          DEEPSEEK_API_KEY: "ds-1",
+          MINIMAX_API_KEY: "sk-mm",
+          BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+          BUTLER_V5_MODEL_PLAN_PROVIDER: "minimax",
+          ...empty,
+        }),
+      ).toEqual({ provider: "minimax", model: "deepseek-flash" })
+    })
+
     it("routes deepseek-name plan model to DeepSeek when both keys exist", () => {
       expect(
         resolveModelForRole({
@@ -141,6 +153,21 @@ describe("model-port (P5 Model Port — 角色级 provider+model 单一真相源
       ).toEqual({ provider: "minimax", model: "abab6.5" })
     })
 
+    it("honors explicit exec provider over model prefix (MiniMax deepseek-flash)", () => {
+      expect(
+        resolveModelForRole(
+          {
+            DEEPSEEK_API_KEY: "ds-1",
+            MINIMAX_API_KEY: "sk-mm",
+            BUTLER_V5_MODEL_EXEC: "deepseek-flash",
+            BUTLER_V5_MODEL_EXEC_PROVIDER: "minimax",
+            ...empty,
+          },
+          "exec",
+        ),
+      ).toEqual({ provider: "minimax", model: "deepseek-flash" })
+    })
+
     it("routes deepseek-name + deepseek key to DeepSeek (fix 400)", () => {
       expect(
         resolveModelForRole(
@@ -198,6 +225,21 @@ describe("model-port (P5 Model Port — 角色级 provider+model 单一真相源
           "intake",
         ).model,
       ).toBe("plan-m")
+    })
+
+    it("inherits plan provider override for intake when intake provider unset", () => {
+      expect(
+        resolveModelForRole(
+          {
+            DEEPSEEK_API_KEY: "ds-1",
+            MINIMAX_API_KEY: "sk-mm",
+            BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+            BUTLER_V5_MODEL_PLAN_PROVIDER: "minimax",
+            ...empty,
+          },
+          "intake",
+        ),
+      ).toEqual({ provider: "minimax", model: "deepseek-flash" })
     })
 
     it("routes minimax-name intake model to MiniMax when both keys exist", () => {

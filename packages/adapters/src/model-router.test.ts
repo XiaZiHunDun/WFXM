@@ -258,6 +258,38 @@ describe("model-router", () => {
     expect(pickLLMForRole(env, "intake")).toBeDefined()
   })
 
+  it("pickPlanLLM routes MiniMax deepseek-flash when plan provider is explicit", () => {
+    const mock = vi.mocked(makeOpenAICompatibleAdapter)
+    mock.mockClear()
+    const adapter = pickPlanLLM({
+      DEEPSEEK_API_KEY: "sk-ds",
+      MINIMAX_API_KEY: "sk-mm",
+      BUTLER_V5_MODEL_PLAN: "deepseek-flash",
+      BUTLER_V5_MODEL_PLAN_PROVIDER: "minimax",
+      ...emptyEnv,
+    })
+    expect(adapter).toBeDefined()
+    const lastCall = mock.mock.calls.at(-1)?.[0]
+    expect(lastCall?.baseUrl).toContain("minimax")
+    expect(lastCall?.model).toBe("deepseek-flash")
+  })
+
+  it("pickExecLLM routes MiniMax deepseek-flash when exec provider is explicit", () => {
+    const mock = vi.mocked(makeOpenAICompatibleAdapter)
+    mock.mockClear()
+    const adapter = pickExecLLM({
+      DEEPSEEK_API_KEY: "sk-ds",
+      MINIMAX_API_KEY: "sk-mm",
+      BUTLER_V5_MODEL_EXEC: "deepseek-flash",
+      BUTLER_V5_MODEL_EXEC_PROVIDER: "minimax",
+      ...emptyEnv,
+    })
+    expect(adapter).toBeDefined()
+    const lastCall = mock.mock.calls.at(-1)?.[0]
+    expect(lastCall?.baseUrl).toContain("minimax")
+    expect(lastCall?.model).toBe("deepseek-flash")
+  })
+
   it("pickExecLLM routes deepseek model names to DeepSeek provider (fix 400)", () => {
     const mock = vi.mocked(makeOpenAICompatibleAdapter)
     mock.mockClear()

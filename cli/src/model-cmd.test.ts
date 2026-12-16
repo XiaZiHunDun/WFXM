@@ -82,6 +82,18 @@ describe("applyModelRef", () => {
     expect(result.warnings.join()).toContain("已按预设补上 provider")
   })
 
+  it("MiniMax 预设包含 deepseek-flash，可直接切换", () => {
+    const result = applyModelRef(baseConfig(), "plan", {
+      provider: "minimax",
+      model: "deepseek-flash",
+    })
+    expect(result.config.model.plan).toEqual({ provider: "minimax", model: "deepseek-flash" })
+    expect(result.config.providers["minimax"]?.models?.map((item) => item.id)).toContain(
+      "deepseek-flash",
+    )
+    expect(result.warnings.join()).toContain("已按预设补上 provider")
+  })
+
   it("同 provider 内换模型走目录校验，写错直接拒绝并列出候选", () => {
     expect(() =>
       applyModelRef(baseConfig(), "plan", { provider: "deepseek", model: "deepseek-nope" }),

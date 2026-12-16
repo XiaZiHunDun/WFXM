@@ -79,7 +79,30 @@ function hasMiniMaxKey(env: Readonly<NodeJS.ProcessEnv>): boolean {
   return envTrim(env, "MINIMAX_API_KEY") !== "" || envTrim(env, "MINIMAX_CN_API_KEY") !== ""
 }
 
+function hasKeyForProvider(provider: LlmProviderId, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  switch (provider) {
+    case "anthropic":
+      return envTrim(env, "ANTHROPIC_API_KEY") !== ""
+    case "deepseek":
+      return hasDeepSeekKey(env)
+    case "minimax":
+    case "minimax-intl":
+      return hasMiniMaxKey(env)
+    case "dashscope":
+      return envTrim(env, "DASHSCOPE_API_KEY") !== ""
+    default:
+      return false
+  }
+}
+
 function resolvePlan(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefined {
+  const explicitProvider = envTrim(env, "BUTLER_V5_MODEL_PLAN_PROVIDER")
+  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
+  // 显式 provider 优先于模型名前缀：同一模型名（如 MiniMax 的 deepseek-flash）
+  // 在两个 key 共存时可指定走 MiniMax 通道。
+  if (explicitProvider !== "" && planModel !== "" && hasKeyForProvider(explicitProvider, env)) {
+    return { provider: explicitProvider, model: planModel }
+  }
   if (envTrim(env, "ANTHROPIC_API_KEY")) {
     return {
       provider: "anthropic",
@@ -88,7 +111,6 @@ function resolvePlan(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefine
   }
   // 模型名归属优先于 key 存在性：多 provider key 共存时，显式指定的模型名
   // 决定通道，避免跨家发送模型名。
-  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
   const planModelProvider = planModel ? providerForModelName(planModel) : undefined
   if (planModelProvider === "deepseek" && hasDeepSeekKey(env)) {
     return { provider: "deepseek", model: planModel }
@@ -126,6 +148,10 @@ function resolveExec(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefine
   const explicit =
     envTrim(env, "BUTLER_V5_MODEL_EXEC") || envTrim(env, "BUTLER_SMOKE_MINIMAX_MODEL")
   if (explicit) {
+    const explicitProvider = envTrim(env, "BUTLER_V5_MODEL_EXEC_PROVIDER")
+    if (explicitProvider !== "" && hasKeyForProvider(explicitProvider, env)) {
+      return { provider: explicitProvider, model: explicit }
+    }
     const provider = providerForModelName(explicit)
     if (provider === "deepseek") {
       return hasDeepSeekKey(env) ? { provider: "deepseek", model: explicit } : resolvePlan(env)
@@ -141,11 +167,16 @@ function resolveExec(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefine
 }
 
 function resolveIntake(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefined {
-  const model =
-    envTrim(env, "BUTLER_V5_MODEL_INTAKE") ||
-    envTrim(env, "BUTLER_V5_MODEL_PLAN") ||
-    envTrim(env, "DEEPSEEK_MODEL") ||
-    "deepseek-flash"
+  const explicitIntake = envTrim(env, "BUTLER_V5_MODEL_INTAKE")
+  const planModel = envTrim(env, "BUTLER_V5_MODEL_PLAN")
+  const model = explicitIntake || planModel || envTrim(env, "DEEPSEEK_MODEL") || "deepseek-flash"
+  // 显式 provider 优先于模型名前缀；intake 缺省时沿用 plan 的 provider。
+  const providerHint =
+    envTrim(env, "BUTLER_V5_MODEL_INTAKE_PROVIDER") ||
+    (explicitIntake === "" ? envTrim(env, "BUTLER_V5_MODEL_PLAN_PROVIDER") : "")
+  if (providerHint !== "" && hasKeyForProvider(providerHint, env)) {
+    return { provider: providerHint, model }
+  }
   // 同 resolvePlan：模型名归属优先，避免 MiniMax 模型名被发到 DeepSeek 通道。
   const modelProvider = providerForModelName(model)
   if (modelProvider === "deepseek" && hasDeepSeekKey(env)) {
@@ -163,7 +194,8 @@ function resolveIntake(env: Readonly<NodeJS.ProcessEnv>): ResolvedModel | undefi
 /**
  * 按角色解析当前 provider + model（env 驱动；纯函数无副作用）。
  *
- * 模型名前缀（deepseek-* / minimax-* / abab*）优先决定 provider，其次才按
+ * 显式 provider（`BUTLER_V5_MODEL_<ROLE>_PROVIDER`）优先于模型名前缀；
+ * 否则模型名前缀（deepseek-* / minimax-* / abab*）优先决定 provider，其次才按
  * key 存在性回退，避免多 key 共存时把某家的模型名发给另一家（400）。
  *
  * - plan：Anthropic → 模型名归属（deepseek / minimax）→ DeepSeek（默认）→ MiniMax → DashScope。
