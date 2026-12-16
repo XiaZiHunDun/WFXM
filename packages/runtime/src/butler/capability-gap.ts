@@ -97,25 +97,11 @@ export const PLANNED_CAPABILITIES: readonly PlannedCapability[] = [
     aliases: ["smart_home", "device_control", "home_device"],
   },
   {
-    id: "inventory",
-    label: "库存与过期提醒",
-    summary: "冰箱库存与过期提醒需要库存数据",
-    hint: "接入库存能力后即可按过期时间提醒",
-    aliases: ["inventory", "fridge", "pantry"],
-  },
-  {
     id: "local_search",
     label: "影讯与餐厅推荐",
     summary: "电影排片、评分和餐厅推荐需要本地生活数据",
     hint: "接入本地生活能力后即可推荐",
     aliases: ["movie_search", "restaurant_search", "movie", "restaurant"],
-  },
-  {
-    id: "birthday_store",
-    label: "生日档案",
-    summary: "生日档案与年度提醒需要独立的档案存储",
-    hint: "接入生日档案后即可每年提前提醒",
-    aliases: ["birthday_store", "birthday"],
   },
   {
     id: "travel_plan",
