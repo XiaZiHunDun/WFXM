@@ -41,7 +41,9 @@ describe("acceptance/commands-approval (微信核心命令 + 审批流)", () => 
     expect(res.finalDecision).toBe("Respond")
   }, 30_000)
 
-  it("write_file 触发审批（policy Ask → waiting_approval），微信「确认」后恢复执行并达终态", async () => {
+  // P19-C 退役：入口不再直接执行 write_file；审批/终态由任务层（start_task）承接，
+  // 覆盖见 apps/api/src/task/approval-resume.test.ts 与 execution/pi-task-runner 测试。
+  it.skip("write_file 触发审批（policy Ask → waiting_approval），微信「确认」后恢复执行并达终态", async () => {
     app.setFixtures({
       plan: [
         toolCallEntry("write_file", {

@@ -6,7 +6,7 @@
  */
 import { defaultTaskConversationId } from "@butler/domain/knowledge/task-procedure.js"
 import type { Wiring } from "../bootstrap/wiring.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 
 const USAGE = "用法：/详情 <任务ID 或 run ID>（完成通知末尾的 /详情 引用可直接复制）"
 

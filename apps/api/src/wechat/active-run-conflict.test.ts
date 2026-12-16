@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { activeRunConflictReply } from "./inbound-butler.js"
+import { activeRunConflictReply } from "@butler/runtime/butler/run-guard.js"
 
 // D58 T5 (audit #3 F-18): ActiveMainRunConflict reply used to leak the
 // raw `status` token ("waiting_approval" / "waiting_external") into

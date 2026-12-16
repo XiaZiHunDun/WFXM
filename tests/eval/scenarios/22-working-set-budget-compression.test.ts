@@ -1,120 +1,83 @@
 /**
- * Scenario 22: working-set-budget-compression — runtime regression check
- * for §20 #14 after D14-arch-align audit. Verifies that when the
- * working-set budget is exceeded (DEFAULT_MAX_MESSAGES=12, 4000 chars),
- * the loop survives, the dropped messages are folded into an extractive
- * summary, and no history is silently lost from the relational store.
- *
- * This is the runtime counterpart of the static arch guard
- * tests/architecture/working-set-budget-no-delete.test.ts. Where the
- * static guard locks "buildWorkingSet is pure / no DB mutation", this
- * scenario locks "given a long history, the loop completes and the
- * working-set trace indicates compression via the extractive source".
+ * Scenario 22: context-window-compression — runtime regression check for
+ * §20 #14. Verifies that a long butler transcript is folded into a rolling
+ * summary instead of being sent whole, and that the turn still completes.
  *
  * Flow:
- *   1. Pre-seed 30 messages in the conversation (more than the default
- *      DEFAULT_MAX_MESSAGES=12 cap).
- *   2. Owner asks the LLM to summarize. The LLM emits `summarize_today`
- *      which uses the history the working set built.
- *   3. The canonical conversation loop's traces must show the working
- *      set was built from the full 30-message history and either
- *      (a) was not compacted (fits within budget) or (b) was compacted
- *      with the extractive summary as the source.
- *   4. The loop completes without throwing. No DB write outside the
- *      legitimate loop path — the relational `messages` table still
- *      holds all 30 pre-seeded entries.
+ *   1. Pre-seed 15 轮（30 条）历史消息到管家会话存储，超过默认
+ *      `DEFAULT_WINDOW_TURNS=12` 的窗口。
+ *   2. Owner 请管家总结；脚本模型先调用 `summarize_today`，再收口。
+ *   3. 模型请求的消息数必须落在窗口内，且会话里留下摘要（旧轮次被折叠，
+ *      不是静默丢弃）。
  */
 import { describe, expect, it } from "vitest"
-import { runEvalScenario, formatMetricLine } from "../harness.js"
+import { makeEvalHarness, closeEvalHarness, runEvalScenario, formatMetricLine } from "../harness.js"
 import { makeScriptedAdapter, toolCallResponse, decisionResponse } from "../mock-llm-scripted.js"
 
-const SEEDED_MESSAGE_COUNT = 30
+const SEEDED_TURNS = 15
+const SEEDED_MESSAGE_COUNT = SEEDED_TURNS * 2
 
-describe("eval/22 working-set-budget-compression (§20 #14 D14 runtime check)", () => {
-  it(
-    "30 pre-seeded messages → loop survives + history trace intact + (optionally) compression source=extractive",
-    { timeout: 30_000 },
-    async () => {
-      const conversationId = "c-eval-22-budget"
-      const fromUserId = "owner-budget"
-      const projectId = "p-budget"
-      let seededCount = 0
-      const adapter = makeScriptedAdapter({
-        responses: [
-          toolCallResponse([{ id: "tc-22-sum", name: "summarize_today", args: {} }]),
-          decisionResponse({ _tag: "Respond", content: "已压缩总结" }),
-        ],
-      })
-      const result = await runEvalScenario({
-        name: "22-working-set-budget-compression",
-        content: "请总结一下",
-        fromUserId,
-        projectId,
-        conversationId,
-        adapter,
-        beforeLoop: async ({ wiring }) => {
-          // Seed N user + assistant alternating turns so the history
-          // forms a realistic long conversation that overflows the
-          // default 12-message budget.
-          for (let i = 0; i < SEEDED_MESSAGE_COUNT; i += 1) {
-            const role = i % 2 === 0 ? "user" : "assistant"
-            await wiring.runtimeStore.createConversationWithUserMessage({
-              conversationId,
-              messageId: crypto.randomUUID(),
-              subject: fromUserId,
-              content: { text: `${role} message #${i} content with some text to pad the budget` },
-              triggerSource: "channel",
-              idempotencyKey: `seed-${conversationId}-${i}`,
-              createdAt: new Date(Date.now() - (SEEDED_MESSAGE_COUNT - i) * 60_000),
-            })
-            seededCount += 1
-          }
-        },
-      })
+describe("eval/22 context-window-compression (§20 #14 runtime check)", () => {
+  it("30 pre-seeded messages → 窗口内发送 + 摘要保留 + 回合完成", { timeout: 30_000 }, async () => {
+    const conversationId = "c-eval-22-budget"
+    const fromUserId = "owner-budget"
+    const projectId = "p-budget"
+    const harness = await makeEvalHarness()
+    const now = new Date("2026-12-16T09:00:00.000Z").toISOString()
+    const seeded = Array.from({ length: SEEDED_MESSAGE_COUNT }, (_, i) => ({
+      role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: `message #${i} content with some text to pad the prompt budget`,
+    }))
+    await harness.store.save({
+      conversationId,
+      userId: fromUserId,
+      projectId,
+      messages: seeded,
+      createdAt: now,
+      updatedAt: now,
+    })
 
-      // eslint-disable-next-line no-console -- eval scenarios log metrics to stdout for pnpm test runs
-      console.log(formatMetricLine(result.metrics))
+    const adapter = makeScriptedAdapter({
+      responses: [
+        toolCallResponse([{ id: "tc-22-sum", name: "summarize_today", args: {} }]),
+        decisionResponse({ _tag: "Respond", content: "已压缩总结" }),
+      ],
+    })
+    const result = await runEvalScenario({
+      name: "22-context-window-compression",
+      content: "请总结一下",
+      fromUserId,
+      projectId,
+      conversationId,
+      adapter,
+      harness,
+    })
+    const stored = await harness.store.load(conversationId)
+    await closeEvalHarness(harness)
 
-      expect(seededCount).toBe(SEEDED_MESSAGE_COUNT)
-      expect(result.metrics.success).toBe(true)
-      // Two turns: summarize_today tool → Respond decision.
-      expect(result.metrics.iterations).toBeGreaterThanOrEqual(2)
-      expect(result.metrics.llmCalls).toBeGreaterThanOrEqual(2)
-      expect(result.metrics.finalDecision).toBe("Respond")
-      // summarize_today was invoked.
-      expect(result.metrics.capabilityCalls).toContain("summarize_today")
-      expect(result.metrics.capabilitiesByName["summarize_today"] ?? 0).toBe(1)
+    // eslint-disable-next-line no-console -- eval scenarios log metrics to stdout for pnpm test runs
+    console.log(formatMetricLine(result.metrics))
 
-      // The canonical loop records `history: N msgs source=...` traces
-      // before runConversationLoop. With 30 seeded messages and the
-      // default budget cap (DEFAULT_MAX_MESSAGES=12), the working set
-      // must compress via the extractive summary path (source=extractive).
-      // historyCount is the post-compaction count (kept + summary),
-      // so 13 = 1 summary + 12 kept, NOT the pre-compaction 30.
-      const historyTraces = result.metrics.traces.filter((t) => /^history:/.test(t))
-      expect(historyTraces.length).toBeGreaterThanOrEqual(1)
-      const historyCount = Math.max(
-        ...historyTraces.map((t) => {
-          const m = /history:\s*(\d+)/.exec(t)
-          return m && m[1] ? Number(m[1]) : 0
-        }),
-      )
-      // Post-compaction count must be smaller than the seeded count
-      // (compression happened) AND non-empty (the kept messages were
-      // preserved, not silently dropped).
-      expect(historyCount).toBeGreaterThan(0)
-      expect(historyCount).toBeLessThan(SEEDED_MESSAGE_COUNT)
-      // The compression source must be 'extractive' — proves the
-      // dropped messages were folded into a summary WorkingSetMessage,
-      // not silently deleted.
-      const hasExtractive = historyTraces.some((t) => /source=relational:extractive\b/.test(t))
-      expect(
-        hasExtractive,
-        `expected relational:extractive source in history traces, got: ${historyTraces.join(" | ")}`,
-      ).toBe(true)
-      // No pain points: a long-history turn is in scope and the loop
-      // must not surface it as an issue.
-      expect(result.painPoints.some((p) => p.severity === "issue")).toBe(false)
-    },
-  )
+    expect(result.metrics.success).toBe(true)
+    // Two turns: summarize_today tool → Respond decision.
+    expect(result.metrics.iterations).toBeGreaterThanOrEqual(2)
+    expect(result.metrics.llmCalls).toBeGreaterThanOrEqual(2)
+    expect(result.metrics.finalDecision).toBe("Respond")
+    expect(result.metrics.capabilityCalls).toContain("summarize_today")
+    expect(result.metrics.capabilitiesByName["summarize_today"] ?? 0).toBe(1)
+
+    // 提示词只带窗口内的消息：系统提示 + 保留的轮次 + 本轮用户消息。
+    const maxMessages = Math.max(...adapter.getCalls().map((call) => call.messagesCount))
+    expect(maxMessages).toBeLessThan(SEEDED_MESSAGE_COUNT)
+    expect(maxMessages).toBeLessThanOrEqual(26)
+
+    // 旧轮次折叠进摘要，而不是从会话里消失。
+    expect(stored?.summary ?? "").not.toBe("")
+    expect(stored?.messages.length ?? 0).toBeLessThan(SEEDED_MESSAGE_COUNT)
+    expect(stored?.messages.length ?? 0).toBeGreaterThan(0)
+
+    // No pain points: a long-history turn is in scope and the loop
+    // must not surface it as an issue.
+    expect(result.painPoints.some((p) => p.severity === "issue")).toBe(false)
+  })
 })

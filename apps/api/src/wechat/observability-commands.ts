@@ -20,7 +20,7 @@ import type { IncidentRecord } from "@butler/persistence"
 import { collectDiagnostics, type DiagnosticsReport } from "../http/diagnostics.js"
 import { parseCsvIds } from "./ilink-config.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000

@@ -26,7 +26,7 @@ import { pickLLMForRole } from "@butler/adapters"
 import { findTool, llmToolsForButler, makeWeibutlerTools } from "../project/tools.js"
 import { makeToolExecutor, toolTimeoutMs } from "../project/tool-boundary.js"
 import { markGrantConsumed, resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import { stubReply } from "../wechat/inbound-llm.js"
+import { stubReply } from "../wechat/stub-reply.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 export { approveWaitingStep, denyWaitingStep } from "@butler/runtime/approval-runtime.js"

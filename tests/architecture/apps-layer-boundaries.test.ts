@@ -93,7 +93,8 @@ describe("apps layer boundaries", () => {
     const runtimeEntries: readonly [string, RegExp, boolean][] = [
       ["bootstrap/cli-run.ts", /butler\.handle\(/, true],
       ["wechat/channel-inbound.ts", /handleButlerInbound\(/, true],
-      ["http/routes/inbound.ts", /handleButlerInboundHttp\(/, false],
+      ["http/routes/inbound.ts", /handleButlerInboundHttp\(/, true],
+      ["butler/schedule-run.ts", /butler\.handle\(/, true],
     ]
     for (const [name, pattern, mustNotFallBack] of runtimeEntries) {
       const path = join(API_SRC, name)
@@ -105,24 +106,15 @@ describe("apps layer boundaries", () => {
       }
     }
 
-    // legacy 只允许出现在三个已登记的调用点：
-    //   - schedule-run：per-run allowlist 未由任务端口承载（M2b）；
-    //   - intake：legacy path-A，仅测试夹具入口；
-    //   - routes/inbound：`BUTLER_V5_LEGACY_INBOUND` 下的测试夹具路由。
-    const IMPORT_RE =
-      /import\s*\{[^}]*\brunButlerLoop\b[^}]*\}\s*from\s*["'][^"']*inbound-butler\.js["']/
+    // M2b 完成后 legacy 骨架已物理删除：任何生产文件都不得再导入它。
+    const IMPORT_RE = /import\s*(?:type\s*)?\{[^}]*\}\s*from\s*["'][^"']*inbound-butler\.js["']/
     const remaining: string[] = []
     for (const file of productionFiles()) {
-      const relativeName = relative(API_SRC, file).split(sep).join("/")
-      if (relativeName === "wechat/inbound-butler.ts") continue
-      if (!IMPORT_RE.test(readFileSync(file, "utf8"))) continue
-      remaining.push(relativeName)
+      if (IMPORT_RE.test(readFileSync(file, "utf8"))) {
+        remaining.push(relative(API_SRC, file).split(sep).join("/"))
+      }
     }
-    expect(remaining.sort()).toEqual([
-      "butler/schedule-run.ts",
-      "http/routes/inbound.ts",
-      "wechat/intake.ts",
-    ])
+    expect(remaining).toEqual([])
 
     // M5: task-run owns the task port directly; it must not fall back to A.
     const taskRun = readFileSync(join(API_SRC, "task/run.ts"), "utf8")

@@ -21,7 +21,7 @@ import {
   type ModelRoleName,
 } from "@butler/adapters/config.js"
 import { bumpConfigVersion } from "../butler/config-version.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import { isWechatObservabilityOwner } from "./observability-commands.js"
 
 const ROLE_LABEL: Readonly<Record<ModelRoleName, string>> = {

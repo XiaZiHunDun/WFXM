@@ -188,6 +188,21 @@ export function finalizeReply(text: string): string {
 }
 
 /**
+ * 渠道中立的收口：只做脱敏、空回复兜底和长度上限，保留 Markdown。
+ *
+ * 运行时不知道最终渠道能力（微信要纯文本、demo 控制台要 Markdown），
+ * 因此把 Markdown 处理留给 `present(profile)`；运行时只保证不泄漏内部路径。
+ */
+export function finalizeReplyForChannel(text: string): string {
+  const clean = sanitizeRedactions(text)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+  if (clean.length === 0) return FALLBACK_REPLY
+  if (clean.length <= MAX_REPLY_CHARS) return clean
+  return `${clean.slice(0, MAX_REPLY_CHARS)}\n${TRUNCATION_NOTICE}`
+}
+
+/**
  * Splits a final reply into WeChat-sized parts, preferring paragraph and line
  * boundaries so a sentence is not cut in half when a better boundary exists.
  */

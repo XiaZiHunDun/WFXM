@@ -24,6 +24,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { makeAcceptanceApp, type AcceptanceApp } from "../tests/acceptance/harness.js"
+import { DrizzleButlerSessionStore } from "@butler/persistence"
 import {
   createButlerMemoryFromEnv,
   type ButlerMemoryBootstrap,
@@ -38,16 +39,9 @@ const MAX_MESSAGE_CHARS = 8000
 /** Real-LLM mode: writes go to a persistent project dir instead of a temp workspace. */
 const REAL_LLM = process.env["BUTLER_V5_DEMO_REAL_LLM"] === "1"
 /**
- * 真实模式默认开启 intake（与生产 WeChat 一致）；`BUTLER_V5_DEMO_INTAKE=0`
- * 关回旧的 runButlerLoop 回退路径。脚本化模式始终关闭 intake，保持既有剧本。
+ * 所有模式都走生产 C 入口；脚本化模式用 fixture LLM，转录从管家会话表投影。
  */
-const REAL_INTAKE = REAL_LLM && process.env["BUTLER_V5_DEMO_INTAKE"] !== "0"
-/**
- * 脚本化模式走 legacy A 管道：只有它会把 TurnOpened / AssistantMessageProduced
- * 写入 event_store，控制台的 /demo/api/messages 才能投影出对话；真实模式仍走
- * 生产 C 入口。
- */
-const INBOUND_PATH = REAL_LLM ? "/v1/wechat/inbound" : "/v1/wechat/legacy/inbound"
+const INBOUND_PATH = "/v1/wechat/inbound"
 // Phase 7 fix F8: the console accepts MAX_MESSAGE_CHARS, so the inbound spam
 // guard must not reject long specs the console itself let through.
 if (!process.env["BUTLER_V5_SPAM_MAX_CHARS"]) {
@@ -57,7 +51,7 @@ const WORKSPACE = (
   process.env["BUTLER_V5_DEMO_WORKSPACE"] ?? join(process.cwd(), "projects", "ledger-lite")
 ).trim()
 const MODE_LABEL = REAL_LLM
-  ? `真实 LLM · 持久化工作区 · intake ${REAL_INTAKE ? "开" : "关"} · 仅本机`
+  ? "真实 LLM · 持久化工作区 · 仅本机"
   : "脚本化 LLM · 内存数据库 · 仅本机"
 /** owner 路由从 env.incoming.socket.remoteAddress 判定 loopback。 */
 const LOOPBACK_ENV = { incoming: { socket: { remoteAddress: HOST } } } as const
@@ -78,26 +72,16 @@ const text = (content: string): FixtureEntry => ({
   stopReason: "end_turn",
 })
 
-const toolCall = (name: string, args: Record<string, unknown>, id: string): FixtureEntry => ({
-  content: "",
-  toolCalls: [{ id, name, args }],
-  stopReason: "tool_use",
-})
-
 /**
  * 确定性剧本：
- *   第 1 轮 → 文本回复
- *   第 2 轮 → write_file（命中 alwaysConfirm → WaitForApproval）
- *   第 3 轮 → 文本回复
+ *   第 1 轮 → 自我介绍
+ *   第 2 轮 → 说明 demo 不改写工作区（写操作由任务层承接，不在控制台演示）
+ *   第 3 轮 → 收尾文本
  */
 const DEMO_FIXTURES = {
   plan: [
     text("你好，我是 Butler v5 demo。当前使用脚本化 LLM，不会调用真实模型。"),
-    toolCall(
-      "write_file",
-      { path: "demo-note.txt", content: "hello from demo console" },
-      "tc-demo-write",
-    ),
+    text("我可以帮你修改文件；但 demo 控制台只演示对话，不会真的改写工作区。"),
     text("已经处理完毕（demo 第三轮）。"),
   ],
   exec: [text("✅ 已写入 demo-note.txt。"), text("demo exec 循环。")],
@@ -324,11 +308,11 @@ async function listMessages(): Promise<readonly TranscriptMessage[]> {
   }
   if (out.length > 0) return out.slice(-MAX_TRANSCRIPT_MESSAGES)
 
-  // 真实模式走生产 C 入口，不写 event_store；回退到 runtime messages 表，
-  // 否则浏览器端轮询会把本地气泡清空，看不到任何对话。
+  // C 入口把转录写进管家会话表；优先读 runtime messages（旧路径），再回退
+  // 到 butler_sessions，否则浏览器端轮询会把本地气泡清空。
   try {
     const stored = await app.wiring.runtimeStore.listMessages(conversationId)
-    return stored
+    const fromRuntime = stored
       .filter((row) => row.role === "user" || row.role === "assistant")
       .map((row) => {
         const raw = row.content as { text?: unknown } | null
@@ -343,6 +327,24 @@ async function listMessages(): Promise<readonly TranscriptMessage[]> {
         }
       })
       .filter((row) => row.content.length > 0)
+      .slice(-MAX_TRANSCRIPT_MESSAGES)
+    if (fromRuntime.length > 0) return fromRuntime
+  } catch {
+    // fall through to the butler session store
+  }
+  try {
+    const record = await new DrizzleButlerSessionStore(app.wiring.db).load(conversationId)
+    return (record?.messages ?? [])
+      .filter((message) => message.role === "user" || message.role === "assistant")
+      .map((message) => ({
+        role: message.role as "user" | "assistant",
+        content:
+          message.content.length > MAX_TRANSCRIPT_CHARS
+            ? `${message.content.slice(0, MAX_TRANSCRIPT_CHARS)}…（已截断）`
+            : message.content,
+        at: record?.updatedAt ?? "",
+      }))
+      .filter((message) => message.content.trim().length > 0)
       .slice(-MAX_TRANSCRIPT_MESSAGES)
   } catch {
     return []

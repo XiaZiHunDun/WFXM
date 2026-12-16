@@ -3,7 +3,7 @@
  * Reuses the exact same collector + renderer as the scheduled push.
  */
 import { formatReminderTime } from "../butler/reminder-time.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import {
   collectWeeklyDigest,
   recordWeeklyDigestAudit,

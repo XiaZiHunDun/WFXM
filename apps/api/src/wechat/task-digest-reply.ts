@@ -12,7 +12,7 @@
  * stays in lockstep with the slash commands.
  */
 import type { McpToolBundle } from "../mcp/bootstrap.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import { formatStatusDigest } from "./project-surface.js"
 import { formatOpenTasksDigest } from "./task-commands.js"

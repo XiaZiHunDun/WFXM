@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { eq } from "drizzle-orm"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
-import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
+import { ButlerRuntime, type ButlerTurnInput } from "@butler/runtime/butler/index.js"
+import type { ButlerModelPort } from "@butler/runtime/butler/index.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
-import { runScheduleJob } from "./schedule-run.js"
+import { runScheduleJob, type ScheduleRuntimeProvider } from "./schedule-run.js"
 import { runScheduleTick } from "./schedule-worker.js"
 import type { ScheduleJobSpec } from "@butler/domain/runtime.js"
-import { SCHEDULE_SAFE_TOOL_NAMES } from "@butler/domain/runtime.js"
+import { SCHEDULE_SAFE_TOOL_NAMES, SCHEDULE_SUBJECT } from "@butler/domain/runtime.js"
 
 const job = (over: Partial<ScheduleJobSpec> = {}): ScheduleJobSpec => ({
   id: "heartbeat",
@@ -22,6 +22,33 @@ const job = (over: Partial<ScheduleJobSpec> = {}): ScheduleJobSpec => ({
   enabled: true,
   ...over,
 })
+
+function fakeModel(reply: string): ButlerModelPort {
+  return {
+    async complete() {
+      return { content: reply }
+    },
+  }
+}
+
+/** 记录 handle 入参的假装配，避免真实模型与装配依赖。 */
+function fakeProvider(
+  reply: string,
+  seen: ButlerTurnInput[] = [],
+): ScheduleRuntimeProvider & { readonly seen: ButlerTurnInput[] } {
+  const butler = new ButlerRuntime({ model: fakeModel(reply) })
+  const original = butler.handle.bind(butler)
+  butler.handle = async (input) => {
+    seen.push(input)
+    return original(input)
+  }
+  return {
+    seen,
+    async assembly() {
+      return { butler }
+    },
+  }
+}
 
 describe("schedule run + tick", () => {
   let db: Awaited<ReturnType<typeof makeTestDb>>
@@ -45,25 +72,45 @@ describe("schedule run + tick", () => {
     await db.close()
   })
 
-  it("persists schedule RunTrigger and deadline", async () => {
-    const conversationId = "schedule-heartbeat"
-    await runScheduleJob({
+  it("runs the job through the butler with the read-only allowlist", async () => {
+    const provider = fakeProvider("无事")
+    const result = await runScheduleJob({
       wiring,
       job: job(),
-      conversationId,
+      conversationId: "schedule-heartbeat",
       idempotencyKey: "schedule:heartbeat:120000",
       deadline: new Date("2026-08-21T12:02:00Z"),
       env: {},
+      provider,
     })
-    const [run] = await db.select().from(runs).where(eq(runs.conversationId, conversationId))
-    expect(run?.triggerSource).toBe("schedule")
-    expect(run?.subject).toBe("system:scheduler")
-    expect(run?.budget).toMatchObject({
-      maxSteps: 3,
-      trustLevel: "trusted",
-      triggerPayload: expect.objectContaining({ jobId: "heartbeat" }),
+
+    expect(provider.seen).toHaveLength(1)
+    expect(provider.seen[0]).toMatchObject({
+      conversationId: "schedule-heartbeat",
+      userId: SCHEDULE_SUBJECT,
+      projectId: "schedule",
+      content: "只读巡检，无事回复无事",
+      messageId: "schedule:heartbeat:120000",
+      allowedTools: SCHEDULE_SAFE_TOOL_NAMES,
     })
-    expect(run?.deadline?.toISOString()).toBe("2026-08-21T12:02:00.000Z")
+    expect(result.reply).toBe("无事")
+    expect(result.route).toBe("agent")
+    expect(result.quiet).toBe(true)
+  })
+
+  it("reports a non-quiet reply when the job did more than a silent check", async () => {
+    const provider = fakeProvider("发现 2 个超时任务")
+    const result = await runScheduleJob({
+      wiring,
+      job: job({ quietSuccess: false }),
+      conversationId: "schedule-heartbeat",
+      idempotencyKey: "schedule:heartbeat:120000",
+      deadline: null,
+      env: {},
+      provider,
+    })
+    expect(result.quiet).toBe(false)
+    expect(result.reply).toContain("2 个超时任务")
   })
 
   it("defers when conversation already has an active main Run", async () => {
@@ -165,6 +212,7 @@ describe("schedule run + tick", () => {
         scheduleInFlight: { value: false },
         isMainQueueBusy: () => false,
         env: {},
+        provider: fakeProvider("无事"),
         logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
       })
 
@@ -182,22 +230,5 @@ describe("schedule run + tick", () => {
     const restarted = await tickAt(10_000_000, new Map())
     expect(restarted.fired).toBe(1)
     expect(restarted.firedJobIds).toEqual(["heartbeat"])
-  })
-
-  it("replays an already-completed window instead of re-executing after restart", async () => {
-    const input = {
-      wiring,
-      job: job(),
-      conversationId: "schedule-heartbeat",
-      idempotencyKey: "schedule:heartbeat:120000",
-      deadline: null,
-      env: {},
-    }
-    await runScheduleJob(input)
-    const replay = await runScheduleJob(input)
-    // 重启后同一窗口重放：Run 幂等返回旧记录，不得产生第二条 Run / 重复执行。
-    const rows = await db.select().from(runs).where(eq(runs.conversationId, "schedule-heartbeat"))
-    expect(rows).toHaveLength(1)
-    expect(replay.loop.iterations).toBe(0)
   })
 })

@@ -1,6 +1,6 @@
 import type { Wiring } from "../bootstrap/wiring.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import type { ButlerLoopResult } from "./inbound-butler.js"
+import type { ButlerLoopResult } from "./loop-result.js"
 
 /**
  * Phase 2：微信「反馈问题」。优先于模型执行。

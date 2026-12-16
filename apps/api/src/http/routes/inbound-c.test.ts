@@ -183,9 +183,8 @@ describe("M5 C entry /v1/wechat/inbound", () => {
     expect(res.status).toBe(400)
   })
 
-  it("does not register the legacy route unless BUTLER_V5_LEGACY_INBOUND=1", async () => {
+  it("no longer registers the legacy path-A route", async () => {
     process.env["BUTLER_V5_INBOUND_SHARED_SECRET"] = SECRET
-    delete process.env["BUTLER_V5_LEGACY_INBOUND"]
     const empty = {
       reply: "x",
       route: "agent" as const,
