@@ -157,7 +157,7 @@ function loopToTurn(
  * /记忆 不同源。
  */
 const CHANNEL_MEMORY_COMMAND =
-  /^(?:\/(?:记住|纠错|确认记忆|记忆候选|记忆)(?:$|\s)|(?:请?帮我记住|记住|记一下)\s*[:：,，])/
+  /^(?:\/(?:记住|纠错|确认记忆|记忆候选|记忆)(?:$|\s)|(?:请?帮我记住|记住)\s*[:：,，])/
 
 /** 记忆命令即使在 rule 命中时也必须落到渠道处理器。 */
 function isChannelMemoryCommand(content: string): boolean {

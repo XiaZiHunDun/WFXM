@@ -126,6 +126,16 @@ describe("memory commands", () => {
     expect(result).toBeNull()
   })
 
+  it("does not hijack 记一下：todo-style input", async () => {
+    const result = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "u-mem-todo",
+      content: "记一下：买牛奶、交房租、预约体检。",
+      env: h.env,
+    })
+    expect(result).toBeNull()
+  })
+
   it("surfaces dedup outage to the owner but still writes (fail-open)", async () => {
     const realStore = createDurableMemoryStore(h.db.db)
     const degradedStore: DurableMemoryStore = {
