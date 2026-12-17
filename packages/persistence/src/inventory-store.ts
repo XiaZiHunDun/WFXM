@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm"
+import { escapeLike } from "./butler-session-store.js"
 import type { ButlerDb } from "./db.js"
 import { inventoryItems } from "./schema.js"
 
@@ -87,8 +88,9 @@ export function createInventoryStore(db: ButlerDb): InventoryStore {
       const filters = [eq(inventoryItems.subject, input.subject)]
       const keyword = input.keyword?.trim().toLowerCase() ?? ""
       if (keyword.length > 0) {
+        const like = `%${escapeLike(keyword)}%`
         filters.push(
-          sql`(lower(${inventoryItems.name}) like ${`%${keyword}%`} or lower(${inventoryItems.category}) like ${`%${keyword}%`} or lower(${inventoryItems.note}) like ${`%${keyword}%`})`,
+          sql`(lower(${inventoryItems.name}) like ${like} or lower(${inventoryItems.category}) like ${like} or lower(${inventoryItems.note}) like ${like})`,
         )
       }
       const rows = await db

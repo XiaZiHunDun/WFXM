@@ -99,6 +99,8 @@ const MAX_UNIT_CHARS = 20
 const MAX_CATEGORY_CHARS = 40
 const MAX_NOTE_CHARS = 300
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+/** 列表展示上限，与存储层默认对齐；超出时明确提示截断。 */
+const LIST_LIMIT = 200
 
 function subjectOf(ctx: InventoryToolContext): string {
   return ctx.wechatUserId?.trim() || "owner"
@@ -300,11 +302,14 @@ export function makeInventoryListTool(ctx: InventoryToolContext): ToolDefinition
         const rows = await store.listBySubject({
           subject: subjectOf(ctx),
           ...(keyword.length > 0 ? { keyword } : {}),
+          limit: LIST_LIMIT + 1,
         })
+        const truncated = rows.length > LIST_LIMIT
+        const visible = truncated ? rows.slice(0, LIST_LIMIT) : rows
         const filtered =
           withinDays === null
-            ? rows
-            : rows.filter(
+            ? visible
+            : visible.filter(
                 (item) =>
                   item.expiresAtMs !== null && expiryDayDiff(item.expiresAtMs, nowMs) <= withinDays,
               )
@@ -329,7 +334,7 @@ export function makeInventoryListTool(ctx: InventoryToolContext): ToolDefinition
             : `${withinDays} 天内到期或已过期（${sorted.length} 件）：`
         return {
           ok: true,
-          output: `${header}\n${numbered(sorted, nowMs)}`,
+          output: `${header}${truncated ? "\n（仅显示最近 200 条）" : ""}\n${numbered(sorted, nowMs)}`,
           meta: { itemIds: sorted.map((item) => item.id) },
         }
       } catch (err) {

@@ -25,7 +25,12 @@ function record(overrides: Partial<AttachmentRecord> = {}): AttachmentRecord {
 function service(records: readonly AttachmentRecord[]): AttachmentService {
   return {
     ingest: async () => ({ ok: false, reason: "not used" }),
-    list: async ({ limit }) => records.slice(0, limit ?? 10),
+    list: async ({ limit, query }) => {
+      const filtered = query
+        ? records.filter((row) => row.filename.toLowerCase().includes(query.toLowerCase()))
+        : records
+      return limit === undefined ? filtered : filtered.slice(0, limit)
+    },
     get: async (id) => records.find((row) => row.id === id) ?? null,
     read: async () => null,
     delete: async () => false,
@@ -116,6 +121,18 @@ describe("attachment tools（P20 P0 file_parse）", () => {
 
     const empty = await run(makeListAttachmentsTool({ attachmentService: service([]) }), {})
     expect(empty.output).toContain("还没有上传过附件")
+  })
+
+  it("按文件名查询能命中超过 50 条之外的历史附件", async () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      record({ id: `other-${i}`, filename: `资料-${i}.pdf` }),
+    )
+    const target = record({ id: "target", filename: "目标文件.pdf" })
+    // 目标放在最旧位置；旧实现只搜最近 50 条会漏掉它。
+    const tools = { attachmentService: service([...many, target]) }
+    const result = await run(makeReadAttachmentTool(tools), { query: "目标文件" })
+    expect(result.ok).toBe(true)
+    expect(result.output).toContain("目标文件.pdf")
   })
 
   it("多用户下按当前用户隔离附件，不能列出或读取他人的附件", async () => {

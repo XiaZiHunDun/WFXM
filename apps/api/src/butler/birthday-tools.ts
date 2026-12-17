@@ -82,6 +82,8 @@ const MAX_NAME_CHARS = 60
 const MAX_NOTES_CHARS = 300
 const DEFAULT_ADVANCE_DAYS = 3
 const MAX_ADVANCE_DAYS = 30
+/** 列表展示上限，与存储层默认对齐；超出时明确提示截断。 */
+const LIST_LIMIT = 200
 
 function subjectOf(ctx: BirthdayToolContext): string {
   return ctx.wechatUserId?.trim() || "owner"
@@ -393,9 +395,11 @@ export function makeBirthdayListTool(ctx: BirthdayToolContext): ToolDefinition {
           }
           withinDays = Math.floor(withinRaw)
         }
-        const rows = await store.listBySubject({ subject })
+        const rows = await store.listBySubject({ subject, limit: LIST_LIMIT + 1 })
         if (rows.length === 0) return { ok: true, output: "还没有记录生日。" }
-        const withDays = rows.map((record) => ({
+        const truncated = rows.length > LIST_LIMIT
+        const visible = truncated ? rows.slice(0, LIST_LIMIT) : rows
+        const withDays = visible.map((record) => ({
           record,
           info: nextBirthdayInfo(record.month, record.day, nowMs),
         }))
@@ -416,7 +420,7 @@ export function makeBirthdayListTool(ctx: BirthdayToolContext): ToolDefinition {
             : `${withinDays} 天内的生日（${filtered.length} 条）：`
         return {
           ok: true,
-          output: `${header}\n${numbered(
+          output: `${header}${truncated ? "\n（仅显示最近 200 条）" : ""}\n${numbered(
             filtered.map((item) => item.record),
             nowMs,
           )}`,

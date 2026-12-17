@@ -18,8 +18,8 @@ function clampLimit(limit: number | undefined): number {
   return Math.min(Math.max(Math.floor(limit), 1), MAX_SEARCH_LIMIT)
 }
 
-/** ILIKE 里的 % / _ / \ 必须转义，否则用户输入会被当成通配符。 */
-function escapeLike(query: string): string {
+/** LIKE/ILIKE 里的 % / _ / \ 必须转义，否则用户输入会被当成通配符。 */
+export function escapeLike(query: string): string {
   return query.replace(/[\\%_]/g, "\\$&")
 }
 

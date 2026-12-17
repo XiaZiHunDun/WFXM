@@ -184,6 +184,34 @@ describe("birthday tools", () => {
     }
   })
 
+  it("列表超过 200 条时提示截断", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      for (let i = 1; i <= 201; i++) {
+        await store.create({
+          id: crypto.randomUUID(),
+          subject: "u-owner",
+          name: `亲友${i}`,
+          month: 1,
+          day: 1,
+          birthYear: null,
+          advanceDays: 0,
+          notes: "",
+          reminderId: null,
+          createdAtMs: NOW,
+          updatedAtMs: NOW,
+        })
+      }
+      const result = await run(store, null, "birthday_list")
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("（仅显示最近 200 条）")
+      expect(result.meta?.birthdayIds).toHaveLength(200)
+    } finally {
+      await db.close()
+    }
+  })
+
   it("rejects invalid dates, advance days and unknown targets", async () => {
     const db = await makeTestDb()
     try {

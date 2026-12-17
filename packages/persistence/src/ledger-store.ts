@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm"
+import { escapeLike } from "./butler-session-store.js"
 import type { ButlerDb } from "./db.js"
 import { ledgerBudgets, ledgerEntries, ledgerSubscriptions } from "./schema.js"
 
@@ -199,8 +200,9 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
     }
     const keyword = input.keyword?.trim().toLowerCase() ?? ""
     if (keyword.length > 0) {
+      const like = `%${escapeLike(keyword)}%`
       filters.push(
-        sql`(lower(${ledgerEntries.merchant}) like ${`%${keyword}%`} or lower(${ledgerEntries.note}) like ${`%${keyword}%`} or lower(${ledgerEntries.category}) like ${`%${keyword}%`})`,
+        sql`(lower(${ledgerEntries.merchant}) like ${like} or lower(${ledgerEntries.note}) like ${like} or lower(${ledgerEntries.category}) like ${like})`,
       )
     }
     return filters

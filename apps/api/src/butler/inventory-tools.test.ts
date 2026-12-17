@@ -130,6 +130,33 @@ describe("inventory tools", () => {
     }
   })
 
+  it("列表超过 200 条时提示截断", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createInventoryStore(db.db)
+      for (let i = 1; i <= 201; i++) {
+        await store.create({
+          id: crypto.randomUUID(),
+          subject: "u-owner",
+          name: `物品${i}`,
+          quantity: 1,
+          unit: "件",
+          category: "",
+          expiresAtMs: null,
+          note: "",
+          createdAtMs: NOW,
+          updatedAtMs: NOW,
+        })
+      }
+      const result = await run(store, "inventory_list")
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("（仅显示最近 200 条）")
+      expect(result.meta?.itemIds).toHaveLength(200)
+    } finally {
+      await db.close()
+    }
+  })
+
   it("rejects invalid input and missing targets", async () => {
     const db = await makeTestDb()
     try {

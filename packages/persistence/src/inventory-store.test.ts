@@ -49,6 +49,28 @@ describe("inventory store", () => {
     }
   })
 
+  it("treats LIKE wildcards in keywords as literals", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createInventoryStore(db.db)
+      await store.create(item({ name: "100%果汁" }))
+      await store.create(item({ name: "牛奶" }))
+
+      // % 与 _ 应按字面匹配，而不是通配全部。
+      expect(
+        (await store.listBySubject({ subject: "owner", keyword: "%" })).map((r) => r.name),
+      ).toEqual(["100%果汁"])
+      expect(
+        (await store.listBySubject({ subject: "owner", keyword: "_" })).map((r) => r.name),
+      ).toEqual([])
+      expect(
+        (await store.listBySubject({ subject: "owner", keyword: "100%" })).map((r) => r.name),
+      ).toEqual(["100%果汁"])
+    } finally {
+      await db.close()
+    }
+  })
+
   it("updates and removes only within the owning subject", async () => {
     const db = await makeTestDb()
     try {
