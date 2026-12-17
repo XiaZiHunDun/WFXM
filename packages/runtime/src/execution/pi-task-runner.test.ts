@@ -123,8 +123,16 @@ describe("PiTaskRunner", () => {
     expect(bashNeedsApproval("find . -name legacy.mjs -print -delete")).toBe(true)
     expect(bashNeedsApproval("echo hi >> README.md")).toBe(true)
     expect(bashNeedsApproval("rm -rf src")).toBe(true)
+    expect(bashNeedsApproval("cp a.txt b.txt")).toBe(true)
+    expect(bashNeedsApproval("chmod +x run.sh")).toBe(true)
+    expect(bashNeedsApproval("touch .env")).toBe(true)
+    expect(bashNeedsApproval("git checkout -- src/a.ts")).toBe(true)
+    expect(bashNeedsApproval("git reset --hard")).toBe(true)
+    expect(bashNeedsApproval("git clean -fd")).toBe(true)
     expect(bashNeedsApproval("node --test test/a.test.mjs")).toBe(false)
     expect(bashNeedsApproval("grep -rn needle . 2>/dev/null")).toBe(false)
+    expect(bashNeedsApproval("git status --short")).toBe(false)
+    expect(bashNeedsApproval("git diff")).toBe(false)
   })
 
   it("blocks deterministic test-integrity bypasses without blocking normal tests", () => {
@@ -290,6 +298,33 @@ describe("PiTaskRunner", () => {
     ])
   })
 
+  it("persists lastTrace and tests on the session snapshot (P21 G1/G2)", async () => {
+    writeFileSync(
+      join(root, "x.test.mjs"),
+      "import { test } from 'node:test'\ntest('ok', () => {})\n",
+    )
+    const store = new MemoryPiTaskSessionStore()
+    const run = runner(
+      scriptedStream([
+        {
+          tools: [
+            { id: "c1", name: "write", args: { path: "d.txt", content: "x" } },
+            { id: "c2", name: "bash", args: { command: "node --test x.test.mjs" } },
+          ],
+        },
+        { text: "已完成" },
+      ]),
+      { store },
+    )
+    await openTask(run)
+    await run.start("t1", "改 d.txt 并跑测试")
+    const record = await store.load("t1")
+    expect(record?.snapshot.lastTrace).toBeDefined()
+    expect(record?.snapshot.lastTrace?.length).toBeGreaterThan(0)
+    expect(record?.snapshot.lastTrace?.length).toBeLessThanOrEqual(40)
+    expect(record?.snapshot.tests).toEqual({ command: "node --test x.test.mjs", passed: true })
+  })
+
   it("does not report a paused turn to the memory port", async () => {
     const events: unknown[] = []
     const run = runner(
@@ -326,6 +361,28 @@ describe("PiTaskRunner", () => {
     expect(resumed.status).toBe("idle")
     expect(resumed.pendingStep).toBeNull()
     expect(readFileSync(join(root, "c.txt"), "utf8")).toBe("approved")
+  })
+
+  it("runs verify after an approved write in the default approval path", async () => {
+    const run = runner(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: "f.txt", content: "x" } }] },
+        { text: "写入完成" },
+      ]),
+      {
+        approvalPolicy: createDefaultApprovalPolicy({}),
+        verify: () => ({ commands: ["exit 1"], timeoutMs: 5_000, maxLines: 10 }),
+      },
+    )
+    await openTask(run)
+
+    const paused = await run.start("t1", "写 f.txt")
+    expect(paused.status).toBe("paused")
+    const resumed = await run.resume("t1", { approved: true })
+    expect(resumed.status).toBe("idle")
+    expect(resumed.toolCalls[0]?.output).toContain("[verify 失败]")
+    const record = await run.load("t1")
+    expect(JSON.stringify(record?.snapshot.messages)).toContain("[verify 失败]")
   })
 
   it("blocks test-script tampering even when tool approvals are disabled", async () => {
@@ -1147,6 +1204,94 @@ describe("PiTaskRunner", () => {
       expect(await store.load("t1")).toBeNull()
     })
 
+    it("cancels a running turn back to idle and keeps the transcript (P21 G4)", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const streamFn: StreamFn = () => gate.then(() => scriptedStream([{ text: "done" }])())
+      const run = runner(streamFn, { store })
+      await openTask(run)
+
+      const turn = run.start("t1", "first")
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await run.cancel("t1")
+      release()
+
+      const result = await turn
+      expect(result.status).toBe("idle")
+      expect(result.reply).toContain("已取消")
+      const record = await store.load("t1")
+      expect(record?.status).toBe("idle")
+      expect(record?.snapshot.lastTurn).toBe("cancelled")
+      expect(record?.snapshot.lastReply).toContain("已取消")
+      expect(record?.pendingStep).toBeNull()
+    })
+
+    it("continues a cancelled task without re-marking it cancelled (P21 G4 regression)", async () => {
+      let calls = 0
+      const streamFn: StreamFn = () => {
+        calls += 1
+        return scriptedStream([{ text: calls === 1 ? "第一次完成" : "继续后完成" }])()
+      }
+      const run = runner(streamFn)
+      await openTask(run)
+
+      await run.start("t1", "first")
+      await run.cancel("t1")
+      expect((await run.load("t1"))?.snapshot.lastTurn).toBe("cancelled")
+
+      const resumed = await run.start("t1", "again")
+      expect(resumed.status).toBe("idle")
+      expect(resumed.reply).toContain("继续后完成")
+      expect((await run.load("t1"))?.snapshot.lastTurn).toBe("completed")
+    })
+
+    it("repairs dangling tool results when cancelling", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const first = runner(scriptedStream([{ text: "ok" }]), { store })
+      await first.open({ taskId: "t1", projectId: "p1", cwd: root })
+      const record = await store.load("t1")
+      if (!record) throw new Error("t1 missing")
+      const now = new Date().toISOString()
+      await store.save({
+        ...record,
+        status: "paused",
+        pendingStep: {
+          toolCallId: "call-1",
+          toolName: "write",
+          args: {},
+          reason: "需要确认",
+          requestedAt: now,
+        },
+        snapshot: {
+          ...record.snapshot,
+          messages: [
+            { role: "system", content: "sys", timestamp: Date.now() },
+            {
+              role: "assistant",
+              content: [{ type: "toolCall", id: "call-1", name: "write", arguments: {} }],
+              timestamp: Date.now(),
+            },
+          ],
+        },
+      })
+      const second = runner(scriptedStream([{ text: "ok" }]), { store })
+      await second.cancel("t1")
+
+      const after = await store.load("t1")
+      expect(after?.status).toBe("idle")
+      expect(after?.pendingStep).toBeNull()
+      expect(JSON.stringify(after?.snapshot.messages)).toContain("任务已取消，本步未执行")
+      const messages = (after?.snapshot.messages ?? []) as AgentMessage[]
+      expect(
+        messages.some(
+          (message) => message.role === "toolResult" && message.toolCallId === "call-1",
+        ),
+      ).toBe(true)
+    })
+
     it("surfaces store failures with the task id", async () => {
       class FlakyStore extends MemoryPiTaskSessionStore {
         failSave = false
@@ -1165,6 +1310,21 @@ describe("PiTaskRunner", () => {
       await expect(run.start("t1", "hi")).rejects.toThrow(
         /task t1: failed to persist session.*database unavailable/,
       )
+    })
+
+    it("rejects updateHostBinding on a corrupt snapshot without mutating", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const first = runner(scriptedStream([{ text: "ok" }]), { store })
+      await openTask(first)
+      const record = await store.load("t1")
+      if (!record) throw new Error("t1 missing")
+      await store.save({ ...record, snapshot: null as never })
+      const second = runner(scriptedStream([{ text: "ok" }]), { store })
+
+      await expect(second.updateHostBinding("t1", { conversationId: "c2" })).rejects.toThrow(
+        /snapshot/,
+      )
+      expect((await store.load("t1"))?.snapshot).toBeNull()
     })
 
     it("rejects a corrupt record without crashing", async () => {
@@ -1232,6 +1392,36 @@ describe("PiTaskRunner", () => {
       await expect(lock.run("b", async () => "ok")).resolves.toBe("ok")
     })
 
+    it("keeps activeTaskId accurate across concurrent turns", async () => {
+      const lock = new GlobalAgentLock("obs", 2)
+      let releaseA!: () => void
+      let releaseB!: () => void
+      const a = lock.run(
+        "a",
+        () =>
+          new Promise<void>((resolve) => {
+            releaseA = resolve
+          }),
+        "p1",
+      )
+      const b = lock.run(
+        "b",
+        () =>
+          new Promise<void>((resolve) => {
+            releaseB = resolve
+          }),
+        "p2",
+      )
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(lock.activeTaskId).toBe("b")
+      releaseA()
+      await a
+      expect(lock.activeTaskId).toBe("b")
+      releaseB()
+      await b
+      expect(lock.activeTaskId).toBeNull()
+    })
+
     it("does not run a task closed while waiting for the lock", async () => {
       let release!: () => void
       const gate = new Promise<void>((resolve) => {
@@ -1275,6 +1465,79 @@ describe("PiTaskRunner", () => {
       expect(cResult.status).toBe("fulfilled")
       if (cResult.status === "fulfilled") expect(cResult.value.reply).toContain("c done")
       expect(queuedCalls).toBe(0)
+    })
+
+    it("honors cancel while a turn is waiting for the lock", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const calls: string[] = []
+      const streamFn: StreamFn = () => {
+        if (calls.length === 0) {
+          calls.push("a")
+          return gate.then(() => scriptedStream([{ text: "a done" }])())
+        }
+        calls.push("b")
+        return scriptedStream([{ text: "b done" }])()
+      }
+      const lock = new GlobalAgentLock("queued-cancel", 1)
+      const run = runner(streamFn, { lock })
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p2", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await run.cancel("b")
+      release()
+
+      const [ra, rb] = await Promise.all([a, b])
+      expect(calls).toEqual(["a"])
+      expect(ra.reply).toContain("a done")
+      expect(rb.status).toBe("idle")
+      expect(rb.reply).toContain("已取消")
+      const record = await run.load("b")
+      expect(record?.status).toBe("idle")
+      expect(record?.snapshot.lastTurn).toBe("cancelled")
+      expect(record?.pendingStep).toBeNull()
+    })
+
+    it("honors pause while a turn is waiting for the lock", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const calls: string[] = []
+      const streamFn: StreamFn = () => {
+        if (calls.length === 0) {
+          calls.push("a")
+          return gate.then(() => scriptedStream([{ text: "a done" }])())
+        }
+        calls.push("b")
+        return scriptedStream([{ text: "b done" }])()
+      }
+      const lock = new GlobalAgentLock("queued-pause", 1)
+      const run = runner(streamFn, { lock })
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p2", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await run.pause("b")
+      release()
+
+      const [ra, rb] = await Promise.all([a, b])
+      expect(calls).toEqual(["a"])
+      expect(ra.reply).toContain("a done")
+      expect(rb.status).toBe("paused")
+      expect(rb.reply).toContain("已暂停")
+      const record = await run.load("b")
+      expect(record?.status).toBe("paused")
+      expect(record?.snapshot.lastTurn).toBe("waiting")
     })
 
     it("runs turns from different projects in parallel up to the cap", async () => {
@@ -1438,6 +1701,45 @@ describe("PiTaskRunner delegation contract", () => {
       ok: false,
       invalid: "nope",
     })
+  })
+
+  it("restricts extraTools for capability-limited tasks", async () => {
+    const exposed: string[] = []
+    const streamFn: StreamFn = (_model, context) => {
+      exposed.push(JSON.stringify(context.messages))
+      return scriptedStream([{ text: "ok" }])()
+    }
+    const stub = (name: string): AgentTool =>
+      ({
+        name,
+        label: name,
+        description: name,
+        parameters: { type: "object", properties: {} },
+        execute: async () => ({ content: [{ type: "text", text: "ok" }], details: undefined }),
+      }) as unknown as AgentTool
+    const extras = [
+      "web_search",
+      "web_fetch",
+      "image_understand",
+      "browser_navigate",
+      "image_generate",
+      "cache_clean",
+    ].map(stub)
+    const run = runner(streamFn, { extraTools: () => extras })
+
+    await run.open({ taskId: "child", projectId: "p1", cwd: root, capabilities: ["general"] })
+    await run.start("child", "hi")
+    expect(exposed[0]).toContain("web_search")
+    expect(exposed[0]).toContain("web_fetch")
+    expect(exposed[0]).toContain("image_understand")
+    expect(exposed[0]).not.toContain("browser_navigate")
+    expect(exposed[0]).not.toContain("image_generate")
+    expect(exposed[0]).not.toContain("cache_clean")
+
+    await run.open({ taskId: "root", projectId: "p1", cwd: root })
+    await run.start("root", "hi")
+    expect(exposed[1]).toContain("browser_navigate")
+    expect(exposed[1]).toContain("cache_clean")
   })
 
   it("persists the parent task and capabilities in the snapshot", async () => {

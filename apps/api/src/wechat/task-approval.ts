@@ -9,7 +9,7 @@ import type { ButlerLoopResult } from "./loop-result.js"
 import { resolveTaskLayerPort } from "../task/layer.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
-import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import { ButlerTaskAdmissionError, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { formatTaskSettledNotice } from "../butler/inbound.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
 import { advanceProcedureAfterApproval } from "../task/run.js"
@@ -89,7 +89,14 @@ export async function tryPiTaskApproval(args: {
   let result: Awaited<ReturnType<typeof port.approve>>
   try {
     result = await port.approve(ref.taskId, approved)
-  } catch {
+  } catch (error) {
+    if (error instanceof ButlerTaskAdmissionError) {
+      const text =
+        error.reason === "project-busy"
+          ? `项目 ${error.projectId} 已有任务在执行，等它完成后再确认。`
+          : "当前并行任务已达上限，请等已有任务完成后再确认。"
+      return reply(text, `pi-approval: admission ${ref.taskId}`)
+    }
     return reply("任务执行失败，请稍后重试。", `pi-approval: approve threw ${ref.taskId}`)
   }
   if (result === null) {
@@ -101,6 +108,12 @@ export async function tryPiTaskApproval(args: {
     return reply("审批已过期，本步未执行。", `pi-approval: expired ${ref.taskId}`)
   }
   if (outcome === "duplicate") {
+    if (result.status === "paused" && result.pending === undefined) {
+      return reply(
+        "任务当前处于暂停状态，没有待确认步骤；请发送「继续」或「重试」恢复。",
+        `pi-approval: not-pending ${ref.taskId}`,
+      )
+    }
     return reply("该操作已处理，无需重复审批。", `pi-approval: duplicate ${ref.taskId}`)
   }
   if (!approved) {

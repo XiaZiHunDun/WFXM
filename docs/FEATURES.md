@@ -191,6 +191,7 @@
 ## §8 待 ship / DESIGN §18 deferral 状态
 
 > **触发条件见** DESIGN §18 + D53c deferral reeval (2026-09-11)。**0 新 evidence, 状态保持**。无新 trigger 不进入路线图（DESIGN §18 line 830 硬规则）。
+> **Owner 决策（2026-12-17）**：P20 剩余 22 条 planned（地图/POI/交通、条件触发 30/34/36/68）、P2 其余外部副作用、Phase 8 共享记忆生产对接、Phase 15 三项均先不做；详见 [`TODO_DEFERRED.md`](TODO_DEFERRED.md) §5.3。
 
 | 项 | 触发条件 | 当前状态 | Source 指针 |
 |----|----------|----------|-------------|

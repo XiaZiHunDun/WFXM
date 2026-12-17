@@ -57,6 +57,9 @@ export interface PiTaskPortAdapter extends ButlerTaskPort {
   idle(): Promise<void>
 }
 
+/** P21 G3：每个父任务最多委派的子任务数（含已完成/在跑），先硬编码。 */
+const MAX_SUBAGENTS_PER_PARENT = 3
+
 function defaultTaskId(): string {
   return `task-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
 }
@@ -105,6 +108,8 @@ function outcomeOf(record: PiTaskSessionRecord): ButlerTaskOutcome {
   if (record.status === "paused") return "blocked"
   if (record.status === "failed") return "failed"
   if (record.status === "closed") return "dropped"
+  // P21 G4：取消回 idle，用 lastTurn 标记区分普通完成，仍映射 dropped。
+  if (record.snapshot.lastTurn === "cancelled") return "dropped"
   return record.snapshot.lastReply?.trim() ? "ready" : "waiting"
 }
 
@@ -153,6 +158,10 @@ function toRef(record: PiTaskSessionRecord): ButlerTaskRef {
     ...(lastReply === undefined ? {} : { lastReply }),
     ...(lastError === undefined ? {} : { error: lastError }),
     ...(changedFiles.length === 0 ? {} : { changedFiles }),
+    ...(record.snapshot.lastTrace === undefined || record.snapshot.lastTrace.length === 0
+      ? {}
+      : { lastTrace: record.snapshot.lastTrace }),
+    ...(record.snapshot.tests === undefined ? {} : { tests: record.snapshot.tests }),
     ...(pending === null
       ? {}
       : {
@@ -274,6 +283,12 @@ export function createPiTaskPortAdapter(
   runner.setDelegationHandler?.(async ({ parent, task, capabilities }) => {
     if (parent.snapshot.parentTaskId !== undefined) {
       throw new Error("子任务不能再委派子任务")
+    }
+    const children = (await runner.listStored()).filter(
+      (record) => record.snapshot.parentTaskId === parent.taskId,
+    )
+    if (children.length >= MAX_SUBAGENTS_PER_PARENT) {
+      throw new Error(`子任务数量已达上限（最多 ${MAX_SUBAGENTS_PER_PARENT} 个）`)
     }
     const childId = `${parent.taskId}-sub-${randomUUID().slice(0, 8)}`
     const repoMap = await repoMapFor(parent.cwd)
@@ -440,8 +455,9 @@ export function createPiTaskPortAdapter(
       const record = await runner.load(taskId)
       if (!record) return null
       if (record.status !== "paused" || record.pendingStep === null) {
-        // Already handled (or not awaiting approval): report explicitly so the
-        // butler does not claim a second execution.
+        // Already handled, soft-paused (no pending approval step), or not
+        // awaiting approval: report explicitly so the butler does not claim a
+        // second execution. Callers tell soft pause by status + absent pending.
         return { ...toRef(record), approvalOutcome: "duplicate" }
       }
       if (!admit(record.projectId, taskId)) {
@@ -514,15 +530,15 @@ export function createPiTaskPortAdapter(
     },
 
     /**
-     * G1：取消任务。running 走 runner 的 abort 路径；其它状态直接置 closed。
-     * 终态沿用 `closed`（outcome `dropped`），不新增状态值。
+     * P21 G4：取消任务。中止当前轮次回 `idle`（outcome `dropped`），保留转录，
+     * 可 /continue 或 /retry。`close` 仍是管理性删除，二者语义分开。
      */
     async cancel(taskId): Promise<ButlerTaskRef | null> {
       const record = await runner.load(taskId)
       if (!record) return null
       if (record.status === "closed") return toRef(record)
-      await runner.pause(taskId, "用户取消任务", { close: true })
-      return (await statusOf(taskId)) ?? { ...toRef(record), status: "closed", outcome: "dropped" }
+      await runner.cancel(taskId, "用户取消任务")
+      return (await statusOf(taskId)) ?? toRef(record)
     },
 
     async idle(): Promise<void> {

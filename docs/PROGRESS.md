@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-12-16
+> **最近更新**：2026-12-17
 
 ---
 
@@ -20,6 +20,7 @@
 | Phase 7 | 用 WFXM Web 对话驱动真实仓库（LingWen）开发 | ✅ 完成（45 项闭环缺陷修复 + LingWen 产品化） | 2026-11-30 |
 | Phase 8–19 | 分层架构、任务并发与任务层设计、附件沙箱告警、能力管理、媒体、产物、管家预设等收口项 | ✅ 已并入主线（逐项证据见 `plans/active/` 各阶段 spec） | — |
 | Phase 20 | 管家输入用例覆盖：把 150 条语料从 planned 推到可执行 | ✅ P0 + P1（提醒增强、本地记账/预算/订阅） | 2026-12-16 |
+| Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
 
 ---
@@ -567,6 +568,87 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | MCP 生产启用 | 需显式配置 `BUTLER_V5_MCP_ENABLED=1`、manifest、只读工具白名单与渠道 allowlist；内置不持有第三方 key |
 | 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |
 | 金额精度 | 账本一律以「分」整数存储，展示层再转元 |
+
+---
+
+## Phase 21 — 任务层输入覆盖与边界收口（✅ P21-A/B/C 2026-12-17）
+
+> spec：[`plans/active/phase21-task-layer-input-coverage-2026-12-17/spec.md`](plans/active/phase21-task-layer-input-coverage-2026-12-17/spec.md)
+
+### 目标与验收口径
+
+回答三问：任务层输入有哪些类别、每类当前能否正确处理、卡在哪个门；把 P12 设计 vs 当前实现的差距收敛成可枚举清单（要修 / 不修 / 设计内边界）；建立与 P20 同款的任务层可执行覆盖基线（纯数据语料 + 契约测试）。
+
+### 结果
+
+| 项 | 结果 |
+|----|------|
+| P21-A（G1/G2 可观测性） | `snapshot.lastTrace`（≤40 条）+ `task_log` 优先 trace；`snapshot.tests` + `ButlerTaskRef.tests` 透传，完成通知带测试摘要 |
+| P21-B（G3/G4 边界） | 子代理每父任务 ≤3（硬编码，超额抛「已达上限」）；`cancel` 对齐 P12 D2：`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除 |
+| P21-B 回归修复 | `runTurn` 开始时与 `pauseRequested` 一并复位 `cancelRequested`，避免取消后继续的新回合被再次误判为取消 |
+| P21-C（覆盖基线） | 语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）；契约测试 `tests/eval/scenarios/24-task-layer-coverage.test.ts`（planned=0 + 高风险断言）；docs 同步 |
+| 冻结基线 | `butler-runtime.ts` 保持 1911 ≤ 1912 行 |
+| 验证 | `pnpm typecheck` 8 包、`pnpm verify:static` 全绿、`pnpm verify:butler` 全过；受影响 3 文件 104 用例通过；全量 eval 7 文件 31 用例通过 |
+
+### 边界与遗留
+
+| 项 | 说明 |
+|----|------|
+| 明确不做 | 能力租约细化、审批双轨合并、cron `schedule-run` 迁入任务层、Procedure DAG/并行、渠道斜杠命令下沉、任务层直连 MCP 副作用工具、附件投递（均为另行立项/既定设计，见 spec §9） |
+| 语料运行时断言 | 场景 24 以结构基线 + 1 条派发端到端断言（管家 → `start_task`）为主；任务层自身门禁（审批/取消/子代理上限/工具门禁/恢复）由任务层单测锁行为 |
+
+### 真实链路冒烟（一次性，2026-12-17）
+
+用本机 `~/.config/wfxm/config.yaml`（minimax / `deepseek-flash`）投影环境变量后，一次性复跑两条真实 LLM 链路（非 PR 门禁）：
+
+| 命令 | 首次结果 | 修复后结果 |
+|------|----------|------------|
+| `pnpm verify:butler:real` | 失败：任务场景 404（nginx） | **通过**：3 场景 / 9 轮全过（管家对话、列目录、读 README 均真实完成） |
+| `pnpm test:e2e:real` | 2 条失败：写文件/执行命令均断言首轮 `WaitForApproval` | **通过**：2/2（测试已改为「任务层委派 → 轮询任务状态 → 确认 → 校验写入/输出」；写文件任务暂停后确认落盘，命令输出 `wfxm-run-ok` 回流） |
+
+冒烟暴露并修复两处真实缺陷：
+
+1. `packages/runtime/src/execution/pi-model.ts`：任务层 `baseUrl` 先 `stripV1` 再交给 OpenAI SDK，SDK 直接拼 `/chat/completions` 导致 `/v1` 缺失 404；改为按 `presetChatPath` 保留 `/v1`（自定义 chatPath 如智谱保持原样），单测同步补自定义网关用例。
+2. `scripts/chat.ts` + `tests/acceptance/harness.ts`：`--real` 在 app 装配后才写 `BUTLER_V5_PROJECT_ROOTS`/`BUTLER_V5_WORKSPACE_ROOT`，provider 已捕获临时空目录；改为装配前确定工作区并向 `makeAcceptanceApp` 传 `workspaceRoot`（外部传入不删除）。
+
+验证：`pnpm typecheck` 8 包通过；`pi-model.test.ts` 6 用例、`tests/acceptance/scenarios/realistic.test.ts` 45 passed/19 skipped；`pnpm verify:butler:real` 通过；`pnpm test:e2e:real` 2/2 通过（非门禁）。另：`tests/e2e-real/real-llm-dev-loop.test.ts` 已适配任务层委派异步架构（经任务层端口轮询状态/审批），第 3 项真实 LLM 开发任务基准已记入 `docs/TODO_DEFERRED.md` §5.2（延后）。
+
+### 单仓库功能验证（2026-12-17）
+
+范围：WFXM 单仓库默认模式（不接 agent-rag 外部共享记忆；共享记忆生产对接按 owner 决定后置）。
+
+| 项 | 命令 | 结果 |
+|----|------|------|
+| 静态门禁 | `pnpm verify:static` | ✅ 通过（audit 412 文件 / 3313 用例，internal-only 55/57） |
+| 全量单测 | `pnpm verify:unit` | ⚠️ 全量并发下出现超时类 flake；失败文件逐文件复跑全部通过（见下） |
+| 集成/验收/Demo E2E | `pnpm verify:integration` | ✅ integration 2/2；acceptance 11 文件 79 passed / 31 skipped；Playwright 2 passed / 3 skipped（3 条为 P19-C 已退役的 `test.skip`） |
+| 管家场景包 | `pnpm verify:butler` | ✅ 通过 |
+| Eval 套件 | `pnpm vitest run tests/eval` | ✅ 7 文件 31 passed |
+| 打包/安装/发版资产 | `pnpm verify:package` | ✅ 通过（build 13.9mb、npm-smoke、service templates、install tarball、release assets 8/8） |
+| 部署契约 | `pnpm test:deploy:contract` | ✅ 3 文件 17 passed |
+| 本地网关 smoke | `XDG_CONFIG_HOME=<空目录> bash scripts/cutover/ci-smoke-regression.sh` | ✅ 通过（L0 verify、WS handshake、commands / surface / product-contract / slack / telegram / mcp(stub) / memory / ingest） |
+| 真实链路（非门禁） | `pnpm verify:butler:real`、`pnpm test:e2e:real` | ✅ 3 场景 / 9 轮、2 passed（见上节） |
+
+说明：
+
+- 全量单测反复跑时，高并发下会有超时类用例波动（`pi-native-tools`、`pi-task-runner`、`dev-quality-gate`、`workspace-tools.bubblewrap`、`db-open`、`driver-contract`、`realistic` 等）；逐个文件复跑均通过，非确定性功能失败。
+- 修复一处测试隔离缺陷：`cli/src/deploy-ops.test.ts` 的 `fileEnv` 未隔离 `HOME/XDG_CONFIG_HOME`，本机 `~/.config/wfxm/config.yaml` 泄漏导致 3 条 `runDoctor` 用例失败；隔离后 32/32 通过。
+- 结论：单仓库确定性门禁、集成/验收、管家场景、eval、打包安装、本地网关 smoke 与真实链路均已通过；共享记忆生产对接按 owner 决定后置，P20 剩余 22 条 planned 外部能力仍按既定边界暂缓。
+
+### 任务层追加收口与 Owner 决策（2026-12-17）
+
+- 审批软暂停：`paused` 且无 `pending` 时不误报「无需重复审批」，WeChat 审批路径与 `butler-runtime` 统一引导发送「继续」或「重试」恢复；`pi-task-adapter` 保留 `duplicate` + `status=paused`/无 `pending` 供上层区分（不改端口契约）。`butler-runtime.ts` 保持 1911 ≤ 1912 行。
+- 审批并发准入核对：`admit()` 在项目忙/全局上限满时抛 `ButlerTaskAdmissionError`，仅同一任务已预留时返回 `false` 走 `duplicate`；新增 adapter 回归测试锁定该行为。
+- `pi-model` 补自定义 gateway 已含 `/api/v1`（含尾斜杠）路径用例；测试夹具补齐 `pending` 字段。
+- 验证：审批/任务层相关 4 文件 126 用例通过；`pnpm typecheck`、`pnpm format:check`、`pnpm lint`、`pnpm verify:static`（internal-only 55/57）、`pnpm verify:butler`（13 轮）全部通过。
+- 提交/PR：分支 `fix/task-layer-verification-hardening`（含 P21 与任务层 7 个提交 + 本文档更新），PR #69 待 CI 6/6 后 squash 合并。
+- **Owner 决策（2026-12-17）**：以下方向**均先不做**，保持暂缓/后置，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次：
+  - P20 剩余 22 条 planned（地图/POI/交通、条件触发 30/34/36/68）
+  - P2 其余外部副作用（`im_send` / `booking` / `payments` / `smart_home` 等；解冻后仍须草稿 + 参数回显 + 显式确认）
+  - Phase 8 共享记忆生产对接（`http → durable → off`）
+  - Phase 15 三项（代码插件执行 / 策略编辑 UI / 远程 registry）
+  - 真实 LLM 开发任务基准按 `TODO_DEFERRED.md` §5.2 触发条件延后
+- 结论：当前无待办项；新批次等 owner 撞点/解冻。
 
 
 

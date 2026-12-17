@@ -7,6 +7,7 @@
  */
 
 import type { ButlerProcedureAdvance } from "./butler-task.js"
+import type { TaskMemoryTestResult } from "./task-memory.js"
 
 export type PiTaskSessionStatus = "idle" | "running" | "paused" | "closed" | "failed"
 
@@ -51,13 +52,18 @@ export interface PiTaskSessionSnapshot {
   /** Exact host procedure step that may advance after approval closure. */
   readonly procedureAdvance?: ButlerProcedureAdvance
   /** Durable outcome of the latest turn, used by crash reconciliation. */
-  readonly lastTurn?: "pending" | "completed" | "failed" | "waiting" | "not-executed" | "denied"
+  readonly lastTurn?:
+    "pending" | "completed" | "failed" | "waiting" | "not-executed" | "denied" | "cancelled"
   /**
    * Files changed by successful `write`/`edit` calls, accumulated across
    * turns. Relative paths win, absolute project paths are normalized by the
    * adapter before being shown to the owner.
    */
   readonly changedFiles?: readonly string[]
+  /** P21 G1：最近一轮 trace（≤40 条），供 /status 与 task_log 排障。 */
+  readonly lastTrace?: readonly string[]
+  /** P21 G2：最近一轮测试命令结果摘要，随完成通知交付。 */
+  readonly tests?: TaskMemoryTestResult
 }
 
 export interface PiTaskSessionRecord {

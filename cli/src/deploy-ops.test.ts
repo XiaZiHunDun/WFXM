@@ -27,10 +27,15 @@ function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "butler-deploy-ops-"))
 }
 
+const isolatedHome = join(tmpdir(), `butler-deploy-ops-home-${process.pid}`)
+
 function fileEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "production",
     BUTLER_V5_DB: "pglite",
+    // 隔离宿主 ~/.config/wfxm，避免真实配置泄露进 doctor 断言。
+    HOME: isolatedHome,
+    XDG_CONFIG_HOME: join(isolatedHome, ".config"),
     ...overrides,
   }
 }

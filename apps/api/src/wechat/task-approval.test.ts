@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import { ButlerTaskAdmissionError, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { TaskRecord } from "@butler/domain/knowledge/task-procedure.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "../task/layer.js"
 import { tryPiTaskApproval } from "./task-approval.js"
@@ -168,6 +168,34 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
     expect(out?.reply).toContain("已拒绝")
   })
 
+  it("审批并发准入失败时给出明确提示", async () => {
+    const ref = pausedRef()
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        throw new ButlerTaskAdmissionError("project-busy", "task", "other-task")
+      },
+    }))
+
+    const out = await tryPiTaskApproval({
+      wiring: wiringFor(),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(out?.reply).toContain("已有任务在执行")
+    expect(out?.reply).toContain("task")
+  })
+
   it("没有暂停任务时返回 null，交回 legacy 审批", async () => {
     const ref = pausedRef({ status: "closed" })
     registerTaskLayerPort(async () => ({
@@ -190,6 +218,36 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
         intent: "approve",
       }),
     ).toBeNull()
+  })
+
+  it("软暂停任务（无待确认步骤）不提示重复审批，改为引导继续或重试", async () => {
+    const ref = pausedRef({ pending: undefined })
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        return { ...ref, approvalOutcome: "duplicate" }
+      },
+    }))
+
+    const out = await tryPiTaskApproval({
+      wiring: wiringFor(),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(out?.reply).toContain("暂停")
+    expect(out?.reply).toContain("继续")
+    expect(out?.reply).toContain("重试")
+    expect(out?.reply).not.toContain("无需重复审批")
   })
 
   it("任务归属不匹配时不代为审批", async () => {

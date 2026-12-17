@@ -372,10 +372,7 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
             true,
           )
         }
-        const after =
-          params.replaceAll === true
-            ? before.split(params.oldText).join(params.newText)
-            : before.replace(params.oldText, params.newText)
+        const after = before.split(params.oldText).join(params.newText)
         await writeFile(resolved.path, after, "utf8")
         return textResult(`edited ${params.path.trim()} (${occurrences} replacement(s))`, {
           tool: "edit",

@@ -588,9 +588,9 @@ export class ButlerRuntime {
     if (!taskBelongsToConversation(current, input.conversationId, input.projectId, input.userId)) {
       return { kind: "forbidden", reply: `任务 ${input.taskId} 不属于当前会话，无法操作。` }
     }
-    if (current.status !== "paused") {
+    if (current.status !== "paused" || current.pending === undefined) {
       // 规则路径保留旧的 duplicate 探测；卡片路径直接按已处理返回。
-      if (input.probeDuplicate === true) {
+      if (input.probeDuplicate === true && current.status !== "paused") {
         try {
           const duplicate = await tasks.approve(input.taskId, input.approved)
           if (duplicate?.approvalOutcome === "duplicate") {
@@ -603,7 +603,7 @@ export class ButlerRuntime {
       return {
         kind: "duplicate",
         task: current,
-        reply: `任务 ${input.taskId} 当前不在等待审批（可能已处理）。`,
+        reply: `任务 ${input.taskId} 当前没有等待确认的步骤（可能已处理）；如任务已暂停，可发送「继续」或「重试」恢复。`,
       }
     }
 
@@ -1561,7 +1561,7 @@ export class ButlerRuntime {
           const cancelled = await tasks.cancel(target.taskId)
           if (!cancelled) return { output: `任务 ${target.taskId} 当前无法取消。`, failed: true }
           return {
-            output: `已取消任务 ${cancelled.taskId}，后续步骤不再执行。`,
+            output: `已取消任务 ${cancelled.taskId}，本轮已中止，可 /continue 继续或 /retry 重试。`,
             taskId: cancelled.taskId,
             decision,
           }
@@ -1581,10 +1581,9 @@ export class ButlerRuntime {
           if (!target || !taskVisibleToProject(target, projectId)) {
             return { output: `没有找到任务 ${decision.taskId ?? ""}。`, failed: true }
           }
-          const text = target.lastReply?.trim() ?? ""
           const lines = decision.lines ?? 20
-          const tail =
-            text.length === 0 ? "（没有可显示的日志）" : text.split("\n").slice(-lines).join("\n")
+          const rows = target.lastTrace ?? (target.lastReply ?? "").split("\n")
+          const tail = rows.slice(-lines).join("\n").trim() || "（没有可显示的日志）"
           const error = target.error?.trim()
           return {
             output: `任务 ${target.taskId}（${taskStatusLabel(target.status)}）最近日志：\n${tail}${

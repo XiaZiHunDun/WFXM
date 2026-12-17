@@ -396,7 +396,8 @@ export async function createButlerAssembly(
   if (!runner) {
     const { createPiStreamFn, resolvePiModelFromEnv } =
       await import("@butler/runtime/execution/pi-model.js")
-    const { PiTaskRunner } = await import("@butler/runtime/execution/pi-task-runner.js")
+    const { createDefaultApprovalPolicy, PiTaskRunner } =
+      await import("@butler/runtime/execution/pi-task-runner.js")
     const config = resolvePiModelFromEnv(env)
     const approvalTtlMs = options.approvalTtlMs ?? resolvePiApprovalTtlMs(env, options.logger)
     // 浏览器会话管理器只建一次：跨轮复用同一个 taskId 的 MCP 会话。
@@ -412,6 +413,7 @@ export async function createButlerAssembly(
       ...(options.taskSessionStore === undefined ? {} : { store: options.taskSessionStore }),
       ...(options.taskMemory === undefined ? {} : { memory: options.taskMemory }),
       ...(approvalTtlMs === undefined ? {} : { approvalTtlMs }),
+      approvalPolicy: createDefaultApprovalPolicy(env),
       ...(bashSandbox === undefined ? {} : { bashSandbox }),
       maxConcurrentTasks,
       maxToolCalls: resolveTaskMaxToolCalls(env),

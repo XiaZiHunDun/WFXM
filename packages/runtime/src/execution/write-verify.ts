@@ -6,9 +6,10 @@
  * 命令来源：`<cwd>/.butler/verify.json` 的 `commands`，或
  * `BUTLER_V5_TASK_VERIFY_COMMANDS`（分号/换行分隔）。
  */
-import { exec } from "node:child_process"
+import { exec, spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { PiBashSandbox } from "./pi-native-tools.js"
 
 const DEFAULT_TIMEOUT_MS = 120_000
 const DEFAULT_MAX_LINES = 100
@@ -25,6 +26,34 @@ export interface VerifyResult {
   readonly ok: boolean
   /** 仅失败时有内容：首个失败命令的输出摘要。 */
   readonly output: string
+}
+
+export interface RunVerifyOptions {
+  /** 可选 bash 沙箱；缺省时在宿主 shell 执行。 */
+  readonly sandbox?: PiBashSandbox
+}
+
+const VERIFY_ENV_KEYS = [
+  "PATH",
+  "HOME",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "NODE_ENV",
+  "TERM",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+] as const
+
+/** 验证命令只继承最小环境，避免把宿主 API key / 配置泄漏给工作区命令。 */
+function safeVerifyEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const key of VERIFY_ENV_KEYS) {
+    const value = process.env[key]
+    if (value !== undefined) env[key] = value
+  }
+  return env
 }
 
 function readVerifyFile(cwd: string): readonly string[] {
@@ -72,11 +101,49 @@ function runCommand(
   command: string,
   cwd: string,
   timeoutMs: number,
+  options: RunVerifyOptions,
 ): Promise<{ readonly ok: boolean; readonly output: string }> {
+  const env = safeVerifyEnv()
+  const sandboxed = options.sandbox?.({ command, cwd, env, timeoutMs })
+  if (sandboxed !== undefined && "error" in sandboxed) {
+    return Promise.resolve({ ok: false, output: sandboxed.error })
+  }
+  if (sandboxed !== undefined) {
+    return new Promise((resolve) => {
+      const child = spawn(sandboxed.command, [...sandboxed.args], {
+        cwd,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+      let output = ""
+      let settled = false
+      const finish = (ok: boolean): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve({ ok, output })
+      }
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL")
+        finish(false)
+      }, timeoutMs)
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString()
+      })
+      child.stderr.on("data", (chunk: Buffer) => {
+        output += chunk.toString()
+      })
+      child.on("error", (error) => {
+        output += error.message
+        finish(false)
+      })
+      child.on("close", (code) => finish(code === 0))
+    })
+  }
   return new Promise((resolve) => {
     exec(
       command,
-      { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, encoding: "utf8" },
+      { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env },
       (error, stdout, stderr) => {
         const output = `${stdout ?? ""}${stderr ?? ""}`
         resolve({ ok: error === null, output })
@@ -86,9 +153,13 @@ function runCommand(
 }
 
 /** 顺序执行命令，首个失败即停止；成功返回空摘要。 */
-export async function runVerify(config: VerifyConfig, cwd: string): Promise<VerifyResult> {
+export async function runVerify(
+  config: VerifyConfig,
+  cwd: string,
+  options: RunVerifyOptions = {},
+): Promise<VerifyResult> {
   for (const command of config.commands) {
-    const result = await runCommand(command, cwd, config.timeoutMs)
+    const result = await runCommand(command, cwd, config.timeoutMs, options)
     if (!result.ok) {
       const body = clipOutput(result.output, config.maxLines) || "(no output)"
       return { ok: false, output: `$ ${command}\n${body}` }

@@ -26,11 +26,11 @@
 | Acceptance（harness + realistic + regression + subagent + audit-state + fault-tolerance + commands-approval + methodology） | `tests/acceptance/` | **7** | ✅ |
 | E2E（r7-wiring + r8-real-persistence） | `tests/e2e/` | **2** | ✅ |
 | Contracts（port / messages / tools / state） | `tests/contracts/` | **9** | ✅ |
-| Eval（harness + scenarios + mock-llm） | `tests/eval/` | **6** | ✅ |
+| Eval（harness + scenarios + mock-llm + 管家/任务层语料） | `tests/eval/` | **7** | ✅ |
 | Integration（outcome-only） | `tests/integration/` | **2** | ✅ |
 | _meta（typed-rules + unique-list） | `tests/_meta/` | **2** | ✅ |
 | Inline unit（apps/api/src + packages/*/src + cli/src） | 与源码同目录 | **229** | ✅ |
-| **Total test files** | — | **274**（`find *.test.ts`） | 见 §1–§5 |
+| **Total test files** | — | **275**（`find *.test.ts`） | 见 §1–§5 |
 
 > **数法说明**：按 `find . -name "*.test.ts"` 统计；`owner-routes-source.ts` 等非测试辅助文件不计入。2026-11-23 全量 `pnpm test` 为 277 文件 / 2,379 通过 / 2 skipped（vitest 收集口径）。§2–§5 的逐文件清单停留在 2026-09-22，仅作历史索引。
 
@@ -232,7 +232,7 @@ pnpm vitest run tests/_meta
 | **Format** | `pnpm format:check` | prettier |
 | **Lint** | `pnpm lint` | eslint `--max-warnings 0` |
 | **Typecheck** | `bash scripts/typecheck-gate.sh` | 7 个 workspace 包 |
-| **Unit / contract** | `pnpm test` | 默认全量 vitest（含 `tests/eval` 150 条语料基线） |
+| **Unit / contract** | `pnpm test` | 默认全量 vitest（含 `tests/eval` 管家 150 条 + 任务层 44 条语料基线） |
 | **Acceptance** | `pnpm vitest run tests/acceptance --pool=forks` | 验收 harness |
 | **Methodology 19·19** | `pnpm test:methodology` | `acceptance/methodology.test.ts` |
 | **Butler chat scenarios** | `pnpm verify:butler` | CI `smoke` job：规则 / 审批 / 项目切换 |

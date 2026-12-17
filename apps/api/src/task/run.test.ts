@@ -8,7 +8,12 @@ import { runs } from "@butler/persistence/schema.js"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { createOwnerRoutes } from "../http/owner-routes.js"
-import { advanceProcedureAfterApproval, reconcileProcedureTasks, runTaskGoal } from "./run.js"
+import {
+  advanceProcedureAfterApproval,
+  isSuccessfulTaskSettlement,
+  reconcileProcedureTasks,
+  runTaskGoal,
+} from "./run.js"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "./layer.js"
 
@@ -38,6 +43,20 @@ describe("task / procedure owner + run", () => {
   afterEach(async () => {
     resetTaskLayerPortForTests()
     await db.close()
+  })
+
+  it("does not treat a cancelled idle task as a successful settlement", () => {
+    const base: ButlerTaskRef = {
+      taskId: "t1",
+      projectId: "task",
+      status: "idle",
+      lastReply: "已取消当前轮次，可继续。",
+    }
+    expect(isSuccessfulTaskSettlement({ ...base, outcome: "dropped" })).toBe(false)
+    expect(isSuccessfulTaskSettlement({ ...base, outcome: "ready" })).toBe(true)
+    expect(
+      isSuccessfulTaskSettlement({ ...base, outcome: "ready", approvalOutcome: "expired" }),
+    ).toBe(false)
   })
 
   it("creates procedure/task and runs via the task layer", async () => {

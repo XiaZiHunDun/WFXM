@@ -311,7 +311,14 @@ describe("ButlerRuntime", () => {
   })
 
   it("forwards approval decisions to the task layer", async () => {
-    const tasks = fakeTasks([{ taskId: "t1", projectId: "p1", status: "paused" }])
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "p1",
+        status: "paused",
+        pending: { toolName: "write", reason: "需要审批" },
+      },
+    ])
     const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
     const result = await runtime.handle({
       conversationId: "c1",
@@ -326,7 +333,13 @@ describe("ButlerRuntime", () => {
 
   it("approves a paused task bound to the conversation even when project ids differ", async () => {
     const tasks = fakeTasks([
-      { taskId: "t1", projectId: "task", conversationId: "c1", status: "paused" },
+      {
+        taskId: "t1",
+        projectId: "task",
+        conversationId: "c1",
+        status: "paused",
+        pending: { toolName: "write", reason: "需要审批" },
+      },
     ])
     const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
     const result = await runtime.handle({
@@ -514,7 +527,14 @@ describe("ButlerRuntime", () => {
   })
 
   it("notifies onApprovalSettled when approval closes the task", async () => {
-    const tasks = fakeTasks([{ taskId: "t1", projectId: "p1", status: "paused" }])
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "p1",
+        status: "paused",
+        pending: { toolName: "write", reason: "需要审批" },
+      },
+    ])
     const rawApprove = tasks.approve.bind(tasks)
     tasks.approve = async (taskId, approved) => {
       const result = await rawApprove(taskId, approved)
@@ -1270,6 +1290,40 @@ describe("ButlerRuntime", () => {
 
     expect(result.reply).toContain("过期")
     expect(result.reply).not.toContain("已确认")
+  })
+
+  it("guides a soft-paused task to continue or retry instead of claiming duplicate", async () => {
+    const paused: ButlerTaskRef = {
+      taskId: "t1",
+      projectId: "p1",
+      conversationId: "c1",
+      status: "paused",
+      summary: "写 a.txt",
+    }
+    const tasks = fakeTasks([paused])
+    let approveCalls = 0
+    tasks.approve = async () => {
+      approveCalls += 1
+      return { ...paused, approvalOutcome: "duplicate" }
+    }
+    const runtime = new ButlerRuntime({
+      model: fakeModel(),
+      tasks,
+      store: new MemoryButlerSessionStore(),
+      clock,
+    })
+
+    const result = await runtime.handleApprovalCallback({
+      conversationId: "c1",
+      userId: "u1",
+      taskId: "t1",
+      approved: true,
+    })
+
+    expect(result.reply).toContain("继续")
+    expect(result.reply).toContain("重试")
+    expect(result.reply).not.toContain("已确认")
+    expect(approveCalls).toBe(0)
   })
 
   it("does not confirm an expired rule approval", async () => {
