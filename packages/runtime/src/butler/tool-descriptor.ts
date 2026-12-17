@@ -58,7 +58,7 @@ const SEARCH_TOOL = spec(
 
 const START_TASK_TOOL = spec(
   "start_task",
-  "把编码任务交给任务层执行。目标需要具体、可验证。用户要求「先给方案」「只读分析」「先别改代码」时传 mode=plan 或 read_only。",
+  "把编码任务交给任务层执行。明确的编码、开发、重构、测试、修 bug 或跨文件代码排查需求应直接调用本工具，不要先自己 read_file/list_dir 长链排查或反复追问；即使工作区为空或上下文不完整也交给任务层核实。目标尽量具体、可验证。用户要求「先给方案」「只读分析」「先别改代码」时传 mode=plan 或 read_only。",
   {
     goal: { type: "string", description: "任务目标" },
     constraints: {
@@ -228,7 +228,12 @@ const CREATE_REMINDER_TOOL = spec(
   undefined,
 )
 
-const LIST_REMINDERS_TOOL = spec("list_reminders", "列出尚未触发的提醒。", undefined, undefined)
+const LIST_REMINDERS_TOOL = spec(
+  "list_reminders",
+  "列出尚未触发的提醒（含提醒 ID，可用于 cancel_reminder）。只读。",
+  undefined,
+  undefined,
+)
 
 const REMEMBER_TOOL = spec(
   "remember",
@@ -468,8 +473,11 @@ const CALENDAR_SHIFT_TOOL = spec(
 
 const CANCEL_REMINDER_TOOL = spec(
   "cancel_reminder",
-  "取消一个提醒。",
-  { id: { type: "string", description: "提醒 ID" } },
+  "取消一个提醒。优先用 query 传提醒内容关键词；只有明确知道提醒 ID 时才传 id。多条匹配时会返回候选列表。",
+  {
+    id: { type: "string", description: "提醒 ID（来自 list_reminders；不确定时改用 query）" },
+    query: { type: "string", description: "提醒内容关键词" },
+  },
   undefined,
 )
 

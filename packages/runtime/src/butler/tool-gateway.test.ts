@@ -49,6 +49,7 @@ describe("tool gateway (P19-D)", () => {
     const twice = new ToolCallLedger()
     expect(gateway.authorize(capped, twice).reason).toBeNull()
     expect(gateway.authorize(capped, twice).reason).toContain("已达上限")
+    expect(gateway.authorize(capped, twice).reason).toContain("不要再调用该工具")
   })
 
   it("exposes no write-workspace tool in the descriptor table (D5)", () => {

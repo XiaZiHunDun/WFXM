@@ -284,7 +284,7 @@ export function makeListRemindersTool(ctx: ReminderToolContext): ToolDefinition 
         if (!store) return { ok: false, reason: "提醒功能暂不可用，请联系管理员。" }
         const rows = await store.listActiveBySubject({ subject: ownerSubject(ctx) })
         if (rows.length === 0) return { ok: true, output: "当前没有提醒。" }
-        const lines = rows.map((row, i) => `${i + 1}. ${lineFor(row)}`)
+        const lines = rows.map((row, i) => `${i + 1}. ${lineFor(row)}（id=${row.id}）`)
         return {
           ok: true,
           output: `当前提醒（${rows.length} 条）：\n${lines.join("\n")}`,

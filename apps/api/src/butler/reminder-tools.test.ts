@@ -245,7 +245,15 @@ describe("reminder tools", () => {
         content: "交周报",
         fireAt: "2999-01-01 09:00",
       })
-      expect((await run(list)).output).toContain("交周报")
+      const listed = await run(list)
+      expect(listed.output).toContain("交周报")
+      const match = /id=([0-9a-f-]{36})/.exec(listed.output ?? "")
+      expect(match?.[1]).toBeTruthy()
+      const cancelled = await run(makeCancelReminderTool(context(store)), {
+        id: match?.[1] ?? "",
+      })
+      expect(cancelled.ok).toBe(true)
+      expect(await store.listActiveBySubject({ subject: "u-owner" })).toHaveLength(0)
     } finally {
       await db.close()
     }

@@ -149,7 +149,10 @@ export class ToolGateway {
     if (invalid !== null) return { descriptor, reason: invalid }
     const max = descriptor.maxCallsPerTurn ?? this.options.maxCallsPerTurn
     if (!ledger.consume(call.name, max)) {
-      return { descriptor, reason: `本轮 ${call.name} 调用次数已达上限，请直接给出结论。` }
+      return {
+        descriptor,
+        reason: `本轮 ${call.name} 调用次数已达上限，不要再调用该工具，请直接用已完成操作和未完成部分给出结论。`,
+      }
     }
     return { descriptor, reason: null }
   }
