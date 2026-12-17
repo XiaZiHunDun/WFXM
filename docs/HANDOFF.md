@@ -15,7 +15,7 @@ P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log
 P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 条件触发仅剩依赖天气/邮件/位置事件流的用例（30/34/36/68）在暂缓清单。
 
-**Phase 21（任务层输入覆盖与边界收口，P21-A/B/C 已落地）**：P12 设计 vs 实现的 4 项差距已全部收敛——`lastTrace`（≤40 条，`task_log` 优先 trace）、`tests` 报告字段（完成通知带测试摘要）、子代理每父任务 ≤3（超额抛「已达上限」）、`cancel` 对齐 P12 D2（`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除）。任务层输入覆盖基线：语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）+ 契约测试场景 24（`planned=0`）。
+**Phase 21（任务层输入覆盖与边界收口，P21-A/B/C 已落地）**：P12 设计 vs 实现的 4 项差距已全部收敛——`lastTrace`（≤40 条，`task_log` 优先 trace）、`tests` 报告字段（完成通知带测试摘要）、子代理每父任务 ≤3（超额抛「已达上限」）、`cancel` 对齐 P12 D2（`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除）。任务层输入覆盖基线：语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）+ 契约测试场景 24（`planned=0`）。2026-12-17 一次性真实链路冒烟：修复任务层 `pi-model.ts` baseUrl 缺 `/v1`（404）与 `scripts/chat.ts --real` 工作区注入时机后，`pnpm verify:butler:real` 3 场景 / 9 轮通过；`pnpm test:e2e:real` 真实动作已执行但断言仍按旧“首轮 WaitForApproval”期望失败（非门禁，待更新测试期望）。
 
 ## 1. 新对话先读顺序
 

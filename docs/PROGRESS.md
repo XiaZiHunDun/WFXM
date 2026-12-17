@@ -597,6 +597,22 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 明确不做 | 能力租约细化、审批双轨合并、cron `schedule-run` 迁入任务层、Procedure DAG/并行、渠道斜杠命令下沉、任务层直连 MCP 副作用工具、附件投递（均为另行立项/既定设计，见 spec §9） |
 | 语料运行时断言 | 场景 24 以结构基线 + 1 条派发端到端断言（管家 → `start_task`）为主；任务层自身门禁（审批/取消/子代理上限/工具门禁/恢复）由任务层单测锁行为 |
 
+### 真实链路冒烟（一次性，2026-12-17）
+
+用本机 `~/.config/wfxm/config.yaml`（minimax / `deepseek-flash`）投影环境变量后，一次性复跑两条真实 LLM 链路（非 PR 门禁）：
+
+| 命令 | 首次结果 | 修复后结果 |
+|------|----------|------------|
+| `pnpm verify:butler:real` | 失败：任务场景 404（nginx） | **通过**：3 场景 / 9 轮全过（管家对话、列目录、读 README 均真实完成） |
+| `pnpm test:e2e:real` | 2 条失败：写文件/执行命令均断言首轮 `WaitForApproval` | 2 条仍失败：真实链路已工作（命令返回 `wfxm-run-ok`、写文件任务停在等待确认），但测试仍断言管家首轮直接审批，与当前任务层委派异步架构不一致（测试期望待更新） |
+
+冒烟暴露并修复两处真实缺陷：
+
+1. `packages/runtime/src/execution/pi-model.ts`：任务层 `baseUrl` 先 `stripV1` 再交给 OpenAI SDK，SDK 直接拼 `/chat/completions` 导致 `/v1` 缺失 404；改为按 `presetChatPath` 保留 `/v1`（自定义 chatPath 如智谱保持原样），单测同步补自定义网关用例。
+2. `scripts/chat.ts` + `tests/acceptance/harness.ts`：`--real` 在 app 装配后才写 `BUTLER_V5_PROJECT_ROOTS`/`BUTLER_V5_WORKSPACE_ROOT`，provider 已捕获临时空目录；改为装配前确定工作区并向 `makeAcceptanceApp` 传 `workspaceRoot`（外部传入不删除）。
+
+验证：`pnpm typecheck` 8 包通过；`pi-model.test.ts` 6 用例、`tests/acceptance/scenarios/realistic.test.ts` 45 passed/19 skipped；`pnpm verify:butler:real` 通过；`pnpm test:e2e:real` 失败项如上（非门禁，断言陈旧）。
+
 
 
 

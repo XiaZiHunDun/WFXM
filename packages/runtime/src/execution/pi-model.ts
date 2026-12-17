@@ -12,7 +12,7 @@ import type { AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { completeSimple } from "@earendil-works/pi-ai/compat"
 import { resolveMiniMaxConnection, resolveModelForRole } from "@butler/ports"
 import { parseModelRuntime } from "@butler/ports/core/model-runtime.js"
-import { presetBaseUrl, stripV1 } from "@butler/ports/core/model-presets.js"
+import { presetBaseUrl, presetChatPath, stripV1, withV1 } from "@butler/ports/core/model-presets.js"
 
 export interface PiModelConfig {
   readonly model: Model<"openai-completions">
@@ -63,7 +63,11 @@ export function resolvePiModelFromEnv(env: NodeJS.ProcessEnv = process.env): PiM
     apiKey = presetKey.trim()
     baseUrl = presetBase
   }
-  baseUrl = stripV1(baseUrl)
+  // pi-ai 的 OpenAI SDK 直接以 model.baseUrl 为 baseURL、自行拼 /chat/completions；
+  // 这里把配置里的厂商根地址还原成 SDK 期望的前缀（默认补 /v1，自定义 chatPath 按预设）。
+  const chatPath = presetChatPath(resolved.provider) ?? "/v1/chat/completions"
+  const chatPrefix = chatPath.replace(/\/chat\/completions$/, "")
+  baseUrl = chatPrefix === "/v1" ? withV1(baseUrl) : `${stripV1(baseUrl)}${chatPrefix}`
   if (!baseUrl) throw new Error(`${resolved.provider} base URL is required for the pi task layer`)
   if (!apiKey) throw new Error(`${resolved.provider} API key is required for the pi task layer`)
 

@@ -169,9 +169,20 @@ async function main(): Promise<void> {
     process.env["MINIMAX_BASE_URL"] ??= "http://127.0.0.1:9/v1"
     process.env["MINIMAX_API_KEY"] ??= "fixture-key"
   }
-  const app = await makeAcceptanceApp({ ...(options.real ? { noFixture: true } : {}) })
-  // 让任务层能解析项目根；--real 默认指向当前仓库，fixture 用临时工作区。
-  const workspace = options.workspace ?? (options.real ? process.cwd() : app.workspaceRoot)
+  // 工作区必须在应用装配前确定：butler provider 在 buildHonoApp 时即捕获
+  // BUTLER_V5_WORKSPACE_ROOT / BUTLER_V5_PROJECT_ROOTS，装配后再改会失效。
+  const requestedWorkspace = options.workspace ?? (options.real ? process.cwd() : undefined)
+  if (requestedWorkspace !== undefined) {
+    process.env["BUTLER_V5_PROJECT_ROOTS"] = JSON.stringify({
+      wechat: requestedWorkspace,
+      wfxm: requestedWorkspace,
+    })
+  }
+  const app = await makeAcceptanceApp({
+    ...(options.real ? { noFixture: true } : {}),
+    ...(requestedWorkspace === undefined ? {} : { workspaceRoot: requestedWorkspace }),
+  })
+  const workspace = app.workspaceRoot
   process.env["BUTLER_V5_PROJECT_ROOTS"] = JSON.stringify({
     wechat: workspace,
     wfxm: workspace,

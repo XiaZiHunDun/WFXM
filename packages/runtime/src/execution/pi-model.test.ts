@@ -9,7 +9,7 @@ describe("resolvePiModelFromEnv", () => {
     })
     expect(config.model.provider).toBe("deepseek")
     expect(config.model.id).toBe("deepseek-chat")
-    expect(config.model.baseUrl).toBe("https://api.deepseek.com")
+    expect(config.model.baseUrl).toBe("https://api.deepseek.com/v1")
     expect(config.apiKey).toBe("sk-test")
   })
 
@@ -20,7 +20,7 @@ describe("resolvePiModelFromEnv", () => {
       MINIMAX_MODEL: "MiniMax-M3.1-Flash",
     })
     expect(config.model.provider).toBe("minimax")
-    expect(config.model.baseUrl).toBe("https://api.minimaxi.com")
+    expect(config.model.baseUrl).toBe("https://api.minimaxi.com/v1")
     expect(config.apiKey).toBe("minimax-test")
   })
 
@@ -32,7 +32,44 @@ describe("resolvePiModelFromEnv", () => {
       BUTLER_V5_MODEL_EXEC: "MiniMax-M3.1-Flash",
     })
     expect(config.apiKey).toBe("cn-real-key")
-    expect(config.model.baseUrl).toBe("https://api.minimaxi.com")
+    expect(config.model.baseUrl).toBe("https://api.minimaxi.com/v1")
+  })
+
+  it("keeps custom chatPath providers without adding /v1", () => {
+    const runtime = {
+      providers: {
+        zhipu: {
+          api: "openai",
+          baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+          apiKey: "zhipu-test",
+          models: [{ id: "glm-4-plus" }],
+        },
+      },
+      roles: { exec: { provider: "zhipu", model: "glm-4-plus" } },
+    }
+    const config = resolvePiModelFromEnv({
+      BUTLER_V5_MODEL_CONFIG: JSON.stringify(runtime),
+    })
+    expect(config.model.provider).toBe("zhipu")
+    expect(config.model.baseUrl).toBe("https://open.bigmodel.cn/api/paas/v4")
+  })
+
+  it("adds /v1 for a custom OpenAI-compatible gateway", () => {
+    const runtime = {
+      providers: {
+        relay: {
+          api: "openai",
+          baseUrl: "https://gw.example.com/openai",
+          apiKey: "relay-test",
+          models: [{ id: "custom-model" }],
+        },
+      },
+      roles: { exec: { provider: "relay", model: "custom-model" } },
+    }
+    const config = resolvePiModelFromEnv({
+      BUTLER_V5_MODEL_CONFIG: JSON.stringify(runtime),
+    })
+    expect(config.model.baseUrl).toBe("https://gw.example.com/openai/v1")
   })
 
   it("fails clearly when no model provider is configured", () => {

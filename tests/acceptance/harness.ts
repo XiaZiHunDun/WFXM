@@ -136,9 +136,12 @@ export async function makeAcceptanceApp(opts?: {
    * `/诊断 <编号>`。默认关闭，避免改变既有验收用例的失败回复文案。
    */
   readonly incidents?: boolean
+  /** 可选：使用指定工作区（不自动建临时目录，close 也不删除）。 */
+  readonly workspaceRoot?: string
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
-  const workspaceRoot = mkdtempSync(join(tmpdir(), "wb-accept-ws-"))
+  const ownsWorkspaceRoot = opts?.workspaceRoot === undefined
+  const workspaceRoot = opts?.workspaceRoot ?? mkdtempSync(join(tmpdir(), "wb-accept-ws-"))
   // 每个 acceptance app 独立的 wechat session state tmpdir（见函数 doc）。
   // mkdtempSync 是唯一的；prev env 在 close() 复原，保留 caller 自定义值。
   const sessionStateDir = mkdtempSync(join(tmpdir(), "wb-accept-session-state-"))
@@ -298,7 +301,7 @@ export async function makeAcceptanceApp(opts?: {
       }
     }
     if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true })
-    rmSync(workspaceRoot, { recursive: true, force: true })
+    if (ownsWorkspaceRoot) rmSync(workspaceRoot, { recursive: true, force: true })
     // 还原 caller 可能预设的 BUTLER_V5_WECHAT_SESSION_STATE；本 app 的 tmpdir
     // 一次性 rm。如果 caller 没预设（默认 undefined），按 D50 协议 delete。
     if (prevSessionStateEnv === undefined) {
