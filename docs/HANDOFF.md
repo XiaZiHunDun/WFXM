@@ -1,6 +1,6 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-16** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-17** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）。
@@ -14,6 +14,8 @@ P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log
 语料基线 **supported=128 / planned=22**（场景 23 锚定）。
 P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 条件触发仅剩依赖天气/邮件/位置事件流的用例（30/34/36/68）在暂缓清单。
+
+**Phase 21（任务层输入覆盖与边界收口，P21-A/B/C 已落地）**：P12 设计 vs 实现的 4 项差距已全部收敛——`lastTrace`（≤40 条，`task_log` 优先 trace）、`tests` 报告字段（完成通知带测试摘要）、子代理每父任务 ≤3（超额抛「已达上限」）、`cancel` 对齐 P12 D2（`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除）。任务层输入覆盖基线：语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）+ 契约测试场景 24（`planned=0`）。
 
 ## 1. 新对话先读顺序
 
@@ -80,6 +82,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 工具注入 | `apps/api/src/butler/extra-tools.ts`（`wiring.*Store` 判空 → `descriptors.get` → `stringifyOutput`） |
 | Store 接线 | `apps/api/src/bootstrap/wiring.ts`、`bootstrap-wiring.ts` |
 | 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |
+| 任务层输入语料与覆盖基线 | `tests/eval/corpus/task-layer-cases.ts`、`tests/eval/scenarios/24-task-layer-coverage.test.ts` |
+| 任务层会话/适配器/取消/子代理 | `packages/runtime/src/execution/pi-task-runner.ts`、`packages/runtime/src/butler/pi-task-adapter.ts`、`packages/ports/src/core/{pi-task-session.ts,butler-task.ts}` |
 | 冻结文件 | `packages/runtime/src/butler/butler-runtime.ts`（基线 1912 行，非必要不改） |
 
 ## 6. 未完成 / 下一步

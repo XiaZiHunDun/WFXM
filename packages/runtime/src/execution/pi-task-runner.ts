@@ -386,6 +386,8 @@ interface SessionState {
   /** A turn is waiting for the global lock; a second turn must not queue. */
   queued: boolean
   pauseRequested: boolean
+  /** Set by cancel(); an aborted turn settles as idle instead of paused/closed. */
+  cancelRequested: boolean
   /** Set by close(); an in-flight turn must not persist after this. */
   closed: boolean
   activeAgent?: Agent
@@ -687,6 +689,7 @@ export class PiTaskRunner {
       running: false,
       queued: false,
       pauseRequested: false,
+      cancelRequested: false,
       closed: false,
     })
     return record
@@ -702,6 +705,7 @@ export class PiTaskRunner {
         running: false,
         queued: false,
         pauseRequested: false,
+        cancelRequested: false,
         closed: false,
       })
     }
@@ -806,32 +810,50 @@ export class PiTaskRunner {
   }
 
   /**
-   * 暂停当前回合。`close: true` 用于取消：中止后在跑回合不再落盘，
-   * 记录保持 `closed`（不留 running 孤儿）。
+   * 软暂停当前回合：中止在跑回合并把记录落到 `paused`，保留转录供 `/continue`
+   * 或审批恢复。终止当前轮次用 `cancel()`，管理性删除用 `close()`。
    */
-  async pause(
-    taskId: string,
-    reason = "用户暂停",
-    opts: { readonly close?: boolean } = {},
-  ): Promise<void> {
+  async pause(taskId: string, reason = "用户暂停"): Promise<void> {
     const session = await this.requireSession(taskId)
-    const closing = opts.close === true
     session.pauseRequested = true
-    if (closing) session.closed = true
     session.activeAgent?.abort()
-    const snapshot = closing
-      ? session.record.snapshot
-      : {
-          ...session.record.snapshot,
-          messages: session.activeAgent
-            ? cloneMessages(session.activeAgent.state.messages)
-            : session.record.snapshot.messages,
-        }
-    this.logger.warn(`[pi-task-runner] ${closing ? "cancel" : "pause"} ${taskId}: ${reason}`)
+    const snapshot = {
+      ...session.record.snapshot,
+      messages: session.activeAgent
+        ? cloneMessages(session.activeAgent.state.messages)
+        : session.record.snapshot.messages,
+    }
+    this.logger.warn(`[pi-task-runner] pause ${taskId}: ${reason}`)
     await this.save(session, {
       ...session.record,
-      status: closing ? "closed" : "paused",
+      status: "paused",
       snapshot,
+      updatedAt: nowIso(),
+    })
+  }
+
+  /**
+   * P21 G4：取消当前轮次（对齐 P12 D2）。中止在跑回合并回 `idle`、保留转录，
+   * outcome 映射 `dropped`，可用 `/continue` 或 `/retry` 继续。`close()` 仍是
+   * 管理性删除，二者语义分开。
+   */
+  async cancel(taskId: string, reason = "用户取消"): Promise<void> {
+    const session = await this.requireSession(taskId)
+    session.cancelRequested = true
+    session.pauseRequested = false
+    session.activeAgent?.abort()
+    const snapshot = {
+      ...session.record.snapshot,
+      lastReply: "已取消当前轮次，可继续。",
+      lastTurn: "cancelled" as const,
+    }
+    if (snapshot.lastError !== undefined) delete snapshot.lastError
+    this.logger.warn(`[pi-task-runner] cancel ${taskId}: ${reason}`)
+    await this.save(session, {
+      ...session.record,
+      status: "idle",
+      snapshot,
+      pendingStep: null,
       updatedAt: nowIso(),
     })
   }
@@ -957,6 +979,7 @@ export class PiTaskRunner {
       running: false,
       queued: false,
       pauseRequested: false,
+      cancelRequested: false,
       closed: false,
     }
     this.sessions.set(taskId, session)
@@ -1249,6 +1272,7 @@ export class PiTaskRunner {
       updatedAt: nowIso(),
     })
     session.pauseRequested = false
+    session.cancelRequested = false
     // Repair a transcript left with dangling calls by an earlier crash before
     // rebuilding the Agent, so the model never sees an unanswered tool call.
     let messages = completeDanglingToolResults(restoredMessages, "上一次执行被中断，本步未执行。")
@@ -1438,14 +1462,16 @@ export class PiTaskRunner {
       session.activeAgent = undefined
     }
 
-    const pausedByRequest = session.pauseRequested && pendingStep === undefined
-    const paused = pendingStep !== undefined || session.pauseRequested
-    const failed = !paused && (Boolean(agent.state.errorMessage) || timedOut)
+    const cancelled = session.cancelRequested && pendingStep === undefined
+    const pausedByRequest = session.pauseRequested && pendingStep === undefined && !cancelled
+    const paused = (pendingStep !== undefined || session.pauseRequested) && !cancelled
+    const failed = !paused && !cancelled && (Boolean(agent.state.errorMessage) || timedOut)
     // 模型偶尔只回一句英文计划（"I'll start by exploring..."）就结束回合，
     // 没有任何工具调用。不能把它当成完成结果推给用户（验收 D6）。
     const draftReply = lastAssistantText(agent.state.messages).trim()
     const planOnly =
       !paused &&
+      !cancelled &&
       !failed &&
       !session.closed &&
       toolCalls.length === 0 &&
@@ -1458,11 +1484,13 @@ export class PiTaskRunner {
     const closed = session.closed
     const status: PiTaskSessionStatus = closed
       ? "closed"
-      : paused
-        ? "paused"
-        : failedFinal
-          ? "failed"
-          : "idle"
+      : cancelled
+        ? "idle"
+        : paused
+          ? "paused"
+          : failedFinal
+            ? "failed"
+            : "idle"
     // An aborted batch may leave tool calls without results. Complete them so
     // the persisted transcript is valid and the next turn does not replay them.
     const danglingText =
@@ -1489,17 +1517,21 @@ export class PiTaskRunner {
               : "任务执行失败"))
           : "") ||
         (pausedByRequest ? "任务已暂停。" : "") ||
+        (cancelled ? "已取消当前轮次，可继续。" : "") ||
         (terminationReason ?? "") ||
         lastAssistantText(finalMessages)
     const changedFiles = [
       ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
     ]
+    const testResult = testResultOf(toolCalls)
     const snapshot: PiTaskSessionSnapshot = {
       ...session.record.snapshot,
       messages: cloneMessages(finalMessages),
       ...(changedFiles.length === 0 ? {} : { changedFiles }),
+      lastTrace: traces.slice(-40),
+      ...(testResult === undefined ? {} : { tests: testResult }),
       ...(reply.length > 0 ? { lastReply: reply } : {}),
-      lastTurn: paused ? "waiting" : failedFinal ? "failed" : "completed",
+      lastTurn: paused ? "waiting" : failedFinal ? "failed" : cancelled ? "cancelled" : "completed",
       ...(failedFinal ? { lastError: failureReason ?? reply } : { lastError: undefined }),
     }
     const record: PiTaskSessionRecord = {
@@ -1511,7 +1543,7 @@ export class PiTaskRunner {
     }
     if (!closed) await this.save(session, record)
 
-    if (!paused && !closed) {
+    if (!paused && !closed && !cancelled) {
       const goal =
         record.snapshot.summary?.trim() ||
         (opts.approved === undefined ? prompt.trim() : "") ||

@@ -290,6 +290,33 @@ describe("PiTaskRunner", () => {
     ])
   })
 
+  it("persists lastTrace and tests on the session snapshot (P21 G1/G2)", async () => {
+    writeFileSync(
+      join(root, "x.test.mjs"),
+      "import { test } from 'node:test'\ntest('ok', () => {})\n",
+    )
+    const store = new MemoryPiTaskSessionStore()
+    const run = runner(
+      scriptedStream([
+        {
+          tools: [
+            { id: "c1", name: "write", args: { path: "d.txt", content: "x" } },
+            { id: "c2", name: "bash", args: { command: "node --test x.test.mjs" } },
+          ],
+        },
+        { text: "已完成" },
+      ]),
+      { store },
+    )
+    await openTask(run)
+    await run.start("t1", "改 d.txt 并跑测试")
+    const record = await store.load("t1")
+    expect(record?.snapshot.lastTrace).toBeDefined()
+    expect(record?.snapshot.lastTrace?.length).toBeGreaterThan(0)
+    expect(record?.snapshot.lastTrace?.length).toBeLessThanOrEqual(40)
+    expect(record?.snapshot.tests).toEqual({ command: "node --test x.test.mjs", passed: true })
+  })
+
   it("does not report a paused turn to the memory port", async () => {
     const events: unknown[] = []
     const run = runner(
@@ -1145,6 +1172,50 @@ describe("PiTaskRunner", () => {
       expect(result.status).toBe("closed")
       expect(result.reply).toContain("已关闭")
       expect(await store.load("t1")).toBeNull()
+    })
+
+    it("cancels a running turn back to idle and keeps the transcript (P21 G4)", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const streamFn: StreamFn = () => gate.then(() => scriptedStream([{ text: "done" }])())
+      const run = runner(streamFn, { store })
+      await openTask(run)
+
+      const turn = run.start("t1", "first")
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await run.cancel("t1")
+      release()
+
+      const result = await turn
+      expect(result.status).toBe("idle")
+      expect(result.reply).toContain("已取消")
+      const record = await store.load("t1")
+      expect(record?.status).toBe("idle")
+      expect(record?.snapshot.lastTurn).toBe("cancelled")
+      expect(record?.snapshot.lastReply).toContain("已取消")
+      expect(record?.pendingStep).toBeNull()
+    })
+
+    it("continues a cancelled task without re-marking it cancelled (P21 G4 regression)", async () => {
+      let calls = 0
+      const streamFn: StreamFn = () => {
+        calls += 1
+        return scriptedStream([{ text: calls === 1 ? "第一次完成" : "继续后完成" }])()
+      }
+      const run = runner(streamFn)
+      await openTask(run)
+
+      await run.start("t1", "first")
+      await run.cancel("t1")
+      expect((await run.load("t1"))?.snapshot.lastTurn).toBe("cancelled")
+
+      const resumed = await run.start("t1", "again")
+      expect(resumed.status).toBe("idle")
+      expect(resumed.reply).toContain("继续后完成")
+      expect((await run.load("t1"))?.snapshot.lastTurn).toBe("completed")
     })
 
     it("surfaces store failures with the task id", async () => {

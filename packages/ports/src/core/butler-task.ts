@@ -6,6 +6,8 @@
  * Approval decisions are forwarded here instead of re-implementing task state.
  */
 
+import type { TaskMemoryTestResult } from "./task-memory.js"
+
 export type ButlerTaskStatus = "idle" | "running" | "paused" | "failed" | "closed"
 
 /**
@@ -86,6 +88,10 @@ export interface ButlerTaskRef {
    * relative to the project root so completion notices stay readable.
    */
   readonly changedFiles?: readonly string[]
+  /** P21 G1：最近一轮 trace（≤40 条），task_log / status 排障。 */
+  readonly lastTrace?: readonly string[]
+  /** P21 G2：最近一轮测试命令结果摘要，随完成通知交付。 */
+  readonly tests?: TaskMemoryTestResult
   /**
    * Set by `approve()` so the butler can distinguish a real approval from an
    * expired or already-processed decision instead of claiming it ran.
@@ -142,8 +148,8 @@ export interface ButlerTaskPort {
    */
   retry?(taskId: string): Promise<ButlerTaskRef | null>
   /**
-   * 取消任务（G1）：非 running 直接置终态；running 中止当前回合。
-   * 终态沿用 `closed`（outcome `dropped`），不新增状态值。
+   * 取消任务（P21 G4）：中止当前轮次回 `idle`（outcome `dropped`），保留转录，
+   * 可 /continue 或 /retry。`close` 仍是管理性删除，二者语义分开。
    */
   cancel?(taskId: string): Promise<ButlerTaskRef | null>
 }

@@ -270,4 +270,35 @@ describe("P0 tools (P19-G)", () => {
     expect(result.reply).toBe("日志如上。")
     expect(result.traces).toContain("tool:task_log:ok")
   })
+
+  it("prefers lastTrace over the lastReply tail in task_log (P21 G1)", async () => {
+    const tasks = fakeTasks([
+      ref({
+        taskId: "t1",
+        status: "idle",
+        lastReply: "旧正文不应出现",
+        lastTrace: ["tool:write:ok", "tool:bash:ok", "approval:required:write"],
+      }),
+    ])
+    let calls = 0
+    const model: ButlerModelPort = {
+      async complete({ messages }) {
+        calls += 1
+        if (calls === 1) {
+          return {
+            content: "",
+            toolCalls: [{ id: "c1", name: "task_log", args: { taskId: "t1", lines: 1 } }],
+          }
+        }
+        const tool = [...messages].reverse().find((message) => message.role === "tool")
+        return { content: tool?.content ?? "" }
+      },
+    }
+    const runtime = new ButlerRuntime({ model, tasks, clock })
+
+    const result = await runtime.handle({ conversationId: "c1", userId: "u1", content: "看日志" })
+
+    expect(result.reply).toContain("approval:required:write")
+    expect(result.reply).not.toContain("旧正文")
+  })
 })

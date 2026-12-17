@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-12-16
+> **最近更新**：2026-12-17
 
 ---
 
@@ -20,6 +20,7 @@
 | Phase 7 | 用 WFXM Web 对话驱动真实仓库（LingWen）开发 | ✅ 完成（45 项闭环缺陷修复 + LingWen 产品化） | 2026-11-30 |
 | Phase 8–19 | 分层架构、任务并发与任务层设计、附件沙箱告警、能力管理、媒体、产物、管家预设等收口项 | ✅ 已并入主线（逐项证据见 `plans/active/` 各阶段 spec） | — |
 | Phase 20 | 管家输入用例覆盖：把 150 条语料从 planned 推到可执行 | ✅ P0 + P1（提醒增强、本地记账/预算/订阅） | 2026-12-16 |
+| Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
 
 ---
@@ -567,6 +568,34 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | MCP 生产启用 | 需显式配置 `BUTLER_V5_MCP_ENABLED=1`、manifest、只读工具白名单与渠道 allowlist；内置不持有第三方 key |
 | 冻结基线 | `butler-runtime.ts` 仍为 1912 行，新增能力全部走 `extra-tools` + descriptor |
 | 金额精度 | 账本一律以「分」整数存储，展示层再转元 |
+
+---
+
+## Phase 21 — 任务层输入覆盖与边界收口（✅ P21-A/B/C 2026-12-17）
+
+> spec：[`plans/active/phase21-task-layer-input-coverage-2026-12-17/spec.md`](plans/active/phase21-task-layer-input-coverage-2026-12-17/spec.md)
+
+### 目标与验收口径
+
+回答三问：任务层输入有哪些类别、每类当前能否正确处理、卡在哪个门；把 P12 设计 vs 当前实现的差距收敛成可枚举清单（要修 / 不修 / 设计内边界）；建立与 P20 同款的任务层可执行覆盖基线（纯数据语料 + 契约测试）。
+
+### 结果
+
+| 项 | 结果 |
+|----|------|
+| P21-A（G1/G2 可观测性） | `snapshot.lastTrace`（≤40 条）+ `task_log` 优先 trace；`snapshot.tests` + `ButlerTaskRef.tests` 透传，完成通知带测试摘要 |
+| P21-B（G3/G4 边界） | 子代理每父任务 ≤3（硬编码，超额抛「已达上限」）；`cancel` 对齐 P12 D2：`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除 |
+| P21-B 回归修复 | `runTurn` 开始时与 `pauseRequested` 一并复位 `cancelRequested`，避免取消后继续的新回合被再次误判为取消 |
+| P21-C（覆盖基线） | 语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）；契约测试 `tests/eval/scenarios/24-task-layer-coverage.test.ts`（planned=0 + 高风险断言）；docs 同步 |
+| 冻结基线 | `butler-runtime.ts` 保持 1911 ≤ 1912 行 |
+| 验证 | `pnpm typecheck` 8 包、`pnpm verify:static` 全绿、`pnpm verify:butler` 全过；受影响 3 文件 104 用例通过；全量 eval 7 文件 31 用例通过 |
+
+### 边界与遗留
+
+| 项 | 说明 |
+|----|------|
+| 明确不做 | 能力租约细化、审批双轨合并、cron `schedule-run` 迁入任务层、Procedure DAG/并行、渠道斜杠命令下沉、任务层直连 MCP 副作用工具、附件投递（均为另行立项/既定设计，见 spec §9） |
+| 语料运行时断言 | 场景 24 以结构基线 + 1 条派发端到端断言（管家 → `start_task`）为主；任务层自身门禁（审批/取消/子代理上限/工具门禁/恢复）由任务层单测锁行为 |
 
 
 

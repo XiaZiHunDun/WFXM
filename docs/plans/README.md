@@ -60,6 +60,8 @@ v4 时期的 archive / comparisons / corpus / roadmaps / templates / pilot-repor
 | [`active/phase13-layered-requirements-design-2026-12-01/spec.md`](active/phase13-layered-requirements-design-2026-12-01/spec.md) | Phase 13：全层需求与功能设计总纲（渠道、呈现、治理、记忆、控制面、端口、运行时、持久化、适配器、调度、观测、评测、配置；P13-A~H 任务清单见同目录 `tasks.md`） |
 | [`active/phase14-agent-capability-gaps-2026-12-01/spec.md`](active/phase14-agent-capability-gaps-2026-12-01/spec.md) | Phase 14：Agent 能力补齐（七项必备：系统提示词、Skill 资产、内置工具、上下文工程、Skill 框架、Web 搜索、浏览器；另含 spill、会话搜索、写后验证、prompt caching；任务清单见同目录 `tasks.md`） |
 | [`active/phase19-butler-preset-2026-12-16/spec.md`](active/phase19-butler-preset-2026-12-16/spec.md) | Phase 19：管家预设与双轨收敛（命令/工具/提示词/记忆/hook 单一事实源；P19-0~H 见同目录 `tasks.md`，双跑差异见 `diff-report.md`） |
+| [`active/phase20-butler-input-coverage-2026-12-16/spec.md`](active/phase20-butler-input-coverage-2026-12-16/spec.md) | Phase 20：管家输入用例与能力缺口规划（150 条语料 + 场景 23 覆盖基线；P0/P1 个人事务与外部只读能力已落地） |
+| [`active/phase21-task-layer-input-coverage-2026-12-17/spec.md`](active/phase21-task-layer-input-coverage-2026-12-17/spec.md) | Phase 21：任务层输入覆盖与边界收口（六条边界逐条确认 + 4 项 P12 未落地缺口 G1–G4 已全部落地；语料 `task-layer-cases.ts` 44 条 + 场景 24） |
 
 其余 `v5-*.md` 为各专题 handoff / proposal / 触发说明，按文件名查阅。
 

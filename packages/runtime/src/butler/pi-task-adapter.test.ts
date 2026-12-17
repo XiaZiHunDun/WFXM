@@ -158,6 +158,29 @@ describe("createPiTaskPortAdapter", () => {
     expect(await adapter.status("missing")).toBeNull()
   })
 
+  it("forwards lastTrace and tests to the task ref (P21 G1/G2)", async () => {
+    writeFileSync(
+      join(root, "y.test.mjs"),
+      "import { test } from 'node:test'\ntest('ok', () => {})\n",
+    )
+    const { adapter, runner } = setup(
+      scriptedStream([
+        {
+          tools: [
+            { id: "c1", name: "write", args: { path: "y.txt", content: "x" } },
+            { id: "c2", name: "bash", args: { command: "node --test y.test.mjs" } },
+          ],
+        },
+        { text: "已完成" },
+      ]),
+    )
+    const ref = await adapter.start({ projectId: "p1", goal: "改 y.txt 并跑测试" })
+    expect(ref.lastTrace?.length).toBeGreaterThan(0)
+    expect(ref.tests).toEqual({ command: "node --test y.test.mjs", passed: true })
+    const record = await runner.load(ref.taskId)
+    expect(record?.snapshot.lastTrace).toEqual(ref.lastTrace)
+  })
+
   it("plan 模式只给只读能力并注入计划约束", async () => {
     const { adapter, runner } = setup(scriptedStream([{ text: "方案如下：先读代码再改。" }]))
     const ref = await adapter.start({ projectId: "p1", goal: "先给方案", mode: "plan" })
@@ -486,6 +509,27 @@ describe("createPiTaskPortAdapter", () => {
     const { adapter } = setup(scriptedStream([{ text: "ok" }]))
     expect(await adapter.retry("missing")).toBeNull()
   })
+
+  it("取消任务回 idle 且 outcome=dropped，保留转录可继续（P21 G4）", async () => {
+    const { adapter, runner } = setup(scriptedStream([{ text: "已完成" }, { text: "继续后完成" }]))
+    const ref = await adapter.start({ projectId: "p1", goal: "主任务", conversationId: "c1" })
+    expect(ref.status).toBe("idle")
+
+    const cancelled = await adapter.cancel?.(ref.taskId)
+    expect(cancelled).toMatchObject({ taskId: ref.taskId, status: "idle", outcome: "dropped" })
+    expect(cancelled?.lastReply).toContain("已取消")
+
+    const record = await runner.load(ref.taskId)
+    expect(record?.status).toBe("idle")
+    expect(record?.snapshot.lastTurn).toBe("cancelled")
+
+    // 取消后仍可 /continue，新回合不被误判为取消（cancelRequested 已复位）。
+    const continued = await adapter.continue?.(ref.taskId, "继续")
+    expect(continued?.status).toBe("idle")
+    expect(continued?.outcome).toBe("ready")
+    expect(continued?.lastReply).toContain("继续后完成")
+    expect((await runner.load(ref.taskId))?.snapshot.lastTurn).toBe("completed")
+  })
 })
 
 describe("pi-task-adapter M3: 任务层内建子代理", () => {
@@ -558,6 +602,26 @@ describe("pi-task-adapter M3: 任务层内建子代理", () => {
     const tasks = await adapter.list("p1")
     expect(tasks.map((task) => task.taskId)).toEqual([parent.taskId])
     expect(parent.lastReply).toContain("未能委派")
+  })
+
+  it("父任务最多委派 3 个子任务，第 4 个被拒（P21 G3）", async () => {
+    const { adapter } = setup(
+      scriptedStream([
+        { tools: [{ id: "d1", name: "delegate_to_subagent", args: { task: "子任务 1" } }] },
+        { tools: [{ id: "d2", name: "delegate_to_subagent", args: { task: "子任务 2" } }] },
+        { tools: [{ id: "d3", name: "delegate_to_subagent", args: { task: "子任务 3" } }] },
+        { tools: [{ id: "d4", name: "delegate_to_subagent", args: { task: "子任务 4" } }] },
+        { text: "委派结束" },
+      ]),
+    )
+
+    const parent = await adapter.start({ projectId: "p1", goal: "主任务" })
+    await adapter.idle()
+
+    const tasks = await adapter.list("p1")
+    const children = tasks.filter((task) => task.taskId !== parent.taskId)
+    expect(children).toHaveLength(3)
+    expect(parent.lastTrace).toContain("tool:delegate_to_subagent:error")
   })
 })
 
