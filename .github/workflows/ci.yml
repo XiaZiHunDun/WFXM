@@ -176,6 +176,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # 管家场景包：规则、审批、项目切换（无真实 LLM / 无微信）。
+      - name: Butler chat scenarios
+        run: pnpm verify:butler
+
       # 真实网关 + 离线 LLM fixture：WS、微信命令、项目面、任务、记忆、文档 ingest。
       - name: Gateway smoke regression
         run: bash scripts/cutover/ci-smoke-regression.sh
