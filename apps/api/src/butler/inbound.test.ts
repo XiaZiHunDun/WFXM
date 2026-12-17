@@ -318,6 +318,18 @@ describe("detached task notifications", () => {
     })
     expect(withFiles).toContain("改动：README.md、src/a.ts")
 
+    const longReply = `完整结果：${"要点".repeat(300)}`
+    const truncated = formatTaskSettledNotice({
+      taskId: "task-123456789",
+      projectId: "p1",
+      status: "idle",
+      summary: "长回复",
+      lastReply: longReply,
+    })
+    expect(truncated).toContain("结果：完整结果：")
+    expect(truncated).not.toContain(longReply)
+    expect(truncated).toContain("回复 /详情 task-123456789 查看全文")
+
     const failed = formatTaskSettledNotice(
       {
         taskId: "task-987654321",

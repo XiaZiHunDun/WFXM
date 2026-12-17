@@ -79,6 +79,7 @@ export const INBOUND_COMMANDS: readonly AsyncCommandSpec<
         wiring: ctx.wiring,
         fromUserId: ctx.fromUserId,
         content: ctx.content,
+        ...(ctx.conversationId === undefined ? {} : { conversationId: ctx.conversationId }),
       }),
   },
   {
