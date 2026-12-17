@@ -88,6 +88,33 @@ describe("ledger store", () => {
     }
   })
 
+  it("summarizes entries with count and income/expense totals, honoring filters", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createLedgerStore(db.db)
+      await store.createEntry(entry({ amountCents: 3_500 }))
+      await store.createEntry(entry({ category: "交通", amountCents: 2_800 }))
+      await store.createEntry(
+        entry({ direction: "income", category: "工资", amountCents: 100_000 }),
+      )
+      await store.createEntry(entry({ subject: "other", amountCents: 9_999 }))
+
+      const all = await store.summarizeEntries({ subject: "owner" })
+      expect(all).toEqual({ count: 3, expenseCents: 6_300, incomeCents: 100_000 })
+
+      const onlyDining = await store.summarizeEntries({ subject: "owner", category: "餐饮" })
+      expect(onlyDining).toEqual({ count: 1, expenseCents: 3_500, incomeCents: 0 })
+
+      const keyword = await store.summarizeEntries({ subject: "owner", keyword: "交通" })
+      expect(keyword).toEqual({ count: 1, expenseCents: 2_800, incomeCents: 0 })
+
+      const none = await store.summarizeEntries({ subject: "nobody" })
+      expect(none).toEqual({ count: 0, expenseCents: 0, incomeCents: 0 })
+    } finally {
+      await db.close()
+    }
+  })
+
   it("upserts monthly budgets per category", async () => {
     const db = await makeTestDb()
     try {

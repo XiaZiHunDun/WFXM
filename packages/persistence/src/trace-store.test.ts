@@ -42,7 +42,7 @@ describe("traceStore", () => {
     expect((await store.oldestCreatedAt())?.getTime()).toBe(1000)
   })
 
-  it("filters by runId / conversationId / turnId / kind and limit", async () => {
+  it("filters by runId / conversationId / turnId / subject / kind and limit", async () => {
     const store = createTraceStore(db.db)
     await store.append([
       createTraceEvent({
@@ -51,6 +51,7 @@ describe("traceStore", () => {
         runId: "r1",
         conversationId: "c1",
         turnId: "turn-1",
+        subject: "u1",
         nowMs: 1,
       }),
       createTraceEvent({
@@ -59,6 +60,7 @@ describe("traceStore", () => {
         runId: "r1",
         conversationId: "c2",
         turnId: "turn-2",
+        subject: "u2",
         nowMs: 2,
       }),
       createTraceEvent({
@@ -67,6 +69,7 @@ describe("traceStore", () => {
         runId: "r2",
         conversationId: "c2",
         turnId: "turn-2",
+        subject: "u2",
         nowMs: 3,
       }),
     ])
@@ -74,6 +77,7 @@ describe("traceStore", () => {
     expect((await store.list({ runId: "r1" })).map((e) => e.name)).toEqual(["a", "b"])
     expect((await store.list({ conversationId: "c2" })).map((e) => e.name)).toEqual(["b", "c"])
     expect((await store.list({ turnId: "turn-2" })).map((e) => e.name)).toEqual(["b", "c"])
+    expect((await store.list({ subject: "u1" })).map((e) => e.name)).toEqual(["a"])
     expect((await store.list({ kind: "policy" })).map((e) => e.name)).toEqual(["c"])
     expect((await store.list({ limit: 1 })).map((e) => e.name)).toEqual(["c"])
     expect(await store.list({ limit: 0 })).toEqual([])

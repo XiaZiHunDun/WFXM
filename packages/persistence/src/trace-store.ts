@@ -7,6 +7,7 @@ export interface TraceListFilter {
   readonly runId?: string
   readonly conversationId?: string
   readonly turnId?: string
+  readonly subject?: string
   readonly kind?: TraceKind
   readonly limit?: number
   /** 跳过最新的 N 条（配合 limit 做 owner 列表分页）。 */
@@ -119,6 +120,7 @@ export function createTraceStore(db: ButlerDb): TraceStore {
         filter.runId ? eq(traceEvents.runId, filter.runId) : undefined,
         filter.conversationId ? eq(traceEvents.conversationId, filter.conversationId) : undefined,
         filter.turnId ? eq(traceEvents.turnId, filter.turnId) : undefined,
+        filter.subject ? eq(traceEvents.subject, filter.subject) : undefined,
         filter.kind ? eq(traceEvents.kind, filter.kind) : undefined,
         filter.sinceMs === undefined
           ? undefined

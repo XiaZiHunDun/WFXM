@@ -204,6 +204,32 @@ describe("createButlerMemoryFromEnv modes", () => {
     expect(resolveInputs[0]).toEqual({ localPath: "/home/ailearn/projects/LingWen" })
   })
 
+  it("routes task outcomes to the explicit project instead of the pinned workspace", async () => {
+    const resolveInputs: unknown[] = []
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_MODE: "http",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_OWNER_ID: "user-1",
+        BUTLER_V5_WORKSPACE_ROOT: "/tmp/wb-pinned-ws",
+      },
+      {
+        agentRagClient: fakeAgentRagClient(resolveInputs),
+        project: { localPath: "/home/ailearn/projects/LingWen" },
+      },
+    )
+    await boot?.ports.task.recordTaskOutcome({
+      taskId: "t1",
+      projectId: "task",
+      goal: "g",
+      summary: "s",
+      status: "completed",
+      occurredAt: "2026-12-16T00:00:00.000Z",
+    })
+    // task/wechat/schedule 都应回落到显式 project，而不是钉住的临时工作区。
+    expect(resolveInputs).toEqual([{ localPath: "/home/ailearn/projects/LingWen" }])
+  })
+
   it("strict http mode never adds the durable fallback", async () => {
     const boot = await createButlerMemoryFromEnv(
       {

@@ -86,11 +86,13 @@ function projectLocatorFromEnv(env: NodeJS.ProcessEnv): ProjectLocator | undefin
 }
 
 /**
- * 每个 WFXM projectId 的 agent-rag 定位。`task` 固定映射到工作区根目录，
- * 与 runtime-provider 的项目表保持一致；未知 projectId 回落默认项目。
+ * 每个 WFXM projectId 的 agent-rag 定位。`task`/`wechat`/`schedule` 都映射到
+ * 工作区根目录，与 runtime-provider 的项目表保持一致；未知 projectId 回落默认项目。
+ * 显式提供 project（如 demo harness 钉住临时工作区）时用它兜底，避免解析到临时目录。
  */
 function projectLocatorsFromEnv(
   env: NodeJS.ProcessEnv,
+  project?: ProjectLocator,
 ): Readonly<Record<string, ProjectLocator>> | undefined {
   const roots = parseProjectRoots(env)
   const map: Record<string, ProjectLocator> = {}
@@ -99,7 +101,12 @@ function projectLocatorsFromEnv(
   }
   const workspace =
     envValue(env, "BUTLER_V5_WORKSPACE_ROOT") || envValue(env, "BUTLER_V5_DEMO_WORKSPACE")
-  if (workspace.length > 0 && map["task"] === undefined) map["task"] = { localPath: workspace }
+  const defaultLocator = project ?? (workspace.length > 0 ? { localPath: workspace } : undefined)
+  if (defaultLocator !== undefined) {
+    for (const key of ["task", "wechat", "schedule"]) {
+      if (map[key] === undefined) map[key] = defaultLocator
+    }
+  }
   return Object.keys(map).length === 0 ? undefined : map
 }
 
@@ -170,7 +177,7 @@ export async function createButlerMemoryFromEnv(
   const timeoutMs = parseTimeout(envValue(env, "BUTLER_V5_MEMORY_TIMEOUT_MS"))
   const projectRetryMs = parseRetryMs(envValue(env, "BUTLER_V5_MEMORY_PROJECT_RETRY_MS"))
   const project = deps.project ?? projectLocatorFromEnv(env)
-  const projectLocators = projectLocatorsFromEnv(env)
+  const projectLocators = projectLocatorsFromEnv(env, project)
   // HTTP ports swallow errors by design; relay them to the chain so it can
   // fall back instead of silently dropping the write.
   const failureListeners: ((operation: string, error: unknown) => void)[] = []

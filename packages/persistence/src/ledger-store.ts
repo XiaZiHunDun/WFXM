@@ -54,6 +54,12 @@ export interface LedgerCategoryTotal {
   readonly count: number
 }
 
+export interface LedgerEntryTotals {
+  readonly count: number
+  readonly expenseCents: number
+  readonly incomeCents: number
+}
+
 export interface LedgerSubscriptionPatch {
   readonly name?: string
   readonly amountCents?: number
@@ -89,7 +95,18 @@ export interface LedgerStore {
     readonly fromMs: number
     readonly toMs: number
     readonly direction?: LedgerDirection
+    readonly category?: string
+    readonly keyword?: string
   }) => Promise<readonly LedgerCategoryTotal[]>
+  /** 与 listEntries 同口径的条数与收支合计，不受展示条数截断影响。 */
+  readonly summarizeEntries: (input: {
+    readonly subject: string
+    readonly fromMs?: number
+    readonly toMs?: number
+    readonly category?: string
+    readonly direction?: LedgerDirection
+    readonly keyword?: string
+  }) => Promise<LedgerEntryTotals>
   readonly upsertBudget: (record: LedgerBudgetRecord) => Promise<LedgerBudgetRecord>
   readonly listBudgets: (input: {
     readonly subject: string
@@ -159,6 +176,36 @@ function toSubscription(row: typeof ledgerSubscriptions.$inferSelect): LedgerSub
 }
 
 export function createLedgerStore(db: ButlerDb): LedgerStore {
+  const entryFilters = (input: {
+    readonly subject: string
+    readonly fromMs?: number
+    readonly toMs?: number
+    readonly category?: string
+    readonly direction?: LedgerDirection
+    readonly keyword?: string
+  }) => {
+    const filters = [eq(ledgerEntries.subject, input.subject)]
+    if (input.fromMs !== undefined) {
+      filters.push(gte(ledgerEntries.occurredAt, new Date(input.fromMs)))
+    }
+    if (input.toMs !== undefined) {
+      filters.push(lte(ledgerEntries.occurredAt, new Date(input.toMs)))
+    }
+    if (input.category !== undefined) {
+      filters.push(eq(ledgerEntries.category, input.category))
+    }
+    if (input.direction !== undefined) {
+      filters.push(eq(ledgerEntries.direction, input.direction))
+    }
+    const keyword = input.keyword?.trim().toLowerCase() ?? ""
+    if (keyword.length > 0) {
+      filters.push(
+        sql`(lower(${ledgerEntries.merchant}) like ${`%${keyword}%`} or lower(${ledgerEntries.note}) like ${`%${keyword}%`} or lower(${ledgerEntries.category}) like ${`%${keyword}%`})`,
+      )
+    }
+    return filters
+  }
+
   return {
     async createEntry(record) {
       await db.insert(ledgerEntries).values({
@@ -177,29 +224,10 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
     },
 
     async listEntries(input) {
-      const filters = [eq(ledgerEntries.subject, input.subject)]
-      if (input.fromMs !== undefined) {
-        filters.push(gte(ledgerEntries.occurredAt, new Date(input.fromMs)))
-      }
-      if (input.toMs !== undefined) {
-        filters.push(lte(ledgerEntries.occurredAt, new Date(input.toMs)))
-      }
-      if (input.category !== undefined) {
-        filters.push(eq(ledgerEntries.category, input.category))
-      }
-      if (input.direction !== undefined) {
-        filters.push(eq(ledgerEntries.direction, input.direction))
-      }
-      const keyword = input.keyword?.trim().toLowerCase() ?? ""
-      if (keyword.length > 0) {
-        filters.push(
-          sql`(lower(${ledgerEntries.merchant}) like ${`%${keyword}%`} or lower(${ledgerEntries.note}) like ${`%${keyword}%`} or lower(${ledgerEntries.category}) like ${`%${keyword}%`})`,
-        )
-      }
       const rows = await db
         .select()
         .from(ledgerEntries)
-        .where(and(...filters))
+        .where(and(...entryFilters(input)))
         .orderBy(desc(ledgerEntries.occurredAt), desc(ledgerEntries.createdAt))
         .limit(input.limit ?? 100)
       return rows.map(toEntry)
@@ -225,14 +253,6 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
     },
 
     async summarizeByCategory(input) {
-      const filters = [
-        eq(ledgerEntries.subject, input.subject),
-        gte(ledgerEntries.occurredAt, new Date(input.fromMs)),
-        lte(ledgerEntries.occurredAt, new Date(input.toMs)),
-      ]
-      if (input.direction !== undefined) {
-        filters.push(eq(ledgerEntries.direction, input.direction))
-      }
       const rows = await db
         .select({
           category: ledgerEntries.category,
@@ -240,7 +260,7 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
           count: sql<number>`count(*)::int`,
         })
         .from(ledgerEntries)
-        .where(and(...filters))
+        .where(and(...entryFilters(input)))
         .groupBy(ledgerEntries.category)
         .orderBy(desc(sql`sum(${ledgerEntries.amountCents})`), asc(ledgerEntries.category))
       return rows.map((row) => ({
@@ -248,6 +268,23 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
         totalCents: row.total,
         count: row.count,
       }))
+    },
+
+    async summarizeEntries(input) {
+      const rows = await db
+        .select({
+          count: sql<number>`count(*)::int`,
+          expenseCents: sql<number>`coalesce(sum(case when ${ledgerEntries.direction} = 'expense' then ${ledgerEntries.amountCents} else 0 end), 0)::int`,
+          incomeCents: sql<number>`coalesce(sum(case when ${ledgerEntries.direction} = 'income' then ${ledgerEntries.amountCents} else 0 end), 0)::int`,
+        })
+        .from(ledgerEntries)
+        .where(and(...entryFilters(input)))
+      const row = rows[0]
+      return {
+        count: row?.count ?? 0,
+        expenseCents: row?.expenseCents ?? 0,
+        incomeCents: row?.incomeCents ?? 0,
+      }
     },
 
     async upsertBudget(record) {

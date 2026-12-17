@@ -764,6 +764,34 @@ describe("listRecentAuditEvents parity", () => {
     }
   })
 
+  it("production vs memory: subject filter returns identical auditId set", async () => {
+    const prod = await productionFactory()
+    const mem = await memoryFactory()
+    try {
+      const p = await buildFixture(prod.store)
+      const m = await buildFixture(mem.store)
+      const prodA = await prod.store.listRecentAuditEvents({
+        subject: "owner-A",
+        windowMs: 60_000,
+      })
+      const memA = await mem.store.listRecentAuditEvents({
+        subject: "owner-A",
+        windowMs: 60_000,
+      })
+      expect(byAuditId(prodA)).toEqual(
+        byAuditId([{ auditId: p.ids.aConv }, { auditId: p.ids.aRun }, { auditId: p.ids.aBare }]),
+      )
+      expect(byAuditId(memA)).toEqual(
+        byAuditId([{ auditId: m.ids.aConv }, { auditId: m.ids.aRun }, { auditId: m.ids.aBare }]),
+      )
+      expect(prodA.find((e) => e.auditId === p.ids.bBare)).toBeUndefined()
+      expect(memA.find((e) => e.auditId === m.ids.bBare)).toBeUndefined()
+    } finally {
+      await prod.close()
+      await mem.close()
+    }
+  })
+
   it("production vs memory: windowMs cutoff drops stale events in both impls", async () => {
     const prod = await productionFactory()
     const mem = await memoryFactory()

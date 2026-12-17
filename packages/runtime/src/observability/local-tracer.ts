@@ -46,6 +46,7 @@ export interface LocalTracer {
     readonly runId?: string
     readonly conversationId?: string
     readonly turnId?: string
+    readonly subject?: string
     readonly kind?: TraceKind
     readonly limit?: number
   }) => readonly TraceEvent[]

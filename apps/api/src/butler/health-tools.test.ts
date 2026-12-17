@@ -158,6 +158,26 @@ describe("health tools", () => {
     }
   })
 
+  it("accepts unit-based bounds for water and sleep", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createHealthStore(db.db)
+      const water = await run(store, "health_log", { kind: "water", value: 300, unit: "ml" })
+      expect(water.ok).toBe(true)
+      expect(water.output).toContain("饮水 300ml")
+
+      const sleep = await run(store, "health_log", { kind: "sleep", value: 480, unit: "分钟" })
+      expect(sleep.ok).toBe(true)
+      expect(sleep.output).toContain("睡眠 480分钟")
+
+      // 小时单位下超过 24 仍拒绝；杯单位下超过 100 仍拒绝。
+      expect((await run(store, "health_log", { kind: "sleep", value: 25 })).ok).toBe(false)
+      expect((await run(store, "health_log", { kind: "water", value: 101 })).ok).toBe(false)
+    } finally {
+      await db.close()
+    }
+  })
+
   it("reports empty summary and validates inputs", async () => {
     const db = await makeTestDb()
     try {

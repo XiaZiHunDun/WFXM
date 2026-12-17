@@ -39,11 +39,14 @@ export const ATTACHMENT_LLM_TOOLS: readonly LLMTool[] = [
   },
 ]
 
-/** 频道入站与 owner 上传都落在 `owner` 主体下。 */
-const ATTACHMENT_SUBJECT = "owner"
-
 export interface AttachmentToolContext {
   readonly attachmentService?: AttachmentService
+  /** 当前会话用户；多用户白名单下按用户隔离附件，缺省回落 `owner`。 */
+  readonly wechatUserId?: string
+}
+
+function subjectOf(ctx: AttachmentToolContext): string {
+  return ctx.wechatUserId?.trim() || "owner"
 }
 
 const DEFAULT_LIST_LIMIT = 10
@@ -74,8 +77,11 @@ function describe(record: AttachmentRecord): string {
   return `${record.filename}｜${record.mimeType}｜${status}｜${size}｜id=${record.id}`
 }
 
-function ownerOnly(records: readonly AttachmentRecord[]): readonly AttachmentRecord[] {
-  return records.filter((record) => record.subject === ATTACHMENT_SUBJECT)
+function ownerOnly(
+  records: readonly AttachmentRecord[],
+  subject: string,
+): readonly AttachmentRecord[] {
+  return records.filter((record) => record.subject === subject)
 }
 
 export function makeListAttachmentsTool(ctx: AttachmentToolContext): ToolDefinition {
@@ -86,8 +92,10 @@ export function makeListAttachmentsTool(ctx: AttachmentToolContext): ToolDefinit
       const service = ctx.attachmentService
       if (service === undefined) return { ok: false, reason: "附件功能暂不可用。" }
       try {
+        const subject = subjectOf(ctx)
         const rows = ownerOnly(
-          await service.list({ subject: ATTACHMENT_SUBJECT, limit: listLimit(args["limit"]) }),
+          await service.list({ subject, limit: listLimit(args["limit"]) }),
+          subject,
         )
         if (rows.length === 0) return { ok: true, output: "还没有上传过附件。" }
         return {
@@ -110,19 +118,18 @@ export function makeReadAttachmentTool(ctx: AttachmentToolContext): ToolDefiniti
       const service = ctx.attachmentService
       if (service === undefined) return { ok: false, reason: "附件功能暂不可用。" }
       try {
+        const subject = subjectOf(ctx)
         const id = typeof args["id"] === "string" ? args["id"].trim() : ""
         let target: AttachmentRecord | null = null
         if (id.length > 0) {
           target = await service.get(id)
-          if (target !== null && target.subject !== ATTACHMENT_SUBJECT) target = null
+          if (target !== null && target.subject !== subject) target = null
         } else {
           const query = typeof args["query"] === "string" ? args["query"].trim().toLowerCase() : ""
           if (query.length === 0) {
             return { ok: false, reason: "请给出附件 id 或文件名关键词。" }
           }
-          const rows = ownerOnly(
-            await service.list({ subject: ATTACHMENT_SUBJECT, limit: MAX_LIST_LIMIT }),
-          )
+          const rows = ownerOnly(await service.list({ subject, limit: MAX_LIST_LIMIT }), subject)
           const matches = rows.filter((row) => row.filename.toLowerCase().includes(query))
           if (matches.length === 0) return { ok: false, reason: "未找到匹配的附件。" }
           if (matches.length > 1) {

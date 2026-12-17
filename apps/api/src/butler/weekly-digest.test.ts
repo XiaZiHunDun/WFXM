@@ -114,10 +114,29 @@ describe("collectWeeklyDigest", () => {
       // listRecentAuditEvents 以真实时钟为窗口锚点；固定 NOW 会在真实日期漂移后
       // 落到窗口外（2026-11-30 实测失败）。这里按本测试的固定窗口返回审计事件，
       // 只验证 collectWeeklyDigest 的过滤/计数口径，不依赖运行当天日期。
-      vi.spyOn(runtimeStore, "listRecentAuditEvents").mockResolvedValue([
-        { action: "approval.requested", createdAt: new Date(NOW - DAY_MS) },
-        { action: "approval.requested", createdAt: new Date(NOW - 9 * DAY_MS) },
-      ] as never)
+      const auditRows = [
+        {
+          action: "approval.requested",
+          subject: SUBJECT,
+          createdAt: new Date(NOW - DAY_MS),
+        },
+        {
+          action: "approval.requested",
+          subject: SUBJECT,
+          createdAt: new Date(NOW - 9 * DAY_MS),
+        },
+        {
+          action: "approval.requested",
+          subject: "u-other",
+          createdAt: new Date(NOW - DAY_MS),
+        },
+      ]
+      vi.spyOn(runtimeStore, "listRecentAuditEvents").mockImplementation(async (input) => {
+        expect(input.subject).toBe(SUBJECT)
+        return auditRows.filter(
+          (row) => input.subject === undefined || row.subject === input.subject,
+        ) as never
+      })
 
       const data = await collectWeeklyDigest({
         wiring,
@@ -147,15 +166,32 @@ describe("collectWeeklyDigest", () => {
     try {
       const traceStore = createTraceStore(db.db)
       await traceStore.append([
-        createTraceEvent({ kind: "step", name: "run_failed", nowMs: NOW - DAY_MS }),
+        createTraceEvent({
+          kind: "step",
+          name: "run_failed",
+          subject: SUBJECT,
+          nowMs: NOW - DAY_MS,
+        }),
         // Real emitter shape (run-engine): a failed run is `run/finish`+error.
         createTraceEvent({
           kind: "run",
           name: "finish",
           status: "error",
+          subject: SUBJECT,
           nowMs: NOW - 2 * 60 * 60 * 1000,
         }),
-        createTraceEvent({ kind: "step", name: "run_failed", nowMs: NOW - 9 * DAY_MS }),
+        createTraceEvent({
+          kind: "step",
+          name: "run_failed",
+          subject: SUBJECT,
+          nowMs: NOW - 9 * DAY_MS,
+        }),
+        createTraceEvent({
+          kind: "step",
+          name: "run_failed",
+          subject: "u-other",
+          nowMs: NOW - DAY_MS,
+        }),
       ])
       const data = await collectWeeklyDigest({
         wiring: { ...wiring, traceStore } as unknown as Wiring,

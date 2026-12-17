@@ -117,4 +117,24 @@ describe("attachment tools（P20 P0 file_parse）", () => {
     const empty = await run(makeListAttachmentsTool({ attachmentService: service([]) }), {})
     expect(empty.output).toContain("还没有上传过附件")
   })
+
+  it("多用户下按当前用户隔离附件，不能列出或读取他人的附件", async () => {
+    const tools = {
+      attachmentService: service([
+        record({ id: "u1-doc", subject: "u1", filename: "我的纪要.pdf" }),
+        record({ id: "u2-doc", subject: "u2", filename: "别人的合同.pdf" }),
+      ]),
+      wechatUserId: "u1",
+    }
+    const listed = await run(makeListAttachmentsTool(tools), {})
+    expect(listed.meta?.["attachmentIds"]).toEqual(["u1-doc"])
+    expect(listed.output).not.toContain("别人的合同.pdf")
+
+    const own = await run(makeReadAttachmentTool(tools), { id: "u1-doc" })
+    expect(own.ok).toBe(true)
+    const other = await run(makeReadAttachmentTool(tools), { id: "u2-doc" })
+    expect(other.ok).toBe(false)
+    const byName = await run(makeReadAttachmentTool(tools), { query: "合同" })
+    expect(byName.ok).toBe(false)
+  })
 })

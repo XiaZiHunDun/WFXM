@@ -318,6 +318,7 @@ export function filterTraceEvents(
     readonly runId?: string
     readonly conversationId?: string
     readonly turnId?: string
+    readonly subject?: string
     readonly kind?: TraceKind
     readonly limit?: number
     readonly offset?: number
@@ -330,6 +331,7 @@ export function filterTraceEvents(
     .filter((e) => (filter.runId ? e.runId === filter.runId : true))
     .filter((e) => (filter.conversationId ? e.conversationId === filter.conversationId : true))
     .filter((e) => (filter.turnId ? e.turnId === filter.turnId : true))
+    .filter((e) => (filter.subject ? e.subject === filter.subject : true))
     .filter((e) => (filter.kind ? e.kind === filter.kind : true))
   // 环形缓冲按时间升序；offset 表示「跳过最新的 N 条」，与 trace-store 的
   // createdAt desc + offset 语义保持一致。

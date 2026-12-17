@@ -379,7 +379,7 @@ export function createInMemoryRuntimeStore(): RuntimeStore {
       })
     },
 
-    async listRecentAuditEvents({ actor, windowMs, conversationId, limit }) {
+    async listRecentAuditEvents({ actor, subject, windowMs, conversationId, limit }) {
       // D66 T1a: parity with production listRecentAuditEvents — filter by
       // optional actor (matches `actor` column per D71 T1; pre-D71 the
       // `subject` column was overloaded with actor), conversationId,
@@ -388,6 +388,9 @@ export function createInMemoryRuntimeStore(): RuntimeStore {
       let filtered = audit.filter((e) => e.createdAt.getTime() >= cutoff)
       if (actor !== undefined) {
         filtered = filtered.filter((e) => e.actor === actor)
+      }
+      if (subject !== undefined) {
+        filtered = filtered.filter((e) => e.subject === subject)
       }
       if (conversationId !== undefined) {
         filtered = filtered.filter((e) => e.conversationId === conversationId)

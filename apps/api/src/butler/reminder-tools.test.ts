@@ -271,6 +271,7 @@ describe("reminder tools", () => {
       const ambiguous = await run(cancel, { query: "交" })
       expect(ambiguous.ok).toBe(true)
       expect(ambiguous.output).toContain("多条")
+      expect(ambiguous.output).toContain("（id=")
 
       const unique = await run(cancel, { query: "周报" })
       expect(unique.ok).toBe(true)

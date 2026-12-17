@@ -129,6 +129,8 @@ interface McpCapabilityRoute {
   readonly targets: readonly string[]
   /** any：任一目标可用即可；all：全部目标都可用才注册可执行工具。 */
   readonly targetPolicy?: "any" | "all"
+  /** 可选：判定“可执行”只看这些目标（其余 targets 按需时才用，如经纬度可跳过 geocoding）。 */
+  readonly requiredTargets?: readonly string[]
   readonly buildCall?: (args: Readonly<Record<string, unknown>>) => BuildCallResult
   readonly execute?: (
     runtime: McpRouteRuntime,
@@ -149,19 +151,32 @@ function numberArg(args: Readonly<Record<string, unknown>>, key: string): number
   return value
 }
 
+type PositiveIntegerResult =
+  { readonly ok: true; readonly value?: number } | { readonly ok: false; readonly reason: string }
+
 function positiveIntegerArg(
   args: Readonly<Record<string, unknown>>,
   key: string,
-): number | undefined {
+  label = key,
+): PositiveIntegerResult {
   const value = args[key]
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined
-  return Math.trunc(value)
+  if (value === undefined || value === null || value === "") return { ok: true }
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value <= 0
+  ) {
+    return { ok: false, reason: `${label} 需要是正整数。` }
+  }
+  return { ok: true, value }
 }
 
-function limitArg(args: Readonly<Record<string, unknown>>): number | undefined {
-  const limit = positiveIntegerArg(args, "limit")
-  if (limit === undefined) return undefined
-  return Math.min(Math.max(limit, 1), 100)
+function limitArg(args: Readonly<Record<string, unknown>>): PositiveIntegerResult {
+  const parsed = positiveIntegerArg(args, "limit")
+  if (!parsed.ok) return parsed
+  if (parsed.value === undefined) return { ok: true }
+  return { ok: true, value: Math.min(parsed.value, 100) }
 }
 
 function missingRepoTarget(): BuildCallResult {
@@ -170,18 +185,27 @@ function missingRepoTarget(): BuildCallResult {
 
 function buildListIssuesCall(args: Readonly<Record<string, unknown>>): BuildCallResult {
   const query = stringArg(args, "query")
-  const limit = limitArg(args)
+  const parsedLimit = limitArg(args)
+  if (!parsedLimit.ok) return { ok: false, reason: parsedLimit.reason }
+  const limit = parsedLimit.value
+  const state = stringArg(args, "state")
+  const owner = stringArg(args, "owner")
+  const repo = stringArg(args, "repo")
   if (query !== undefined) {
+    const qualifiers = [
+      ...(owner !== undefined && repo !== undefined ? [`repo:${owner}/${repo}`] : []),
+      ...(state === "open" ? ["is:open"] : state === "closed" ? ["is:closed"] : []),
+    ]
     return {
       ok: true,
       mcpTool: "search_issues",
-      args: { query, ...(limit === undefined ? {} : { perPage: limit }) },
+      args: {
+        q: [query, ...qualifiers].join(" "),
+        ...(limit === undefined ? {} : { per_page: limit }),
+      },
     }
   }
-  const owner = stringArg(args, "owner")
-  const repo = stringArg(args, "repo")
   if (owner === undefined || repo === undefined) return missingRepoTarget()
-  const state = stringArg(args, "state")
   return {
     ok: true,
     mcpTool: "list_issues",
@@ -189,7 +213,7 @@ function buildListIssuesCall(args: Readonly<Record<string, unknown>>): BuildCall
       owner,
       repo,
       ...(state === undefined ? {} : { state }),
-      ...(limit === undefined ? {} : { perPage: limit }),
+      ...(limit === undefined ? {} : { per_page: limit }),
     },
   }
 }
@@ -198,12 +222,19 @@ function buildListPullRequestsCall(args: Readonly<Record<string, unknown>>): Bui
   const owner = stringArg(args, "owner")
   const repo = stringArg(args, "repo")
   if (owner === undefined || repo === undefined) return missingRepoTarget()
-  const number = positiveIntegerArg(args, "number")
-  if (number !== undefined) {
-    return { ok: true, mcpTool: "get_pull_request", args: { owner, repo, pull_number: number } }
+  const parsedNumber = positiveIntegerArg(args, "number", "PR 编号 number")
+  if (!parsedNumber.ok) return { ok: false, reason: parsedNumber.reason }
+  if (parsedNumber.value !== undefined) {
+    return {
+      ok: true,
+      mcpTool: "get_pull_request",
+      args: { owner, repo, pull_number: parsedNumber.value },
+    }
   }
+  const parsedLimit = limitArg(args)
+  if (!parsedLimit.ok) return { ok: false, reason: parsedLimit.reason }
+  const limit = parsedLimit.value
   const state = stringArg(args, "state")
-  const limit = limitArg(args)
   return {
     ok: true,
     mcpTool: "list_pull_requests",
@@ -211,7 +242,7 @@ function buildListPullRequestsCall(args: Readonly<Record<string, unknown>>): Bui
       owner,
       repo,
       ...(state === undefined ? {} : { state }),
-      ...(limit === undefined ? {} : { perPage: limit }),
+      ...(limit === undefined ? {} : { per_page: limit }),
     },
   }
 }
@@ -219,7 +250,9 @@ function buildListPullRequestsCall(args: Readonly<Record<string, unknown>>): Bui
 function buildCiStatusCall(args: Readonly<Record<string, unknown>>): BuildCallResult {
   const owner = stringArg(args, "owner")
   const repo = stringArg(args, "repo")
-  const number = positiveIntegerArg(args, "number")
+  const parsedNumber = positiveIntegerArg(args, "number", "PR 编号 number")
+  if (!parsedNumber.ok) return { ok: false, reason: parsedNumber.reason }
+  const number = parsedNumber.value
   if (owner === undefined || repo === undefined || number === undefined) {
     return { ok: false, reason: "需要提供仓库 owner、repo 和 PR 编号 number。" }
   }
@@ -332,7 +365,9 @@ async function runWeatherForecast(
 ): Promise<string> {
   const coords = await resolveCoordinates(runtime, args)
   if (!coords.ok) return coords.message
-  const rawDays = positiveIntegerArg(args, "days")
+  const parsedDays = positiveIntegerArg(args, "days", "天数 days")
+  if (!parsedDays.ok) return `[error] ${parsedDays.reason}`
+  const rawDays = parsedDays.value
   const days = rawDays === undefined ? 3 : Math.min(Math.max(rawDays, 1), 16)
   const callArgs: Record<string, unknown> = {
     latitude: coords.latitude,
@@ -373,6 +408,7 @@ const MCP_CAPABILITY_ROUTES: readonly McpCapabilityRoute[] = [
     serverId: "open_meteo",
     targets: ["geocoding", "weather_forecast"],
     targetPolicy: "all",
+    requiredTargets: ["weather_forecast"],
     execute: runWeatherForecast,
   },
   {
@@ -381,6 +417,7 @@ const MCP_CAPABILITY_ROUTES: readonly McpCapabilityRoute[] = [
     serverId: "open_meteo",
     targets: ["geocoding", "air_quality"],
     targetPolicy: "all",
+    requiredTargets: ["air_quality"],
     execute: runWeatherAirQuality,
   },
   {
@@ -473,10 +510,11 @@ export function makeMcpCapabilityTools(ctx: McpCapabilityToolContext): readonly 
       if (allowed !== undefined && !allowed.has(actualName)) return false
       return runtimeByName.has(actualName)
     }
+    const required = route.requiredTargets ?? route.targets
     const runnable =
       route.targetPolicy === "all"
-        ? route.targets.every(isTargetExecutable)
-        : route.targets.some(isTargetExecutable)
+        ? required.every(isTargetExecutable)
+        : required.some(isTargetExecutable)
     const spec: ButlerToolSpec = {
       name: llm.name,
       description: llm.description,

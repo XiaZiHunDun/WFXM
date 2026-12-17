@@ -311,7 +311,9 @@ export function makeBirthdayAddTool(ctx: BirthdayToolContext): ToolDefinition {
         if (reminderStore !== null && reminderStore !== undefined && wechatUserId) {
           try {
             const config = parseReminderConfig(ctx.env ?? process.env)
-            if ((await reminderStore.countActiveBySubject(subject)) >= config.maxPerOwner) {
+            if (!config.enabled) {
+              reminderNote = "\n当前环境未启用提醒，仅保存生日档案。"
+            } else if ((await reminderStore.countActiveBySubject(subject)) >= config.maxPerOwner) {
               reminderNote = `\n提醒数量已达上限（${config.maxPerOwner} 条），未创建年度提醒。`
             } else {
               fireAtMs = firstYearlyReminderFireAtMs({
@@ -442,7 +444,12 @@ export function makeBirthdayDeleteTool(ctx: BirthdayToolContext): ToolDefinition
         if (target.kind === "candidates") {
           return {
             ok: true,
-            output: `找到多条匹配的生日档案，请先确认要删除哪一条：\n${numbered(target.rows, nowMs)}`,
+            output: `找到多条匹配的生日档案，请先确认要删除哪一条：\n${target.rows
+              .map(
+                (record, index) =>
+                  `${index + 1}. ${formatBirthdayLine(record, nowMs)}（id=${record.id}）`,
+              )
+              .join("\n")}`,
             meta: { birthdayIds: target.rows.map((row) => row.id) },
           }
         }

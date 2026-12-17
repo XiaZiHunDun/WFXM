@@ -176,7 +176,10 @@ export function createButlerExtraTools(args: {
     const attachmentService = args.wiring.attachmentService
     if (attachmentService !== null && attachmentService !== undefined) {
       const descriptors = new Map(ATTACHMENT_LLM_TOOLS.map((tool) => [tool.name, tool]))
-      for (const tool of makeAttachmentTools({ attachmentService })) {
+      for (const tool of makeAttachmentTools({
+        attachmentService,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+      })) {
         const spec = descriptors.get(tool.name)
         if (!spec) continue
         tools.push({
@@ -319,6 +322,28 @@ export function createButlerExtraTools(args: {
       }
     }
 
+    // 提醒工具不依赖工作区；默认开启时让「明早提醒我」可直接落到提醒表。
+    if (isRemindersEnabled(args.env) && args.wiring.reminderStore) {
+      const reminderCtx = {
+        conversationId: input.conversationId,
+        ...(input.userId ? { wechatUserId: input.userId } : {}),
+        env: args.env,
+        reminderStore: args.wiring.reminderStore,
+      }
+      const descriptors = new Map(REMINDER_LLM_TOOLS.map((tool) => [tool.name, tool]))
+      for (const tool of makeReminderTools(reminderCtx)) {
+        const spec = descriptors.get(tool.name)
+        if (!spec) continue
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await tool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
+    }
+
     if (projectId === undefined) return tools
     const bundle = args.wiring.mcpFor?.(projectId) ?? args.wiring.mcp
     const readOnly = readOnlyMcpTools(args.env)
@@ -435,28 +460,6 @@ export function createButlerExtraTools(args: {
       })
       tools.push(...(args.imageTools?.(input) ?? []))
       tools.push(...(args.speechTools?.(input) ?? []))
-    }
-
-    // 提醒工具不依赖工作区；默认开启时让「明早提醒我」可直接落到提醒表。
-    if (isRemindersEnabled(args.env) && args.wiring.reminderStore) {
-      const reminderCtx = {
-        conversationId: input.conversationId,
-        ...(input.userId ? { wechatUserId: input.userId } : {}),
-        env: args.env,
-        reminderStore: args.wiring.reminderStore,
-      }
-      const descriptors = new Map(REMINDER_LLM_TOOLS.map((tool) => [tool.name, tool]))
-      for (const tool of makeReminderTools(reminderCtx)) {
-        const spec = descriptors.get(tool.name)
-        if (!spec) continue
-        tools.push({
-          spec,
-          async execute(raw) {
-            const result = await tool.run({ ...raw })
-            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
-          },
-        })
-      }
     }
 
     return tools

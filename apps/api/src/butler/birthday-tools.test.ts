@@ -8,13 +8,14 @@ const NOW = Date.UTC(2026, 11, 16, 2, 0) // 2026-12-16 10:00 +08:00
 function context(
   store: ReturnType<typeof createBirthdayStore>,
   reminderStore: ReminderStore | null,
+  env: NodeJS.ProcessEnv = {},
 ): BirthdayToolContext {
   return {
     conversationId: "c1",
     wechatUserId: "u-owner",
     birthdayStore: store,
     reminderStore,
-    env: {},
+    env,
     nowMs: () => NOW,
   }
 }
@@ -23,8 +24,11 @@ function tool(
   store: ReturnType<typeof createBirthdayStore>,
   reminderStore: ReminderStore | null,
   name: string,
+  env?: NodeJS.ProcessEnv,
 ) {
-  const found = makeBirthdayTools(context(store, reminderStore)).find((item) => item.name === name)
+  const found = makeBirthdayTools(context(store, reminderStore, env)).find(
+    (item) => item.name === name,
+  )
   if (!found) throw new Error(`tool not found: ${name}`)
   return found
 }
@@ -34,8 +38,9 @@ async function run(
   reminderStore: ReminderStore | null,
   name: string,
   args: Record<string, unknown> = {},
+  env?: NodeJS.ProcessEnv,
 ): Promise<{ ok: boolean; output?: string; reason?: string; meta?: Record<string, unknown> }> {
-  return (await tool(store, reminderStore, name).run(args)) as {
+  return (await tool(store, reminderStore, name, env).run(args)) as {
     ok: boolean
     output?: string
     reason?: string
@@ -145,12 +150,35 @@ describe("birthday tools", () => {
       const result = await run(store, null, "birthday_delete", { query: "小王" })
       expect(result.ok).toBe(true)
       expect(result.output).toContain("多条")
+      expect(result.output).toContain("（id=")
       const ids = result.meta?.birthdayIds as string[]
       expect(ids).toHaveLength(2)
 
       const removed = await run(store, null, "birthday_delete", { id: ids[0] })
       expect(removed.ok).toBe(true)
       expect(await store.listBySubject({ subject: "u-owner" })).toHaveLength(1)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it("saves the profile but skips reminders when reminders are disabled", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createBirthdayStore(db.db)
+      const reminderStore = createReminderStore(db.db)
+      const result = await run(
+        store,
+        reminderStore,
+        "birthday_add",
+        { name: "小王", birthday: "03-01", advanceDays: 3 },
+        { BUTLER_V5_REMINDERS_ENABLED: "0" },
+      )
+      expect(result.ok).toBe(true)
+      expect(result.output).toContain("当前环境未启用提醒，仅保存生日档案。")
+      expect(result.meta?.birthdayId).toBeTruthy()
+      expect(result.meta?.reminderId).toBeNull()
+      expect(await reminderStore.listActiveBySubject({ subject: "u-owner" })).toHaveLength(0)
     } finally {
       await db.close()
     }

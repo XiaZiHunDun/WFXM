@@ -168,9 +168,12 @@ export interface ButlerTurnResult {
  * or `send_wechat_file`). The executor receives the turn input so per-owner
  * context (userId, conversationId) is available without storing it globally.
  */
+/** 工具入参统一为只读的字符串键字典。 */
+type ToolArgs = Readonly<Record<string, unknown>>
+
 export interface ButlerExtraTool {
   readonly spec: ButlerToolSpec
-  execute(args: Readonly<Record<string, unknown>>, input: ButlerTurnInput): Promise<string>
+  execute(args: ToolArgs, input: ButlerTurnInput, signal?: AbortSignal): Promise<string>
 }
 
 export interface ButlerRuntimeOptions {
@@ -876,6 +879,7 @@ export class ButlerRuntime {
     if (input.dryRun === true) {
       const mutating =
         rule.kind === "start_task" ||
+        rule.kind === "continue" ||
         rule.kind === "approve" ||
         rule.kind === "retry" ||
         rule.kind === "quality" ||
@@ -1413,6 +1417,9 @@ export class ButlerRuntime {
       args: call.args,
       sideEffect: resolveToolSideEffect(call.name),
     }
+    if (input.dryRun === true && (view.sideEffect === "write" || view.sideEffect === "external")) {
+      return { output: `[dry-run] 将执行：${call.name}`, failed: false }
+    }
     if (input.allowedTools !== undefined && !input.allowedTools.includes(call.name)) {
       hookCtx.traces.push(`tool:${call.name}:denied`)
       return { output: "[error] 该工具不在本次运行的允许清单内", failed: true }
@@ -1428,7 +1435,9 @@ export class ButlerRuntime {
     }
     let outcome: { output: string; taskId?: string; failed?: boolean; decision?: ButlerDecision }
     try {
-      const result = await this.gateway.run(call, () => this.dispatchTool(call, input, projectId))
+      const result = await this.gateway.run(call, (signal) =>
+        this.dispatchTool(call, input, projectId, signal),
+      )
       outcome = result.timedOut === true ? { output: result.output, failed: true } : result
     } catch (error) {
       // dispatchTool 内部已做失败归因；这里只兜住网关/hook 层的意外。
@@ -1454,6 +1463,7 @@ export class ButlerRuntime {
     call: ButlerToolCall,
     input: ButlerTurnInput,
     projectId: string | undefined,
+    signal?: AbortSignal,
   ): Promise<{
     output: string
     taskId?: string
@@ -1463,7 +1473,7 @@ export class ButlerRuntime {
     try {
       const extra = this.options.extraTools?.(input).find((tool) => tool.spec.name === call.name)
       if (extra) {
-        const output = await extra.execute(call.args, input)
+        const output = await extra.execute(call.args, input, signal)
         // 渠道工具的失败以 `[error]` 前缀返回；标记 failed，便于上层对
         // 外发类动作做“失败可见”，而不是让模型自行宣称成功（D3）。
         const failed = output.trimStart().startsWith("[error]")
@@ -1548,13 +1558,6 @@ export class ButlerRuntime {
           if (target.status === "closed") {
             return { output: `任务 ${target.taskId} 已经结束。`, taskId: target.taskId, decision }
           }
-          if (input.dryRun === true) {
-            return {
-              output: `[dry-run] 将取消任务：${target.taskId}`,
-              taskId: target.taskId,
-              decision,
-            }
-          }
           const cancelled = await tasks.cancel(target.taskId)
           if (!cancelled) return { output: `任务 ${target.taskId} 当前无法取消。`, failed: true }
           return {
@@ -1591,9 +1594,6 @@ export class ButlerRuntime {
           }
         }
         case "start_task": {
-          if (input.dryRun === true) {
-            return { output: `[dry-run] 将创建任务：${decision.goal}`, decision }
-          }
           const tasks = this.options.tasks
           if (!tasks) return { output: "任务层尚未接入。", failed: true }
           const running = await this.runningTask(tasks, decision.projectId)

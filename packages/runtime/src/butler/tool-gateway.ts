@@ -67,6 +67,7 @@ export function boundToolOutput(
 }
 
 function typeMatches(expected: unknown, value: unknown): boolean {
+  if (Array.isArray(expected)) return expected.some((item) => typeMatches(item, value))
   switch (expected) {
     case "string":
       return typeof value === "string"
@@ -81,6 +82,10 @@ function typeMatches(expected: unknown, value: unknown): boolean {
     default:
       return true
   }
+}
+
+function describeExpected(expected: unknown): string {
+  return Array.isArray(expected) ? expected.map(String).join(" 或 ") : String(expected)
 }
 
 /**
@@ -105,7 +110,7 @@ export function validateToolArgs(
     if (property === undefined || typeof property !== "object" || property === null) continue
     const expected = (property as { type?: unknown }).type
     if (!typeMatches(expected, value)) {
-      return `参数 ${key} 类型不对，需要 ${String(expected)}。`
+      return `参数 ${key} 类型不对，需要 ${describeExpected(expected)}。`
     }
   }
   return null
@@ -159,14 +164,15 @@ export class ToolGateway {
 
   async run(
     call: ToolCallInput,
-    execute: () => Promise<ToolCallOutcome>,
+    execute: (signal: AbortSignal) => Promise<ToolCallOutcome>,
   ): Promise<ToolCallOutcome & { readonly timedOut?: boolean }> {
     const descriptor = this.descriptor(call.name)
     const timeoutMs = descriptor.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
     const budget = descriptor.outputBudgetChars ?? DEFAULT_OUTPUT_BUDGET_CHARS
+    const controller = new AbortController()
     let result: ToolCallOutcome
     try {
-      result = await withTimeout(execute(), timeoutMs)
+      result = await withTimeout(execute(controller.signal), timeoutMs, () => controller.abort())
     } catch (error) {
       if (error instanceof ToolTimeoutError) {
         return {
@@ -189,11 +195,14 @@ class ToolTimeoutError extends Error {
   }
 }
 
-function withTimeout<T>(run: Promise<T>, timeoutMs: number): Promise<T> {
+function withTimeout<T>(run: Promise<T>, timeoutMs: number, onTimeout?: () => void): Promise<T> {
   if (timeoutMs <= 0) return run
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ToolTimeoutError(timeoutMs)), timeoutMs)
+    timer = setTimeout(() => {
+      onTimeout?.()
+      reject(new ToolTimeoutError(timeoutMs))
+    }, timeoutMs)
   })
   return Promise.race([run, timeout]).finally(() => {
     if (timer !== undefined) clearTimeout(timer)

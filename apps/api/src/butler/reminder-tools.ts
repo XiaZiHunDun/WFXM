@@ -327,7 +327,7 @@ export function makeCancelReminderTool(ctx: ReminderToolContext): ToolDefinition
           return { ok: false, reason: "未找到匹配的提醒。" }
         }
         if (matches.length > 1) {
-          const lines = matches.map((row, i) => `${i + 1}. ${lineFor(row)}`)
+          const lines = matches.map((row, i) => `${i + 1}. ${lineFor(row)}（id=${row.id}）`)
           return {
             ok: true,
             output: `找到多条匹配的提醒，请指定要取消的一条：\n${lines.join("\n")}`,

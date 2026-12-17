@@ -394,7 +394,10 @@ function entryLine(entry: LedgerEntryRecord): string {
 /** 某个月里按自然周（1-7、8-14…）聚合支出。 */
 function weeklyBuckets(
   entries: readonly LedgerEntryRecord[],
+  year: number,
+  month: number,
 ): readonly { readonly label: string; readonly totalCents: number }[] {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const buckets = new Map<number, number>()
   for (const entry of entries) {
     if (entry.direction !== "expense") continue
@@ -405,7 +408,7 @@ function weeklyBuckets(
   return [...buckets.entries()]
     .sort((left, right) => left[0] - right[0])
     .map(([index, totalCents]) => ({
-      label: `第 ${index + 1} 周（${index * 7 + 1}-${index * 7 + 7} 日）`,
+      label: `第 ${index + 1} 周（${index * 7 + 1}-${Math.min(index * 7 + 7, lastDay)} 日）`,
       totalCents,
     }))
 }
@@ -476,13 +479,13 @@ async function createOverspendAlerts(input: {
     const content = `本月${label}预算 ${formatYuan(budget.amountCents)} 已超支：已用 ${formatYuan(spentAfter)}（超支 ${formatYuan(spentAfter - budget.amountCents)}）`
     const reminderStore = input.ctx.reminderStore ?? null
     const wechatUserId = input.ctx.wechatUserId?.trim()
-    if (reminderStore === null || reminderStore === undefined || !wechatUserId) {
+    const config = parseReminderConfig(input.ctx.env ?? process.env)
+    if (reminderStore === null || reminderStore === undefined || !wechatUserId || !config.enabled) {
       lines.push(
-        `本月${label}预算超支 ${formatYuan(spentAfter - budget.amountCents)}（当前渠道未启用提醒，未推送）`,
+        `本月${label}预算超支 ${formatYuan(spentAfter - budget.amountCents)}（当前环境未启用提醒，未推送）`,
       )
       continue
     }
-    const config = parseReminderConfig(input.ctx.env ?? process.env)
     if ((await reminderStore.countActiveBySubject(input.subject)) >= config.maxPerOwner) {
       lines.push(`超支提醒未创建：提醒数量已达上限（${config.maxPerOwner} 条）。`)
       continue
@@ -560,22 +563,31 @@ export function makeLedgerAddTool(ctx: LedgerToolContext): ToolDefinition {
         await store.createEntry(record)
 
         const head = `已记${direction === "income" ? "收入" : "支出"}：${formatYuan(amountCents)} ${categoryLabel(category)}${merchant.length > 0 ? `（${merchant}）` : ""} ${formatReminderTime(occurredAtMs)}`
-        const budget = await budgetLine(store, record.subject, occurredAtMs)
         const lines = [head]
-        if (budget !== null) lines.push(`本月预算：${budget}`)
+        const occurred = shanghaiParts(occurredAtMs)
+        const current = shanghaiParts(nowMs)
+        const currentMonth = occurred.year === current.year && occurred.month === current.month
         let alertIds: readonly string[] = []
-        if (direction === "expense") {
-          const alerts = await createOverspendAlerts({
-            store,
-            ctx,
-            subject: record.subject,
-            monthMs: occurredAtMs,
-            expenseCents: amountCents,
-            category,
-            nowMs,
-          })
-          alertIds = alerts.ids
-          lines.push(...alerts.lines)
+        if (currentMonth) {
+          const budget = await budgetLine(store, record.subject, occurredAtMs)
+          if (budget !== null) lines.push(`本月预算：${budget}`)
+          if (direction === "expense") {
+            const alerts = await createOverspendAlerts({
+              store,
+              ctx,
+              subject: record.subject,
+              monthMs: occurredAtMs,
+              expenseCents: amountCents,
+              category,
+              nowMs,
+            })
+            alertIds = alerts.ids
+            lines.push(...alerts.lines)
+          }
+        } else if (direction === "expense") {
+          lines.push(
+            `补记 ${occurred.year}-${String(occurred.month).padStart(2, "0")}，不计入本月预算。`,
+          )
         }
         return {
           ok: true,
@@ -619,6 +631,8 @@ export function makeLedgerQueryTool(ctx: LedgerToolContext): ToolDefinition {
             fromMs: range.range.fromMs,
             toMs: range.range.toMs,
             ...(direction === "all" ? {} : { direction }),
+            ...(category.length > 0 ? { category } : {}),
+            ...(keyword.length > 0 ? { keyword } : {}),
           })
           if (rows.length === 0) {
             return {
@@ -638,32 +652,29 @@ export function makeLedgerQueryTool(ctx: LedgerToolContext): ToolDefinition {
           }
         }
 
-        const entries = await store.listEntries({
+        const filters = {
           subject,
           fromMs: range.range.fromMs,
           toMs: range.range.toMs,
           ...(direction === "all" ? {} : { direction }),
           ...(category.length > 0 ? { category } : {}),
           ...(keyword.length > 0 ? { keyword } : {}),
-          limit: MAX_DETAIL_ROWS,
-        })
-        if (entries.length === 0) {
+        }
+        const totals = await store.summarizeEntries(filters)
+        if (totals.count === 0) {
           return { ok: true, output: `${range.range.label} 没有匹配的记录。` }
         }
-        const total = entries.reduce(
-          (sum, entry) =>
-            sum + (entry.direction === "income" ? entry.amountCents : -entry.amountCents),
-          0,
-        )
+        const entries = await store.listEntries({ ...filters, limit: MAX_DETAIL_ROWS })
+        const total = totals.incomeCents - totals.expenseCents
         const lines = entries.map((entry, index) => `${index + 1}. ${entryLine(entry)}`)
         const more =
-          entries.length >= MAX_DETAIL_ROWS
-            ? "\n（仅显示最近 20 条，可用 category / keyword 缩小范围）"
+          totals.count > entries.length
+            ? `\n（仅显示最近 ${entries.length} 条，共 ${totals.count} 笔，可用 category / keyword 缩小范围）`
             : ""
         return {
           ok: true,
-          output: `${range.range.label} 共 ${entries.length} 笔，净额 ${formatYuan(Math.abs(total))}${total < 0 ? "（支出）" : ""}：\n${lines.join("\n")}${more}`,
-          meta: { count: entries.length, netCents: total },
+          output: `${range.range.label} 共 ${totals.count} 笔，净额 ${formatYuan(Math.abs(total))}${total < 0 ? "（支出）" : ""}：\n${lines.join("\n")}${more}`,
+          meta: { count: totals.count, netCents: total },
         }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
@@ -691,26 +702,27 @@ export function makeLedgerSummaryTool(ctx: LedgerToolContext): ToolDefinition {
 
         const subject = subjectOf(ctx)
         const range = monthRange(target.year, target.month)
+        const totals = await store.summarizeEntries({
+          subject,
+          fromMs: range.fromMs,
+          toMs: range.toMs,
+        })
+        if (totals.count === 0) {
+          return { ok: true, output: `${range.label} 还没有记账记录。` }
+        }
+        const expense = totals.expenseCents
+        const income = totals.incomeCents
         const entries = await store.listEntries({
           subject,
           fromMs: range.fromMs,
           toMs: range.toMs,
-          limit: 1000,
+          limit: 10_000,
         })
-        if (entries.length === 0) {
-          return { ok: true, output: `${range.label} 还没有记账记录。` }
-        }
-        const expense = entries
-          .filter((entry) => entry.direction === "expense")
-          .reduce((sum, entry) => sum + entry.amountCents, 0)
-        const income = entries
-          .filter((entry) => entry.direction === "income")
-          .reduce((sum, entry) => sum + entry.amountCents, 0)
 
         const lines = [
           `${range.label} 支出 ${formatYuan(expense)}，收入 ${formatYuan(income)}，净额 ${formatYuan(Math.abs(expense - income))}${expense > income ? "（净支出）" : ""}`,
         ]
-        const weekly = weeklyBuckets(entries)
+        const weekly = weeklyBuckets(entries, target.year, target.month)
         if (weekly.length > 0) {
           lines.push(
             `按周支出：${weekly.map((bucket) => `${bucket.label} ${formatYuan(bucket.totalCents)}`).join("；")}`,
@@ -1004,7 +1016,9 @@ export function makeSubscriptionUpdateTool(ctx: LedgerToolContext): ToolDefiniti
         const target = await resolveSubscription(store, subject, args)
         if (target.kind === "missing") return { ok: false, reason: target.reason }
         if (target.kind === "candidates") {
-          const lines = target.rows.map((row, index) => `${index + 1}. ${subscriptionLine(row)}`)
+          const lines = target.rows.map(
+            (row, index) => `${index + 1}. ${subscriptionLine(row)}（id=${row.id}）`,
+          )
           return {
             ok: true,
             output: `找到多条匹配的订阅，请先确认要改哪一条：\n${lines.join("\n")}`,

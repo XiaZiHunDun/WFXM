@@ -111,8 +111,14 @@ describe("inventory tools", () => {
       const ambiguous = await run(store, "inventory_update", { query: "牛奶", quantity: 3 })
       expect(ambiguous.ok).toBe(true)
       expect(ambiguous.output).toContain("多条")
+      expect(ambiguous.output).toContain("（id=")
       const ids = ambiguous.meta?.itemIds as string[]
       expect(ids).toHaveLength(2)
+
+      const deleteCandidates = await run(store, "inventory_delete", { query: "牛奶" })
+      expect(deleteCandidates.ok).toBe(true)
+      expect(deleteCandidates.output).toContain("多条")
+      expect(deleteCandidates.output).toContain("（id=")
 
       const updated = await run(store, "inventory_update", { id: ids[0], quantity: 3 })
       expect(updated.ok).toBe(true)
