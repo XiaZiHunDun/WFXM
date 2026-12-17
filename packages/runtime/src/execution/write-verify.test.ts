@@ -71,4 +71,33 @@ describe("runVerify", () => {
     expect(result.output).toContain("省略 3 行")
     expect(result.output).not.toContain("should-not-run")
   })
+
+  it("does not expose host secrets to verify commands", async () => {
+    process.env["WFXM_VERIFY_SECRET"] = "leak"
+    try {
+      const result = await runVerify(
+        {
+          commands: ['printf "SECRET=%s" "${WFXM_VERIFY_SECRET:-none}"; exit 1'],
+          timeoutMs: 5_000,
+          maxLines: 10,
+        },
+        tempDir(),
+      )
+      expect(result.ok).toBe(false)
+      expect(result.output).toContain("SECRET=none")
+      expect(result.output).not.toContain("SECRET=leak")
+    } finally {
+      delete process.env["WFXM_VERIFY_SECRET"]
+    }
+  })
+
+  it("fails closed when the injected sandbox is unavailable", async () => {
+    const result = await runVerify(
+      { commands: ["echo ok"], timeoutMs: 5_000, maxLines: 10 },
+      tempDir(),
+      { sandbox: () => ({ error: "bubblewrap unavailable" }) },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.output).toContain("bubblewrap unavailable")
+  })
 })

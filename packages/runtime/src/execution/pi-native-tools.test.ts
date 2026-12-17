@@ -246,6 +246,18 @@ describe("tool protocol", () => {
     }
   })
 
+  it("writes literal $ replacement patterns on single edit", async () => {
+    const tools = createPiNativeTools({ cwd: root })
+    writeFileSync(join(root, "dollar.txt"), "foo\n")
+    const result = await call(tools, "edit", {
+      path: "dollar.txt",
+      oldText: "foo",
+      newText: "a$&b$'c",
+    })
+    expect(result.isError).toBe(false)
+    expect(readFileSync(join(root, "dollar.txt"), "utf8")).toBe("a$&b$'c\n")
+  })
+
   it("returns failures as isError results and keeps working", async () => {
     const tools = createPiNativeTools({ cwd: root })
 

@@ -23,7 +23,7 @@ import type {
   PiTaskSessionStatus,
   PiTaskSessionStore,
 } from "@butler/ports/core/pi-task-session.js"
-import type { TaskMemoryEvent, TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import type { ButlerProcedureAdvance } from "@butler/ports/core/butler-task.js"
 import { createPiNativeTools, type PiBashSandbox } from "./pi-native-tools.js"
 import { compactTaskMessages } from "./task-context.js"
@@ -33,9 +33,20 @@ import { DEFAULT_PI_TASK_SYSTEM_PROMPT } from "./pi-task-prompt.js"
 import { normalizePiToolName } from "./pi-tool-name-map.js"
 import { createSkillTool } from "../skills/skill-tool.js"
 import type { SkillRegistry } from "../skills/skill-registry.js"
-import { runVerify, type VerifyConfig } from "./write-verify.js"
+import { runVerify, type VerifyConfig, type VerifyResult } from "./write-verify.js"
 import { createDefaultApprovalPolicy, type PiApprovalPolicy } from "./pi-approval-policy.js"
 import { cloneMessages, nowIso, parseSnapshot } from "./pi-snapshot.js"
+import { GlobalAgentLock } from "./pi-global-lock.js"
+import { MemoryPiTaskSessionStore } from "./pi-memory-session-store.js"
+import {
+  changedFilesOf,
+  completeDanglingToolResults,
+  isLastToolCall,
+  replaceToolResult,
+  testResultOf,
+  textOfUser,
+  usageOf,
+} from "./pi-task-transcript.js"
 
 export { DEFAULT_PI_TASK_SYSTEM_PROMPT }
 export {
@@ -295,90 +306,8 @@ export class PiTaskBusyError extends Error {
   }
 }
 
-/**
- * Process-wide turn scheduler: turns of the same project run FIFO, and at most
- * `maxConcurrent` turns run across projects. User-facing admission already
- * rejects over-limit tasks; waiting here only covers internal callers such as
- * task-layer subagents that share their parent's project.
- */
-export class GlobalAgentLock {
-  private readonly tails = new Map<string, Promise<void>>()
-  private readonly slotQueue: (() => void)[] = []
-  private activeCount = 0
-  private active: string | null = null
-
-  constructor(
-    public readonly name = "pi-agent-global",
-    private readonly maxConcurrent = 1,
-  ) {}
-
-  get activeTaskId(): string | null {
-    return this.active
-  }
-
-  get queueLength(): number {
-    return this.slotQueue.length
-  }
-
-  async run<T>(taskId: string, fn: () => Promise<T>, projectId = ""): Promise<T> {
-    const key = projectId || "__global__"
-    const previous = this.tails.get(key) ?? Promise.resolve()
-    let releaseProject: () => void = () => undefined
-    const gate = new Promise<void>((resolve) => {
-      releaseProject = resolve
-    })
-    const tail = previous.then(() => gate)
-    this.tails.set(key, tail)
-    await previous
-    const waitingForSlot = this.acquireSlot()
-    if (waitingForSlot !== null) await waitingForSlot
-    this.active = taskId
-    try {
-      return await fn()
-    } finally {
-      this.active = null
-      this.releaseSlot()
-      releaseProject()
-      if (this.tails.get(key) === tail) this.tails.delete(key)
-    }
-  }
-
-  private acquireSlot(): Promise<void> | null {
-    if (this.activeCount < this.maxConcurrent) {
-      this.activeCount += 1
-      return null
-    }
-    return new Promise<void>((resolve) => {
-      this.slotQueue.push(resolve)
-    })
-  }
-
-  private releaseSlot(): void {
-    const next = this.slotQueue.shift()
-    if (next) next()
-    else this.activeCount -= 1
-  }
-}
-
-export class MemoryPiTaskSessionStore implements PiTaskSessionStore {
-  private readonly records = new Map<string, PiTaskSessionRecord>()
-
-  async load(taskId: string): Promise<PiTaskSessionRecord | null> {
-    return this.records.get(taskId) ?? null
-  }
-
-  async save(record: PiTaskSessionRecord): Promise<void> {
-    this.records.set(record.taskId, record)
-  }
-
-  async delete(taskId: string): Promise<void> {
-    this.records.delete(taskId)
-  }
-
-  async list(): Promise<readonly PiTaskSessionRecord[]> {
-    return [...this.records.values()]
-  }
-}
+export { GlobalAgentLock } from "./pi-global-lock.js"
+export { MemoryPiTaskSessionStore } from "./pi-memory-session-store.js"
 
 interface SessionState {
   record: PiTaskSessionRecord
@@ -435,163 +364,6 @@ function resultText(result: AgentToolResult<unknown>): string {
     .filter((block): block is { type: "text"; text: string } => block.type === "text")
     .map((block) => block.text)
     .join("")
-}
-
-/** 判断某个 toolCall 是否是 assistant 消息里最后一个工具调用。 */
-function isLastToolCall(
-  message: { readonly content: readonly unknown[] },
-  toolCallId: string,
-): boolean {
-  const ids: string[] = []
-  for (const block of message.content) {
-    const candidate = block as { type?: unknown; id?: unknown }
-    if (candidate.type === "toolCall" && typeof candidate.id === "string") ids.push(candidate.id)
-  }
-  return ids.length > 0 && ids[ids.length - 1] === toolCallId
-}
-
-function usageOf(messages: readonly AgentMessage[]): {
-  inputTokens: number
-  outputTokens: number
-  totalTokens: number
-} {
-  let inputTokens = 0
-  let outputTokens = 0
-  let totalTokens = 0
-  for (const message of messages) {
-    if (message.role !== "assistant") continue
-    inputTokens += message.usage.input
-    outputTokens += message.usage.output
-    totalTokens += message.usage.totalTokens
-  }
-  return { inputTokens, outputTokens, totalTokens }
-}
-
-const TEST_COMMAND_PATTERN =
-  /\b(?:vitest|jest|mocha|node\s+--test|pnpm\s+(?:run\s+)?test|npm\s+(?:run\s+)?test|yarn\s+test)\b/
-
-function textOfUser(message: AgentMessage): string {
-  const content = (message as { content?: unknown }).content
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-  return content
-    .filter(
-      (block): block is { type: "text"; text: string } =>
-        typeof block === "object" &&
-        block !== null &&
-        (block as { type?: unknown }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string",
-    )
-    .map((block) => block.text)
-    .join("")
-}
-
-function changedFilesOf(toolCalls: readonly PiTaskToolCall[]): string[] {
-  const files = new Set<string>()
-  for (const call of toolCalls) {
-    if (!call.ok || (call.rawName !== "write" && call.rawName !== "edit")) continue
-    const path = call.args["path"]
-    if (typeof path === "string" && path.trim()) files.add(path)
-  }
-  return [...files]
-}
-
-function testResultOf(toolCalls: readonly PiTaskToolCall[]): TaskMemoryEvent["tests"] | undefined {
-  for (let index = toolCalls.length - 1; index >= 0; index -= 1) {
-    const call = toolCalls[index]
-    if (!call || call.rawName !== "bash") continue
-    const command = call.args["command"]
-    if (typeof command !== "string" || !TEST_COMMAND_PATTERN.test(command)) continue
-    return { command, passed: call.ok }
-  }
-  return undefined
-}
-
-function replaceToolResult(
-  messages: readonly AgentMessage[],
-  pending: PiTaskPendingStep,
-  text: string,
-  isError: boolean,
-): AgentMessage[] {
-  let replaced = false
-  const next = messages.map((message) => {
-    if (message.role !== "toolResult" || message.toolCallId !== pending.toolCallId) return message
-    replaced = true
-    return {
-      ...message,
-      content: [{ type: "text" as const, text }],
-      isError,
-      timestamp: Date.now(),
-    } satisfies AgentMessage
-  })
-  if (replaced) return next
-  return [
-    ...next,
-    {
-      role: "toolResult",
-      toolCallId: pending.toolCallId,
-      toolName: pending.toolName,
-      content: [{ type: "text", text }],
-      isError,
-      timestamp: Date.now(),
-    } satisfies AgentMessage,
-  ]
-}
-
-/**
- * Aborting at the approval point means later calls from the same assistant
- * message never run and never get a tool result. Fill them in explicitly so the
- * next model turn sees "not executed" instead of a silently dropped call (and
- * so the transcript stays valid for OpenAI-compatible APIs).
- */
-function completeDanglingToolResults(
-  messages: readonly AgentMessage[],
-  text = "本步未执行。",
-): AgentMessage[] {
-  let assistantIndex = -1
-  let calls: { id: string; name: string }[] = []
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (!message || message.role !== "assistant") continue
-    const found: { id: string; name: string }[] = []
-    for (const block of message.content) {
-      if (block.type === "toolCall") found.push({ id: block.id, name: block.name })
-    }
-    if (found.length > 0) {
-      assistantIndex = index
-      calls = found
-      break
-    }
-  }
-  if (assistantIndex === -1) return [...messages]
-
-  const answered = new Set(
-    messages
-      .slice(assistantIndex + 1)
-      .filter((message) => message.role === "toolResult")
-      .map((message) => message.toolCallId),
-  )
-  const missing = calls.filter((call) => !answered.has(call.id))
-  if (missing.length === 0) return [...messages]
-
-  const synthetic = missing.map(
-    (call) =>
-      ({
-        role: "toolResult",
-        toolCallId: call.id,
-        toolName: call.name,
-        content: [{ type: "text", text }],
-        isError: true,
-        timestamp: Date.now(),
-      }) satisfies AgentMessage,
-  )
-
-  // Results must follow the assistant message that produced the calls. Skip
-  // the contiguous results that already belong to this batch and insert the
-  // synthetic ones there, never after a later user/assistant message.
-  let insertAt = assistantIndex + 1
-  while (messages[insertAt]?.role === "toolResult") insertAt += 1
-  return [...messages.slice(0, insertAt), ...synthetic, ...messages.slice(insertAt)]
 }
 
 export class PiTaskRunner {
@@ -815,7 +587,7 @@ export class PiTaskRunner {
    */
   async pause(taskId: string, reason = "用户暂停"): Promise<void> {
     const session = await this.requireSession(taskId)
-    session.pauseRequested = true
+    session.pauseRequested = session.running || session.queued
     session.activeAgent?.abort()
     const snapshot = {
       ...session.record.snapshot,
@@ -839,7 +611,7 @@ export class PiTaskRunner {
    */
   async cancel(taskId: string, reason = "用户取消"): Promise<void> {
     const session = await this.requireSession(taskId)
-    session.cancelRequested = true
+    session.cancelRequested = session.running || session.queued
     session.pauseRequested = false
     session.activeAgent?.abort()
     const snapshot = {
@@ -1002,6 +774,63 @@ export class PiTaskRunner {
     const requested = Date.parse(pending.requestedAt)
     if (Number.isNaN(requested)) return true
     return nowMs - requested > this.approvalTtlMs
+  }
+
+  private async settleCancelBeforeRun(session: SessionState): Promise<PiTaskTurnResult> {
+    const reply = "已取消当前轮次，可继续。"
+    const snapshot = {
+      ...session.record.snapshot,
+      lastReply: reply,
+      lastTurn: "cancelled" as const,
+    }
+    if (snapshot.lastError !== undefined) delete snapshot.lastError
+    const record: PiTaskSessionRecord = {
+      ...session.record,
+      status: "idle",
+      snapshot,
+      pendingStep: null,
+      updatedAt: nowIso(),
+    }
+    await this.save(session, record)
+    session.cancelRequested = false
+    session.pauseRequested = false
+    return {
+      taskId: record.taskId,
+      status: "idle",
+      reply,
+      toolCalls: [],
+      pendingStep: null,
+      traces: ["cancel:before-run"],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    }
+  }
+
+  private async settlePauseBeforeRun(session: SessionState): Promise<PiTaskTurnResult> {
+    const reply = "任务已暂停。"
+    const snapshot = {
+      ...session.record.snapshot,
+      lastReply: reply,
+      lastTurn: "waiting" as const,
+    }
+    if (snapshot.lastError !== undefined) delete snapshot.lastError
+    const record: PiTaskSessionRecord = {
+      ...session.record,
+      status: "paused",
+      snapshot,
+      updatedAt: nowIso(),
+    }
+    await this.save(session, record)
+    session.cancelRequested = false
+    session.pauseRequested = false
+    return {
+      taskId: record.taskId,
+      status: "paused",
+      reply,
+      toolCalls: [],
+      pendingStep: record.pendingStep ?? null,
+      traces: ["pause:before-run"],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    }
   }
 
   /**
@@ -1176,6 +1005,23 @@ export class PiTaskRunner {
     return [...withExtras, makeDelegateTool(record, this.delegationHandler)]
   }
 
+  private async verifyAfterWrite(
+    rawToolName: string,
+    cwd: string,
+    traces: string[],
+  ): Promise<VerifyResult | null> {
+    if (rawToolName !== "write" && rawToolName !== "edit") return null
+    const verifyConfig = this.options.verify?.(cwd)
+    if (verifyConfig === null || verifyConfig === undefined) return null
+    const result = await runVerify(
+      verifyConfig,
+      cwd,
+      this.options.bashSandbox === undefined ? {} : { sandbox: this.options.bashSandbox },
+    )
+    traces.push(result.ok ? "verify:ok" : "verify:failed")
+    return result
+  }
+
   private buildAgent(session: SessionState, messages: AgentMessage[], traces: string[]): Agent {
     const record = session.record
     const tools = [...this.toolsFor(record.cwd, record)]
@@ -1262,6 +1108,8 @@ export class PiTaskRunner {
     // Validate before the in-flight save: spreading a corrupt snapshot would
     // erase the null/missing marker and hide the real corruption.
     const restoredMessages = parseSnapshot(session.record)
+    if (session.cancelRequested) return this.settleCancelBeforeRun(session)
+    if (session.pauseRequested) return this.settlePauseBeforeRun(session)
     // Persist a durable in-flight state before executing an approved step or
     // calling the model. A crash before the terminal save must be visible to
     // recoverInterruptedRuns(); an in-memory running flag alone cannot do that.
@@ -1271,8 +1119,10 @@ export class PiTaskRunner {
       snapshot: { ...session.record.snapshot, lastTurn: "pending" },
       updatedAt: nowIso(),
     })
-    session.pauseRequested = false
-    session.cancelRequested = false
+    // A cancel/pause that arrived during the in-flight save above must still
+    // win over starting the turn.
+    if (session.cancelRequested) return this.settleCancelBeforeRun(session)
+    if (session.pauseRequested) return this.settlePauseBeforeRun(session)
     // Repair a transcript left with dangling calls by an earlier crash before
     // rebuilding the Agent, so the model never sees an unanswered tool call.
     let messages = completeDanglingToolResults(restoredMessages, "上一次执行被中断，本步未执行。")
@@ -1304,7 +1154,17 @@ export class PiTaskRunner {
           }
           if (!tool) throw new Error(`unknown pending tool: ${pending.toolName}`)
           const result = await tool.execute(pending.toolCallId, pending.args, undefined)
-          const text = resultText(result)
+          let text = resultText(result)
+          if (result.isError !== true) {
+            const verified = await this.verifyAfterWrite(
+              pending.toolName,
+              session.record.cwd,
+              traces,
+            )
+            if (verified !== null && !verified.ok) {
+              text = `${text}\n[verify 失败]\n${verified.output}`
+            }
+          }
           messages = replaceToolResult(messages, pending, text, result.isError === true)
           toolCalls.push({
             toolCallId: pending.toolCallId,
@@ -1413,30 +1273,24 @@ export class PiTaskRunner {
       traces.push(`tool:${context.toolCall.name}:${context.isError ? "error" : "ok"}`)
 
       // P14-E：只在 write/edit 批次的最后一个调用后验证一次，避免每条编辑都跑命令。
-      const normalized = normalizePiToolName(context.toolCall.name)
-      if (
-        !context.isError &&
-        (normalized === "write" || normalized === "edit") &&
-        isLastToolCall(context.assistantMessage, context.toolCall.id)
-      ) {
-        const verifyConfig = this.options.verify?.(session.record.cwd)
-        if (verifyConfig !== null && verifyConfig !== undefined) {
-          const result = await runVerify(verifyConfig, session.record.cwd)
-          if (!result.ok) {
-            traces.push("verify:failed")
-            return {
-              content: [
-                ...context.result.content,
-                { type: "text" as const, text: `\n[verify 失败]\n${result.output}` },
-              ],
-              details: {
-                ...((context.result.details ?? {}) as Record<string, unknown>),
-                verify: "failed",
-              },
-              isError: false,
-            }
+      if (!context.isError && isLastToolCall(context.assistantMessage, context.toolCall.id)) {
+        const verified = await this.verifyAfterWrite(
+          context.toolCall.name,
+          session.record.cwd,
+          traces,
+        )
+        if (verified !== null && !verified.ok) {
+          return {
+            content: [
+              ...context.result.content,
+              { type: "text" as const, text: `\n[verify 失败]\n${verified.output}` },
+            ],
+            details: {
+              ...((context.result.details ?? {}) as Record<string, unknown>),
+              verify: "failed",
+            },
+            isError: false,
           }
-          traces.push("verify:ok")
         }
       }
       return undefined
@@ -1462,7 +1316,7 @@ export class PiTaskRunner {
       session.activeAgent = undefined
     }
 
-    const cancelled = session.cancelRequested && pendingStep === undefined
+    const cancelled = session.cancelRequested
     const pausedByRequest = session.pauseRequested && pendingStep === undefined && !cancelled
     const paused = (pendingStep !== undefined || session.pauseRequested) && !cancelled
     const failed = !paused && !cancelled && (Boolean(agent.state.errorMessage) || timedOut)
@@ -1493,8 +1347,9 @@ export class PiTaskRunner {
             : "idle"
     // An aborted batch may leave tool calls without results. Complete them so
     // the persisted transcript is valid and the next turn does not replay them.
-    const danglingText =
-      pendingStep !== undefined
+    const danglingText = cancelled
+      ? "任务已取消，本步未执行。"
+      : pendingStep !== undefined
         ? "等待审批，本步未执行；批准后请重新发起该调用。"
         : pausedByRequest
           ? "任务已暂停，本步未执行。"
@@ -1509,17 +1364,18 @@ export class PiTaskRunner {
       : (agent.state.errorMessage ?? terminationReason)
     const reply = closed
       ? "任务已关闭。"
-      : (pendingStep ? pendingStep.reason : "") ||
-        (failedFinal
-          ? (failureReason ??
-            (planOnly
-              ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"
-              : "任务执行失败"))
-          : "") ||
-        (pausedByRequest ? "任务已暂停。" : "") ||
-        (cancelled ? "已取消当前轮次，可继续。" : "") ||
-        (terminationReason ?? "") ||
-        lastAssistantText(finalMessages)
+      : cancelled
+        ? "已取消当前轮次，可继续。"
+        : (pendingStep ? pendingStep.reason : "") ||
+          (failedFinal
+            ? (failureReason ??
+              (planOnly
+                ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"
+                : "任务执行失败"))
+            : "") ||
+          (pausedByRequest ? "任务已暂停。" : "") ||
+          (terminationReason ?? "") ||
+          lastAssistantText(finalMessages)
     const changedFiles = [
       ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
     ]
@@ -1538,7 +1394,7 @@ export class PiTaskRunner {
       ...session.record,
       status,
       snapshot,
-      pendingStep: pendingStep ?? null,
+      pendingStep: cancelled ? null : (pendingStep ?? null),
       updatedAt: nowIso(),
     }
     if (!closed) await this.save(session, record)
@@ -1551,6 +1407,8 @@ export class PiTaskRunner {
         record.taskId
       await this.recordMemory(record, toolCalls, reply, status, goal)
     }
+    session.cancelRequested = false
+    session.pauseRequested = false
 
     const usage = usageOf(finalMessages.slice(beforeCount))
     return {
@@ -1558,7 +1416,7 @@ export class PiTaskRunner {
       status,
       reply,
       toolCalls,
-      pendingStep: pendingStep ?? null,
+      pendingStep: cancelled ? null : (pendingStep ?? null),
       traces,
       usage,
     }

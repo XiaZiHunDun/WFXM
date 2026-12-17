@@ -355,6 +355,28 @@ describe("PiTaskRunner", () => {
     expect(readFileSync(join(root, "c.txt"), "utf8")).toBe("approved")
   })
 
+  it("runs verify after an approved write in the default approval path", async () => {
+    const run = runner(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: "f.txt", content: "x" } }] },
+        { text: "写入完成" },
+      ]),
+      {
+        approvalPolicy: createDefaultApprovalPolicy({}),
+        verify: () => ({ commands: ["exit 1"], timeoutMs: 5_000, maxLines: 10 }),
+      },
+    )
+    await openTask(run)
+
+    const paused = await run.start("t1", "写 f.txt")
+    expect(paused.status).toBe("paused")
+    const resumed = await run.resume("t1", { approved: true })
+    expect(resumed.status).toBe("idle")
+    expect(resumed.toolCalls[0]?.output).toContain("[verify 失败]")
+    const record = await run.load("t1")
+    expect(JSON.stringify(record?.snapshot.messages)).toContain("[verify 失败]")
+  })
+
   it("blocks test-script tampering even when tool approvals are disabled", async () => {
     const store = new MemoryPiTaskSessionStore()
     const run = runner(
@@ -1346,6 +1368,79 @@ describe("PiTaskRunner", () => {
       expect(cResult.status).toBe("fulfilled")
       if (cResult.status === "fulfilled") expect(cResult.value.reply).toContain("c done")
       expect(queuedCalls).toBe(0)
+    })
+
+    it("honors cancel while a turn is waiting for the lock", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const calls: string[] = []
+      const streamFn: StreamFn = () => {
+        if (calls.length === 0) {
+          calls.push("a")
+          return gate.then(() => scriptedStream([{ text: "a done" }])())
+        }
+        calls.push("b")
+        return scriptedStream([{ text: "b done" }])()
+      }
+      const lock = new GlobalAgentLock("queued-cancel", 1)
+      const run = runner(streamFn, { lock })
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p2", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await run.cancel("b")
+      release()
+
+      const [ra, rb] = await Promise.all([a, b])
+      expect(calls).toEqual(["a"])
+      expect(ra.reply).toContain("a done")
+      expect(rb.status).toBe("idle")
+      expect(rb.reply).toContain("已取消")
+      const record = await run.load("b")
+      expect(record?.status).toBe("idle")
+      expect(record?.snapshot.lastTurn).toBe("cancelled")
+      expect(record?.pendingStep).toBeNull()
+    })
+
+    it("honors pause while a turn is waiting for the lock", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const calls: string[] = []
+      const streamFn: StreamFn = () => {
+        if (calls.length === 0) {
+          calls.push("a")
+          return gate.then(() => scriptedStream([{ text: "a done" }])())
+        }
+        calls.push("b")
+        return scriptedStream([{ text: "b done" }])()
+      }
+      const lock = new GlobalAgentLock("queued-pause", 1)
+      const run = runner(streamFn, { lock })
+      await run.open({ taskId: "a", projectId: "p1", cwd: root })
+      await run.open({ taskId: "b", projectId: "p2", cwd: root })
+
+      const a = run.start("a", "first")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const b = run.start("b", "second")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await run.pause("b")
+      release()
+
+      const [ra, rb] = await Promise.all([a, b])
+      expect(calls).toEqual(["a"])
+      expect(ra.reply).toContain("a done")
+      expect(rb.status).toBe("paused")
+      expect(rb.reply).toContain("已暂停")
+      const record = await run.load("b")
+      expect(record?.status).toBe("paused")
+      expect(record?.snapshot.lastTurn).toBe("waiting")
     })
 
     it("runs turns from different projects in parallel up to the cap", async () => {

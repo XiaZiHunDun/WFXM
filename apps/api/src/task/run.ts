@@ -15,7 +15,7 @@ import type { PiTaskSessionRecord } from "@butler/ports/core/pi-task-session.js"
 export function isSuccessfulTaskSettlement(ref: ButlerTaskRef): boolean {
   if (ref.status === "failed" || ref.error) return false
   if (ref.approvalOutcome !== undefined && ref.approvalOutcome !== "approved") return false
-  if (ref.status === "idle") return true
+  if (ref.status === "idle") return ref.outcome !== "dropped"
   return ref.status === "closed" && ref.outcome !== "dropped"
 }
 
