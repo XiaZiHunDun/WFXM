@@ -30,7 +30,8 @@
 | §4 V8 PRD candidates | **4** | `docs/plans/active/v5-real-llm-v8-iteration-2026-09.md` |
 | §5 D-series cycle carry | **~6** lessons | per cycle memos |
 | §5.1 Phase 15 能力中心 deferral | **3** | phase15 tasks P15-D |
-| **Total tracked** | **~28** | — |
+| §5.2 真实 LLM 开发任务基准 deferral | **1** | 2026-12-17 owner 决定 |
+| **Total tracked** | **~29** | — |
 
 ## §1 In-code TODO markers（D53b 实证 0 active）
 
@@ -118,6 +119,14 @@
 | **代码插件执行** | 📅 deferred | 需沙箱 + 权限模型评审；本轮只支持声明式 `composes` | `docs/plans/active/phase15-capability-management-2026-12-02/tasks.md` P15-D |
 | **策略编辑 UI** | 📅 deferred | 控制台保持只读，避免 UI 绕过确认流程 | 同上 |
 | **远程 registry** | 📅 deferred | 需要签名/信任链设计，本轮仅本地/附件/内联来源 | 同上 |
+
+## §5.2 真实 LLM 开发任务基准 deferral（1 项）
+
+> 2026-12-17 owner 决定：不在 PR 门禁里增加真实 LLM 开发任务基准；一次性真实链路冒烟已单独执行并记录在 [`PROGRESS.md`](PROGRESS.md) Phase 21，`pnpm test:e2e:real` 保持非门禁。
+
+| 项 | 当前状态 | 触发条件 | 说明 |
+|----|----------|----------|------|
+| **真实 LLM 开发任务基准** | 📅 deferred | 换模型 / 大改 prompt 或工具策略 / 发版前 | 按需做小规模 job；非 PR 门禁，不在 CI 常规运行；语料逐条晋升运行时断言同步跳过（与任务层单测重复且跨包成本高） |
 
 ## §6 跨文件指针
 
