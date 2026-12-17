@@ -69,9 +69,11 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef, failure?: TaskFailur
   const failed = ref.status === "failed" || ref.outcome === "failed"
   const header = failed ? "【任务失败】" : "【任务完成】"
   const title = ref.summary?.trim().slice(0, 120) ?? ""
+  const fullReply = failed ? "" : (ref.lastReply?.trim() ?? "")
+  const truncated = fullReply.length > 400
   const detail = failed
     ? failure?.reason.trim() || "任务执行失败，请稍后重试"
-    : (ref.lastReply?.trim().slice(0, 400) ?? "")
+    : fullReply.slice(0, 400)
   const files = ref.changedFiles?.filter((file) => file.trim().length > 0) ?? []
   const shown = files.slice(0, 8)
   const changes =
@@ -89,6 +91,7 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef, failure?: TaskFailur
       : []),
     ...changes,
     ...(detail.length === 0 ? [] : [failed ? `原因：${detail}` : `结果：${detail}`]),
+    ...(truncated ? [`回复 /详情 ${ref.taskId} 查看全文`] : []),
   ].join("\n")
 }
 

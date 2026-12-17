@@ -2,9 +2,11 @@
  * Phase 9 P2 — `/详情 <id>`: 按任务 / run 记录回查完整回复。
  *
  * 通知类消息超预算后会压缩，并在末尾附 `/详情 <id>`。这个命令只读既有记录
- * （任务表、run 表、会话事件流），不新增存储正本，也不在呈现热路径里查询。
+ * （任务表、任务层会话、run 表、会话事件流），不新增存储正本，也不在呈现热路径里查询。
  */
 import { defaultTaskConversationId } from "@butler/domain/knowledge/task-procedure.js"
+import { DrizzlePiTaskSessionStore } from "@butler/persistence"
+import type { PiTaskSessionRecord } from "@butler/ports/core/pi-task-session.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import type { ButlerLoopResult } from "./loop-result.js"
 
@@ -87,6 +89,56 @@ async function resolveTaskDetail(args: {
   return done(detailReply(header, full), ["wechat-detail: task"])
 }
 
+function redactWorkspacePath(text: string, cwd: string): string {
+  if (cwd.length === 0) return text
+  return text.split(cwd).join("项目目录")
+}
+
+/** 任务层（/new、start_task）记录在任务会话表，归属按 userId / conversationId 校验。 */
+function ownsPiTask(
+  record: PiTaskSessionRecord,
+  subject: string,
+  conversationId: string | undefined,
+): boolean {
+  const owner = record.snapshot.userId?.trim()
+  if (owner !== undefined && owner.length > 0) return owner === subject
+  return (
+    conversationId !== undefined &&
+    record.snapshot.conversationId !== undefined &&
+    record.snapshot.conversationId === conversationId
+  )
+}
+
+function piTaskDetail(record: PiTaskSessionRecord): ButlerLoopResult {
+  const title = record.snapshot.summary?.trim().slice(0, 60) ?? ""
+  const full = redactWorkspacePath(record.snapshot.lastReply?.trim() ?? "", record.cwd)
+  return done(detailReply(`【详情 ${shortId(record.taskId)}】${title}`, full || null), [
+    "wechat-detail: task",
+  ])
+}
+
+async function resolvePiTaskDetail(args: {
+  readonly wiring: Wiring
+  readonly subject: string
+  readonly conversationId?: string
+  readonly token: string
+}): Promise<ButlerLoopResult | null> {
+  if (!args.token.startsWith("task-")) return null
+  const store = new DrizzlePiTaskSessionStore(args.wiring.db)
+  const exact = await store.load(args.token)
+  if (exact !== null) {
+    return ownsPiTask(exact, args.subject, args.conversationId) ? piTaskDetail(exact) : null
+  }
+  if (store.list === undefined) return null
+  const items = await store.list()
+  const matches = items.filter(
+    (item) =>
+      shortId(item.taskId) === args.token && ownsPiTask(item, args.subject, args.conversationId),
+  )
+  const task = matches.find((item) => item.snapshot.parentTaskId === undefined) ?? matches[0]
+  return task === undefined ? null : piTaskDetail(task)
+}
+
 async function resolveRunDetail(args: {
   readonly wiring: Wiring
   readonly subject: string
@@ -108,6 +160,7 @@ export async function tryWechatDetailCommand(args: {
   readonly wiring: Wiring
   readonly fromUserId: string
   readonly content: string
+  readonly conversationId?: string
 }): Promise<ButlerLoopResult | null> {
   const trimmed = args.content.trim()
   if (!trimmed.startsWith("/详情")) return null
@@ -118,6 +171,13 @@ export async function tryWechatDetailCommand(args: {
   try {
     const task = await resolveTaskDetail({ wiring: args.wiring, subject, token })
     if (task) return task
+    const piTask = await resolvePiTaskDetail({
+      wiring: args.wiring,
+      subject,
+      ...(args.conversationId === undefined ? {} : { conversationId: args.conversationId }),
+      token,
+    })
+    if (piTask) return piTask
     const run = await resolveRunDetail({ wiring: args.wiring, subject, token })
     if (run) return run
   } catch {

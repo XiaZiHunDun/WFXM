@@ -4,7 +4,13 @@ import { makeTestDb } from "@butler/persistence/testing.js"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { createRuntimeStore } from "@butler/persistence/runtime-store.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
-import { createProjectKnowledgeStore, createTaskStore, type TaskRecord } from "@butler/persistence"
+import {
+  createProjectKnowledgeStore,
+  createTaskStore,
+  DrizzlePiTaskSessionStore,
+  type TaskRecord,
+} from "@butler/persistence"
+import type { PiTaskSessionRecord } from "@butler/ports/core/pi-task-session.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
 import { tryWechatDetailCommand } from "./detail-command.js"
 
@@ -102,6 +108,112 @@ describe("tryWechatDetailCommand (/详情)", () => {
     expect(result?.reply).toContain("修复登录超时")
     expect(result?.reply).toContain(full)
     expect(result?.traces).toContain("wechat-detail: task")
+  })
+
+  async function seedPiTask(
+    overrides: Partial<PiTaskSessionRecord["snapshot"]> & {
+      readonly taskId?: string
+      readonly cwd?: string
+    } = {},
+  ): Promise<string> {
+    const store = new DrizzlePiTaskSessionStore(db.db)
+    const taskId = overrides.taskId ?? "task-433c155b65cb23fb9243"
+    const cwd = overrides.cwd ?? "/tmp/lingwen-dev"
+    await store.save({
+      taskId,
+      projectId: "LingWen1",
+      cwd,
+      status: "idle",
+      snapshot: {
+        version: 1,
+        systemPrompt: "",
+        messages: [],
+        summary: "只读分析 find-replace.js",
+        lastReply: "任务层完整回复",
+        userId: SUBJECT,
+        conversationId: "c-lingwen-detail",
+        ...overrides,
+      },
+      pendingStep: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    })
+    return taskId
+  }
+
+  it("按任务层完整 id 与短 id 回查完整回复", async () => {
+    const full = `完整回复：\n1. 作用范围四类\n2. 区分大小写的字面量匹配\n${"要点".repeat(220)}`
+    const taskId = await seedPiTask({
+      lastReply: `${full}\n路径 /tmp/lingwen-dev/src/find-replace.js`,
+    })
+
+    const byFull = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      content: `/详情 ${taskId}`,
+    })
+    expect(byFull?.reply).toContain("【详情 task-433】")
+    expect(byFull?.reply).toContain("只读分析 find-replace.js")
+    expect(byFull?.reply).toContain(full)
+    expect(byFull?.reply).toContain("项目目录/src/find-replace.js")
+    expect(byFull?.reply).not.toContain("/tmp/lingwen-dev")
+    expect(byFull?.traces).toContain("wechat-detail: task")
+
+    const byShort = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      content: `/详情 ${taskId.slice(0, 8)}`,
+    })
+    expect(byShort?.reply).toContain(full)
+  })
+
+  it("不允许查看他人的任务层任务", async () => {
+    const taskId = await seedPiTask({
+      userId: "someone-else",
+      lastReply: "别人的任务层完整回复",
+    })
+    const result = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      content: `/详情 ${taskId}`,
+    })
+    expect(result?.reply).not.toContain("别人的任务层完整回复")
+    expect(result?.traces).toContain("wechat-detail: not-found")
+  })
+
+  it("旧任务层任务缺少 userId 时按会话归属校验", async () => {
+    const taskId = await seedPiTask({
+      userId: undefined,
+      conversationId: "c-legacy-owner",
+      lastReply: "旧任务完整回复",
+    })
+    const allowed = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      conversationId: "c-legacy-owner",
+      content: `/详情 ${taskId}`,
+    })
+    expect(allowed?.reply).toContain("旧任务完整回复")
+
+    const denied = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      conversationId: "c-other-conversation",
+      content: `/详情 ${taskId}`,
+    })
+    expect(denied?.reply).not.toContain("旧任务完整回复")
+    expect(denied?.traces).toContain("wechat-detail: not-found")
+  })
+
+  it("任务层任务没有回复时提示完整回复不可用", async () => {
+    const taskId = await seedPiTask({ lastReply: undefined })
+    const result = await tryWechatDetailCommand({
+      wiring,
+      fromUserId: SUBJECT,
+      content: `/详情 ${taskId}`,
+    })
+    expect(result?.reply).toContain("【详情 task-433】")
+    expect(result?.reply).toContain("完整回复已不可用")
   })
 
   it("按 run id 回查完整回复", async () => {
