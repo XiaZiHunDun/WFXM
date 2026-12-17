@@ -635,6 +635,21 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 - 修复一处测试隔离缺陷：`cli/src/deploy-ops.test.ts` 的 `fileEnv` 未隔离 `HOME/XDG_CONFIG_HOME`，本机 `~/.config/wfxm/config.yaml` 泄漏导致 3 条 `runDoctor` 用例失败；隔离后 32/32 通过。
 - 结论：单仓库确定性门禁、集成/验收、管家场景、eval、打包安装、本地网关 smoke 与真实链路均已通过；共享记忆生产对接按 owner 决定后置，P20 剩余 22 条 planned 外部能力仍按既定边界暂缓。
 
+### 任务层追加收口与 Owner 决策（2026-12-17）
+
+- 审批软暂停：`paused` 且无 `pending` 时不误报「无需重复审批」，WeChat 审批路径与 `butler-runtime` 统一引导发送「继续」或「重试」恢复；`pi-task-adapter` 保留 `duplicate` + `status=paused`/无 `pending` 供上层区分（不改端口契约）。`butler-runtime.ts` 保持 1911 ≤ 1912 行。
+- 审批并发准入核对：`admit()` 在项目忙/全局上限满时抛 `ButlerTaskAdmissionError`，仅同一任务已预留时返回 `false` 走 `duplicate`；新增 adapter 回归测试锁定该行为。
+- `pi-model` 补自定义 gateway 已含 `/api/v1`（含尾斜杠）路径用例；测试夹具补齐 `pending` 字段。
+- 验证：审批/任务层相关 4 文件 126 用例通过；`pnpm typecheck`、`pnpm format:check`、`pnpm lint`、`pnpm verify:static`（internal-only 55/57）、`pnpm verify:butler`（13 轮）全部通过。
+- 提交/PR：分支 `fix/task-layer-verification-hardening`（含 P21 与任务层 7 个提交 + 本文档更新），PR #69 待 CI 6/6 后 squash 合并。
+- **Owner 决策（2026-12-17）**：以下方向**均先不做**，保持暂缓/后置，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次：
+  - P20 剩余 22 条 planned（地图/POI/交通、条件触发 30/34/36/68）
+  - P2 其余外部副作用（`im_send` / `booking` / `payments` / `smart_home` 等；解冻后仍须草稿 + 参数回显 + 显式确认）
+  - Phase 8 共享记忆生产对接（`http → durable → off`）
+  - Phase 15 三项（代码插件执行 / 策略编辑 UI / 远程 registry）
+  - 真实 LLM 开发任务基准按 `TODO_DEFERRED.md` §5.2 触发条件延后
+- 结论：当前无待办项；新批次等 owner 撞点/解冻。
+
 
 
 

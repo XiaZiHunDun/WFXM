@@ -31,7 +31,8 @@
 | §5 D-series cycle carry | **~6** lessons | per cycle memos |
 | §5.1 Phase 15 能力中心 deferral | **3** | phase15 tasks P15-D |
 | §5.2 真实 LLM 开发任务基准 deferral | **1** | 2026-12-17 owner 决定 |
-| **Total tracked** | **~29** | — |
+| §5.3 Owner 先不做决策（2026-12-17） | **4** | 本次 owner 决定 |
+| **Total tracked** | **~33** | — |
 
 ## §1 In-code TODO markers（D53b 实证 0 active）
 
@@ -113,12 +114,13 @@
 
 > 声明式插件已 ship；以下三项涉及执行第三方代码或策略改写，**需 Owner 单独批准**后另开批次。
 > 2026-12-02 复核：未发现远程分发或第三方插件执行的真实需求证据；三项保持延后，不随 P0 顺带实施。
+> 2026-12-17 owner 决策：**三项先不做**，不主动排期；后续如需启动须 owner 单独批准并完成安全评审。
 
 | 项 | 当前状态 | 原因 | Source 指针 |
 |----|----------|------|-------------|
-| **代码插件执行** | 📅 deferred | 需沙箱 + 权限模型评审；本轮只支持声明式 `composes` | `docs/plans/active/phase15-capability-management-2026-12-02/tasks.md` P15-D |
-| **策略编辑 UI** | 📅 deferred | 控制台保持只读，避免 UI 绕过确认流程 | 同上 |
-| **远程 registry** | 📅 deferred | 需要签名/信任链设计，本轮仅本地/附件/内联来源 | 同上 |
+| **代码插件执行** | 📅 deferred（owner 2026-12-17 先不做） | 需沙箱 + 权限模型评审；本轮只支持声明式 `composes` | `docs/plans/active/phase15-capability-management-2026-12-02/tasks.md` P15-D |
+| **策略编辑 UI** | 📅 deferred（owner 2026-12-17 先不做） | 控制台保持只读，避免 UI 绕过确认流程 | 同上 |
+| **远程 registry** | 📅 deferred（owner 2026-12-17 先不做） | 需要签名/信任链设计，本轮仅本地/附件/内联来源 | 同上 |
 
 ## §5.2 真实 LLM 开发任务基准 deferral（1 项）
 
@@ -127,6 +129,17 @@
 | 项 | 当前状态 | 触发条件 | 说明 |
 |----|----------|----------|------|
 | **真实 LLM 开发任务基准** | 📅 deferred | 换模型 / 大改 prompt 或工具策略 / 发版前 | 按需做小规模 job；非 PR 门禁，不在 CI 常规运行；语料逐条晋升运行时断言同步跳过（与任务层单测重复且跨包成本高） |
+
+## §5.3 Owner 先不做决策（2026-12-17，4 项）
+
+> 2026-12-17 owner 明确：以下方向**都先不做**，不主动排期，保持暂缓/后置；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次。
+
+| 项 | 当前状态 | 边界 / 说明 | Source 指针 |
+|----|----------|-------------|-------------|
+| **P20 剩余 22 条 planned** | ⏸ 暂缓（owner 2026-12-17 先不做） | 地图/POI/交通不引入需 key 配置；条件触发仅剩依赖天气/邮件/位置事件流的用例 30/34/36/68 | `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`；`docs/HANDOFF.md` §6 |
+| **P2 其余外部副作用** | ⏸ 暂缓（owner 2026-12-17 先不做） | `im_send` / `booking` / `payments` / `smart_home` 等；部分超出当前授权范围，解冻后仍须「草稿 + 参数回显 + 显式确认」，不自动外发 | `docs/HANDOFF.md` §6；`docs/PROGRESS.md` Phase 21 |
+| **Phase 8 共享记忆生产对接** | ⏸ 后置（owner 2026-12-17 先不做） | 单仓库功能验证已完成；agent-rag 生产对接（`http → durable → off` 降级链）等 owner 明确启动后再做 | `docs/plans/active/phase8-agent-rag-2026-11-30/spec.md` |
+| **Phase 15 三项** | 📅 deferred（owner 2026-12-17 先不做） | 代码插件执行 / 策略编辑 UI / 远程 registry；见 §5.1，需 owner 单独批准 | 本文件 §5.1 |
 
 ## §6 跨文件指针
 
@@ -143,4 +156,4 @@
 
 ---
 
-**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch + 2026-12-02 复核 | **~28 deferred items / 6 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6 / Phase 15 能力中心 3）
+**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch + 2026-12-02 复核 + 2026-12-17 owner 决策 | **~33 deferred items / 7 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6 / Phase 15 能力中心 3 / 真实 LLM 基线 1 / Owner 先不做 4）
