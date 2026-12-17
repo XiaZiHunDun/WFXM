@@ -227,7 +227,8 @@ async function resolveTarget(
 }
 
 function candidatesOutput(action: string, rows: readonly TodoRecord[]): string {
-  return `找到多条匹配的待办，请先确认要${action}哪一条：\n${numbered(rows)}`
+  const lines = rows.map((todo, index) => `${index + 1}. ${formatTodoLine(todo)}（id=${todo.id}）`)
+  return `找到多条匹配的待办，请先确认要${action}哪一条：\n${lines.join("\n")}`
 }
 
 export function makeTodoCreateTool(ctx: TodoToolContext): ToolDefinition {

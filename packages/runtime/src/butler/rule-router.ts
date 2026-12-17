@@ -309,7 +309,8 @@ const RULE_COMMANDS: readonly CommandSpec<ButlerRuleInput, ButlerRuleAction>[] =
     match: ({ content, activeTaskId }) => {
       if (activeTaskId === undefined) return null
       const intent = matchApprovalWord(content.trim())
-      if (!intent) return null
+      // 带序号的「确认 2」交给运行时按待审批清单解析，不能锁定到 activeTaskId。
+      if (!intent || intent.index !== undefined) return null
       return {
         kind: "approve",
         name: intent.approved ? "approve" : "reject",

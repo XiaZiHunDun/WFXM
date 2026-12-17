@@ -90,19 +90,30 @@ describe("MCP 能力桥（Git 平台只读）", () => {
     ).resolves.toBe("list_issues-ok")
     expect(calls[0]).toEqual({
       tool: "list_issues",
-      args: { owner: "acme", repo: "app", state: "open", perPage: 10 },
+      args: { owner: "acme", repo: "app", state: "open", per_page: 10 },
     })
 
     await expect(issues?.execute({ query: "bug", limit: 5 }, {} as never)).resolves.toBe(
       "search_issues-ok",
     )
-    expect(calls[1]).toEqual({ tool: "search_issues", args: { query: "bug", perPage: 5 } })
+    expect(calls[1]).toEqual({ tool: "search_issues", args: { q: "bug", per_page: 5 } })
+
+    await expect(
+      issues?.execute(
+        { owner: "acme", repo: "app", query: "bug", state: "closed", limit: 5 },
+        {} as never,
+      ),
+    ).resolves.toBe("search_issues-ok")
+    expect(calls[2]).toEqual({
+      tool: "search_issues",
+      args: { q: "bug repo:acme/app is:closed", per_page: 5 },
+    })
 
     const prs = byName.get("git_list_pull_requests")
     await expect(
       prs?.execute({ owner: "acme", repo: "app", number: 7 }, {} as never),
     ).resolves.toBe("get_pull_request-ok")
-    expect(calls[2]).toEqual({
+    expect(calls[3]).toEqual({
       tool: "get_pull_request",
       args: { owner: "acme", repo: "app", pull_number: 7 },
     })
@@ -111,7 +122,7 @@ describe("MCP 能力桥（Git 平台只读）", () => {
     await expect(ci?.execute({ owner: "acme", repo: "app", number: 7 }, {} as never)).resolves.toBe(
       "get_pull_request_status-ok",
     )
-    expect(calls[3]).toEqual({
+    expect(calls[4]).toEqual({
       tool: "get_pull_request_status",
       args: { owner: "acme", repo: "app", pull_number: 7 },
     })
@@ -137,6 +148,31 @@ describe("MCP 能力桥（Git 平台只读）", () => {
     await expect(
       blockedTool?.execute({ owner: "acme", repo: "app" }, {} as never),
     ).resolves.toContain("[暂不可用]")
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it("拒绝非法的正整数参数并给出可读错误", async () => {
+    const invoke = vi.fn(async (): Promise<RunResult> => ({ ok: true, output: "should-not-run" }))
+    const bundle = makeBundle({
+      tools: {
+        mcp_github_list_issues: invoke,
+        mcp_github_list_pull_requests: invoke,
+      },
+    })
+    const tools = makeMcpCapabilityTools({ bundle, readOnly: allowlisted() })
+    const byName = new Map(tools.map((tool) => [tool.spec.name, tool] as const))
+
+    await expect(
+      byName.get("git_list_issues")?.execute({ owner: "a", repo: "b", limit: 0 }, {} as never),
+    ).resolves.toContain("[error]")
+    await expect(
+      byName.get("git_list_issues")?.execute({ owner: "a", repo: "b", limit: 1.5 }, {} as never),
+    ).resolves.toContain("[error]")
+    await expect(
+      byName
+        .get("git_list_pull_requests")
+        ?.execute({ owner: "a", repo: "b", number: -1 }, {} as never),
+    ).resolves.toContain("[error]")
     expect(invoke).not.toHaveBeenCalled()
   })
 
@@ -302,5 +338,20 @@ describe("MCP 能力桥（天气/AQI）", () => {
       "[暂不可用]",
     )
     expect(calls).toHaveLength(0)
+  })
+
+  it("提供经纬度时缺少 geocoding 授权仍可查询天气", async () => {
+    const calls: RecordedCall[] = []
+    const tools = makeMcpCapabilityTools({
+      bundle: openMeteoBundle(calls),
+      readOnly: new Set(["mcp_open_meteo_weather_forecast"]),
+    })
+    const forecast = tools.find((tool) => tool.spec.name === "weather_forecast")
+    expect(forecast).toBeDefined()
+    await expect(
+      forecast?.execute({ latitude: 31.2, longitude: 121.5 }, {} as never),
+    ).resolves.toBe("forecast-ok")
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.tool).toBe("weather_forecast")
   })
 })

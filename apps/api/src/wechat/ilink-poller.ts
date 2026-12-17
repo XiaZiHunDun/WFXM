@@ -102,7 +102,11 @@ export type IlinkCycleDeps = {
   readonly allowedUserIds?: readonly string[]
   readonly dropGroups?: boolean
   readonly persistSyncBuf?: (syncBuf: string) => void
-  readonly enrichInbound?: (msg: unknown, content: string) => Promise<IlinkEnrichResult>
+  readonly enrichInbound?: (
+    msg: unknown,
+    content: string,
+    fromUserId: string,
+  ) => Promise<IlinkEnrichResult>
   /** Operator-visible diagnostic line for inbound receipt / drop / send failure. */
   readonly log?: (msg: string) => void
 }
@@ -255,7 +259,9 @@ export async function runIlinkPollCycle(
       }
     }
     processed += 1
-    const enriched = deps.enrichInbound ? await deps.enrichInbound(msg, inbound.text) : inbound.text
+    const enriched = deps.enrichInbound
+      ? await deps.enrichInbound(msg, inbound.text, inbound.fromUserId)
+      : inbound.text
     const content = typeof enriched === "string" ? enriched : enriched.text
     const attachments = typeof enriched === "string" ? undefined : enriched.attachments
     const reply = await deps.postInbound({
@@ -507,7 +513,7 @@ function startIlinkPoller(
           dropGroups: config.dropGroups,
           persistSyncBuf: (syncBuf) => saveSyncBuf(config.syncBufPath, syncBuf),
           log: (msg) => logger.warn(msg),
-          enrichInbound: async (msg, content) => {
+          enrichInbound: async (msg, content, fromUserId) => {
             const rec =
               msg !== null && typeof msg === "object" && !Array.isArray(msg)
                 ? (msg as Record<string, unknown>)
@@ -527,7 +533,7 @@ function startIlinkPoller(
                 const name = fileName ?? basename(path)
                 const mimeType = mimeForIlinkMedia(kind, name)
                 const saved = await service.ingest({
-                  subject: "owner",
+                  subject: fromUserId.trim() || "owner",
                   filename: name,
                   mimeType,
                   bytes,

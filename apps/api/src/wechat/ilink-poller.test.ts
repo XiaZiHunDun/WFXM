@@ -542,6 +542,7 @@ describe("runIlinkPollCycle", () => {
       content: string
       attachments?: readonly { id: string; mimeType?: string; name?: string }[]
     }[] = []
+    let enrichedFor: string | undefined
     const stats = await runIlinkPollCycle(
       {
         getUpdates: async () => ({
@@ -575,14 +576,18 @@ describe("runIlinkPollCycle", () => {
         emptyPollDelayMs: 0,
         sessionExpiredSleepMs: 0,
         sleep: async () => undefined,
-        enrichInbound: async () => ({
-          text: "[图片] photo.png attachmentId=att-9",
-          attachments: [{ id: "att-9", mimeType: "image/png", name: "photo.png" }],
-        }),
+        enrichInbound: async (_msg, _content, fromUserId) => {
+          enrichedFor = fromUserId
+          return {
+            text: "[图片] photo.png attachmentId=att-9",
+            attachments: [{ id: "att-9", mimeType: "image/png", name: "photo.png" }],
+          }
+        },
       },
       { syncBuf: "", seenIds: new Set() },
     )
     expect(stats.processed).toBe(1)
+    expect(enrichedFor).toBe("u-wx")
     expect(inboundCalls).toEqual([
       {
         fromUserId: "u-wx",

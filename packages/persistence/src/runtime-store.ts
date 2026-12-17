@@ -639,7 +639,7 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
       return rows.map(toStoredRun)
     },
 
-    async listRecentAuditEvents({ actor, windowMs, conversationId, limit }) {
+    async listRecentAuditEvents({ actor, subject, windowMs, conversationId, limit }) {
       // D66 T1a: read-side audit query for replay + acceptance verification.
       // Filters compose with AND semantics: optional actor (matches the
       // `actor` column per D71 T1 — pre-D71 the actor was overloaded into
@@ -652,6 +652,9 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
       const conditions = [gte(auditEvents.createdAt, cutoff)]
       if (actor !== undefined) {
         conditions.push(eq(auditEvents.actor, actor))
+      }
+      if (subject !== undefined) {
+        conditions.push(eq(auditEvents.subject, subject))
       }
       if (conversationId !== undefined) {
         conditions.push(eq(auditEvents.conversationId, conversationId))

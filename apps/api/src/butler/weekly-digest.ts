@@ -44,6 +44,7 @@ export interface TraceReader {
   readonly list: (filter?: {
     readonly runId?: string
     readonly conversationId?: string
+    readonly subject?: string
     readonly kind?: TraceEvent["kind"]
     readonly limit?: number
   }) => readonly TraceEvent[]
@@ -60,6 +61,7 @@ export interface TraceReader {
  */
 async function readWindowTraceEvents(args: {
   readonly wiring: Wiring
+  readonly subject: string
   readonly windowStartMs: number
   readonly windowEndMs: number
   readonly tracer?: TraceReader
@@ -69,6 +71,7 @@ async function readWindowTraceEvents(args: {
   if (persisted) {
     try {
       return await persisted.list({
+        subject: args.subject,
         sinceMs: args.windowStartMs,
         untilMs: args.windowEndMs,
         limit: 5000,
@@ -80,7 +83,7 @@ async function readWindowTraceEvents(args: {
   }
   const tracer = args.tracer ?? getSharedLocalTracer(args.env ?? process.env)
   return tracer
-    .list({ limit: 5000 })
+    .list({ subject: args.subject, limit: 5000 })
     .filter((event) => event.createdAt >= args.windowStartMs && event.createdAt <= args.windowEndMs)
 }
 
@@ -111,6 +114,7 @@ export async function collectWeeklyDigest(args: {
 
   const traceEvents = await readWindowTraceEvents({
     wiring: args.wiring,
+    subject,
     windowStartMs,
     windowEndMs,
     ...(args.tracer === undefined ? {} : { tracer: args.tracer }),
@@ -120,6 +124,7 @@ export async function collectWeeklyDigest(args: {
   const failureClusters = clusterFailures(traceEvents)
 
   const audits = await args.wiring.runtimeStore.listRecentAuditEvents({
+    subject,
     windowMs,
     limit: 1000,
   })
@@ -219,6 +224,7 @@ export async function hasWeeklyDigestSentForDay(args: {
       ? DIGEST_DEDUPE_WINDOW_MS
       : Math.max(DIGEST_DEDUPE_WINDOW_MS, Date.now() - args.nowMs + DIGEST_DEDUPE_WINDOW_MS)
   const audits = await args.wiring.runtimeStore.listRecentAuditEvents({
+    subject: args.subject,
     windowMs,
     limit: 1000,
   })

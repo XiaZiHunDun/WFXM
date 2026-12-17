@@ -60,7 +60,7 @@ export const HEALTH_LLM_TOOLS: readonly LLMTool[] = [
             "类型：water 饮水 / weight 体重 / blood_pressure 血压 / sleep 睡眠 / exercise 运动 / other 其他。",
         },
         value: {
-          type: "number",
+          type: ["number", "string"],
           description: '主数值；血压为收缩压，也可直接传 "120/80" 这样的字符串。',
         },
         value2: {
@@ -252,10 +252,12 @@ function shortTime(ms: number): string {
   return formatReminderTime(ms).slice(5)
 }
 
-function valueBound(kind: HealthKind): number {
-  if (kind === "water") return 100
-  if (kind === "weight") return 1000
-  if (kind === "sleep") return 24
+function valueBound(kind: HealthKind, unit: string): number {
+  if (kind === "water") return /ml|毫升|升/i.test(unit) ? 10_000 : 100
+  if (kind === "weight") {
+    return /kg|千克|公斤|斤/i.test(unit) || unit.length === 0 ? 1000 : 100_000
+  }
+  if (kind === "sleep") return /分|min/i.test(unit) ? 1440 : 24
   if (kind === "exercise") return 100_000
   return 1_000_000_000
 }
@@ -275,6 +277,12 @@ export function makeHealthLogTool(ctx: HealthToolContext): ToolDefinition {
             reason: "kind 只支持 water、weight、blood_pressure、sleep、exercise 或 other。",
           }
         }
+
+        const unitRaw = typeof args["unit"] === "string" ? args["unit"].trim() : ""
+        if (unitRaw.length > MAX_UNIT_CHARS) {
+          return { ok: false, reason: `单位过长，请控制在 ${MAX_UNIT_CHARS} 字以内。` }
+        }
+        const unit = unitRaw.length > 0 ? unitRaw : DEFAULT_UNIT[kind]
 
         let value1: number | null
         let value2: number | null = null
@@ -306,19 +314,11 @@ export function makeHealthLogTool(ctx: HealthToolContext): ToolDefinition {
         } else {
           value1 = parsePositiveNumber(args["value"])
           if (value1 === null) return { ok: false, reason: "请给出大于 0 的数值。" }
-          if (kind === "sleep" && value1 > 24) {
-            return { ok: false, reason: "睡眠时长不能超过 24 小时。" }
-          }
-          if (value1 > valueBound(kind)) {
-            return { ok: false, reason: `数值超出合理范围（最大 ${valueBound(kind)}）。` }
+          const bound = valueBound(kind, unit)
+          if (value1 > bound) {
+            return { ok: false, reason: `数值超出合理范围（最大 ${bound}${unit}）。` }
           }
         }
-
-        const unitRaw = typeof args["unit"] === "string" ? args["unit"].trim() : ""
-        if (unitRaw.length > MAX_UNIT_CHARS) {
-          return { ok: false, reason: `单位过长，请控制在 ${MAX_UNIT_CHARS} 字以内。` }
-        }
-        const unit = unitRaw.length > 0 ? unitRaw : DEFAULT_UNIT[kind]
         const note = typeof args["note"] === "string" ? args["note"].trim() : ""
         if (note.length > MAX_NOTE_CHARS) {
           return { ok: false, reason: `备注过长，请控制在 ${MAX_NOTE_CHARS} 字以内。` }
@@ -394,21 +394,28 @@ function summarizeKind(kind: HealthKind, rows: readonly HealthEntryRecord[]): st
   const latestTime = shortTime(latest.occurredAtMs)
 
   if (kind === "weight") {
-    const values = rows.map((row) => row.value1)
-    const min = Math.min(...values)
-    const max = Math.max(...values)
-    const average = values.reduce((sum, value) => sum + value, 0) / values.length
-    const unit = latest.unit
-    return `${label}：${rows.length} 条，最新 ${formatHealthNumber(latest.value1)}${unit}（${latestTime}），范围 ${formatHealthNumber(min)}-${formatHealthNumber(max)}${unit}，平均 ${formatHealthNumber(average)}${unit}`
+    const stats = groupByUnit(rows)
+      .map((group) => {
+        const values = rows.filter((row) => row.unit === group.unit).map((row) => row.value1)
+        const min = Math.min(...values)
+        const max = Math.max(...values)
+        return `范围 ${formatHealthNumber(min)}-${formatHealthNumber(max)}${group.unit}，平均 ${formatHealthNumber(group.average)}${group.unit}`
+      })
+      .join("；")
+    return `${label}：${rows.length} 条，最新 ${formatHealthNumber(latest.value1)}${latest.unit}（${latestTime}），${stats}`
   }
 
   if (kind === "blood_pressure") {
-    const systolics = rows.map((row) => row.value1)
-    const diastolics = rows.map((row) => row.value2 ?? 0)
-    const avgSys = systolics.reduce((sum, value) => sum + value, 0) / systolics.length
-    const avgDia = diastolics.reduce((sum, value) => sum + value, 0) / diastolics.length
-    const unit = latest.unit
-    return `${label}：${rows.length} 条，最新 ${formatHealthNumber(latest.value1)}/${formatHealthNumber(latest.value2 ?? 0)}${unit}（${latestTime}），平均 ${formatHealthNumber(avgSys)}/${formatHealthNumber(avgDia)}${unit}`
+    const units = [...new Set(rows.map((row) => row.unit))]
+    const averages = units
+      .map((unit) => {
+        const unitRows = rows.filter((row) => row.unit === unit)
+        const avgSys = unitRows.reduce((sum, row) => sum + row.value1, 0) / unitRows.length
+        const avgDia = unitRows.reduce((sum, row) => sum + (row.value2 ?? 0), 0) / unitRows.length
+        return `平均 ${formatHealthNumber(avgSys)}/${formatHealthNumber(avgDia)}${unit}`
+      })
+      .join("；")
+    return `${label}：${rows.length} 条，最新 ${formatHealthNumber(latest.value1)}/${formatHealthNumber(latest.value2 ?? 0)}${latest.unit}（${latestTime}），${averages}`
   }
 
   if (kind === "other") {

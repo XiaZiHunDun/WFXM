@@ -105,7 +105,10 @@ const HEALTH_LOG_TOOL = spec(
       type: "string",
       enum: ["water", "weight", "blood_pressure", "sleep", "exercise", "other"],
     },
-    value: { type: "number", description: '主数值；血压为收缩压，也可传 "120/80"' },
+    value: {
+      type: ["number", "string"],
+      description: '主数值；血压为收缩压，也可直接传 "120/80"',
+    },
     value2: { type: "number", description: "血压舒张压" },
     unit: {
       type: "string",

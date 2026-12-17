@@ -189,8 +189,12 @@ export function formatCalendarLine(record: CalendarEventRecord): string {
   return parts.join("｜")
 }
 
-function numbered(rows: readonly CalendarEventRecord[]): string {
-  return rows.map((row, index) => `${index + 1}. ${formatCalendarLine(row)}`).join("\n")
+function numbered(rows: readonly CalendarEventRecord[], withId = false): string {
+  return rows
+    .map(
+      (row, index) => `${index + 1}. ${formatCalendarLine(row)}${withId ? `（id=${row.id}）` : ""}`,
+    )
+    .join("\n")
 }
 
 function conflictNotice(rows: readonly CalendarEventRecord[]): string {
@@ -363,13 +367,20 @@ export function makeCalendarUpdateTool(ctx: CalendarToolContext): ToolDefinition
         if (target.kind === "candidates") {
           return {
             ok: true,
-            output: `找到多个匹配的日程，请先确认改哪一个：\n${numbered(target.rows)}`,
+            output: `找到多个匹配的日程，请先确认改哪一个：\n${numbered(target.rows, true)}`,
           }
         }
         const current = target.event
         const startsRaw = typeof args["startsAt"] === "string" ? args["startsAt"].trim() : ""
         const endsRaw = typeof args["endsAt"] === "string" ? args["endsAt"].trim() : ""
         const durationRaw = args["durationMinutes"]
+        const titleRaw = typeof args["title"] === "string" ? args["title"].trim() : undefined
+        if (titleRaw !== undefined) {
+          if (titleRaw.length === 0) return { ok: false, reason: "日程标题不能为空。" }
+          if (titleRaw.length > 200) {
+            return { ok: false, reason: "日程标题过长，请控制在 200 字以内。" }
+          }
+        }
 
         let startsAtMs = current.startsAtMs
         if (startsRaw.length > 0) {
@@ -394,7 +405,7 @@ export function makeCalendarUpdateTool(ctx: CalendarToolContext): ToolDefinition
         const patch = {
           ...(startsAtMs === current.startsAtMs ? {} : { startsAtMs }),
           ...(endsAtMs === current.endsAtMs ? {} : { endsAtMs }),
-          ...(typeof args["title"] === "string" ? { title: args["title"].trim() } : {}),
+          ...(titleRaw === undefined ? {} : { title: titleRaw }),
           ...(typeof args["location"] === "string" ? { location: args["location"].trim() } : {}),
           ...(typeof args["notes"] === "string" ? { notes: args["notes"].trim() } : {}),
         }
@@ -434,7 +445,7 @@ export function makeCalendarDeleteTool(ctx: CalendarToolContext): ToolDefinition
         if (target.kind === "candidates") {
           return {
             ok: true,
-            output: `找到多个匹配的日程，请先确认取消哪一个：\n${numbered(target.rows)}`,
+            output: `找到多个匹配的日程，请先确认取消哪一个：\n${numbered(target.rows, true)}`,
           }
         }
         const cancelled = await store.cancel({ id: target.event.id, subject: target.event.subject })
@@ -546,6 +557,7 @@ export function makeCalendarShiftTool(ctx: CalendarToolContext): ToolDefinition 
         }
         const delta = Math.trunc(shiftMinutes) * MINUTE_MS
         const shifted: CalendarEventRecord[] = []
+        const targetIds = new Set(targets.map((row) => row.id))
         const conflicts: CalendarEventRecord[] = []
         for (const row of targets) {
           const startsAtMs = row.startsAtMs + delta
@@ -556,7 +568,8 @@ export function makeCalendarShiftTool(ctx: CalendarToolContext): ToolDefinition 
             toMs: endsAtMs,
             excludeId: row.id,
           })
-          conflicts.push(...overlapping)
+          // 同批被顺延的日程会一起移动，不把彼此的旧位置算作冲突。
+          conflicts.push(...overlapping.filter((event) => !targetIds.has(event.id)))
           const updated = await store.update({
             id: row.id,
             subject,

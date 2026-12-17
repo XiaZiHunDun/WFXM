@@ -402,6 +402,39 @@ describe("ButlerRuntime", () => {
     expect(tasks.approvals).toEqual([{ taskId: "t2", approved: true }])
   })
 
+  it("honors numbered approval even when an activeTaskId is present", async () => {
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "alpha",
+        conversationId: "c-alpha-u1",
+        userId: "u1",
+        status: "paused",
+        summary: "第一个任务",
+        pending: { toolName: "write", reason: "需要确认" },
+      },
+      {
+        taskId: "t2",
+        projectId: "beta",
+        conversationId: "c-beta-u1",
+        userId: "u1",
+        status: "paused",
+        summary: "第二个任务",
+        pending: { toolName: "write", reason: "需要确认" },
+      },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const second = await runtime.handle({
+      conversationId: "c-beta-u1",
+      userId: "u1",
+      projectId: "beta",
+      activeTaskId: "t1",
+      content: "确认 2",
+    })
+    expect(second.rule).toBe("approve")
+    expect(tasks.approvals).toEqual([{ taskId: "t2", approved: true }])
+  })
+
   it("turns a failed media send into an owner-visible error, never a fake success", async () => {
     const model = fakeModel([
       {
@@ -745,6 +778,63 @@ describe("ButlerRuntime", () => {
     expect(result.reply).toContain("[dry-run]")
     expect(tasks.started).toHaveLength(0)
     expect(await store.load("c1")).toBeNull()
+  })
+
+  it("dry-run blocks mutating extra tools but still runs read-only ones", async () => {
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [
+          { id: "call-1", name: "todo_create", args: { titles: ["买菜"] } },
+          { id: "call-2", name: "todo_list", args: {} },
+        ],
+      },
+      { content: "已计划。" },
+    ])
+    const executed: string[] = []
+    const tool = (name: string) => ({
+      spec: { name, description: name, parameters: { type: "object" } },
+      async execute() {
+        executed.push(name)
+        return "ok"
+      },
+    })
+    const runtime = new ButlerRuntime({
+      model,
+      clock,
+      extraTools: () => [tool("todo_create"), tool("todo_list")],
+    })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      content: "记一下买菜",
+      dryRun: true,
+    })
+    expect(executed).toEqual(["todo_list"])
+    expect(result.reply).toBe("已计划。")
+  })
+
+  it("dry-run reports /continue without continuing the task", async () => {
+    const tasks = fakeTasks([
+      {
+        taskId: "t1",
+        projectId: "p1",
+        conversationId: "c1",
+        userId: "u1",
+        status: "idle",
+        summary: "旧任务",
+      },
+    ])
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "/continue 继续",
+      dryRun: true,
+    })
+    expect(result.reply).toContain("[dry-run]")
+    expect(tasks.continued).toHaveLength(0)
   })
 
   it("dispatches the project quality gate as a task", async () => {

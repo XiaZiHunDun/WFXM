@@ -124,6 +124,62 @@ describe("calendar tools（P20 P0 日程）", () => {
     })
   })
 
+  it("更新时校验标题并返回带 id 的候选", async () => {
+    await withStore(async (ctx) => {
+      await run(makeCalendarCreateTool(ctx), {
+        title: "客户会议",
+        startsAt: "2026-12-18 10:00",
+        durationMinutes: 30,
+      })
+      await run(makeCalendarCreateTool(ctx), {
+        title: "项目会议",
+        startsAt: "2026-12-18 13:00",
+        durationMinutes: 30,
+      })
+
+      const candidates = await run(makeCalendarUpdateTool(ctx), { query: "会议" })
+      expect(candidates.ok).toBe(true)
+      expect(candidates.output).toContain("找到多个匹配的日程")
+      expect(candidates.output).toContain("客户会议")
+      expect(candidates.output).toContain("项目会议")
+      expect(candidates.output).toContain("（id=")
+
+      const emptyTitle = await run(makeCalendarUpdateTool(ctx), { query: "客户", title: "  " })
+      expect(emptyTitle.ok).toBe(false)
+      expect(emptyTitle.reason).toContain("标题不能为空")
+
+      const longTitle = await run(makeCalendarUpdateTool(ctx), {
+        query: "客户",
+        title: "长".repeat(201),
+      })
+      expect(longTitle.ok).toBe(false)
+      expect(longTitle.reason).toContain("200 字以内")
+    })
+  })
+
+  it("顺延同批日程时不把彼此旧位置算作冲突", async () => {
+    await withStore(async (ctx) => {
+      await run(makeCalendarCreateTool(ctx), {
+        title: "周会",
+        startsAt: "2026-12-18 14:00",
+        durationMinutes: 60,
+      })
+      await run(makeCalendarCreateTool(ctx), {
+        title: "评审",
+        startsAt: "2026-12-18 14:30",
+        durationMinutes: 60,
+      })
+      const shifted = await run(makeCalendarShiftTool(ctx), {
+        from: "2026-12-18",
+        to: "2026-12-19",
+        shiftMinutes: 30,
+      })
+      expect(shifted.ok).toBe(true)
+      expect(shifted.output).toContain("已顺延 2 个日程")
+      expect(shifted.output).not.toContain("冲突")
+    })
+  })
+
   it("修改、取消与参数校验", async () => {
     await withStore(async (ctx) => {
       await run(makeCalendarCreateTool(ctx), {

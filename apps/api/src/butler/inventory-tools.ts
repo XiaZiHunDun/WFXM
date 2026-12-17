@@ -179,8 +179,13 @@ function formatItemLine(item: InventoryItemRecord, nowMs: number): string {
   return parts.join("｜")
 }
 
-function numbered(rows: readonly InventoryItemRecord[], nowMs: number): string {
-  return rows.map((item, index) => `${index + 1}. ${formatItemLine(item, nowMs)}`).join("\n")
+function numbered(rows: readonly InventoryItemRecord[], nowMs: number, withId = false): string {
+  return rows
+    .map(
+      (item, index) =>
+        `${index + 1}. ${formatItemLine(item, nowMs)}${withId ? `（id=${item.id}）` : ""}`,
+    )
+    .join("\n")
 }
 
 type TargetResult =
@@ -349,7 +354,7 @@ export function makeInventoryUpdateTool(ctx: InventoryToolContext): ToolDefiniti
         if (target.kind === "candidates") {
           return {
             ok: true,
-            output: `找到多条匹配的库存物品，请先确认要修改哪一条：\n${numbered(target.rows, nowMs)}`,
+            output: `找到多条匹配的库存物品，请先确认要修改哪一条：\n${numbered(target.rows, nowMs, true)}`,
             meta: { itemIds: target.rows.map((row) => row.id) },
           }
         }
@@ -431,7 +436,7 @@ export function makeInventoryDeleteTool(ctx: InventoryToolContext): ToolDefiniti
         if (target.kind === "candidates") {
           return {
             ok: true,
-            output: `找到多条匹配的库存物品，请先确认要删除哪一条：\n${numbered(target.rows, nowMs)}`,
+            output: `找到多条匹配的库存物品，请先确认要删除哪一条：\n${numbered(target.rows, nowMs, true)}`,
             meta: { itemIds: target.rows.map((row) => row.id) },
           }
         }

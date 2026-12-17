@@ -202,6 +202,7 @@ export interface RuntimeStore {
    *  (createdAt within the last windowMs from now), limit (cap). */
   readonly listRecentAuditEvents: (input: {
     readonly actor?: string
+    readonly subject?: string
     readonly windowMs: number
     readonly conversationId?: string
     readonly limit?: number

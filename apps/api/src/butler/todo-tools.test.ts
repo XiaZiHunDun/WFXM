@@ -105,6 +105,7 @@ describe("todo tools（P20 P0 待办）", () => {
       const ambiguous = await run(makeTodoCompleteTool(ctx), { query: "买" })
       expect(ambiguous.ok).toBe(true)
       expect(ambiguous.output).toContain("找到多条匹配的待办")
+      expect(ambiguous.output).toContain("（id=")
 
       const completed = await run(makeTodoCompleteTool(ctx), { query: "牛奶" })
       expect(completed.ok).toBe(true)

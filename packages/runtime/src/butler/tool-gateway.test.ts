@@ -38,6 +38,18 @@ describe("tool gateway (P19-D)", () => {
     expect(validateToolArgs(descriptorOf("read_file"), { path: "src/index.ts" })).toBeNull()
   })
 
+  it("accepts a union type (health_log value as number or string)", () => {
+    expect(
+      validateToolArgs(descriptorOf("health_log"), { kind: "blood_pressure", value: "120/80" }),
+    ).toBeNull()
+    expect(
+      validateToolArgs(descriptorOf("health_log"), { kind: "water", value: 300, unit: "ml" }),
+    ).toBeNull()
+    expect(validateToolArgs(descriptorOf("health_log"), { kind: "weight", value: true })).toContain(
+      "value 类型不对",
+    )
+  })
+
   it("enforces maxCallsPerTurn from the descriptor", () => {
     const gateway = createToolGateway()
     const ledger = new ToolCallLedger()
@@ -90,5 +102,17 @@ describe("tool gateway (P19-D)", () => {
     expect(outcome.timedOut).toBe(true)
     expect(outcome.failed).toBe(true)
     expect(outcome.output).toContain("执行超时")
+  })
+
+  it("aborts the signal handed to execute when a call times out", async () => {
+    const gateway = createToolGateway({ timeoutMs: 5 })
+    let seenSignal: AbortSignal | undefined
+    await gateway.run(CALL, (signal) => {
+      seenSignal = signal
+      return new Promise((resolve) => setTimeout(() => resolve({ output: "late" }), 50))
+    })
+
+    expect(seenSignal).toBeDefined()
+    expect(seenSignal?.aborted).toBe(true)
   })
 })

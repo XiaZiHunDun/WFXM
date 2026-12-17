@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { createReminderStore } from "@butler/persistence"
+import { makeTestDb } from "@butler/persistence/testing.js"
 import type { KeylessWebSearcher } from "@butler/runtime/web/index.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import { createButlerExtraTools } from "./extra-tools.js"
@@ -81,5 +83,20 @@ describe("管家 web_search（无 key 浏览器检索）", () => {
       keylessWebSearch: searcher,
     })
     expect(disabled(input).map((tool) => tool.spec.name)).not.toContain("web_search")
+  })
+
+  it("registers reminder tools even without a project id", async () => {
+    const db = await makeTestDb()
+    try {
+      const wiring = { reminderStore: createReminderStore(db.db) } as unknown as Wiring
+      const extraTools = createButlerExtraTools({ wiring, env: {}, projects: {} })
+      const input = { conversationId: "conv-1", userId: "u-owner", content: "明早提醒我开会" }
+      const names = extraTools(input).map((tool) => tool.spec.name)
+      expect(names).toContain("create_reminder")
+      expect(names).toContain("list_reminders")
+      expect(names).toContain("cancel_reminder")
+    } finally {
+      await db.close()
+    }
   })
 })
