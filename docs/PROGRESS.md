@@ -613,6 +613,28 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 验证：`pnpm typecheck` 8 包通过；`pi-model.test.ts` 6 用例、`tests/acceptance/scenarios/realistic.test.ts` 45 passed/19 skipped；`pnpm verify:butler:real` 通过；`pnpm test:e2e:real` 2/2 通过（非门禁）。另：`tests/e2e-real/real-llm-dev-loop.test.ts` 已适配任务层委派异步架构（经任务层端口轮询状态/审批），第 3 项真实 LLM 开发任务基准已记入 `docs/TODO_DEFERRED.md` §5.2（延后）。
 
+### 单仓库功能验证（2026-12-17）
+
+范围：WFXM 单仓库默认模式（不接 agent-rag 外部共享记忆；共享记忆生产对接按 owner 决定后置）。
+
+| 项 | 命令 | 结果 |
+|----|------|------|
+| 静态门禁 | `pnpm verify:static` | ✅ 通过（audit 412 文件 / 3313 用例，internal-only 55/57） |
+| 全量单测 | `pnpm verify:unit` | ⚠️ 全量并发下出现超时类 flake；失败文件逐文件复跑全部通过（见下） |
+| 集成/验收/Demo E2E | `pnpm verify:integration` | ✅ integration 2/2；acceptance 11 文件 79 passed / 31 skipped；Playwright 2 passed / 3 skipped（3 条为 P19-C 已退役的 `test.skip`） |
+| 管家场景包 | `pnpm verify:butler` | ✅ 通过 |
+| Eval 套件 | `pnpm vitest run tests/eval` | ✅ 7 文件 31 passed |
+| 打包/安装/发版资产 | `pnpm verify:package` | ✅ 通过（build 13.9mb、npm-smoke、service templates、install tarball、release assets 8/8） |
+| 部署契约 | `pnpm test:deploy:contract` | ✅ 3 文件 17 passed |
+| 本地网关 smoke | `XDG_CONFIG_HOME=<空目录> bash scripts/cutover/ci-smoke-regression.sh` | ✅ 通过（L0 verify、WS handshake、commands / surface / product-contract / slack / telegram / mcp(stub) / memory / ingest） |
+| 真实链路（非门禁） | `pnpm verify:butler:real`、`pnpm test:e2e:real` | ✅ 3 场景 / 9 轮、2 passed（见上节） |
+
+说明：
+
+- 全量单测反复跑时，高并发下会有超时类用例波动（`pi-native-tools`、`pi-task-runner`、`dev-quality-gate`、`workspace-tools.bubblewrap`、`db-open`、`driver-contract`、`realistic` 等）；逐个文件复跑均通过，非确定性功能失败。
+- 修复一处测试隔离缺陷：`cli/src/deploy-ops.test.ts` 的 `fileEnv` 未隔离 `HOME/XDG_CONFIG_HOME`，本机 `~/.config/wfxm/config.yaml` 泄漏导致 3 条 `runDoctor` 用例失败；隔离后 32/32 通过。
+- 结论：单仓库确定性门禁、集成/验收、管家场景、eval、打包安装、本地网关 smoke 与真实链路均已通过；共享记忆生产对接按 owner 决定后置，P20 剩余 22 条 planned 外部能力仍按既定边界暂缓。
+
 
 
 
