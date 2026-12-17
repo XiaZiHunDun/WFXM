@@ -51,6 +51,8 @@ function subjectOf(ctx: AttachmentToolContext): string {
 
 const DEFAULT_LIST_LIMIT = 10
 const MAX_LIST_LIMIT = 50
+/** 按文件名读取时检索的候选上限；远大于个人附件量，避免漏掉早期同名附件。 */
+const READ_QUERY_MATCH_LIMIT = 200
 const DEFAULT_READ_CHARS = 4_000
 const MAX_READ_CHARS = 8_000
 
@@ -125,12 +127,15 @@ export function makeReadAttachmentTool(ctx: AttachmentToolContext): ToolDefiniti
           target = await service.get(id)
           if (target !== null && target.subject !== subject) target = null
         } else {
-          const query = typeof args["query"] === "string" ? args["query"].trim().toLowerCase() : ""
+          const query = typeof args["query"] === "string" ? args["query"].trim() : ""
           if (query.length === 0) {
             return { ok: false, reason: "请给出附件 id 或文件名关键词。" }
           }
-          const rows = ownerOnly(await service.list({ subject, limit: MAX_LIST_LIMIT }), subject)
-          const matches = rows.filter((row) => row.filename.toLowerCase().includes(query))
+          // 直接按文件名过滤，避免只搜最近 50 条而漏掉更早的同名附件。
+          const matches = ownerOnly(
+            await service.list({ subject, query, limit: READ_QUERY_MATCH_LIMIT }),
+            subject,
+          )
           if (matches.length === 0) return { ok: false, reason: "未找到匹配的附件。" }
           if (matches.length > 1) {
             return {

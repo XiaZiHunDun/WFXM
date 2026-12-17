@@ -39,6 +39,8 @@ export interface AttachmentService {
     readonly subject: string
     readonly limit?: number
     readonly offset?: number
+    /** 文件名关键词（大小写不敏感，LIKE 通配符按字面处理）。 */
+    readonly query?: string
   }) => Promise<readonly AttachmentRecord[]>
   readonly get: (attachmentId: string) => Promise<AttachmentRecord | null>
   readonly read: (

@@ -52,4 +52,33 @@ describe("attachmentStore", () => {
       await db.close()
     }
   })
+
+  it("filters by filename query across all rows, treating wildcards as literals", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createAttachmentStore(db.db)
+      const a1 = "00000000-0000-4000-8000-000000000001"
+      const a2 = "00000000-0000-4000-8000-000000000002"
+      const a3 = "00000000-0000-4000-8000-000000000003"
+      await store.create(record(a1, 1_000, "周报-v1.docx"))
+      await store.create(record(a2, 2_000, "周报-v2.docx"))
+      await store.create(record(a3, 3_000, "100%进度.pdf"))
+      await store.create(record("00000000-0000-4000-8000-000000000004", 4_000, "笔记.txt"))
+
+      expect(
+        (await store.listBySubject({ subject: "owner", query: "周报" })).map((r) => r.id),
+      ).toEqual([a2, a1])
+      // 大小写不敏感
+      expect(
+        (await store.listBySubject({ subject: "owner", query: "DOCX" })).map((r) => r.id),
+      ).toEqual([a2, a1])
+      // % 按字面处理，不匹配所有
+      expect(
+        (await store.listBySubject({ subject: "owner", query: "%" })).map((r) => r.id),
+      ).toEqual([a3])
+      expect(await store.listBySubject({ subject: "owner", query: "不存在" })).toEqual([])
+    } finally {
+      await db.close()
+    }
+  })
 })

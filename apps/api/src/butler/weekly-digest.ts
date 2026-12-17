@@ -23,6 +23,14 @@ export const WEEKLY_DIGEST_WINDOW_MS = 7 * DAY_MS
 /** Audit lookback for same-day dedupe; one day of slack for timezone edges. */
 const DIGEST_DEDUPE_WINDOW_MS = 8 * DAY_MS
 
+/**
+ * 周报聚合的读取上限，对齐 owner 面的分页/展示规模，避免一次拉全表；
+ * 超过上限的极少数记录不计入计数（个人管家一周量级远低于此）。
+ */
+const WEEKLY_TASK_LIMIT = 500
+const WEEKLY_TRACE_LIMIT = 5000
+const WEEKLY_AUDIT_LIMIT = 1000
+
 export interface WeeklyDigestStats {
   readonly completedTasks: number
   readonly openTasks: number
@@ -74,7 +82,7 @@ async function readWindowTraceEvents(args: {
         subject: args.subject,
         sinceMs: args.windowStartMs,
         untilMs: args.windowEndMs,
-        limit: 5000,
+        limit: WEEKLY_TRACE_LIMIT,
       })
     } catch {
       // Degrade to the in-process buffer; the digest must not fail because
@@ -83,7 +91,7 @@ async function readWindowTraceEvents(args: {
   }
   const tracer = args.tracer ?? getSharedLocalTracer(args.env ?? process.env)
   return tracer
-    .list({ subject: args.subject, limit: 5000 })
+    .list({ subject: args.subject, limit: WEEKLY_TRACE_LIMIT })
     .filter((event) => event.createdAt >= args.windowStartMs && event.createdAt <= args.windowEndMs)
 }
 
@@ -105,7 +113,7 @@ export async function collectWeeklyDigest(args: {
   const windowEndMs = args.nowMs
   const windowStartMs = windowEndMs - windowMs
 
-  const tasks = await store.listBySubject({ subject, limit: 500 })
+  const tasks = await store.listBySubject({ subject, limit: WEEKLY_TASK_LIMIT })
   const completedTasks = tasks.filter(
     (task) =>
       task.status === "done" && task.updatedAt >= windowStartMs && task.updatedAt <= windowEndMs,
@@ -126,7 +134,7 @@ export async function collectWeeklyDigest(args: {
   const audits = await args.wiring.runtimeStore.listRecentAuditEvents({
     subject,
     windowMs,
-    limit: 1000,
+    limit: WEEKLY_AUDIT_LIMIT,
   })
   const approvals = audits.filter(
     (event) =>
@@ -226,7 +234,7 @@ export async function hasWeeklyDigestSentForDay(args: {
   const audits = await args.wiring.runtimeStore.listRecentAuditEvents({
     subject: args.subject,
     windowMs,
-    limit: 1000,
+    limit: WEEKLY_AUDIT_LIMIT,
   })
   return audits.some(
     (event) =>

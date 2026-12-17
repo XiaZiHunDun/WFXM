@@ -1,10 +1,11 @@
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import type {
   AttachmentKind,
   AttachmentParseStatus,
   AttachmentProvenance,
   AttachmentRecord,
 } from "@butler/domain/knowledge/attachment.js"
+import { escapeLike } from "./butler-session-store.js"
 import type { ButlerDb } from "./db.js"
 import { attachments } from "./schema.js"
 
@@ -15,6 +16,8 @@ export interface AttachmentStore {
     readonly subject: string
     readonly limit?: number
     readonly offset?: number
+    /** 文件名关键词（大小写不敏感，LIKE 通配符按字面处理）。 */
+    readonly query?: string
   }) => Promise<readonly AttachmentRecord[]>
   readonly delete: (attachmentId: string) => Promise<boolean>
 }
@@ -71,10 +74,15 @@ export function createAttachmentStore(db: ButlerDb): AttachmentStore {
     async listBySubject(input) {
       const limit = input.limit ?? 50
       const offset = Math.max(input.offset ?? 0, 0)
+      const conditions = [eq(attachments.subject, input.subject)]
+      const query = input.query?.trim().toLowerCase() ?? ""
+      if (query.length > 0) {
+        conditions.push(sql`lower(${attachments.filename}) like ${`%${escapeLike(query)}%`}`)
+      }
       const rows = await db
         .select()
         .from(attachments)
-        .where(eq(attachments.subject, input.subject))
+        .where(and(...conditions))
         .orderBy(desc(attachments.createdAt))
         .limit(limit)
         .offset(offset)

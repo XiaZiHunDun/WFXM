@@ -54,6 +54,27 @@ describe("ledger store", () => {
     }
   })
 
+  it("treats LIKE wildcards in keywords as literals", async () => {
+    const db = await makeTestDb()
+    try {
+      const store = createLedgerStore(db.db)
+      await store.createEntry(entry({ merchant: "100%折扣店" }))
+      await store.createEntry(entry({ merchant: "食堂" }))
+
+      expect(
+        (await store.listEntries({ subject: "owner", keyword: "%" })).map((row) => row.merchant),
+      ).toEqual(["100%折扣店"])
+      expect(
+        (await store.listEntries({ subject: "owner", keyword: "100%" })).map((row) => row.merchant),
+      ).toEqual(["100%折扣店"])
+      expect(
+        (await store.listEntries({ subject: "owner", keyword: "_" })).map((row) => row.merchant),
+      ).toEqual([])
+    } finally {
+      await db.close()
+    }
+  })
+
   it("totals and summarizes by category in descending order", async () => {
     const db = await makeTestDb()
     try {
