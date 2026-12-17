@@ -123,8 +123,16 @@ describe("PiTaskRunner", () => {
     expect(bashNeedsApproval("find . -name legacy.mjs -print -delete")).toBe(true)
     expect(bashNeedsApproval("echo hi >> README.md")).toBe(true)
     expect(bashNeedsApproval("rm -rf src")).toBe(true)
+    expect(bashNeedsApproval("cp a.txt b.txt")).toBe(true)
+    expect(bashNeedsApproval("chmod +x run.sh")).toBe(true)
+    expect(bashNeedsApproval("touch .env")).toBe(true)
+    expect(bashNeedsApproval("git checkout -- src/a.ts")).toBe(true)
+    expect(bashNeedsApproval("git reset --hard")).toBe(true)
+    expect(bashNeedsApproval("git clean -fd")).toBe(true)
     expect(bashNeedsApproval("node --test test/a.test.mjs")).toBe(false)
     expect(bashNeedsApproval("grep -rn needle . 2>/dev/null")).toBe(false)
+    expect(bashNeedsApproval("git status --short")).toBe(false)
+    expect(bashNeedsApproval("git diff")).toBe(false)
   })
 
   it("blocks deterministic test-integrity bypasses without blocking normal tests", () => {
@@ -1240,6 +1248,50 @@ describe("PiTaskRunner", () => {
       expect((await run.load("t1"))?.snapshot.lastTurn).toBe("completed")
     })
 
+    it("repairs dangling tool results when cancelling", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const first = runner(scriptedStream([{ text: "ok" }]), { store })
+      await first.open({ taskId: "t1", projectId: "p1", cwd: root })
+      const record = await store.load("t1")
+      if (!record) throw new Error("t1 missing")
+      const now = new Date().toISOString()
+      await store.save({
+        ...record,
+        status: "paused",
+        pendingStep: {
+          toolCallId: "call-1",
+          toolName: "write",
+          args: {},
+          reason: "需要确认",
+          requestedAt: now,
+        },
+        snapshot: {
+          ...record.snapshot,
+          messages: [
+            { role: "system", content: "sys", timestamp: Date.now() },
+            {
+              role: "assistant",
+              content: [{ type: "toolCall", id: "call-1", name: "write", arguments: {} }],
+              timestamp: Date.now(),
+            },
+          ],
+        },
+      })
+      const second = runner(scriptedStream([{ text: "ok" }]), { store })
+      await second.cancel("t1")
+
+      const after = await store.load("t1")
+      expect(after?.status).toBe("idle")
+      expect(after?.pendingStep).toBeNull()
+      expect(JSON.stringify(after?.snapshot.messages)).toContain("任务已取消，本步未执行")
+      const messages = (after?.snapshot.messages ?? []) as AgentMessage[]
+      expect(
+        messages.some(
+          (message) => message.role === "toolResult" && message.toolCallId === "call-1",
+        ),
+      ).toBe(true)
+    })
+
     it("surfaces store failures with the task id", async () => {
       class FlakyStore extends MemoryPiTaskSessionStore {
         failSave = false
@@ -1258,6 +1310,21 @@ describe("PiTaskRunner", () => {
       await expect(run.start("t1", "hi")).rejects.toThrow(
         /task t1: failed to persist session.*database unavailable/,
       )
+    })
+
+    it("rejects updateHostBinding on a corrupt snapshot without mutating", async () => {
+      const store = new MemoryPiTaskSessionStore()
+      const first = runner(scriptedStream([{ text: "ok" }]), { store })
+      await openTask(first)
+      const record = await store.load("t1")
+      if (!record) throw new Error("t1 missing")
+      await store.save({ ...record, snapshot: null as never })
+      const second = runner(scriptedStream([{ text: "ok" }]), { store })
+
+      await expect(second.updateHostBinding("t1", { conversationId: "c2" })).rejects.toThrow(
+        /snapshot/,
+      )
+      expect((await store.load("t1"))?.snapshot).toBeNull()
     })
 
     it("rejects a corrupt record without crashing", async () => {
@@ -1323,6 +1390,36 @@ describe("PiTaskRunner", () => {
         }),
       ).rejects.toThrow("boom")
       await expect(lock.run("b", async () => "ok")).resolves.toBe("ok")
+    })
+
+    it("keeps activeTaskId accurate across concurrent turns", async () => {
+      const lock = new GlobalAgentLock("obs", 2)
+      let releaseA!: () => void
+      let releaseB!: () => void
+      const a = lock.run(
+        "a",
+        () =>
+          new Promise<void>((resolve) => {
+            releaseA = resolve
+          }),
+        "p1",
+      )
+      const b = lock.run(
+        "b",
+        () =>
+          new Promise<void>((resolve) => {
+            releaseB = resolve
+          }),
+        "p2",
+      )
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(lock.activeTaskId).toBe("b")
+      releaseA()
+      await a
+      expect(lock.activeTaskId).toBe("b")
+      releaseB()
+      await b
+      expect(lock.activeTaskId).toBeNull()
     })
 
     it("does not run a task closed while waiting for the lock", async () => {
@@ -1604,6 +1701,45 @@ describe("PiTaskRunner delegation contract", () => {
       ok: false,
       invalid: "nope",
     })
+  })
+
+  it("restricts extraTools for capability-limited tasks", async () => {
+    const exposed: string[] = []
+    const streamFn: StreamFn = (_model, context) => {
+      exposed.push(JSON.stringify(context.messages))
+      return scriptedStream([{ text: "ok" }])()
+    }
+    const stub = (name: string): AgentTool =>
+      ({
+        name,
+        label: name,
+        description: name,
+        parameters: { type: "object", properties: {} },
+        execute: async () => ({ content: [{ type: "text", text: "ok" }], details: undefined }),
+      }) as unknown as AgentTool
+    const extras = [
+      "web_search",
+      "web_fetch",
+      "image_understand",
+      "browser_navigate",
+      "image_generate",
+      "cache_clean",
+    ].map(stub)
+    const run = runner(streamFn, { extraTools: () => extras })
+
+    await run.open({ taskId: "child", projectId: "p1", cwd: root, capabilities: ["general"] })
+    await run.start("child", "hi")
+    expect(exposed[0]).toContain("web_search")
+    expect(exposed[0]).toContain("web_fetch")
+    expect(exposed[0]).toContain("image_understand")
+    expect(exposed[0]).not.toContain("browser_navigate")
+    expect(exposed[0]).not.toContain("image_generate")
+    expect(exposed[0]).not.toContain("cache_clean")
+
+    await run.open({ taskId: "root", projectId: "p1", cwd: root })
+    await run.start("root", "hi")
+    expect(exposed[1]).toContain("browser_navigate")
+    expect(exposed[1]).toContain("cache_clean")
   })
 
   it("persists the parent task and capabilities in the snapshot", async () => {

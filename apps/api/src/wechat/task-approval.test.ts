@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import { ButlerTaskAdmissionError, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { TaskRecord } from "@butler/domain/knowledge/task-procedure.js"
 import { registerTaskLayerPort, resetTaskLayerPortForTests } from "../task/layer.js"
 import { tryPiTaskApproval } from "./task-approval.js"
@@ -166,6 +166,34 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
 
     expect(calls).toEqual([{ taskId: "task-1", approved: false }])
     expect(out?.reply).toContain("已拒绝")
+  })
+
+  it("审批并发准入失败时给出明确提示", async () => {
+    const ref = pausedRef()
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        throw new ButlerTaskAdmissionError("project-busy", "task", "other-task")
+      },
+    }))
+
+    const out = await tryPiTaskApproval({
+      wiring: wiringFor(),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(out?.reply).toContain("已有任务在执行")
+    expect(out?.reply).toContain("task")
   })
 
   it("没有暂停任务时返回 null，交回 legacy 审批", async () => {

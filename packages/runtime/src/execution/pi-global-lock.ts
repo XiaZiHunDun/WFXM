@@ -7,8 +7,8 @@
 export class GlobalAgentLock {
   private readonly tails = new Map<string, Promise<void>>()
   private readonly slotQueue: (() => void)[] = []
+  private readonly activeTasks = new Set<string>()
   private activeCount = 0
-  private active: string | null = null
 
   constructor(
     public readonly name = "pi-agent-global",
@@ -16,7 +16,9 @@ export class GlobalAgentLock {
   ) {}
 
   get activeTaskId(): string | null {
-    return this.active
+    let last: string | null = null
+    for (const taskId of this.activeTasks) last = taskId
+    return last
   }
 
   get queueLength(): number {
@@ -35,11 +37,11 @@ export class GlobalAgentLock {
     await previous
     const waitingForSlot = this.acquireSlot()
     if (waitingForSlot !== null) await waitingForSlot
-    this.active = taskId
+    this.activeTasks.add(taskId)
     try {
       return await fn()
     } finally {
-      this.active = null
+      this.activeTasks.delete(taskId)
       this.releaseSlot()
       releaseProject()
       if (this.tails.get(key) === tail) this.tails.delete(key)

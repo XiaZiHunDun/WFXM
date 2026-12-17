@@ -58,6 +58,11 @@ export type { PiApprovalCheck, PiApprovalPolicy } from "./pi-approval-policy.js"
 
 const DEFAULT_MAX_TOOL_CALLS = 24
 const DEFAULT_APPROVAL_TTL_MS = 30 * 60_000
+const RESTRICTED_EXTRA_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "web_search",
+  "web_fetch",
+  "image_understand",
+])
 
 export { DEFAULT_MAX_CONCURRENT_TASKS }
 
@@ -614,8 +619,17 @@ export class PiTaskRunner {
     session.cancelRequested = session.running || session.queued
     session.pauseRequested = false
     session.activeAgent?.abort()
+    let messages = session.record.snapshot.messages
+    try {
+      messages = cloneMessages(
+        completeDanglingToolResults(parseSnapshot(session.record), "任务已取消，本步未执行。"),
+      )
+    } catch {
+      // Keep persisted messages verbatim when the snapshot itself is corrupt.
+    }
     const snapshot = {
       ...session.record.snapshot,
+      messages,
       lastReply: "已取消当前轮次，可继续。",
       lastTurn: "cancelled" as const,
     }
@@ -642,6 +656,7 @@ export class PiTaskRunner {
     const session = this.sessions.get(taskId)
     const current = session?.record ?? (await this.store.load(taskId))
     if (!current) return null
+    parseSnapshot(current)
     const snapshot = { ...current.snapshot }
     if (binding.conversationId !== undefined) snapshot.conversationId = binding.conversationId
     if (binding.userId !== undefined) snapshot.userId = binding.userId
@@ -992,13 +1007,18 @@ export class PiTaskRunner {
       this.options.skills === undefined
         ? scoped
         : [...scoped, createSkillTool(this.options.skills(cwd))]
-    const withExtras =
+    const extras =
       this.options.extraTools === undefined
-        ? withSkills
-        : [
-            ...withSkills,
-            ...this.options.extraTools({ cwd, taskId: record.taskId, projectId: record.projectId }),
-          ]
+        ? []
+        : this.options.extraTools({ cwd, taskId: record.taskId, projectId: record.projectId })
+    // Restricted tasks (subagents and plan/read_only modes) only get read-only
+    // extra tools; media generation, browser actions and cache cleanup stay on
+    // the unrestricted task path.
+    const allowedExtras =
+      capabilities === undefined
+        ? extras
+        : extras.filter((tool) => RESTRICTED_EXTRA_TOOL_NAMES.has(tool.name))
+    const withExtras = [...withSkills, ...allowedExtras]
     if (this.delegationHandler === null || record.snapshot.parentTaskId !== undefined) {
       return withExtras
     }
