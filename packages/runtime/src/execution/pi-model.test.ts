@@ -72,6 +72,24 @@ describe("resolvePiModelFromEnv", () => {
     expect(config.model.baseUrl).toBe("https://gw.example.com/openai/v1")
   })
 
+  it("keeps a gateway base URL that already ends with /api/v1", () => {
+    const runtime = {
+      providers: {
+        relay: {
+          api: "openai",
+          baseUrl: "https://gw.example.com/api/v1/",
+          apiKey: "relay-test",
+          models: [{ id: "custom-model" }],
+        },
+      },
+      roles: { exec: { provider: "relay", model: "custom-model" } },
+    }
+    const config = resolvePiModelFromEnv({
+      BUTLER_V5_MODEL_CONFIG: JSON.stringify(runtime),
+    })
+    expect(config.model.baseUrl).toBe("https://gw.example.com/api/v1")
+  })
+
   it("fails clearly when no model provider is configured", () => {
     expect(() => resolvePiModelFromEnv({})).toThrow(/未配置可用模型/)
   })

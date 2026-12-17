@@ -108,6 +108,12 @@ export async function tryPiTaskApproval(args: {
     return reply("审批已过期，本步未执行。", `pi-approval: expired ${ref.taskId}`)
   }
   if (outcome === "duplicate") {
+    if (result.status === "paused" && result.pending === undefined) {
+      return reply(
+        "任务当前处于暂停状态，没有待确认步骤；请发送「继续」或「重试」恢复。",
+        `pi-approval: not-pending ${ref.taskId}`,
+      )
+    }
     return reply("该操作已处理，无需重复审批。", `pi-approval: duplicate ${ref.taskId}`)
   }
   if (!approved) {

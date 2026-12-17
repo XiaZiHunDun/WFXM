@@ -588,9 +588,9 @@ export class ButlerRuntime {
     if (!taskBelongsToConversation(current, input.conversationId, input.projectId, input.userId)) {
       return { kind: "forbidden", reply: `任务 ${input.taskId} 不属于当前会话，无法操作。` }
     }
-    if (current.status !== "paused") {
+    if (current.status !== "paused" || current.pending === undefined) {
       // 规则路径保留旧的 duplicate 探测；卡片路径直接按已处理返回。
-      if (input.probeDuplicate === true) {
+      if (input.probeDuplicate === true && current.status !== "paused") {
         try {
           const duplicate = await tasks.approve(input.taskId, input.approved)
           if (duplicate?.approvalOutcome === "duplicate") {
@@ -603,7 +603,7 @@ export class ButlerRuntime {
       return {
         kind: "duplicate",
         task: current,
-        reply: `任务 ${input.taskId} 当前不在等待审批（可能已处理）。`,
+        reply: `任务 ${input.taskId} 当前没有等待确认的步骤（可能已处理）；如任务已暂停，可发送「继续」或「重试」恢复。`,
       }
     }
 

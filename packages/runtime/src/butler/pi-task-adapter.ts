@@ -455,8 +455,9 @@ export function createPiTaskPortAdapter(
       const record = await runner.load(taskId)
       if (!record) return null
       if (record.status !== "paused" || record.pendingStep === null) {
-        // Already handled (or not awaiting approval): report explicitly so the
-        // butler does not claim a second execution.
+        // Already handled, soft-paused (no pending approval step), or not
+        // awaiting approval: report explicitly so the butler does not claim a
+        // second execution. Callers tell soft pause by status + absent pending.
         return { ...toRef(record), approvalOutcome: "duplicate" }
       }
       if (!admit(record.projectId, taskId)) {

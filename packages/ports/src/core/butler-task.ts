@@ -63,7 +63,12 @@ export interface ButlerProcedureAdvance {
   readonly taskUpdatedAt: number
 }
 
-/** Result of forwarding an owner decision; only `approve()` returns it. */
+/**
+ * Result of forwarding an owner decision; only `approve()` returns it.
+ * `duplicate` also covers a paused task with no pending approval step
+ * (soft pause); callers distinguish it by `status === "paused"` + absent
+ * `pending` and should point the owner at continue/retry instead.
+ */
 export type ButlerTaskApprovalOutcome = "approved" | "denied" | "expired" | "duplicate"
 
 export interface ButlerTaskRef {

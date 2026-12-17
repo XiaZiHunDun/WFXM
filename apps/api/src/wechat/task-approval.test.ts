@@ -220,6 +220,36 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
     ).toBeNull()
   })
 
+  it("软暂停任务（无待确认步骤）不提示重复审批，改为引导继续或重试", async () => {
+    const ref = pausedRef({ pending: undefined })
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        return { ...ref, approvalOutcome: "duplicate" }
+      },
+    }))
+
+    const out = await tryPiTaskApproval({
+      wiring: wiringFor(),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(out?.reply).toContain("暂停")
+    expect(out?.reply).toContain("继续")
+    expect(out?.reply).toContain("重试")
+    expect(out?.reply).not.toContain("无需重复审批")
+  })
+
   it("任务归属不匹配时不代为审批", async () => {
     const ref = pausedRef()
     registerTaskLayerPort(async () => ({
