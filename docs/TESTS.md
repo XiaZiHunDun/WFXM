@@ -225,16 +225,17 @@ pnpm vitest run tests/_meta
 
 ## §7 CI / 方法学 gate
 
-> `pnpm test:full` 跑全部 vitest 测试；CI 见 `.github/workflows/ci.yml`（butler-v5 单 job）。
+> `pnpm test:full` 跑全部 vitest 测试；CI 见 `.github/workflows/ci.yml`（static/unit/integration/smoke/package/deploy 6 个 job）。
 
 | Gate | 命令 | 锚定 |
 |------|------|------|
 | **Format** | `pnpm format:check` | prettier |
 | **Lint** | `pnpm lint` | eslint `--max-warnings 0` |
 | **Typecheck** | `bash scripts/typecheck-gate.sh` | 7 个 workspace 包 |
-| **Unit / contract** | `pnpm test` | 默认全量 vitest |
+| **Unit / contract** | `pnpm test` | 默认全量 vitest（含 `tests/eval` 150 条语料基线） |
 | **Acceptance** | `pnpm vitest run tests/acceptance --pool=forks` | 验收 harness |
 | **Methodology 19·19** | `pnpm test:methodology` | `acceptance/methodology.test.ts` |
+| **Butler chat scenarios** | `pnpm verify:butler` | CI `smoke` job：规则 / 审批 / 项目切换 |
 | **Loopback smoke** | `bash scripts/cutover/ci-smoke-regression.sh` | 无 iLink 回归 |
 | **Knip deadcode** | `pnpm deadcode:knip` | 每 cycle baseline |
 
