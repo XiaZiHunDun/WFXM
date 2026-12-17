@@ -102,6 +102,13 @@ describe("prompt builder (P19-B)", () => {
     expect(built.sections.find((section) => section.id === "S3")?.budget).toBe(10)
     expect(built.traces).toContain("prompt:truncate:S3")
   })
+
+  it("directs explicit coding requests to start_task before local exploration", () => {
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("直接调用 start_task")
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("不要先自己读文件")
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("即使工作区为空或上下文不完整")
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("调用次数已达上限")
+  })
 })
 
 describe("capability catalog (P19-B)", () => {
