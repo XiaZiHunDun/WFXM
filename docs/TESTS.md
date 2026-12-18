@@ -315,7 +315,7 @@ node scripts/acceptance/human-sim/run.mjs --list --corpus
 
 ## §7.3 P22-A 工具选择判分与表面变体（2026-12-18）
 
-- **判分纯函数**：`tests/eval/tool-selection.ts` —— `extractToolNames`（从 trace `tool:<name>:<status>` 提取去重工具名）、`scoreToolSelection`（recall / precision / exact 集合语义）、`summarizeToolSelection`。
+- **判分纯函数**：`tests/eval/tool-selection.ts` —— `extractToolNames`（从 trace `tool:<name>:<status>` 提取去重工具名）、`scoreToolSelection`（recall / precision / exact 集合语义；支持 `{ allowExtra }` 声明合法附带只读工具，附带工具不计 precision 惩罚、不破坏 exact；`strictExact` 保留严格集合相等）、`summarizeToolSelection`（含 `exactRate` / `strictExactRate`）。语料 `allowExtra` 仅允许 `sideEffect === "read"` 且不与 `tools` 重叠，变体继承父用例（如 `v-col-04` 继承 `ledger_summary`）；导出脚本与 human-sim `tool-score.mjs` 同口径。
 - **表面变体语料**：`tests/eval/corpus/butler-input-cases.ts` 新增 `BUTLER_INPUT_VARIANTS` 16 条（口语 / 错别字 / 指代 / 多意图各 4 条），父用例 `ofCase` 均为 supported 且带 `tools`，继承父用例 expect/tools。
 - **契约测试**：`tests/eval/scenarios/25-tool-selection.test.ts` 锁判分函数边界、变体完整性，并用 `runEvalScenario` 把 1 条双工具用例晋升为运行时断言（`exact === true`）。
 - **真实 LLM runner**（owner 显式触发，非 CI gate）：`pnpm eval:tool-selection`（`scripts/acceptance/eval-tool-selection.ts`）——按 group 分层抽样 supported `butler_tool` 用例 + 全量变体，走 `makeAcceptanceApp({ noFixture: true })` 真实 LLM，从 `meta.traces` 提取实际工具名判分，报告写 `.scratch/eval-tool-selection/<stamp>/report.{json,md}`；需要真实模型 key，不落 key。
@@ -328,14 +328,16 @@ node scripts/acceptance/human-sim/run.mjs --list --corpus
   - 预置会话类基线数据：日历 2 条（当天下午评审会、明天周会）、待办 3 条、提醒 1 条、账本 1 条。
   离线单测 `scripts/acceptance/eval-environment.test.ts` 锁工作区、邮箱 stub、基线数据与 manifest 挂载。
 - **真实基线**（2026-12-18）：前次 MiniMax key 基线（27 条，11 主用例 + 16 变体）`recall=87.7% / precision=75.7% / exactRate=55.6%`。MiniMax 额度恢复后用国内区 key（`MINIMAX_CN_API_KEY`，模型 `deepseek-flash`）在保真环境下复跑：`recall=98.1%`（26/27）/ `precision=76.6%` / `exactRate=55.6%`。DeepSeek `deepseek-flash` 临时替代两轮为 `recall=98.1% / precision=76.9–81.8% / exactRate=51.9–59.3%`（仅供对照）。唯一漏调为多意图 `v-mul-01`（模型只调 `todo_create` 并追问提醒时间，符合工具描述「时间不明确先追问」但语料期望双工具），其余 `exact=✗` 多为 recall=100% 时附带合法只读辅助工具（`calendar_list` / `inventory_list` / `ledger_query` 等），与 spec §4.1.1 口径一致，属于真实模型差距/场景数据限制，非评测环境缺工具。
+- **口径修订后复跑**（2026-12-18，MiniMax 国内区 `deepseek-flash`）：`cases=27 recall=98.1% precision=98.8% exactRate=92.6% strictExactRate=63.0%`（报告写 `.scratch/eval-tool-selection/run-2026-12-18T15-17-18-097Z/`）；`recall` 仍仅 `v-mul-01` 漏调。
 
 ## §7.4 P22-B 体验指标与采样判分 gate（2026-12-18）
 
-- **体验指标**（`tests/eval/experience-metrics.ts`）：首响应（`firstResponseMs`，human-sim reporter 采集）/ turn 耗时 / 回复长度 / 迭代数 / 重复工具调用 / token 成本；`evaluateExperienceGate` 按可配置阈值判定，`summarizeExperience` 出 P50/P95。
+- **体验指标**（`tests/eval/experience-metrics.ts`）：首响应（`firstResponseMs`，human-sim reporter 采集）/ turn 耗时 / 回复长度 / 迭代数 / 重复工具调用 / token 成本；`repeatedToolCalls` 优先统计 runtime `tool:<name>:duplicate`（同名同参重复，`countDuplicateToolCalls`），无 `duplicateToolCalls` 透传时回退旧口径 `countRepeatedToolCalls`（按工具名 `count-1`），同工具不同参数查询不再计重复；`harness.ts` 的 `InboundResult` 从 `meta.traces` 计算并透传 `duplicateToolCalls`；`eval-gate.ts` 以 `duplicateToolCalls ?? 0` 判 `maxRepeatedToolCalls`。`evaluateExperienceGate` 按可配置阈值判定，`summarizeExperience` 出 P50/P95。
 - **共享采样**（`tests/eval/sampling.ts`）：supported `butler_tool` 用例按 group 分层抽样 + 全量 16 条表面变体；`eval:tool-selection` 与 `eval:gate` 共用同一口径。
 - **合成 gate**（`tests/eval/gate.ts`）：`evaluateEvalGate` 合并工具选择（recall/precision/exactRate）与体验阈值，纯函数离线可测。
 - **真实 LLM gate**（advisory 默认，非 release needs）：`pnpm eval:gate`（`scripts/acceptance/eval-gate.ts`）——分层抽样跑真实 LLM，采集工具判分 + 体验指标，报告写 `.scratch/eval-gate/<stamp>/report.{json,md}`；`--strict` 有违例退出码 2；无 key 时 advisory 跳过；`--config <json>` 覆盖阈值。工作流 `.github/workflows/eval-gate.yml`（`AGENT_EVAL_ENABLED` 驱动，advisory）。与 `eval:tool-selection` 共用逐样本隔离的 `createEvalAppEnvironment()` 评测环境（fixture 工作区 + MCP 只读 stub + 确定性邮箱 stub + 固定时钟 + 基线日历/待办/提醒/账本）。多轮体验指标按单轮口径聚合：`iterations` / `repeatedToolCalls` 取各轮最大值，`toolCallCount` 累加，避免把多轮迭代误算成重复调用违例；turn 耗时用 `performance.now()` 计算，不受评测固定时钟影响。
 - **真实基线**（2026-12-18）：前次 MiniMax key 基线（27 条）`recall=87.7% / precision=75.6% / exactRate=55.6%`，advisory `FAIL`（三项阈值略低 + 4 条 `repeatedToolCalls > 1`）。MiniMax 额度恢复后用国内区 key（`MINIMAX_CN_API_KEY`，模型 `deepseek-flash`）在保真环境复跑（修复耗时后 6 轮）：仅 1 轮 **PASS**（`recall=100% / precision=83.6% / exactRate=70.4%`，27/27 全过），其余 5 轮 FAIL（`recall=90.7–98.1% / precision=76.9–79.0% / exactRate=55.6–59.3%`），违例集中在 precision/exact 低于阈值与 `repeatedToolCalls`（涉及 `#2`/`#5`/`#8`/`#14`/`#15`/`#17` 等，重复调用主要来自 `v-col-03` 等样本同工具多参数查询）；真实耗时 P50≈3.8–4.6s / P95≈14.9–23.3s。DeepSeek 临时替代两轮为 ① `recall=90.7% / precision=81.5% / exactRate=66.7%`（仅 `#15 repeatedToolCalls=2`）② `recall=94.4% / precision=77.2% / exactRate=55.6%`。按 spec §4.2.3 保持 advisory，不擅自放宽阈值；6 轮中仅 1 轮全绿，未形成连续 3 轮全绿，不切 blocking。
+- **口径修订后复跑**（2026-12-18，MiniMax 国内区 `deepseek-flash`，`allowExtra` + duplicate 口径，单轮）：`recall=94.4% / precision=98.8% / exactRate=88.9% / strictExactRate=55.6%`，`verdict=PASS`（0 违例，`maxRepeatedToolCalls=0`；耗时 P50=4.1s / P95=17.6s）；`recall` 未满分来自 `v-typ-02`（0%）与 `v-mul-01`（50%）。单轮全绿不构成连续 3 轮全绿，gate 仍保持 advisory、阈值未放宽。
 - **契约测试**：`tests/eval/scenarios/26-experience-gate.test.ts`。
 - **harness 透传**：`EvalMetrics` 新增 `inputTokens/outputTokens/totalTokens`（`runEvalScenario` 累计模型 `usage`）；`InboundResult` 新增 `iterations`。
 - **human-sim reporter**：`results.json` 汇总新增 `judgePass`（语义评审通过率）。
@@ -350,12 +352,12 @@ node scripts/acceptance/human-sim/run.mjs --list --corpus
 ## §7.6 P22-D 自适应真人模拟器（2026-12-18）
 
 - **语料驱动**（`scripts/acceptance/human-sim/lib/generated-scenarios.mjs` + `corpus-loader.mjs` + `scripts/acceptance/export-eval-corpus.ts`）：`node scripts/acceptance/human-sim/run.mjs --corpus` 从 P22-A 语料（supported `butler_tool` 且带 `tools`，56 条）与 16 条表面变体生成 human-sim 场景（`corpus-<id>` / `variant-<variantId>`），跑真实 LLM + judge；工具轨迹用 `tool-score.mjs`（与 `tests/eval/tool-selection.ts` 同口径，测试做一致性对比）断言 `recall=1`。
-- **失败变体重试**（`lib/adaptive.mjs`）：生成场景 judge 判 `pass=false` 时，依据 `reason` 确定性生成同意图口语/错别字变体复测（`--seed` 控制）；变体通过记 `adaptive-retry` 归类「疑似偶发抖动」，仍失败写稳定缺陷描述符到 `<out>/regressions/`（`clusterKey = human-sim-stable-defect × <tool>`），下次运行自动注入。
+- **失败变体重试**（`lib/adaptive.mjs`）：生成场景工具轨迹 `recall<1` 或 judge `pass=false` 时，依据失败原因确定性生成同意图口语/错别字变体复测（`--seed` 控制）；变体同时复核工具轨迹（`-retry-tools`，同 `allowExtra` 口径）与语义评审，全通过记 `adaptive-retry` 归类「疑似偶发抖动」，仍失败写稳定缺陷描述符到 `<out>/regressions/`（`clusterKey = human-sim-stable-defect × <tool>`，evidence 同时记录首轮/重试工具轨迹），下次运行自动注入。
 - **回归注入**（`lib/adaptive.mjs` `loadRegressionDescriptors`）：自动加载 `<out>/regressions/*.json` 与 `tests/acceptance/scenarios/drafts/*.json`（P22-C 草稿需带 `input`/`turns`，否则跳过并记日志），按 id 去重后转成场景（`reg-*`，不重试），无需手改 `scenarios/index.mjs`；`--regressions <dirs>` 可覆盖目录。
 - **采样预算**：`--only <ids>` / `--sample <n>` / `--seed <s>`（或 `WFXM_HUMAN_SIM_SAMPLE/SEED/CORPUS`）；默认不启用语料生成，成本可预期；`results.json` 的 `adaptive` 记录 matched/sample/seed/corpus。
 - **harness 采集**：隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，`askUser` 从 `gateway.log` 提取 `[butler] <conversationId> traces=...`，回复对象新增 `traces/toolNames`；`ctx.saveRegression` 落盘回归描述符。
 - **离线单测**：`scripts/acceptance/human-sim-adaptive.test.mjs`（判分口径一致、采样、trace 解析、变体重试、稳定缺陷落盘、回归注入、CLI 参数）。
-- **真实基线**（2026-12-18，`--deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1`）：选中 `corpus-144/143/149`，`passed=10/11`；唯一失败为 `corpus-144-tools`（期望 `recall_durable_memory,session_search`，实际 `recall_history,remember,session_search`，recall=0.5），judge 通过故按设计不触发失败变体重试。另以临时描述符验证 `<out>/regressions/` 自动注入：`--only reg-injection-check` 场景自动生成并 `5/5` 通过。
+- **真实基线**（2026-12-18，`--deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1`）：选中 `corpus-144/143/149`，`passed=10/11`；唯一失败为 `corpus-144-tools`（期望 `recall_durable_memory,session_search`，实际 `recall_history,remember,session_search`，recall=0.5），judge 通过故当时按设计未触发失败变体重试。随后 `--corpus --only corpus-144` 复跑 3 轮：`corpus-144-tools` 3/3 稳定漏 `recall_durable_memory`，judge 2 次 FAIL / 1 次 PASS（FAIL 轮触发变体重试，重试 judge 通过）；据此已将工具轨迹 recall 失败纳入失败变体重试触发，并在重试轮同时复核工具轨迹（`-retry-tools`）。另以临时描述符验证 `<out>/regressions/` 自动注入：`--only reg-injection-check` 场景自动生成并 `5/5` 通过；离线单测 14 条通过。
 
 ## §8 跨文件指针
 

@@ -47,6 +47,7 @@ import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
 import { createIncidentService } from "../../apps/api/src/observability/incident-service.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 import { extractToolNames } from "../eval/tool-selection.js"
+import { countDuplicateToolCalls } from "../eval/experience-metrics.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */
 export interface FixtureEntry {
@@ -71,6 +72,8 @@ export interface InboundResult {
   readonly iterations?: number
   /** 从 `meta.traces` 提取的去重工具名（`tool:<name>:<status>`）。 */
   readonly toolNames?: readonly string[]
+  /** 从 `meta.traces` 统计的同名同参重复调用次数（`tool:<name>:duplicate`）。 */
+  readonly duplicateToolCalls?: number
   readonly text: string
 }
 
@@ -414,6 +417,8 @@ export async function sendWechatMessage(
   }
   const toolNames =
     parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
+  const duplicateToolCalls =
+    parsed?.meta?.traces === undefined ? undefined : countDuplicateToolCalls(parsed.meta.traces)
   const iterations = parsed?.meta?.iterations
   return {
     status: res.status,
@@ -423,6 +428,7 @@ export async function sendWechatMessage(
     toolCalls: parsed?.meta?.toolCalls,
     ...(iterations === undefined ? {} : { iterations }),
     ...(toolNames === undefined ? {} : { toolNames }),
+    ...(duplicateToolCalls === undefined ? {} : { duplicateToolCalls }),
     text,
   }
 }
@@ -475,6 +481,8 @@ export async function sendWechatMessageC(
   }
   const toolNames =
     parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
+  const duplicateToolCalls =
+    parsed?.meta?.traces === undefined ? undefined : countDuplicateToolCalls(parsed.meta.traces)
   const iterations = parsed?.meta?.iterations
   return {
     status: res.status,
@@ -484,6 +492,7 @@ export async function sendWechatMessageC(
     toolCalls: parsed?.meta?.toolCalls,
     ...(iterations === undefined ? {} : { iterations }),
     ...(toolNames === undefined ? {} : { toolNames }),
+    ...(duplicateToolCalls === undefined ? {} : { duplicateToolCalls }),
     text,
   }
 }

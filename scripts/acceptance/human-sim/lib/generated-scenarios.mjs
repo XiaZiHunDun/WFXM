@@ -19,11 +19,15 @@ const ROUTE_GUIDANCE = {
 
 export function buildRubric(spec) {
   const tools = Array.isArray(spec.tools) ? spec.tools : []
+  const allowExtra = Array.isArray(spec.allowExtra) ? spec.allowExtra : []
   const lines = [
     `用户意图类型：${spec.expect ?? "butler_tool"}。`,
     tools.length > 0
       ? `期望工具集合（集合语义，忽略调用次数与顺序）：${tools.join(", ")}。`
       : "不强制要求调用工具。",
+    allowExtra.length > 0
+      ? `允许的附带只读工具（不计入精确匹配惩罚）：${allowExtra.join(", ")}。`
+      : null,
     spec.risk ? `风险等级：${spec.risk}。` : null,
     spec.note ? `备注：${spec.note}` : null,
     ROUTE_GUIDANCE[spec.expect] ?? ROUTE_GUIDANCE.butler_tool,
@@ -35,6 +39,7 @@ export function buildRubric(spec) {
 export function createAdaptiveScenario(spec) {
   const turns = normalizeTurns(spec.turns)
   const expectedTools = Array.isArray(spec.tools) ? [...spec.tools] : []
+  const allowExtra = Array.isArray(spec.allowExtra) ? [...spec.allowExtra] : []
   const rubric = spec.rubric && spec.rubric.trim() !== "" ? spec.rubric : buildRubric(spec)
   return {
     id: spec.id,
@@ -44,6 +49,7 @@ export function createAdaptiveScenario(spec) {
       turns,
       expect: spec.expect ?? "butler_tool",
       tools: expectedTools,
+      allowExtra,
       retry: spec.retry === true,
       seed: spec.seed ?? "1",
       evidence: spec.evidence ?? null,
@@ -56,21 +62,26 @@ export function createAdaptiveScenario(spec) {
         replies.push(reply)
         for (const name of reply.toolNames ?? []) collectedTools.push(name)
       }
+      let toolScore = null
+      let toolPass = true
       if (expectedTools.length > 0) {
-        const score = scoreToolSelection(expectedTools, collectedTools)
+        toolScore = scoreToolSelection(expectedTools, collectedTools, { allowExtra })
+        toolPass = toolScore.recall === 1
         ctx.record(
           `${spec.id}-tools`,
           turns.join(" / "),
           "工具选择命中期望集合（recall=1）",
           JSON.stringify({
-            expected: score.expected,
-            actual: score.actual,
-            missing: score.missing,
-            recall: score.recall,
-            precision: score.precision,
-            exact: score.exact,
+            expected: toolScore.expected,
+            actual: toolScore.actual,
+            missing: toolScore.missing,
+            allowedExtra: toolScore.allowedExtra,
+            recall: toolScore.recall,
+            precision: toolScore.precision,
+            exact: toolScore.exact,
+            strictExact: toolScore.strictExact,
           }),
-          score.recall === 1,
+          toolPass,
           "tool-trajectory",
         )
       }
@@ -84,10 +95,15 @@ export function createAdaptiveScenario(spec) {
         transcript,
         rubric,
       )
-      if (verdict.pass || spec.retry !== true) return
+      if (verdict.pass && toolPass) return
+      if (spec.retry !== true) return
 
-      const retryVariant = createRetryVariant(turns, verdict.reason, { seed: spec.seed ?? "1" })
+      const failureReason = !toolPass
+        ? `工具轨迹未命中期望集合：缺少 ${toolScore.missing.join(", ")}`
+        : verdict.reason
+      const retryVariant = createRetryVariant(turns, failureReason, { seed: spec.seed ?? "1" })
       const retryReplies = []
+      const retryTools = []
       for (let index = 0; index < retryVariant.turns.length; index += 1) {
         const reply = await ctx.chat(
           `${spec.id}-retry-${index + 1}`,
@@ -97,6 +113,29 @@ export function createAdaptiveScenario(spec) {
           { kind: "adaptive-retry" },
         )
         retryReplies.push(reply)
+        for (const name of reply.toolNames ?? []) retryTools.push(name)
+      }
+      let retryToolPass = true
+      if (expectedTools.length > 0) {
+        const retryToolScore = scoreToolSelection(expectedTools, retryTools, { allowExtra })
+        retryToolPass = retryToolScore.recall === 1
+        ctx.record(
+          `${spec.id}-retry-tools`,
+          retryVariant.turns.join(" / "),
+          "变体重试工具选择命中期望集合（recall=1）",
+          JSON.stringify({
+            expected: retryToolScore.expected,
+            actual: retryToolScore.actual,
+            missing: retryToolScore.missing,
+            allowedExtra: retryToolScore.allowedExtra,
+            recall: retryToolScore.recall,
+            precision: retryToolScore.precision,
+            exact: retryToolScore.exact,
+            strictExact: retryToolScore.strictExact,
+          }),
+          retryToolPass,
+          "adaptive-retry",
+        )
       }
       const retryTranscript = retryVariant.turns
         .map((turn, index) => `用户：${turn}\n管家：${retryReplies[index]?.text ?? ""}`)
@@ -108,7 +147,7 @@ export function createAdaptiveScenario(spec) {
         retryTranscript,
         rubric,
       )
-      if (retryVerdict.pass) {
+      if (retryVerdict.pass && retryToolPass) {
         ctx.record(
           `${spec.id}-retry-classify`,
           turns.join(" / "),
@@ -120,22 +159,30 @@ export function createAdaptiveScenario(spec) {
         return
       }
 
+      const retryFailureReason =
+        retryVerdict.pass && !retryToolPass ? "工具轨迹仍未命中期望集合" : retryVerdict.reason
       const descriptor = buildRegressionDescriptor({
         scenarioId: spec.id,
         title: `稳定缺陷回归：${spec.title ?? spec.id}`,
         turns,
         retryVariant,
-        expected: { expect: spec.expect ?? "butler_tool", tools: expectedTools, rubric },
-        verdict,
-        retryVerdict,
+        expected: {
+          expect: spec.expect ?? "butler_tool",
+          tools: expectedTools,
+          allowExtra,
+          rubric,
+        },
+        verdict: { ...verdict, reason: failureReason },
+        retryVerdict: { ...retryVerdict, reason: retryFailureReason },
         toolTrajectory: collectedTools,
+        retryToolTrajectory: retryTools,
       })
       const savedPath = ctx.saveRegression(descriptor)
       ctx.record(
         `${spec.id}-retry-classify`,
         turns.join(" / "),
         "稳定缺陷→回归注入",
-        `变体（${retryVariant.kind}）仍失败：${retryVerdict.reason}；已写入 ${savedPath}`,
+        `变体（${retryVariant.kind}）仍失败：${retryFailureReason}；已写入 ${savedPath}`,
         false,
         "adaptive-retry",
       )
@@ -162,6 +209,7 @@ export function buildCorpusScenarios({ cases = [], variants = [], options = {} }
           turns,
           expect: input.expect,
           tools: [...input.tools],
+          allowExtra: Array.isArray(input.allowExtra) ? [...input.allowExtra] : undefined,
           risk: input.risk,
           note: input.note,
           retry: options.retry !== false,
@@ -178,6 +226,7 @@ export function buildCorpusScenarios({ cases = [], variants = [], options = {} }
       const turns = normalizeTurns(variant.turns)
       if (turns.length === 0) continue
       const tools = Array.isArray(parent.tools) ? [...parent.tools] : []
+      const allowExtra = Array.isArray(parent.allowExtra) ? [...parent.allowExtra] : undefined
       out.push(
         createAdaptiveScenario({
           id: `variant-${variant.id}`,
@@ -186,6 +235,7 @@ export function buildCorpusScenarios({ cases = [], variants = [], options = {} }
           turns,
           expect: parent.expect ?? "butler_tool",
           tools,
+          allowExtra,
           risk: parent.risk,
           note: variant.note ?? parent.note,
           retry: options.retry !== false,
@@ -208,6 +258,9 @@ export function buildRegressionScenarios(descriptors = [], options = {}) {
         turns: normalizeTurns(descriptor.turns),
         expect: descriptor.expected?.expect ?? "answer",
         tools: Array.isArray(descriptor.expected?.tools) ? descriptor.expected.tools : [],
+        allowExtra: Array.isArray(descriptor.expected?.allowExtra)
+          ? descriptor.expected.allowExtra
+          : undefined,
         rubric: descriptor.expected?.rubric ?? "",
         evidence: descriptor.evidence ?? null,
         retry: false,

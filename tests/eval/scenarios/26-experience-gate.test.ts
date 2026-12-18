@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from "vitest"
 import {
+  countDuplicateToolCalls,
   extractExperienceMetrics,
   evaluateExperienceGate,
   summarizeExperience,
@@ -49,12 +50,30 @@ describe("eval/26 体验指标与采样判分 gate", () => {
       totalTokens: 50,
     })
     expect(exp.toolCallCount).toBe(6)
-    // (3-1) + (2-1) = 3 次重复调用（首次不算）
+    // 无 trace 时的回退口径：(3-1) + (2-1) = 3 次同名调用（首次不算）
     expect(exp.repeatedToolCalls).toBe(3)
     expect(exp.firstResponseMs).toBe(300)
     expect(exp.totalTokens).toBe(50)
     expect(exp.inputTokens).toBe(40)
     expect(exp.outputTokens).toBe(10)
+
+    // trace 口径只计同名同参重复（duplicate）；同工具不同参数不算重复
+    const traces = [
+      "agent:iteration:1",
+      "tool:ledger_query:ok",
+      "tool:ledger_query:ok",
+      "tool:ledger_query:duplicate",
+      "tool:calendar_list:ok",
+    ]
+    expect(countDuplicateToolCalls(traces)).toBe(1)
+    const withDuplicates = extractExperienceMetrics({
+      replyLength: 120,
+      iterations: 2,
+      turnMs: 800,
+      capabilitiesByName: { ledger_query: 3, calendar_list: 1 },
+      duplicateToolCalls: countDuplicateToolCalls(traces),
+    })
+    expect(withDuplicates.repeatedToolCalls).toBe(1)
   })
 
   it("evaluateExperienceGate 各维度阈值与 null 首响应", () => {

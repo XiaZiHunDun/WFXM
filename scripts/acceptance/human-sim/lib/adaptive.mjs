@@ -134,6 +134,7 @@ export function buildRegressionDescriptor(input) {
     expected: {
       expect: expected.expect ?? "butler_tool",
       tools: Array.isArray(expected.tools) ? [...expected.tools] : [],
+      ...(Array.isArray(expected.allowExtra) ? { allowExtra: [...expected.allowExtra] } : {}),
       rubric: String(expected.rubric ?? ""),
     },
     evidence: {
@@ -142,6 +143,7 @@ export function buildRegressionDescriptor(input) {
       firstReason: String(input.verdict?.reason ?? ""),
       retryReason: String(input.retryVerdict?.reason ?? ""),
       toolTrajectory: normalizeTurns(input.toolTrajectory ?? []),
+      retryToolTrajectory: normalizeTurns(input.retryToolTrajectory ?? []),
     },
   }
 }

@@ -13,12 +13,14 @@ import { describe, expect, it } from "vitest"
 import {
   BUTLER_INPUT_CASES,
   BUTLER_INPUT_VARIANTS,
+  BUTLER_TOOL_CATALOG,
   caseStatus,
   type VariantKind,
   variantParent,
 } from "../corpus/butler-input-cases.js"
 import { runEvalScenario } from "../harness.js"
 import { decisionResponse, makeScriptedAdapter, toolCallResponse } from "../mock-llm-scripted.js"
+import { sampleVariantSamples } from "../sampling.js"
 import { extractToolNames, scoreToolSelection, summarizeToolSelection } from "../tool-selection.js"
 
 const KINDS: readonly VariantKind[] = ["colloquial", "typo", "reference", "multi_intent"]
@@ -83,6 +85,27 @@ describe("eval/25 工具选择判分与表面变体", () => {
     const allMissing = scoreToolSelection(["todo_list"], [])
     expect(allMissing.recall).toBe(0)
     expect(allMissing.exact).toBe(false)
+
+    // allowExtra：合法附带只读工具不扣 precision/exact，严格集合仍记 strictExact=false
+    const allowed = scoreToolSelection(["ledger_query"], ["ledger_query", "ledger_summary"], {
+      allowExtra: ["ledger_summary"],
+    })
+    expect(allowed.recall).toBe(1)
+    expect(allowed.precision).toBe(1)
+    expect(allowed.exact).toBe(true)
+    expect(allowed.strictExact).toBe(false)
+    expect(allowed.allowedExtra).toEqual(["ledger_summary"])
+    expect(allowed.extra).toEqual([])
+
+    const allowedPlusUnexpected = scoreToolSelection(
+      ["ledger_query"],
+      ["ledger_query", "ledger_summary", "todo_delete"],
+      { allowExtra: ["ledger_summary"] },
+    )
+    expect(allowedPlusUnexpected.exact).toBe(false)
+    expect(allowedPlusUnexpected.strictExact).toBe(false)
+    expect(allowedPlusUnexpected.extra).toEqual(["todo_delete"])
+    expect(allowedPlusUnexpected.precision).toBe(0.5)
   })
 
   it("summarizeToolSelection 汇总 recall / precision / exactRate", () => {
@@ -94,10 +117,18 @@ describe("eval/25 工具选择判分与表面变体", () => {
     expect(report.cases).toBe(3)
     expect(report.recallFull).toBe(2)
     expect(report.exactFull).toBe(1)
+    expect(report.strictExactFull).toBe(1)
     expect(report.recall).toBeCloseTo((1 + 0.5 + 1) / 3)
     expect(report.precision).toBeCloseTo((1 + 1 + 0.5) / 3)
     expect(report.exactRate).toBeCloseTo(1 / 3)
+    expect(report.strictExactRate).toBeCloseTo(1 / 3)
     expect(summarizeToolSelection([])).toMatchObject({ cases: 0, recall: 1, precision: 1 })
+
+    const withAllowed = summarizeToolSelection([
+      scoreToolSelection(["a"], ["a", "x"], { allowExtra: ["x"] }),
+    ])
+    expect(withAllowed.exactRate).toBe(1)
+    expect(withAllowed.strictExactRate).toBe(0)
   })
 
   it("变体语料完整：四类各 4 条，父用例 supported 且带 tools", () => {
@@ -124,6 +155,25 @@ describe("eval/25 工具选择判分与表面变体", () => {
       }
     }
     expect(byKind).toEqual({ colloquial: 4, typo: 4, reference: 4, multi_intent: 4 })
+  })
+
+  it("allowExtra 只声明只读工具且与 tools 不重叠，变体继承父用例", () => {
+    for (const input of BUTLER_INPUT_CASES) {
+      for (const name of input.allowExtra ?? []) {
+        expect(
+          BUTLER_TOOL_CATALOG[name]?.sideEffect,
+          `语料 #${input.id} allowExtra=${name} 必须是只读工具`,
+        ).toBe("read")
+      }
+      for (const name of input.allowExtra ?? []) {
+        expect(
+          input.tools ?? [],
+          `语料 #${input.id} allowExtra 不应与 tools 重叠（${name}）`,
+        ).not.toContain(name)
+      }
+    }
+    const variant = sampleVariantSamples().find((item) => item.id === "v-col-04")
+    expect(variant?.allowExtra).toEqual(["ledger_summary"])
   })
 
   it("supported 双工具用例可晋升为运行时断言：按 tools 发 tool call 判分 exact", async () => {

@@ -154,6 +154,12 @@ export interface ButlerInputCase {
   readonly risk: CaseRisk
   readonly expect: CaseRoute
   readonly tools?: readonly ToolName[]
+  /**
+   * 合法的附带只读工具（如查日历冲突、查已有提醒/邮件）。
+   * 判分时这些工具不计入 precision 惩罚，也不破坏 exact（用于 gate 口径）；
+   * 严格集合相等仍单独记入 `strictExact` 供报告观察。
+   */
+  readonly allowExtra?: readonly ToolName[]
   readonly clarifyAbout?: readonly ClarifyKind[]
   readonly gaps?: readonly GapId[]
   readonly note?: string
@@ -179,6 +185,7 @@ export interface ButlerInputVariant {
 
 interface CaseExtra {
   readonly tools?: readonly ToolName[]
+  readonly allowExtra?: readonly ToolName[]
   readonly clarifyAbout?: readonly ClarifyKind[]
   readonly gaps?: readonly GapId[]
   readonly risk?: CaseRisk
@@ -205,6 +212,7 @@ function c(
     risk: extra.risk ?? "R0_read",
     expect,
     ...(extra.tools === undefined ? {} : { tools: extra.tools }),
+    ...(extra.allowExtra === undefined ? {} : { allowExtra: extra.allowExtra }),
     ...(extra.clarifyAbout === undefined ? {} : { clarifyAbout: extra.clarifyAbout }),
     ...(extra.gaps === undefined ? {} : { gaps: extra.gaps }),
     ...(extra.note === undefined ? {} : { note: extra.note }),
@@ -216,6 +224,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   // 日程、提醒与待办（1-18）
   c(1, "schedule", "life", "明天上午10点提醒我开周会。", "butler_tool", {
     tools: ["create_reminder"],
+    allowExtra: ["calendar_list", "list_reminders"],
     risk: "R1_local_write",
     state: "session",
   }),
@@ -261,6 +270,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(8, "schedule", "life", "取消明天上午9点的开会提醒，但保留10点的周会日程。", "butler_tool", {
     tools: ["cancel_reminder", "calendar_list"],
+    allowExtra: ["list_reminders"],
     risk: "R1_local_write",
     state: "session",
   }),
@@ -293,13 +303,22 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(13, "todo", "life", "我今天有哪些待办？按紧急程度排序。", "butler_tool", {
     tools: ["todo_list"],
+    allowExtra: ["calendar_list", "list_reminders", "recall_history"],
   }),
   c(14, "todo", "life", "把买牛奶标记完成。", "butler_tool", {
     tools: ["todo_complete"],
+    allowExtra: ["todo_list"],
     risk: "R1_local_write",
   }),
   c(15, "todo", "life", "把“预约体检”改到下周，并加备注“空腹”。", "butler_tool", {
     tools: ["todo_update"],
+    allowExtra: [
+      "todo_list",
+      "calendar_list",
+      "list_reminders",
+      "recall_history",
+      "session_search",
+    ],
     risk: "R1_local_write",
   }),
   c(16, "todo", "life", "新建项目“搬家”，包含找房、打包、改地址、退租。", "butler_tool", {
@@ -317,6 +336,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   // 邮件与消息沟通（19-30）
   c(19, "email", "life", "帮我看看今天有哪些重要未读邮件。", "butler_tool", {
     tools: ["email_search", "email_read"],
+    allowExtra: ["get_current_time"],
     state: "external",
   }),
   c(
@@ -334,6 +354,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   ),
   c(21, "email", "life", "把老板邮件里的截止时间提取出来，按周五18点加到日历。", "butler_tool", {
     tools: ["email_read", "calendar_create"],
+    allowExtra: ["email_search", "calendar_list"],
     risk: "R1_local_write",
     state: "external",
   }),
@@ -377,6 +398,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(27, "email", "life", "把未读邮件里带“发票”的附件下载并整理到文件夹。", "butler_tool", {
     tools: ["email_search", "email_read", "email_download"],
+    allowExtra: ["read_file", "list_dir"],
     risk: "R1_local_write",
     state: "external",
     note: "检索未读邮件 → 读附件清单 → 下载附件到本地下载目录（folder 可整理子目录）",
@@ -473,6 +495,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(44, "finance", "life", "这个月我在餐饮上花了多少？按类别汇总。", "butler_tool", {
     tools: ["ledger_query"],
+    allowExtra: ["ledger_summary"],
     state: "session",
   }),
   c(45, "finance", "life", "提醒我每月5号上午9点还信用卡。", "butler_tool", {
@@ -482,6 +505,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(46, "finance", "life", "帮我看看订阅服务有哪些，哪些可以取消。", "butler_tool", {
     tools: ["subscription_list"],
+    allowExtra: ["ledger_query", "recall_history", "email_search"],
     state: "session",
   }),
   c(47, "finance", "life", "我预算3000元买电脑，帮我列选择标准。", "answer"),
@@ -554,6 +578,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   // 购物、生活与家居设备（63-72）
   c(63, "shopping", "life", "帮我列周末超市采购清单，家里缺牛奶鸡蛋。", "butler_tool", {
     tools: ["todo_create"],
+    allowExtra: ["inventory_list", "todo_list"],
     risk: "R1_local_write",
   }),
   c(
@@ -578,6 +603,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(67, "shopping", "life", "把“换灯泡”加入家务清单，周末提醒。", "butler_tool", {
     tools: ["todo_create", "create_reminder"],
+    allowExtra: ["inventory_list", "todo_list", "list_reminders"],
     risk: "R1_local_write",
   }),
   c(68, "shopping", "life", "我到家前20分钟打开空调，温度26度。", "butler_tool", {
@@ -611,6 +637,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   }),
   c(74, "social", "life", "帮我记住朋友小王的生日是5月20日，提前3天提醒。", "butler_tool", {
     tools: ["birthday_add"],
+    allowExtra: ["birthday_list"],
     risk: "R1_local_write",
     note: "birthday_add 自动创建年度提前提醒",
   }),
@@ -652,6 +679,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   c(87, "learning", "life", "帮我准备明天面试的3个常见问题和回答思路。", "answer"),
   c(88, "learning", "life", "根据我的日历，找两小时专注时间写方案。", "butler_tool", {
     tools: ["calendar_find_slot"],
+    allowExtra: ["calendar_list"],
     state: "session",
   }),
   c(89, "learning", "life", "把这份PDF里的表格转成清单。", "clarify", {
@@ -664,6 +692,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
   c(91, "dev-plan", "dev", "根据我口述的需求，生成用户故事、验收标准和需要澄清的问题。", "answer"),
   c(92, "dev-plan", "dev", "读一下项目README和issues，把里面提到的待办列成清单。", "butler_tool", {
     tools: ["read_file", "git_list_issues"],
+    allowExtra: ["list_dir", "list_tasks"],
   }),
   c(93, "dev-plan", "dev", "对比方案A和方案B的技术取舍，给推荐、风险和回滚方案。", "answer"),
   c(

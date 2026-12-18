@@ -19,6 +19,7 @@ const payload = {
     risk: input.risk,
     expect: input.expect,
     ...(input.tools === undefined ? {} : { tools: input.tools }),
+    ...(input.allowExtra === undefined ? {} : { allowExtra: input.allowExtra }),
     ...(input.clarifyAbout === undefined ? {} : { clarifyAbout: input.clarifyAbout }),
     ...(input.gaps === undefined ? {} : { gaps: input.gaps }),
     ...(input.note === undefined ? {} : { note: input.note }),

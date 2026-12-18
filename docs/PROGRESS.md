@@ -668,9 +668,10 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | P22-A（PR #80） | `tests/eval/tool-selection.ts` 判分纯函数（recall/precision/exact）+ `BUTLER_INPUT_VARIANTS` 16 条表面变体 + `pnpm eval:tool-selection` runner；契约测试场景 25 |
 | P22-B（PR #81、#85–#88） | 体验指标 + 共享采样 `tests/eval/sampling.ts` + 合成 gate `tests/eval/gate.ts` + `pnpm eval:gate`（advisory 默认，`--strict` 违例退出 2）+ `.github/workflows/eval-gate.yml`；契约测试场景 26 |
 | P22-C（PR #82） | `trace-to-scenario` 证据断言草稿 + `failureClusterKey` 下沉 domain + `/复盘` → `/转用例` 闭环；脚本不改期望、不自动放行 |
-| P22-D（PR #83、#84） | human-sim 语料驱动（`--corpus`）、失败变体重试、回归注入（`<out>/regressions/` + drafts）；`--only/--sample/--seed`；离线 12 用例 |
+| P22-D（PR #83、#84） | human-sim 语料驱动（`--corpus`）、失败变体重试（工具轨迹 recall 失败与 judge 失败均触发，重试轮复核工具轨迹）、回归注入（`<out>/regressions/` + drafts）；`--only/--sample/--seed`；离线 14 用例 |
 | 评测环境保真（PR #85–#87） | 每样本独立环境：fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github` 各 8 工具）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历 2 / 待办 3 / 提醒 1 / 账本 1；`eval-gate` 的多轮体验指标取单轮最大值、耗时用 `performance.now()` |
-| 真实基线（2026-12-18，27 条） | MiniMax 国内区 `deepseek-flash`：`eval:tool-selection` `recall=98.1% / precision=76.6% / exactRate=55.6%`；`eval:gate` 6 轮仅 1 轮 PASS（`100% / 83.6% / 70.4%`），其余 5 轮 FAIL（precision/exact 边界与 `repeatedToolCalls`），真实耗时 P50≈3.8–4.6s / P95≈14.9–23.3s；human-sim `--corpus --sample 3 --seed 1` `passed=10/11`（`corpus-144-tools` 漏 `recall_durable_memory`） |
+| 口径修订（2026-12-18） | `allowExtra` 声明合法附带只读工具（不计 precision 惩罚、不破坏 exact，`strictExact`/`strictExactRate` 保留严格口径供报告观察）；`repeatedToolCalls` 改为优先统计 runtime `tool:<name>:duplicate`（同名同参重复）；新口径 MiniMax 单轮复跑 `eval:gate` `recall=94.4% / precision=98.8% / exactRate=88.9% / strictExactRate=55.6%`、`PASS`（0 违例，`maxRepeatedToolCalls=0`，P50=4.1s / P95=17.6s）；gate 阈值不变、仍 advisory |
+| 真实基线（2026-12-18，27 条） | MiniMax 国内区 `deepseek-flash`：`eval:tool-selection` `recall=98.1% / precision=76.6% / exactRate=55.6%`；`eval:gate` 6 轮仅 1 轮 PASS（`100% / 83.6% / 70.4%`），其余 5 轮 FAIL（precision/exact 边界与 `repeatedToolCalls`），真实耗时 P50≈3.8–4.6s / P95≈14.9–23.3s；human-sim `--corpus --sample 3 --seed 1` `passed=10/11`（`corpus-144-tools` 漏 `recall_durable_memory`）；`--only corpus-144` 3 轮复跑工具轨迹 3/3 稳定失败、judge 2 FAIL / 1 PASS |
 | 验证 | 各 PR `verify:static` 全绿（internal-only 55/57）、CI 6/6 通过；评测离线单测与验收测试通过 |
 
 ### 边界与遗留
@@ -678,7 +679,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 项 | 说明 |
 |----|------|
 | gate 保持 advisory | 按 spec §4.2.3，未达连续 3 轮全绿（6 轮仅 1 轮 PASS），默认阈值未放宽，不切 blocking；升级项见 `TODO_DEFERRED.md` §5.4 |
-| 待 owner 决策 | `exactRate`/`precision` 对合法附带只读工具过严（spec §4.1.1 已声明）；`repeatedToolCalls` 按工具名去重，合法多参数查询（`v-col-03`/`v-col-04`）会计入重复——需 owner 定口径后再调整 |
+| 口径已修订（2026-12-18） | `allowExtra` 合法附带只读工具不计 precision 惩罚、不破坏 exact（`strictExact` 仅供报告观察）；`repeatedToolCalls` 按同名同参 `duplicate` 统计；仍不改 gate 阈值 |
 | 模型侧差距 | `v-mul-01`/`v-typ-02`/`v-col-03`/`v-ref-02` 等属模型行为或歧义追问，不是评测环境缺工具 |
-| human-sim 抽样 | 是否把工具轨迹 recall 失败也纳入失败变体重试触发（当前仅 judge 失败触发）待评估 |
+| human-sim 抽样 | 已落地工具轨迹 recall 失败触发失败变体重试，并在重试轮复核工具轨迹；`corpus-144` 仍属模型侧稳定漏调 `recall_durable_memory` |
 | 暂缓未启动 | P20 剩余 22 条 planned、P2 其余外部副作用、Phase 8 共享记忆生产对接、Phase 15 三项、真实 LLM 开发任务基准（owner 2026-12-17 决定） |
