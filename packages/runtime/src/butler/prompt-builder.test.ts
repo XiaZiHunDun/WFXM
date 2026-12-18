@@ -118,6 +118,15 @@ describe("prompt builder (P19-B)", () => {
     expect(contract?.truncated).toBe(false)
     expect(built.text).toContain("以最新说法为准")
   })
+
+  it("keeps extracted deadlines faithful and does not invent exact times", () => {
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("不同截止时间的事项不要合并")
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("不要编造原文未给出的具体时刻")
+    const built = buildSystemPrompt({ now: NOW })
+    const contract = built.sections.find((section) => section.id === "S5")
+    expect(contract?.truncated).toBe(false)
+    expect(built.text).toContain("不同截止时间的事项不要合并")
+  })
 })
 
 describe("capability catalog (P19-B)", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { createTodoStore } from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import {
+  TODO_LLM_TOOLS,
   makeTodoCompleteTool,
   makeTodoCreateTool,
   makeTodoDeleteTool,
@@ -24,6 +25,12 @@ async function run(
 }
 
 describe("todo tools（P20 P0 待办）", () => {
+  it("describes dueAt faithfully so models do not invent times", () => {
+    const create = TODO_LLM_TOOLS.find((tool) => tool.name === "todo_create")
+    expect(create?.description).toContain("不要自行编造具体时刻")
+    expect(create?.description).toContain("不同截止时间的事项请分别创建")
+  })
+
   it("一次性添加多条并按紧急程度列出", async () => {
     const db = await makeTestDb()
     try {

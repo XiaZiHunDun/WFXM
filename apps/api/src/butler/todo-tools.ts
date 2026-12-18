@@ -22,7 +22,7 @@ export const TODO_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "todo_create",
     description:
-      "把一件事或多件事加入个人待办。用户说「记一下」「加入待办」「列入清单」时使用；一次可以传多条标题。时间统一转成 Asia/Shanghai 的 YYYY-MM-DD HH:mm 放在 dueAt。这不是提醒：需要到点推送时再调用 create_reminder。",
+      "把一件事或多件事加入个人待办。用户说「记一下」「加入待办」「列入清单」时使用；一次可以传多条标题。dueAt 仅在原文或用户明确给出时间时填写，格式 YYYY-MM-DD HH:mm（Asia/Shanghai）；原文只有日期或“周五前”等说法时按原文表述，不要自行编造具体时刻，不同截止时间的事项请分别创建，记录里日期待确认的跟进事项也逐项创建。这不是提醒：需要到点推送时再调用 create_reminder。",
     parameters: {
       type: "object",
       properties: {

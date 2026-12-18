@@ -778,7 +778,7 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     ...TODO_CREATE_TOOL,
     layer: "butler",
     sideEffect: "write",
-    maxCallsPerTurn: 3,
+    maxCallsPerTurn: 5,
     timeoutMs: 15_000,
     scopes: ["owner"],
     summary: "加入个人待办",
