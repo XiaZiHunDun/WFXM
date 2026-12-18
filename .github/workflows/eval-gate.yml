@@ -1,0 +1,49 @@
+name: Eval Gate (advisory)
+
+# P22-B：采样判分 + 体验指标 gate（独立工作流，不进 release.yml 的 needs 链）。
+# 默认 advisory（违例不改变退出码）；连续全绿后再在 workflow 层切 --strict。
+# 需要仓库变量 AGENT_EVAL_ENABLED=true 与 DEEPSEEK_API_KEY。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  eval-gate:
+    if: ${{ vars.AGENT_EVAL_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout WFXM
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Eval gate (advisory)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: deepseek-flash
+          BUTLER_V5_MODEL_PLAN: deepseek-flash
+          BUTLER_V5_MODEL_EXEC: deepseek-flash
+          BUTLER_V5_MODEL_INTAKE: deepseek-flash
+        run: pnpm eval:gate
+
+      - name: Upload eval-gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-report-${{ github.run_id }}
+          path: .scratch/eval-gate
+          if-no-files-found: warn

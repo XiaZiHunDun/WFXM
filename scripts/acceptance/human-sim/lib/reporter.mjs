@@ -38,6 +38,8 @@ export function createReporter({ tmpDir, log }) {
       .sort((a, b) => a - b)
     const byKind = {}
     for (const item of results) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1
+    const judgeResults = results.filter((item) => item.kind === "semantic-judge")
+    const judgePassed = judgeResults.filter((item) => item.pass).length
     const summary = {
       ...meta,
       tmpDir,
@@ -46,6 +48,11 @@ export function createReporter({ tmpDir, log }) {
       total: results.length,
       byKind,
       judgeCalls,
+      judgePass: {
+        passed: judgePassed,
+        total: judgeResults.length,
+        passRate: judgeResults.length === 0 ? null : judgePassed / judgeResults.length,
+      },
       timingsCount: timings.length,
       elapsedMs: elapsedList.reduce((sum, value) => sum + value, 0),
       firstResponseMs: {

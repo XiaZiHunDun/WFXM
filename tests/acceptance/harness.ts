@@ -61,6 +61,8 @@ export interface InboundResult {
   readonly reply?: string
   readonly finalDecision?: string
   readonly toolCalls?: number
+  /** `meta.iterations`：本轮 agent 迭代次数（体验指标用）。 */
+  readonly iterations?: number
   /** 从 `meta.traces` 提取的去重工具名（`tool:<name>:<status>`）。 */
   readonly toolNames?: readonly string[]
   readonly text: string
@@ -378,7 +380,12 @@ export async function sendWechatMessage(
   let parsed:
     | {
         conversationId?: string
-        meta?: { finalDecision?: string; toolCalls?: number; traces?: readonly string[] }
+        meta?: {
+          finalDecision?: string
+          toolCalls?: number
+          iterations?: number
+          traces?: readonly string[]
+        }
         reply?: string
       }
     | undefined
@@ -389,12 +396,14 @@ export async function sendWechatMessage(
   }
   const toolNames =
     parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
+  const iterations = parsed?.meta?.iterations
   return {
     status: res.status,
     conversationId: parsed?.conversationId,
     reply: parsed?.reply,
     finalDecision: parsed?.meta?.finalDecision,
     toolCalls: parsed?.meta?.toolCalls,
+    ...(iterations === undefined ? {} : { iterations }),
     ...(toolNames === undefined ? {} : { toolNames }),
     text,
   }
@@ -432,7 +441,12 @@ export async function sendWechatMessageC(
   let parsed:
     | {
         conversationId?: string
-        meta?: { finalDecision?: string; toolCalls?: number; traces?: readonly string[] }
+        meta?: {
+          finalDecision?: string
+          toolCalls?: number
+          iterations?: number
+          traces?: readonly string[]
+        }
         reply?: string
       }
     | undefined
@@ -443,12 +457,14 @@ export async function sendWechatMessageC(
   }
   const toolNames =
     parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
+  const iterations = parsed?.meta?.iterations
   return {
     status: res.status,
     conversationId: parsed?.conversationId,
     reply: parsed?.reply,
     finalDecision: parsed?.meta?.finalDecision,
     toolCalls: parsed?.meta?.toolCalls,
+    ...(iterations === undefined ? {} : { iterations }),
     ...(toolNames === undefined ? {} : { toolNames }),
     text,
   }

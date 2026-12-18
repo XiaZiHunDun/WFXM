@@ -21,13 +21,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import {
-  BUTLER_INPUT_CASES,
-  BUTLER_INPUT_VARIANTS,
-  caseStatus,
-  variantParent,
-  type ButlerInputCase,
-} from "../../tests/eval/corpus/butler-input-cases.js"
+import { selectSamples, type EvalSample } from "../../tests/eval/sampling.js"
 import {
   scoreToolSelection,
   summarizeToolSelection,
@@ -99,61 +93,6 @@ function parseArgs(rawArgv: readonly string[]): EvalArgs {
   return { help, samplePerGroup, variantsOnly, casesOnly, outDir }
 }
 
-interface Sample {
-  readonly id: string
-  readonly source: "case" | "variant"
-  readonly kind: string
-  readonly group: string
-  readonly input: string
-  readonly turns: readonly string[]
-  readonly expectedTools: readonly string[]
-}
-
-function selectCaseSamples(samplePerGroup: number): readonly Sample[] {
-  const byGroup = new Map<string, ButlerInputCase[]>()
-  for (const input of BUTLER_INPUT_CASES) {
-    if (caseStatus(input) !== "supported") continue
-    if (input.expect !== "butler_tool") continue
-    if ((input.tools?.length ?? 0) === 0) continue
-    const list = byGroup.get(input.group) ?? []
-    list.push(input)
-    byGroup.set(input.group, list)
-  }
-  const out: Sample[] = []
-  for (const group of [...byGroup.keys()].sort()) {
-    for (const input of (byGroup.get(group) ?? []).slice(0, samplePerGroup)) {
-      out.push({
-        id: `case-${input.id}`,
-        source: "case",
-        kind: input.group,
-        group: input.group,
-        input: input.turns.join(" / "),
-        turns: input.turns,
-        expectedTools: [...(input.tools ?? [])],
-      })
-    }
-  }
-  return out
-}
-
-function selectVariantSamples(): readonly Sample[] {
-  const out: Sample[] = []
-  for (const variant of BUTLER_INPUT_VARIANTS) {
-    const parent = variantParent(variant)
-    if (!parent?.tools || parent.tools.length === 0) continue
-    out.push({
-      id: variant.id,
-      source: "variant",
-      kind: variant.kind,
-      group: parent.group,
-      input: variant.turns.join(" / "),
-      turns: variant.turns,
-      expectedTools: [...parent.tools],
-    })
-  }
-  return out
-}
-
 interface SampleResult {
   readonly id: string
   readonly source: "case" | "variant"
@@ -166,7 +105,7 @@ interface SampleResult {
   readonly reply: string
 }
 
-async function runSample(app: AcceptanceApp, sample: Sample): Promise<SampleResult> {
+async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<SampleResult> {
   const conversationId = `c-eval-tool-${sample.id}-${Date.now()}`
   const collected: string[] = []
   let lastReply = ""
@@ -262,9 +201,11 @@ async function main(): Promise<void> {
     "(default)"
   const modelExec = process.env["BUTLER_V5_MODEL_EXEC"] ?? modelPlan
 
-  const samples: Sample[] = []
-  if (!args.variantsOnly) samples.push(...selectCaseSamples(args.samplePerGroup))
-  if (!args.casesOnly) samples.push(...selectVariantSamples())
+  const samples = selectSamples({
+    samplePerGroup: args.samplePerGroup,
+    variantsOnly: args.variantsOnly,
+    casesOnly: args.casesOnly,
+  })
   if (samples.length === 0) {
     console.error("[eval-tool-selection] 没有可评测的样本")
     process.exit(1)
