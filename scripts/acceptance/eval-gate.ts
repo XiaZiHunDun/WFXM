@@ -127,7 +127,7 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<GateSa
   let maxRepeatedToolCalls = 0
   let replyLength = 0
   let lastReply = ""
-  const startedAt = Date.now()
+  const startedAt = performance.now()
   for (const turn of sample.turns) {
     const res = await sendWechatMessage(app, { content: turn, conversationId })
     const turnTools = res.toolNames ?? []
@@ -140,7 +140,8 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<GateSa
     replyLength += (res.reply ?? "").length
     lastReply = res.reply ?? ""
   }
-  const turnMs = Date.now() - startedAt
+  // 评测固定时钟会接管 Date.now()，耗时必须用单调时钟 performance.now() 测真实耗时。
+  const turnMs = Math.round(performance.now() - startedAt)
   const actual = [...collectedTools].sort()
   const score = scoreToolSelection(sample.expectedTools, actual)
   const experience: ExperienceMetrics = {
