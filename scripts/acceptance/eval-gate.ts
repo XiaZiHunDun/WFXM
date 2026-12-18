@@ -31,11 +31,8 @@ import {
   DEFAULT_EVAL_GATE_THRESHOLDS,
   type EvalGateThresholds,
 } from "../../tests/eval/gate.js"
-import {
-  makeAcceptanceApp,
-  sendWechatMessage,
-  type AcceptanceApp,
-} from "../../tests/acceptance/harness.js"
+import { sendWechatMessage, type AcceptanceApp } from "../../tests/acceptance/harness.js"
+import { createEvalAppEnvironment } from "./eval-environment.js"
 
 interface GateArgs {
   readonly help: boolean
@@ -64,6 +61,10 @@ const HELP = `eval:gate — P22-B 采样判分 + 体验指标 gate（真实 LLM�
   minRecall / minPrecision / minExactRate / maxReplyLength / maxTurnMs /
   maxIterations / maxRepeatedToolCalls / maxTotalTokens
 默认值见 tests/eval/gate.ts DEFAULT_EVAL_GATE_THRESHOLDS。
+
+评测环境：
+  自动注入 fixture 工作区（含 README）与 MCP 只读 stub（open_meteo / github），
+  让文件类用例与 weather_forecast / git_list_issues 等能力别名可见；不联网、不落 key。
 `
 
 function parseArgs(rawArgv: readonly string[]): GateArgs {
@@ -268,7 +269,8 @@ async function main(): Promise<void> {
   const outDir = join(args.outDir, `run-${stamp}`)
   mkdirSync(outDir, { recursive: true })
 
-  const app = await makeAcceptanceApp({ noFixture: true })
+  const environment = await createEvalAppEnvironment()
+  const app = environment.app
   const results: GateSampleResult[] = []
   const errors: string[] = []
   try {
@@ -287,7 +289,7 @@ async function main(): Promise<void> {
       }
     }
   } finally {
-    await app.close()
+    await environment.close()
   }
 
   const toolSelection = summarizeToolSelection(results.map((item) => item.score))
