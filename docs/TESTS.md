@@ -327,6 +327,13 @@ node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --ou
 - **harness 透传**：`EvalMetrics` 新增 `inputTokens/outputTokens/totalTokens`（`runEvalScenario` 累计模型 `usage`）；`InboundResult` 新增 `iterations`。
 - **human-sim reporter**：`results.json` 汇总新增 `judgePass`（语义评审通过率）。
 
+## §7.5 P22-C 失败 → 回归闭环（2026-12-18）
+
+- **草稿证据**（`packages/domain/src/observability/scenario-draft.ts`）：`buildScenarioDraft` 从 trace 机械提取 `toolTrajectory`（`name:status`，step `tool_*` + `capability` 事件）、`clusterKey`、`errorMessage`、`route`、`finalDecision`、`painPoints`（`tool-error` / `tool-retry` / `run-failed`），写入 `observed` 与 `note`；`renderDraftTest` 输出 `describe.skip` 骨架 + 可启用的证据断言。
+- **聚类同口径**（`packages/domain/src/observability/local-trace.ts`）：新增纯函数 `failureClusterKey`（`<code> × <tool>`），`apps/api/src/observability/failure-clusters.ts` 的 `clusterKey` 委托它。
+- **串联**：失败 turn → `/复盘` 取 turnId → `/转用例` 或 `pnpm trace:to-scenario --turn` → 带证据断言与 clusterKey 的 skipped 草稿 → 人工补「应该发生什么」后启用；脚本不改期望、不自动放行。
+- **测试**：`scripts/acceptance/trace-to-scenario.test.ts` 覆盖证据提取与证据断言输出；`apps/api/src/observability/failure-clusters.test.ts`、`apps/api/src/wechat/replay-commands.test.ts` 回归通过。
+
 ## §8 跨文件指针
 
 | 需求 | 读这里 |

@@ -6,7 +6,7 @@
  * and it feeds both `/诊断` and the weekly digest from the same rows.
  */
 import type { TraceEvent } from "@butler/domain/observability/local-trace.js"
-import { isFailedRunTrace } from "@butler/domain/observability/local-trace.js"
+import { failureClusterKey, isFailedRunTrace } from "@butler/domain/observability/local-trace.js"
 
 export interface FailureCluster {
   readonly key: string
@@ -18,15 +18,9 @@ export interface FailureSummary {
   readonly clusters: readonly FailureCluster[]
 }
 
-function detailString(event: TraceEvent, key: string): string | null {
-  const value = (event.detail ?? {})[key]
-  return typeof value === "string" && value.length > 0 ? value : null
-}
-
+/** 失败聚类 key：委托 domain 的 `failureClusterKey`，保证与草稿证据同口径。 */
 export function clusterKey(event: TraceEvent): string {
-  const code = detailString(event, "code") ?? "未标注错误码"
-  const tool = detailString(event, "tool") ?? detailString(event, "name") ?? "无工具"
-  return `${code} × ${tool}`
+  return failureClusterKey(event)
 }
 
 export function clusterFailures(events: readonly TraceEvent[], limit: number = 5): FailureSummary {
