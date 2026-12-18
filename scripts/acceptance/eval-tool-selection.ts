@@ -216,24 +216,23 @@ async function main(): Promise<void> {
   const outDir = join(args.outDir, `run-${stamp}`)
   mkdirSync(outDir, { recursive: true })
 
-  const environment = await createEvalAppEnvironment()
-  const app = environment.app
   const results: SampleResult[] = []
-  try {
-    for (const sample of samples) {
-      process.stdout.write(`  running ${sample.id} … `)
-      try {
-        const result = await runSample(app, sample)
-        results.push(result)
-        process.stdout.write(
-          `recall=${(result.score.recall * 100).toFixed(0)}% exact=${result.score.exact ? "✓" : "✗"}\n`,
-        )
-      } catch (err) {
-        process.stdout.write(`ERROR ${err instanceof Error ? err.message : String(err)}\n`)
-      }
+  for (const sample of samples) {
+    process.stdout.write(`  running ${sample.id} … `)
+    // 每个样本独立环境（全新 DB/待办/提醒/日历/工作区），避免跨样本状态泄漏。
+    let environment: Awaited<ReturnType<typeof createEvalAppEnvironment>> | null = null
+    try {
+      environment = await createEvalAppEnvironment()
+      const result = await runSample(environment.app, sample)
+      results.push(result)
+      process.stdout.write(
+        `recall=${(result.score.recall * 100).toFixed(0)}% exact=${result.score.exact ? "✓" : "✗"}\n`,
+      )
+    } catch (err) {
+      process.stdout.write(`ERROR ${err instanceof Error ? err.message : String(err)}\n`)
+    } finally {
+      if (environment !== null) await environment.close()
     }
-  } finally {
-    await environment.close()
   }
 
   const generatedAt = new Date().toISOString()

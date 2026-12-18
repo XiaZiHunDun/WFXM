@@ -237,9 +237,10 @@ P22-D（G7，2026-12-18）已落地：
 
 ### P22 真实基线收尾（2026-12-18）
 
-- **评测环境保真**：新增 `scripts/acceptance/eval-environment.ts`，`eval:tool-selection` / `eval:gate` 启动前自动注入临时 fixture 工作区（含 `README.md`）与临时 MCP manifest 的只读 stub（`open_meteo` + `github`，各 8 个工具），使文件类用例与 `weather_forecast` / `git_list_issues` 等能力别名进入模型工具面（不联网、不落 key）；离线单测 `scripts/acceptance/eval-environment.test.ts` 锁 stub 挂载与工作区内容。
-- **真实模型基线**（MiniMax `deepseek-flash`，`--sample-per-group 1`，11 主用例 + 16 变体共 27 条）：
-  - `pnpm eval:tool-selection`：`recall=87.7% / precision=75.7% / exactRate=55.6%`（报告落 `.scratch/`，不进仓）。
-  - `pnpm eval:gate`：`recall=87.7% / precision=75.6% / exactRate=55.6%`，默认阈值下 advisory `FAIL`（三项阈值略低 + 4 条 `repeatedToolCalls > 1`）；按 §4.2.3 保持 advisory，不放宽阈值，待连续 3 轮全绿再评估 blocking。
-  - 已知差距：case-63 选 `inventory_list` 未调 `todo_create`；多意图变体 `v-mul-02/03/04`、指代 `v-ref-02` 存在漏调/换工具；部分 `exact=✗` 为 recall=1 的合法附带工具（如 `calendar_list`、`todo_create`），与 §4.1.1 口径一致。
+- **评测环境保真**：新增 `scripts/acceptance/eval-environment.ts`，`eval:tool-selection` / `eval:gate` 每个样本单独创建/关闭环境，启动前注入：临时 fixture 工作区（含 `README.md` 仓库信息与 `package.json`）、临时 MCP manifest 只读 stub（`open_meteo` + `github`，各 8 个工具，使文件类与 `weather_forecast` / `git_list_issues` 等能力别名进入模型工具面，不联网、不落 key）、临时可执行邮件 stub（确定性收件箱：未读老板截止时间邮件、带 PDF 附件财务发票、航班、周会纪要）、固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai，`installEvalClock` 代理 `Date`、`close()` 恢复）以及基线会话数据（日历 2 条 / 待办 3 条 / 提醒 1 条 / 账本 1 条）；离线单测 `scripts/acceptance/eval-environment.test.ts` 锁上述内容。
+- **真实模型基线**（2026-12-18，`--sample-per-group 1`，11 主用例 + 16 变体共 27 条）：
+  - 前次 MiniMax key 基线：`eval:tool-selection` `recall=87.7% / precision=75.7% / exactRate=55.6%`；`eval:gate` `recall=87.7% / precision=75.6% / exactRate=55.6%`（advisory `FAIL`：三项阈值略低 + 4 条 `repeatedToolCalls > 1`）。
+  - DeepSeek `deepseek-flash` 临时替代（MiniMax 额度 8 点恢复后换回）：`eval:tool-selection` 两轮 `recall=98.1%`（26/27）、`precision=76.9–81.8%`、`exactRate=51.9–59.3%`；`eval:gate` 两轮 ① `recall=90.7% / precision=81.5% / exactRate=66.7%`（工具阈值全过，仅 `#15 repeatedToolCalls=2 > 1`）② `recall=94.4% / precision=77.2% / exactRate=55.6%`（体验指标违例清零，precision/exact 低于阈值，属模型抖动）。修复 gate 多轮体验指标聚合（`iterations` / `repeatedToolCalls` 取各轮最大值，`toolCallCount` 累加）。
+  - 已知差距：`v-mul-01` 只调 `todo_create` 并追问提醒时间（符合工具描述「时间不明确先追问」但语料期望双工具）；`case-63` 偶发选 `inventory_list` 未调 `todo_create`；`v-ref-02` 偶发换用 `list_reminders` 或取消日程；部分 `exact=✗` 为 recall=1 的合法附带只读辅助工具（如 `calendar_list`、`inventory_list`、`ledger_query`），与 §4.1.1 口径一致。
+  - 按 §4.2.3 保持 advisory，不放宽阈值，连续 3 轮全绿前不切 blocking；MiniMax 额度恢复后复跑替换 DeepSeek 数据。
 - **human-sim 真实抽样**：`node scripts/acceptance/human-sim/run.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1` → `passed=10/11`；`corpus-144-tools` 漏 `recall_durable_memory`（judge 通过，按设计仅 judge 失败才触发变体重试）。临时回归描述符注入验证通过（`--only reg-injection-check` 5/5）；`human-sim-adaptive.test.mjs` 12 条离线用例通过。
