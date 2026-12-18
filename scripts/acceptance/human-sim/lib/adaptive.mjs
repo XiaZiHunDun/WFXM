@@ -36,15 +36,18 @@ export function sampleScenarios(list, limit, seed = "1") {
 
 /**
  * 从网关日志解析某会话的 turn traces（`[butler] <conversationId> traces=...`）。
+ * 微信会话 ID 形态是 `c-wechat-<userId>`，因此同时接受精确匹配与 `-<userId>` 后缀。
  * 返回每条命中的 trace token 数组（按日志出现顺序）。
  */
 export function parseTurnTraceLines(logText, conversationId) {
-  const prefix = `[butler] ${conversationId} traces=`
+  const pattern = /\[butler\] (\S+) traces=(.*)$/
   const out = []
   for (const line of String(logText ?? "").split(/\r?\n/)) {
-    const index = line.indexOf(prefix)
-    if (index === -1) continue
-    const raw = line.slice(index + prefix.length).trim()
+    const match = pattern.exec(line)
+    if (!match) continue
+    const id = match[1]
+    if (id !== conversationId && !id.endsWith(`-${conversationId}`)) continue
+    const raw = match[2].trim()
     out.push(raw === "" ? [] : raw.split(/\s+/))
   }
   return out

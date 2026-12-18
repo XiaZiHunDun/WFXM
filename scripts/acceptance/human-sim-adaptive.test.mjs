@@ -115,6 +115,12 @@ describe("P22-D 采样与 trace 提取", () => {
       ["agent:reply:text"],
     ])
     expect(parseTurnTraceLines(log, "human-sim-h3")).toEqual([])
+    const wechatLog =
+      "[9] [butler] c-wechat-human-sim-h1 traces=agent:reply:tools tool:create_reminder:ok"
+    expect(parseTurnTraceLines(wechatLog, "human-sim-h1")).toEqual([
+      ["agent:reply:tools", "tool:create_reminder:ok"],
+    ])
+    expect(parseTurnTraceLines(wechatLog, "human-sim-h10")).toEqual([])
   })
 
   it("normalizeTurns 清洗字符串与数组", () => {
