@@ -28,6 +28,12 @@ import {
   createProcedureStore,
   createTaskStore,
   createReminderStore,
+  createTodoStore,
+  createCalendarStore,
+  createLedgerStore,
+  createBirthdayStore,
+  createInventoryStore,
+  createHealthStore,
   createIncidentStore,
   createSupportTicketStore,
   backfillRuntimeFromEventStore,
@@ -237,6 +243,12 @@ export async function makeAcceptanceApp(opts?: {
   const procedureStore = createProcedureStore(db)
   const taskStore = createTaskStore(db)
   const reminderStore = createReminderStore(db)
+  const todoStore = createTodoStore(db)
+  const calendarStore = createCalendarStore(db)
+  const ledgerStore = createLedgerStore(db)
+  const birthdayStore = createBirthdayStore(db)
+  const inventoryStore = createInventoryStore(db)
+  const healthStore = createHealthStore(db)
   const incidentService = opts?.incidents
     ? createIncidentService(createIncidentStore(db), {
         feedbackStore: createSupportTicketStore(db),
@@ -257,6 +269,12 @@ export async function makeAcceptanceApp(opts?: {
     procedureStore,
     taskStore,
     reminderStore,
+    todoStore,
+    calendarStore,
+    ledgerStore,
+    birthdayStore,
+    inventoryStore,
+    healthStore,
     channels: new Map(),
     ...(incidentService === undefined ? {} : { incidentService }),
     backfillConversation: async (conversationId) => {
