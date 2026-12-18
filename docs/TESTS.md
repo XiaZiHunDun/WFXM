@@ -320,13 +320,16 @@ node scripts/acceptance/human-sim/run.mjs --list --corpus
 - **契约测试**：`tests/eval/scenarios/25-tool-selection.test.ts` 锁判分函数边界、变体完整性，并用 `runEvalScenario` 把 1 条双工具用例晋升为运行时断言（`exact === true`）。
 - **真实 LLM runner**（owner 显式触发，非 CI gate）：`pnpm eval:tool-selection`（`scripts/acceptance/eval-tool-selection.ts`）——按 group 分层抽样 supported `butler_tool` 用例 + 全量变体，走 `makeAcceptanceApp({ noFixture: true })` 真实 LLM，从 `meta.traces` 提取实际工具名判分，报告写 `.scratch/eval-tool-selection/<stamp>/report.{json,md}`；需要真实模型 key，不落 key。
   - 常用：`DEEPSEEK_API_KEY=... pnpm eval:tool-selection -- --sample-per-group 2`；`--variants-only` / `--cases-only` 可拆分。
+- **评测环境保真**（`scripts/acceptance/eval-environment.ts`，`eval:tool-selection` / `eval:gate` 共用）：启动前复制临时 fixture 工作区并补 `README.md`，让 `read_file` 等文件类用例有真实项目上下文；同时写临时 MCP manifest 挂载 `open_meteo`（geocoding / weather_forecast / air_quality）与 `github`（list_issues / search_issues / get_pull_request / list_pull_requests / get_pull_request_status）两个 stub server，使 `weather_forecast` / `git_list_issues` 等 P20 能力别名进入模型工具面（不联网、不落 key；stub 只占位执行，调用返回「暂不可用」，但工具轨迹照常记录判分）。离线单测 `scripts/acceptance/eval-environment.test.ts` 锁 manifest 与 stub 挂载。
+- **真实基线**（2026-12-18，MiniMax `deepseek-flash`）：`--sample-per-group 1` 全量 27 条（11 主用例 + 16 变体）`recall=87.7% / precision=75.7% / exactRate=55.6%`。`exact` 按集合完全相等判分（spec §4.1.1 口径：部分用例 `tools` 是必调子集，合法附带工具如 `calendar_list`/`todo_create` 会计入 extra 导致 exact ✗）；已知失败含 case-63 选 `inventory_list` 未调 `todo_create`、多意图变体 `v-mul-02/03/04` 漏调与 `v-ref-02` 换用 `list_reminders` 等，属于真实模型差距/场景数据限制，非评测环境缺工具。
 
 ## §7.4 P22-B 体验指标与采样判分 gate（2026-12-18）
 
 - **体验指标**（`tests/eval/experience-metrics.ts`）：首响应（`firstResponseMs`，human-sim reporter 采集）/ turn 耗时 / 回复长度 / 迭代数 / 重复工具调用 / token 成本；`evaluateExperienceGate` 按可配置阈值判定，`summarizeExperience` 出 P50/P95。
 - **共享采样**（`tests/eval/sampling.ts`）：supported `butler_tool` 用例按 group 分层抽样 + 全量 16 条表面变体；`eval:tool-selection` 与 `eval:gate` 共用同一口径。
 - **合成 gate**（`tests/eval/gate.ts`）：`evaluateEvalGate` 合并工具选择（recall/precision/exactRate）与体验阈值，纯函数离线可测。
-- **真实 LLM gate**（advisory 默认，非 release needs）：`pnpm eval:gate`（`scripts/acceptance/eval-gate.ts`）——分层抽样跑真实 LLM，采集工具判分 + 体验指标，报告写 `.scratch/eval-gate/<stamp>/report.{json,md}`；`--strict` 有违例退出码 2；无 key 时 advisory 跳过；`--config <json>` 覆盖阈值。工作流 `.github/workflows/eval-gate.yml`（`AGENT_EVAL_ENABLED` 驱动，advisory）。
+- **真实 LLM gate**（advisory 默认，非 release needs）：`pnpm eval:gate`（`scripts/acceptance/eval-gate.ts`）——分层抽样跑真实 LLM，采集工具判分 + 体验指标，报告写 `.scratch/eval-gate/<stamp>/report.{json,md}`；`--strict` 有违例退出码 2；无 key 时 advisory 跳过；`--config <json>` 覆盖阈值。工作流 `.github/workflows/eval-gate.yml`（`AGENT_EVAL_ENABLED` 驱动，advisory）。与 `eval:tool-selection` 共用 `createEvalAppEnvironment()` 评测环境（fixture 工作区 + MCP 只读 stub）。
+- **真实基线**（2026-12-18，MiniMax `deepseek-flash`，27 条）：`recall=87.7% / precision=75.6% / exactRate=55.6%`，默认阈值下 advisory `verdict=FAIL`（recall < 0.9、precision < 0.8、exactRate < 0.6，另有 4 条 `repeatedToolCalls > 1`）；按 spec §4.2.3 保持 advisory，继续积累 3 轮全绿后再评估切 blocking，不擅自放宽阈值。
 - **契约测试**：`tests/eval/scenarios/26-experience-gate.test.ts`。
 - **harness 透传**：`EvalMetrics` 新增 `inputTokens/outputTokens/totalTokens`（`runEvalScenario` 累计模型 `usage`）；`InboundResult` 新增 `iterations`。
 - **human-sim reporter**：`results.json` 汇总新增 `judgePass`（语义评审通过率）。
@@ -346,6 +349,7 @@ node scripts/acceptance/human-sim/run.mjs --list --corpus
 - **采样预算**：`--only <ids>` / `--sample <n>` / `--seed <s>`（或 `WFXM_HUMAN_SIM_SAMPLE/SEED/CORPUS`）；默认不启用语料生成，成本可预期；`results.json` 的 `adaptive` 记录 matched/sample/seed/corpus。
 - **harness 采集**：隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，`askUser` 从 `gateway.log` 提取 `[butler] <conversationId> traces=...`，回复对象新增 `traces/toolNames`；`ctx.saveRegression` 落盘回归描述符。
 - **离线单测**：`scripts/acceptance/human-sim-adaptive.test.mjs`（判分口径一致、采样、trace 解析、变体重试、稳定缺陷落盘、回归注入、CLI 参数）。
+- **真实基线**（2026-12-18，`--deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1`）：选中 `corpus-144/143/149`，`passed=10/11`；唯一失败为 `corpus-144-tools`（期望 `recall_durable_memory,session_search`，实际 `recall_history,remember,session_search`，recall=0.5），judge 通过故按设计不触发失败变体重试。另以临时描述符验证 `<out>/regressions/` 自动注入：`--only reg-injection-check` 场景自动生成并 `5/5` 通过。
 
 ## §8 跨文件指针
 

@@ -27,11 +27,8 @@ import {
   summarizeToolSelection,
   type ToolSelectionScore,
 } from "../../tests/eval/tool-selection.js"
-import {
-  makeAcceptanceApp,
-  sendWechatMessage,
-  type AcceptanceApp,
-} from "../../tests/acceptance/harness.js"
+import { sendWechatMessage, type AcceptanceApp } from "../../tests/acceptance/harness.js"
+import { createEvalAppEnvironment } from "./eval-environment.js"
 
 interface EvalArgs {
   readonly help: boolean
@@ -55,6 +52,10 @@ const HELP = `eval:tool-selection — 真实 LLM 工具轨迹正确率评测（P
 环境变量（任一存在即可）：
   DEEPSEEK_API_KEY / ANTHROPIC_API_KEY / MINIMAX_API_KEY / MINIMAX_CN_API_KEY
   模型可用 BUTLER_V5_MODEL_PLAN / BUTLER_V5_MODEL_EXEC 覆盖
+
+评测环境：
+  自动注入 fixture 工作区（含 README）与 MCP 只读 stub（open_meteo / github），
+  让文件类用例与 weather_forecast / git_list_issues 等能力别名可见；不联网、不落 key。
 `
 
 function parseArgs(rawArgv: readonly string[]): EvalArgs {
@@ -215,7 +216,8 @@ async function main(): Promise<void> {
   const outDir = join(args.outDir, `run-${stamp}`)
   mkdirSync(outDir, { recursive: true })
 
-  const app = await makeAcceptanceApp({ noFixture: true })
+  const environment = await createEvalAppEnvironment()
+  const app = environment.app
   const results: SampleResult[] = []
   try {
     for (const sample of samples) {
@@ -231,7 +233,7 @@ async function main(): Promise<void> {
       }
     }
   } finally {
-    await app.close()
+    await environment.close()
   }
 
   const generatedAt = new Date().toISOString()

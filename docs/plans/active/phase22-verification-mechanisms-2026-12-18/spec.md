@@ -234,3 +234,12 @@ P22-D（G7，2026-12-18）已落地：
 - **回归注入**：`loadRegressionDescriptors` 自动加载 `<out>/regressions/*.json` 与 `tests/acceptance/scenarios/drafts/*.json`（P22-C 草稿带 `input`/`turns` 才注入，否则跳过并记日志），去重后由 `buildRegressionScenarios` 转场景，无需手改 `scenarios/index.mjs`；`--regressions <dirs>` 可覆盖。
 - **预算与采集**：`--only / --sample N / --seed`（+ `WFXM_HUMAN_SIM_*`）；隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，harness 从 `gateway.log` 解析 turn traces 并给回复附加 `traces/toolNames`；P22-C 草稿新增可选 `input`（`trace:to-scenario --input` / `/转用例 <turnId> <原话>`）。
 - **测试**：`scripts/acceptance/human-sim-adaptive.test.mjs`（12 条离线用例）；既有 `human-simulation.test.mjs` / `trace-to-scenario.test.ts` / `replay-commands.test.ts` 回归通过。
+
+### P22 真实基线收尾（2026-12-18）
+
+- **评测环境保真**：新增 `scripts/acceptance/eval-environment.ts`，`eval:tool-selection` / `eval:gate` 启动前自动注入临时 fixture 工作区（含 `README.md`）与临时 MCP manifest 的只读 stub（`open_meteo` + `github`，各 8 个工具），使文件类用例与 `weather_forecast` / `git_list_issues` 等能力别名进入模型工具面（不联网、不落 key）；离线单测 `scripts/acceptance/eval-environment.test.ts` 锁 stub 挂载与工作区内容。
+- **真实模型基线**（MiniMax `deepseek-flash`，`--sample-per-group 1`，11 主用例 + 16 变体共 27 条）：
+  - `pnpm eval:tool-selection`：`recall=87.7% / precision=75.7% / exactRate=55.6%`（报告落 `.scratch/`，不进仓）。
+  - `pnpm eval:gate`：`recall=87.7% / precision=75.6% / exactRate=55.6%`，默认阈值下 advisory `FAIL`（三项阈值略低 + 4 条 `repeatedToolCalls > 1`）；按 §4.2.3 保持 advisory，不放宽阈值，待连续 3 轮全绿再评估 blocking。
+  - 已知差距：case-63 选 `inventory_list` 未调 `todo_create`；多意图变体 `v-mul-02/03/04`、指代 `v-ref-02` 存在漏调/换工具；部分 `exact=✗` 为 recall=1 的合法附带工具（如 `calendar_list`、`todo_create`），与 §4.1.1 口径一致。
+- **human-sim 真实抽样**：`node scripts/acceptance/human-sim/run.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1` → `passed=10/11`；`corpus-144-tools` 漏 `recall_durable_memory`（judge 通过，按设计仅 judge 失败才触发变体重试）。临时回归描述符注入验证通过（`--only reg-injection-check` 5/5）；`human-sim-adaptive.test.mjs` 12 条离线用例通过。
