@@ -32,7 +32,8 @@
 | §5.1 Phase 15 能力中心 deferral | **3** | phase15 tasks P15-D |
 | §5.2 真实 LLM 开发任务基准 deferral | **1** | 2026-12-17 owner 决定 |
 | §5.3 Owner 先不做决策（2026-12-17） | **4** | 本次 owner 决定 |
-| **Total tracked** | **~33** | — |
+| §5.4 P22 真实 LLM gate 升级 blocking | **1** | P22 真实基线收尾（2026-12-18） |
+| **Total tracked** | **~34** | — |
 
 ## §1 In-code TODO markers（D53b 实证 0 active）
 
@@ -141,6 +142,14 @@
 | **Phase 8 共享记忆生产对接** | ⏸ 后置（owner 2026-12-17 先不做） | 单仓库功能验证已完成；agent-rag 生产对接（`http → durable → off` 降级链）等 owner 明确启动后再做 | `docs/plans/active/phase8-agent-rag-2026-11-30/spec.md` |
 | **Phase 15 三项** | 📅 deferred（owner 2026-12-17 先不做） | 代码插件执行 / 策略编辑 UI / 远程 registry；见 §5.1，需 owner 单独批准 | 本文件 §5.1 |
 
+## §5.4 P22 真实 LLM gate 升级 blocking（1 项，待 owner 决策）
+
+> spec §4.2.3：先 advisory，连续 3 轮全绿后升级为 release needs 里的 blocking。2026-12-18 保真环境下 MiniMax 6 轮仅 1 轮全绿；且 `exactRate`/`precision` 对合法附带只读工具过严、`repeatedToolCalls` 按工具名去重会把合法多参数查询计入重复（需 owner 先定口径）。
+
+| 项 | 当前状态 | 触发条件 | 说明 |
+|----|----------|----------|------|
+| **P22-B gate 升级 blocking** | 📅 deferred（advisory 保持） | 连续 3 轮全绿 + owner 确认 `exact`/`repeated` 口径 | 默认阈值不放宽；升级前需稳定通过且明确评测口径；不得为了过 gate 改语料期望 |
+
 ## §6 跨文件指针
 
 | 需求 | 读这里 |
@@ -156,4 +165,4 @@
 
 ---
 
-**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch + 2026-12-02 复核 + 2026-12-17 owner 决策 | **~33 deferred items / 7 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6 / Phase 15 能力中心 3 / 真实 LLM 基线 1 / Owner 先不做 4）
+**End of TODO_DEFERRED.md** | D80 cycle 26 inventory batch + 2026-12-02 复核 + 2026-12-17 owner 决策 + 2026-12-18 P22 基线 | **~34 deferred items / 8 categories**（in-code TODO 0 / DESIGN §18 13 / declined 2 / V8 PRD 4 / cycle carry 6 / Phase 15 能力中心 3 / 真实 LLM 基线 1 / Owner 先不做 4 / P22 gate 升级 1）

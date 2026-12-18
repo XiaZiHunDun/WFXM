@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-12-17
+> **最近更新**：2026-12-18
 
 ---
 
@@ -21,6 +21,7 @@
 | Phase 8–19 | 分层架构、任务并发与任务层设计、附件沙箱告警、能力管理、媒体、产物、管家预设等收口项 | ✅ 已并入主线（逐项证据见 `plans/active/` 各阶段 spec） | — |
 | Phase 20 | 管家输入用例覆盖：把 150 条语料从 planned 推到可执行 | ✅ P0 + P1（提醒增强、本地记账/预算/订阅） | 2026-12-16 |
 | Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
+| Phase 22 | 全方位测试验证机制：语料矩阵 / 采样判分与体验 gate / 失败回归闭环 / 自适应模拟器 | ✅ P22-A/B/C/D 已落地（gate 保持 advisory，未达连续 3 轮全绿） | 2026-12-18 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
 
 ---
@@ -652,7 +653,32 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 
 
+## Phase 22 — 全方位测试验证机制（✅ P22-A/B/C/D 2026-12-18）
 
+> spec：[`plans/active/phase22-verification-mechanisms-2026-12-18/spec.md`](plans/active/phase22-verification-mechanisms-2026-12-18/spec.md)
 
+### 目标与验收口径
 
+在缺少规模化真人使用反馈的前提下，用「语料矩阵 + 采样判分 + 失败闭环 + 自适应模拟」四件套，把理解正确性（工具选择）、体验问题（耗时/冗余/token/质量）与偶发边缘缺陷前置到可重复、可度量的验证里。
 
+### 结果
+
+| 项 | 结果 |
+|----|------|
+| P22-A（PR #80） | `tests/eval/tool-selection.ts` 判分纯函数（recall/precision/exact）+ `BUTLER_INPUT_VARIANTS` 16 条表面变体 + `pnpm eval:tool-selection` runner；契约测试场景 25 |
+| P22-B（PR #81、#85–#88） | 体验指标 + 共享采样 `tests/eval/sampling.ts` + 合成 gate `tests/eval/gate.ts` + `pnpm eval:gate`（advisory 默认，`--strict` 违例退出 2）+ `.github/workflows/eval-gate.yml`；契约测试场景 26 |
+| P22-C（PR #82） | `trace-to-scenario` 证据断言草稿 + `failureClusterKey` 下沉 domain + `/复盘` → `/转用例` 闭环；脚本不改期望、不自动放行 |
+| P22-D（PR #83、#84） | human-sim 语料驱动（`--corpus`）、失败变体重试、回归注入（`<out>/regressions/` + drafts）；`--only/--sample/--seed`；离线 12 用例 |
+| 评测环境保真（PR #85–#87） | 每样本独立环境：fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github` 各 8 工具）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历 2 / 待办 3 / 提醒 1 / 账本 1；`eval-gate` 的多轮体验指标取单轮最大值、耗时用 `performance.now()` |
+| 真实基线（2026-12-18，27 条） | MiniMax 国内区 `deepseek-flash`：`eval:tool-selection` `recall=98.1% / precision=76.6% / exactRate=55.6%`；`eval:gate` 6 轮仅 1 轮 PASS（`100% / 83.6% / 70.4%`），其余 5 轮 FAIL（precision/exact 边界与 `repeatedToolCalls`），真实耗时 P50≈3.8–4.6s / P95≈14.9–23.3s；human-sim `--corpus --sample 3 --seed 1` `passed=10/11`（`corpus-144-tools` 漏 `recall_durable_memory`） |
+| 验证 | 各 PR `verify:static` 全绿（internal-only 55/57）、CI 6/6 通过；评测离线单测与验收测试通过 |
+
+### 边界与遗留
+
+| 项 | 说明 |
+|----|------|
+| gate 保持 advisory | 按 spec §4.2.3，未达连续 3 轮全绿（6 轮仅 1 轮 PASS），默认阈值未放宽，不切 blocking；升级项见 `TODO_DEFERRED.md` §5.4 |
+| 待 owner 决策 | `exactRate`/`precision` 对合法附带只读工具过严（spec §4.1.1 已声明）；`repeatedToolCalls` 按工具名去重，合法多参数查询（`v-col-03`/`v-col-04`）会计入重复——需 owner 定口径后再调整 |
+| 模型侧差距 | `v-mul-01`/`v-typ-02`/`v-col-03`/`v-ref-02` 等属模型行为或歧义追问，不是评测环境缺工具 |
+| human-sim 抽样 | 是否把工具轨迹 recall 失败也纳入失败变体重试触发（当前仅 judge 失败触发）待评估 |
+| 暂缓未启动 | P20 剩余 22 条 planned、P2 其余外部副作用、Phase 8 共享记忆生产对接、Phase 15 三项、真实 LLM 开发任务基准（owner 2026-12-17 决定） |

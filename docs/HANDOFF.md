@@ -1,13 +1,13 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-17** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-18** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）。
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#59）。Phase 1–7 已完成；Phase 18–20 依次落地了任务/管家层的收口项。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#88）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 条件触发本地子集（预算超支提醒 `alertOnOverspend`、固定间隔提醒 `repeat=interval` 与本地日历忙时顺延 `delayIfBusyMinutes`）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
@@ -17,12 +17,14 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 **Phase 21（任务层输入覆盖与边界收口，P21-A/B/C 已落地）**：P12 设计 vs 实现的 4 项差距已全部收敛——`lastTrace`（≤40 条，`task_log` 优先 trace）、`tests` 报告字段（完成通知带测试摘要）、子代理每父任务 ≤3（超额抛「已达上限」）、`cancel` 对齐 P12 D2（`runner.cancel()` 回 `idle`、保留转录、`lastTurn=cancelled`、`outcome=dropped`、可 `/continue`/`/retry`；`close` 仍为管理性删除）。任务层输入覆盖基线：语料 `tests/eval/corpus/task-layer-cases.ts` 44 条（5 组 / 5 触发 / 8 工具）+ 契约测试场景 24（`planned=0`）。2026-12-17 一次性真实链路冒烟：修复任务层 `pi-model.ts` baseUrl 缺 `/v1`（404）与 `scripts/chat.ts --real` 工作区注入时机后，`pnpm verify:butler:real` 3 场景 / 9 轮通过，`pnpm test:e2e:real` 2/2 通过（测试已适配任务层委派 + 轮询审批/完成；非门禁）。真实 LLM 开发任务基准已记入 `docs/TODO_DEFERRED.md` §5.2 延后。2026-12-17 单仓库功能验证（不接 agent-rag 外部共享记忆）：`verify:static`、`verify:integration`、`verify:butler`、eval、`verify:package`、`test:deploy:contract`、本地 `ci-smoke-regression.sh` 及真实链路均通过；全量 `verify:unit` 在本机高并发下有超时 flake，失败文件逐文件复跑全绿；修复 `deploy-ops.test.ts` 宿主配置泄漏（`HOME/XDG_CONFIG_HOME` 隔离）。2026-12-17 任务层追加收口（审批软暂停提示、`approve` 并发准入核对与测试、gateway `/api/v1` 路径测试）已提交至分支 `fix/task-layer-verification-hardening`（PR #69，待 CI 6/6 后 squash 合并）。Owner 2026-12-17 决策：P20 剩余 22 条 planned、P2 其余外部副作用、Phase 8 共享记忆生产对接、Phase 15 三项均先不做（见 `docs/TODO_DEFERRED.md` §5.3）。
 
+**Phase 22（全方位测试验证机制，P22-A/B/C/D 已落地，PR #80–#88）**：P22-A 工具选择判分（`tests/eval/tool-selection.ts`）+ 16 条表面变体 + `pnpm eval:tool-selection`；P22-B 体验指标 + 共享采样 + `tests/eval/gate.ts` + `pnpm eval:gate`（advisory 默认）+ `.github/workflows/eval-gate.yml`；P22-C 失败→回归闭环证据断言草稿（`trace-to-scenario` + `/复盘` → `/转用例`）；P22-D 自适应真人模拟器（`--corpus` 语料驱动、失败变体重试、回归注入）。评测环境保真（PR #85–#87）：每样本独立环境，fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github`）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历/待办/提醒/账本；`eval-gate` 多轮体验指标取单轮最大值、耗时用 `performance.now()`。真实基线（2026-12-18，27 条，MiniMax 国内区 `deepseek-flash`）：`eval:tool-selection` `recall=98.1% / precision=76.6% / exactRate=55.6%`；`eval:gate` 6 轮仅 1 轮 PASS（`100% / 83.6% / 70.4%`），其余 5 轮 FAIL（precision/exact 边界与 `repeatedToolCalls`）；human-sim `--corpus --sample 3 --seed 1` `passed=10/11`。按 spec §4.2.3 gate 保持 advisory、阈值未放宽；待 owner 决策 `exact`/`repeatedToolCalls` 口径与是否把 human-sim 工具轨迹失败纳入变体重试（见 `docs/TODO_DEFERRED.md` §5.4）。
+
 ## 1. 新对话先读顺序
 
 1. 本文；
-2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 20 小节；
-3. [`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/active/phase20-butler-input-coverage-2026-12-16/spec.md)
-   （第 9–12 节是已落地项、产品决策与已知边界）；
+2. [`PROGRESS.md`](PROGRESS.md) 的 Phase 22 小节（背景见 Phase 20/21）；
+3. [`plans/active/phase22-verification-mechanisms-2026-12-18/spec.md`](plans/active/phase22-verification-mechanisms-2026-12-18/spec.md)
+   （§10 实施进展与真实基线；需要管家/任务层细节再读 Phase 20/21 spec）；
 4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
 ## 2. 运行态（本机开发，2026-12-16 核对）
@@ -34,10 +36,19 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
 | CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
 
-## 3. 关键提交（主仓库，近三代）
+## 3. 关键提交（主仓库，近期 P20–P22）
 
 | 提交 | 内容 |
 |------|------|
+| `476dfc9f` | P22 文档：回填 MiniMax 恢复后六轮 gate 基线（PR #88） |
+| `f1e47f75` | P22 修复：`eval-gate` 耗时改用 `performance.now()` + MiniMax 恢复基线（PR #87） |
+| `6a04eb70` | P22 评测环境数据保真：邮件 stub/固定时钟/基线数据/逐样本隔离（PR #86） |
+| `3f899d0a` | P22 评测环境保真与真实基线收尾（PR #85） |
+| `fa531bed` | P22 验收 harness：human-sim trace 解析与业务 stores 补齐（PR #84） |
+| `98fedb0d` | P22-D 自适应真人模拟器（PR #83） |
+| `4d4d4071` | P22-C 失败→回归闭环与证据断言草稿（PR #82） |
+| `e7bf0519` | P22-B 体验指标、采样判分与 advisory gate（PR #81） |
+| `4d9fd9c4` | P22-A 工具选择判分、表面变体与真实 LLM 轨迹评测（PR #80） |
 | `36bc8218` | P20 P1：本地健康档案（`health_log` / `health_summary` 手工记录与本地汇总）（PR #59） |
 | `ad013506` | P20 配置：邮箱配置向导（`wfxm mail setup/show`）（PR #58） |
 | `cf5c3a41` | P20 P2：邮件确认发送（email_send 预览 + 确认）（PR #57） |
@@ -64,7 +75,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 关闭时对应工具 / worker / 命令不注册，已有数据保留。
 
-## 5. 重要文件地图（Phase 20）
+## 5. 重要文件地图（Phase 20–22）
 
 | 主题 | 文件 |
 |------|------|
@@ -85,10 +96,14 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 任务层输入语料与覆盖基线 | `tests/eval/corpus/task-layer-cases.ts`、`tests/eval/scenarios/24-task-layer-coverage.test.ts` |
 | 任务层会话/适配器/取消/子代理 | `packages/runtime/src/execution/pi-task-runner.ts`、`packages/runtime/src/butler/pi-task-adapter.ts`、`packages/ports/src/core/{pi-task-session.ts,butler-task.ts}` |
 | 冻结文件 | `packages/runtime/src/butler/butler-runtime.ts`（基线 1912 行，非必要不改） |
+| P22 评测环境（工作区/MCP stub/邮件 stub/固定时钟/基线数据） | `scripts/acceptance/eval-environment.ts`、`scripts/acceptance/eval-environment.test.ts` |
+| P22 真实 LLM runner | `scripts/acceptance/eval-tool-selection.ts`、`scripts/acceptance/eval-gate.ts`（`pnpm eval:tool-selection` / `pnpm eval:gate`，owner 显式触发；用 `MINIMAX_CN_API_KEY` 时走国内区 `api.minimaxi.com`） |
+| P22 判分/指标/gate 纯函数 | `tests/eval/tool-selection.ts`、`tests/eval/experience-metrics.ts`、`tests/eval/gate.ts`、`tests/eval/sampling.ts` |
+| P22 失败闭环与自适应模拟 | `scripts/acceptance/trace-to-scenario.ts`、`scripts/acceptance/human-sim/lib/{adaptive,generated-scenarios,corpus-loader,tool-score}.mjs` |
 
 ## 6. 未完成 / 下一步
 
-> **Owner 决策（2026-12-17）**：以下方向都先不做，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次。当前无待办项。
+> **Owner 决策（2026-12-17）**：以下方向都先不做，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次。P22 验证机制已落地但 gate 仍 advisory，待 owner 决策口径与是否升级（见第 7 条与 `TODO_DEFERRED.md` §5.4）。
 > 详细清单见 [`TODO_DEFERRED.md`](TODO_DEFERRED.md) §5.3。
 
 1. **P1 剩余外部能力（先不做）**：地图/POI/交通暂缓（不引入需 key 配置）；邮件只读 + 草稿 + 附件下载 + 确认发送已落地（163 / IMAP/SMTP：`email_search` / `email_read` / `email_download` / `email_draft` / `email_send`，发送需用户显式回复「确认发送」，需 `python3` 与 163 授权码）。
@@ -100,6 +115,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 5. **Phase 15 三项（先不做）**：代码插件执行 / 策略编辑 UI / 远程 registry，需 owner 单独批准并完成安全评审（见 `TODO_DEFERRED.md` §5.1）。
 6. 每个插件落地后（若未来解冻）：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
+7. **P22 验证机制（已完成，待 owner 决策）**：P22-A/B/C/D 已落地（PR #80–#88），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发（不进 CI 默认）。gate 保持 advisory（MiniMax 6 轮仅 1 轮 PASS，未达连续 3 轮全绿），默认阈值未改；待 owner 决策 `exactRate`/`precision` 对合法附带只读工具口径、`repeatedToolCalls` 同工具多参数口径，以及是否把 human-sim 工具轨迹失败纳入变体重试触发。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
 
 ## 7. 验证命令（提交前全跑）
 
@@ -144,14 +160,12 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 
 > 你在 WFXM / Butler v5 仓库接手后续开发，工作目录 `/home/ailearn/projects/WFXM`。
 >
-> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 20 小节 →
-> `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md` 第 9–13 节 → `AGENTS.md`。
+> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节（背景见 Phase 20/21）→
+> `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
 >
-> 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、
-> 天气/AQI（Open-Meteo MCP）、网页检索（内置无 key 浏览器检索 `web_search`）、邮件只读/草稿/附件下载/确认发送
-> 与本地健康档案（手工记录 + 本地汇总）、条件触发本地子集（预算超支提醒 + 固定间隔提醒 + 本地日历忙时顺延），语料基线锚定 `supported=128 / planned=22`（`tests/eval/scenarios/23-input-coverage.test.ts`）。
+> 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（内置无 key 浏览器检索 `web_search`）、邮件只读/草稿/附件下载/确认发送、本地健康档案（手工记录 + 本地汇总）与条件触发本地子集；语料基线 `supported=128 / planned=22`。Phase 21 任务层收口完成。Phase 22 四个验证机制已落地（P22-A 工具选择判分、P22-B 采样判分 + 体验 gate、P22-C 失败→回归闭环、P22-D 自适应真人模拟器，PR #80–#88）；`eval:tool-selection`/`eval:gate` 用真实模型 key 显式触发，gate 仍 advisory（MiniMax 6 轮仅 1 轮 PASS），默认阈值未改。
 >
-> 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。当前无待办项；新批次等 owner 撞点/解冻。
+> 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。P22 待 owner 决策：`exactRate`/`precision` 对合法附带只读工具口径、`repeatedToolCalls` 同工具多参数口径、human-sim 工具轨迹失败是否触发变体重试；以及是否在连续 3 轮全绿后把 gate 升级为 blocking（见 `TODO_DEFERRED.md` §5.4）。
 >
 > 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；
 > `main` 受保护（分支 → PR → CI 6/6 → squash）；**不要自动提交或推送**，完成一步先汇报，
