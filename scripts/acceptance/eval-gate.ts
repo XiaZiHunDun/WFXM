@@ -136,14 +136,19 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<GateSa
     toolCallTraceCount += turnCalls
     // 阈值是「单轮」口径：多轮样本取各轮最大值，避免把两轮的迭代/重复调用相加后误判。
     maxIterations = Math.max(maxIterations, res.iterations ?? 0)
-    maxRepeatedToolCalls = Math.max(maxRepeatedToolCalls, Math.max(0, turnCalls - turnTools.length))
+    // 重复调用按运行时同名同参去重口径（`tool:<name>:duplicate`）；同工具不同参数的多段查询不算重复。
+    maxRepeatedToolCalls = Math.max(maxRepeatedToolCalls, res.duplicateToolCalls ?? 0)
     replyLength += (res.reply ?? "").length
     lastReply = res.reply ?? ""
   }
   // 评测固定时钟会接管 Date.now()，耗时必须用单调时钟 performance.now() 测真实耗时。
   const turnMs = Math.round(performance.now() - startedAt)
   const actual = [...collectedTools].sort()
-  const score = scoreToolSelection(sample.expectedTools, actual)
+  const score = scoreToolSelection(
+    sample.expectedTools,
+    actual,
+    sample.allowExtra === undefined ? {} : { allowExtra: sample.allowExtra },
+  )
   const experience: ExperienceMetrics = {
     firstResponseMs: null,
     turnMs,
@@ -197,7 +202,7 @@ function renderMarkdown(args: {
   lines.push(`- 结论: ${args.verdict.pass ? "PASS" : "FAIL (advisory 或 strict)"}`)
   lines.push(`- 样本数: ${toolSummary.cases}`)
   lines.push(
-    `- 工具 recall=${pct(toolSummary.recall)} precision=${pct(toolSummary.precision)} exactRate=${pct(toolSummary.exactRate)}`,
+    `- 工具 recall=${pct(toolSummary.recall)} precision=${pct(toolSummary.precision)} exactRate=${pct(toolSummary.exactRate)} strictExactRate=${pct(toolSummary.strictExactRate)}`,
   )
   lines.push(
     `- 耗时 turnP50=${expSummary.turnP50}ms turnP95=${expSummary.turnP95}ms；平均回复=${Math.round(expSummary.avgReplyLength)} 字；平均迭代=${expSummary.avgIterations.toFixed(1)}；最大重复工具=${expSummary.maxRepeatedToolCalls}`,
@@ -217,11 +222,13 @@ function renderMarkdown(args: {
     for (const violation of args.verdict.violations) lines.push(`- ${violation}`)
   }
   lines.push("")
-  lines.push("| ID | 来源 | 类型 | 期望 | 实际 | recall | exact | turnMs | 回复长度 |")
-  lines.push("|---|---|---|---|---|---|---|---|---|")
+  lines.push(
+    "| ID | 来源 | 类型 | 期望 | 实际 | recall | exact | strictExact | turnMs | 回复长度 |",
+  )
+  lines.push("|---|---|---|---|---|---|---|---|---|---|")
   for (const item of args.results) {
     lines.push(
-      `| ${item.id} | ${item.source} | ${item.kind} | ${item.expected.join(",")} | ${item.actual.join(",") || "—"} | ${pct(item.score.recall)} | ${item.score.exact ? "✓" : "✗"} | ${item.experience.turnMs} | ${item.experience.replyLength} |`,
+      `| ${item.id} | ${item.source} | ${item.kind} | ${item.expected.join(",")} | ${item.actual.join(",") || "—"} | ${pct(item.score.recall)} | ${item.score.exact ? "✓" : "✗"} | ${item.score.strictExact ? "✓" : "✗"} | ${item.experience.turnMs} | ${item.experience.replyLength} |`,
     )
   }
   return `${lines.join("\n")}\n`
@@ -341,7 +348,7 @@ async function main(): Promise<void> {
   )
 
   process.stdout.write(
-    `\n[eval-gate] cases=${toolSelection.cases} recall=${(toolSelection.recall * 100).toFixed(1)}% precision=${(toolSelection.precision * 100).toFixed(1)}% exactRate=${(toolSelection.exactRate * 100).toFixed(1)}% verdict=${verdict.pass ? "PASS" : "FAIL"}\n`,
+    `\n[eval-gate] cases=${toolSelection.cases} recall=${(toolSelection.recall * 100).toFixed(1)}% precision=${(toolSelection.precision * 100).toFixed(1)}% exactRate=${(toolSelection.exactRate * 100).toFixed(1)}% strictExactRate=${(toolSelection.strictExactRate * 100).toFixed(1)}% verdict=${verdict.pass ? "PASS" : "FAIL"}\n`,
   )
   if (!verdict.pass) {
     for (const violation of verdict.violations) process.stdout.write(`  ! ${violation}\n`)

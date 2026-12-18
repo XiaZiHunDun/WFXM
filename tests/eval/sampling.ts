@@ -24,6 +24,8 @@ export interface EvalSample {
   readonly input: string
   readonly turns: readonly string[]
   readonly expectedTools: readonly string[]
+  /** 语料声明允许的附带只读工具（子集语义；空表示严格集合） */
+  readonly allowExtra?: readonly string[]
 }
 
 export function sampleCaseSamples(
@@ -50,6 +52,7 @@ export function sampleCaseSamples(
         input: input.turns.join(" / "),
         turns: input.turns,
         expectedTools: [...(input.tools ?? [])],
+        ...(input.allowExtra === undefined ? {} : { allowExtra: [...input.allowExtra] }),
       })
     }
   }
@@ -72,6 +75,7 @@ export function sampleVariantSamples(
       input: variant.turns.join(" / "),
       turns: variant.turns,
       expectedTools: [...parent.tools],
+      ...(parent.allowExtra === undefined ? {} : { allowExtra: [...parent.allowExtra] }),
     })
   }
   return out

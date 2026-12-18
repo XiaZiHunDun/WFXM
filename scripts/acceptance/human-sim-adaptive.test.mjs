@@ -86,6 +86,14 @@ describe("P22-D tool-score 与 P22-A 判分口径一致", () => {
     const tsScores = pairs.map(([expected, actual]) => tsScoreToolSelection(expected, actual))
     expect(jsScores).toEqual(tsScores)
     expect(summarizeToolSelection(jsScores)).toEqual(tsSummarizeToolSelection(tsScores))
+    const jsAllowed = scoreToolSelection(["ledger_query"], ["ledger_query", "ledger_summary"], {
+      allowExtra: ["ledger_summary"],
+    })
+    const tsAllowed = tsScoreToolSelection(["ledger_query"], ["ledger_query", "ledger_summary"], {
+      allowExtra: ["ledger_summary"],
+    })
+    expect(jsAllowed).toEqual(tsAllowed)
+    expect(summarizeToolSelection([jsAllowed])).toEqual(tsSummarizeToolSelection([tsAllowed]))
   })
 })
 
@@ -248,6 +256,81 @@ describe("P22-D 失败变体重试", () => {
     const classify = ctx.calls.records.find((item) => item.id.endsWith("-retry-classify"))
     expect(classify.pass).toBe(true)
     expect(ctx.calls.saved).toHaveLength(0)
+  })
+
+  it("工具轨迹失败也触发变体重试，变体工具命中则归类偶发抖动", async () => {
+    const scenario = buildCorpusScenarios({
+      cases: [
+        {
+          id: 1,
+          group: "schedule",
+          domain: "life",
+          turns: ["提醒我开会"],
+          expect: "butler_tool",
+          tools: ["create_reminder"],
+          status: "supported",
+        },
+      ],
+      variants: [],
+      options: { seed: "5" },
+    })[0]
+    const ctx = makeFakeCtx({
+      replies: [
+        { text: "好的", toolNames: [] },
+        { text: "好的呀", toolNames: ["create_reminder"] },
+      ],
+      verdicts: [
+        { pass: true, reason: "语义通过" },
+        { pass: true, reason: "变体语义通过" },
+      ],
+    })
+    await scenario.run(ctx)
+    expect(ctx.calls.records.find((item) => item.id.endsWith("-tools")).pass).toBe(false)
+    expect(ctx.calls.chats).toHaveLength(2)
+    expect(ctx.calls.chats[1].opts.kind).toBe("adaptive-retry")
+    const retryTools = ctx.calls.records.find((item) => item.id.endsWith("-retry-tools"))
+    expect(retryTools?.pass).toBe(true)
+    const classify = ctx.calls.records.find((item) => item.id.endsWith("-retry-classify"))
+    expect(classify?.pass).toBe(true)
+    expect(ctx.calls.saved).toHaveLength(0)
+  })
+
+  it("变体重试工具轨迹仍失败 → 写回归描述符并记录重试工具轨迹", async () => {
+    const scenario = buildCorpusScenarios({
+      cases: [
+        {
+          id: 1,
+          group: "schedule",
+          domain: "life",
+          turns: ["提醒我开会"],
+          expect: "butler_tool",
+          tools: ["create_reminder"],
+          status: "supported",
+        },
+      ],
+      variants: [],
+      options: { seed: "5" },
+    })[0]
+    const ctx = makeFakeCtx({
+      replies: [
+        { text: "好的", toolNames: [] },
+        { text: "还是好的", toolNames: ["calendar_list"] },
+      ],
+      verdicts: [
+        { pass: true, reason: "语义通过" },
+        { pass: true, reason: "变体语义通过" },
+      ],
+    })
+    await scenario.run(ctx)
+    const retryTools = ctx.calls.records.find((item) => item.id.endsWith("-retry-tools"))
+    expect(retryTools?.pass).toBe(false)
+    expect(ctx.calls.saved).toHaveLength(1)
+    const descriptor = ctx.calls.saved[0]
+    expect(descriptor.id).toBe("reg-stable-corpus-1")
+    expect(descriptor.evidence.toolTrajectory).toEqual([])
+    expect(descriptor.evidence.retryToolTrajectory).toEqual(["calendar_list"])
+    expect(descriptor.evidence.firstReason).toContain("工具轨迹未命中期望集合")
+    expect(descriptor.evidence.retryReason).toContain("工具轨迹仍未命中期望集合")
   })
 
   it("变体重试也失败 → 稳定缺陷，写回归描述符", async () => {

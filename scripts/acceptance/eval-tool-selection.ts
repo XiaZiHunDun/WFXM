@@ -116,7 +116,11 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<Sample
     lastReply = res.reply ?? ""
   }
   const actual = [...new Set(collected)].sort()
-  const score = scoreToolSelection(sample.expectedTools, actual)
+  const score = scoreToolSelection(
+    sample.expectedTools,
+    actual,
+    sample.allowExtra === undefined ? {} : { allowExtra: sample.allowExtra },
+  )
   return {
     id: sample.id,
     source: sample.source,
@@ -148,13 +152,15 @@ function renderMarkdown(args: {
     `- recall(均值): ${recallPct(summary.recall)}；recallFull=${summary.recallFull}/${summary.cases}`,
   )
   lines.push(`- precision(均值): ${recallPct(summary.precision)}`)
-  lines.push(`- exact: ${summary.exactFull}/${summary.cases} (${recallPct(summary.exactRate)})`)
+  lines.push(
+    `- exact(允许附带只读): ${summary.exactFull}/${summary.cases} (${recallPct(summary.exactRate)})；strictExact(严格集合): ${summary.strictExactFull}/${summary.cases} (${recallPct(summary.strictExactRate)})`,
+  )
   lines.push("")
-  lines.push("| ID | 来源 | 类型 | 期望 | 实际 | recall | precision | exact |")
-  lines.push("|---|---|---|---|---|---|---|---|")
+  lines.push("| ID | 来源 | 类型 | 期望 | 实际 | recall | precision | exact | strictExact |")
+  lines.push("|---|---|---|---|---|---|---|---|---|")
   for (const item of args.results) {
     lines.push(
-      `| ${item.id} | ${item.source} | ${item.kind} | ${item.expected.join(",")} | ${item.actual.join(",") || "—"} | ${recallPct(item.score.recall)} | ${recallPct(item.score.precision)} | ${item.score.exact ? "✓" : "✗"} |`,
+      `| ${item.id} | ${item.source} | ${item.kind} | ${item.expected.join(",")} | ${item.actual.join(",") || "—"} | ${recallPct(item.score.recall)} | ${recallPct(item.score.precision)} | ${item.score.exact ? "✓" : "✗"} | ${item.score.strictExact ? "✓" : "✗"} |`,
     )
   }
   lines.push("")
@@ -251,7 +257,7 @@ async function main(): Promise<void> {
   )
 
   process.stdout.write(
-    `\n[eval-tool-selection] cases=${summary.cases} recall=${(summary.recall * 100).toFixed(1)}% precision=${(summary.precision * 100).toFixed(1)}% exactRate=${(summary.exactRate * 100).toFixed(1)}%\n`,
+    `\n[eval-tool-selection] cases=${summary.cases} recall=${(summary.recall * 100).toFixed(1)}% precision=${(summary.precision * 100).toFixed(1)}% exactRate=${(summary.exactRate * 100).toFixed(1)}% strictExactRate=${(summary.strictExactRate * 100).toFixed(1)}%\n`,
   )
   process.stdout.write(`[eval-tool-selection] report: ${outDir}\n`)
 }

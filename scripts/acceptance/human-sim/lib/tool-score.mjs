@@ -16,26 +16,32 @@ export function extractToolNames(traces = []) {
   return [...names].sort()
 }
 
-export function scoreToolSelection(expected = [], actual = []) {
+export function scoreToolSelection(expected = [], actual = [], options = {}) {
   const expectedUnique = [...new Set(expected)]
   const actualUnique = [...new Set(actual)]
+  const allowedSet = new Set(options.allowExtra ?? [])
   const expectedSet = new Set(expectedUnique)
   const actualSet = new Set(actualUnique)
   const matched = expectedUnique.filter((name) => actualSet.has(name))
   const missing = expectedUnique.filter((name) => !actualSet.has(name))
-  const extra = actualUnique.filter((name) => !expectedSet.has(name))
+  const allowedExtra = actualUnique.filter((name) => !expectedSet.has(name) && allowedSet.has(name))
+  const extra = actualUnique.filter((name) => !expectedSet.has(name) && !allowedSet.has(name))
   const recall = expectedUnique.length === 0 ? 1 : matched.length / expectedUnique.length
-  const precision = actualUnique.length === 0 ? 1 : matched.length / actualUnique.length
-  const exact = expectedUnique.length === actualUnique.length && missing.length === 0
+  const precisionDenominator = matched.length + extra.length
+  const precision = precisionDenominator === 0 ? 1 : matched.length / precisionDenominator
+  const exact = missing.length === 0 && extra.length === 0
+  const strictExact = exact && allowedExtra.length === 0
   return {
     expected: expectedUnique,
     actual: actualUnique,
     matched,
     missing,
     extra,
+    allowedExtra,
     recall,
     precision,
     exact,
+    strictExact,
   }
 }
 
@@ -43,14 +49,17 @@ export function summarizeToolSelection(scores = []) {
   const totalRecall = scores.reduce((sum, score) => sum + score.recall, 0)
   const totalPrecision = scores.reduce((sum, score) => sum + score.precision, 0)
   const exactFull = scores.filter((score) => score.exact).length
+  const strictExactFull = scores.filter((score) => score.strictExact).length
   const recallFull = scores.filter((score) => score.recall === 1).length
   const cases = scores.length
   return {
     cases,
     recallFull,
     exactFull,
+    strictExactFull,
     recall: cases === 0 ? 1 : totalRecall / cases,
     precision: cases === 0 ? 1 : totalPrecision / cases,
     exactRate: cases === 0 ? 1 : exactFull / cases,
+    strictExactRate: cases === 0 ? 1 : strictExactFull / cases,
   }
 }

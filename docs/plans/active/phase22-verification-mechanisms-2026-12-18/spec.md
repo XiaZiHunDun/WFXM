@@ -74,15 +74,17 @@ interface ToolSelectionScore {
   expected: readonly string[]   // 语料 tools
   actual: readonly string[]     // 实际调用（去重）
   matched / missing / extra
+  allowedExtra: readonly string[] // allowExtra 声明且实际调用到的只读附带工具
   recall: number      // |matched| / |expected|（漏没漏关键工具）
-  precision: number   // |matched| / |actual|（乱没乱调无关工具）
-  exact: boolean      // 集合完全相等
+  precision: number   // |matched| / (|matched| + |extra|)（合法附带只读工具不惩罚）
+  exact: boolean      // 无 missing 且无 extra（allowExtra 口径）
+  strictExact: boolean // 严格集合相等（exact 且无 allowedExtra），仅报告观察
 }
-function scoreToolSelection(expected, actual): ToolSelectionScore
-function summarizeToolSelection(scores): ToolSelectionReport  // cases / recall / precision / exactRate
+function scoreToolSelection(expected, actual, options?: { allowExtra?: readonly string[] }): ToolSelectionScore
+function summarizeToolSelection(scores): ToolSelectionReport  // cases / recall / precision / exactRate / strictExactRate
 ```
 
-口径：**集合语义**，忽略调用次数与顺序；`exact` 过严的用例只看 `recall`（部分用例 `tools` 是「必调子集」，允许合法附带工具如 `calendar_list` 查冲突）。
+口径：**集合语义**，忽略调用次数与顺序；`exactRate` 为 gate 口径，语料可用 `allowExtra` 声明合法附带只读工具（必须 `sideEffect === "read"` 且不与 `tools` 重叠，变体继承父用例），这些工具不计 precision 惩罚也不破坏 exact；`strictExact`/`strictExactRate` 保留严格集合相等用于报告观察，不放宽 gate 阈值。
 
 **4.1.2 表面变体语料**（`butler-input-cases.ts` 新增 `BUTLER_INPUT_VARIANTS`）：
 
@@ -119,7 +121,7 @@ interface ButlerInputVariant {
 | 维度 | 指标 | 来源 |
 | --- | --- | --- |
 | 首响应 | first-response P50/P95（ms） | human-sim `reporter.addTiming` 已埋 `firstResponseMs` |
-| 冗余 | reply 长度、重复 tool 调用、loop 轮数 | `metrics.ts` + `capabilitiesByName` |
+| 冗余 | reply 长度、重复 tool 调用、loop 轮数 | `metrics.ts` + `capabilitiesByName`；`repeatedToolCalls` 以 runtime `tool:<name>:duplicate`（同名同参重复）为准，无 trace 时回退按工具名旧口径 |
 | 成本 | 每 turn 的 input/output token | harness `usage` 透传（真实 LLM 才有效） |
 | 质量 | 分项 rubric 判分（pass rate） | human-sim `judge.mjs` |
 
@@ -229,11 +231,11 @@ P22-C（G6，2026-12-18）已落地：
 
 P22-D（G7，2026-12-18）已落地：
 
-- **语料驱动**：`scripts/acceptance/human-sim/lib/generated-scenarios.mjs`（`buildCorpusScenarios`）+ `lib/corpus-loader.mjs` + `scripts/acceptance/export-eval-corpus.ts`；`run.mjs --corpus` 从 56 条 supported `butler_tool` 语料与 16 条表面变体生成 `corpus-*` / `variant-*` 场景，跑真实 LLM + judge；工具轨迹用 `lib/tool-score.mjs`（与 `tests/eval/tool-selection.ts` 同口径）断言 `recall=1`。
-- **失败变体重试**：`lib/adaptive.mjs` `createRetryVariant` 由 judge `reason` 确定性生成口语/错别字变体复测；通过记「偶发抖动」，仍失败由 `buildRegressionDescriptor` 写稳定缺陷描述符到 `<out>/regressions/`。
+- **语料驱动**：`scripts/acceptance/human-sim/lib/generated-scenarios.mjs`（`buildCorpusScenarios`）+ `lib/corpus-loader.mjs` + `scripts/acceptance/export-eval-corpus.ts`；`run.mjs --corpus` 从 56 条 supported `butler_tool` 语料与 16 条表面变体生成 `corpus-*` / `variant-*` 场景，跑真实 LLM + judge；工具轨迹用 `lib/tool-score.mjs`（与 `tests/eval/tool-selection.ts` 同口径，支持 `allowExtra`）断言 `recall=1`。
+- **失败变体重试**：`lib/adaptive.mjs` `createRetryVariant` 由失败原因确定性生成口语/错别字变体复测；工具轨迹 recall 失败或 judge 失败均触发，重试轮同时复核工具轨迹（`-retry-tools`）与 judge，全通过记「偶发抖动」，仍失败由 `buildRegressionDescriptor` 写稳定缺陷描述符到 `<out>/regressions/`。
 - **回归注入**：`loadRegressionDescriptors` 自动加载 `<out>/regressions/*.json` 与 `tests/acceptance/scenarios/drafts/*.json`（P22-C 草稿带 `input`/`turns` 才注入，否则跳过并记日志），去重后由 `buildRegressionScenarios` 转场景，无需手改 `scenarios/index.mjs`；`--regressions <dirs>` 可覆盖。
 - **预算与采集**：`--only / --sample N / --seed`（+ `WFXM_HUMAN_SIM_*`）；隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，harness 从 `gateway.log` 解析 turn traces 并给回复附加 `traces/toolNames`；P22-C 草稿新增可选 `input`（`trace:to-scenario --input` / `/转用例 <turnId> <原话>`）。
-- **测试**：`scripts/acceptance/human-sim-adaptive.test.mjs`（12 条离线用例）；既有 `human-simulation.test.mjs` / `trace-to-scenario.test.ts` / `replay-commands.test.ts` 回归通过。
+- **测试**：`scripts/acceptance/human-sim-adaptive.test.mjs`（14 条离线用例，含工具轨迹失败触发重试与重试仍失败落盘）；既有 `human-simulation.test.mjs` / `trace-to-scenario.test.ts` / `replay-commands.test.ts` 回归通过。
 
 ### P22 真实基线收尾（2026-12-18）
 
@@ -242,6 +244,13 @@ P22-D（G7，2026-12-18）已落地：
   - 首次 MiniMax key 基线（环境保真前）：`eval:tool-selection` `recall=87.7% / precision=75.7% / exactRate=55.6%`；`eval:gate` `recall=87.7% / precision=75.6% / exactRate=55.6%`（advisory `FAIL`：三项阈值略低 + 4 条 `repeatedToolCalls > 1`）。
   - MiniMax 额度恢复后（国内区 `MINIMAX_CN_API_KEY`，模型 `deepseek-flash`，保真环境）：`eval:tool-selection` `recall=98.1% / precision=76.6% / exactRate=55.6%`；`eval:gate` 复跑 6 轮仅 1 轮 **PASS**（`recall=100% / precision=83.6% / exactRate=70.4%`），其余 5 轮 FAIL（`recall=90.7–98.1% / precision=76.9–79.0% / exactRate=55.6–59.3%`），违例集中在 precision/exact 与 `repeatedToolCalls`（涉及 `#2`/`#5`/`#8`/`#14`/`#15`/`#17` 等）；真实耗时 P50≈3.8–4.6s / P95≈14.9–23.3s。gate 耗时改用 `performance.now()`，避免评测固定时钟影响 `Date.now()`。
   - DeepSeek `deepseek-flash` 临时替代对照：`eval:tool-selection` `recall=98.1% / precision=76.9–81.8% / exactRate=51.9–59.3%`；`eval:gate` ① `recall=90.7% / precision=81.5% / exactRate=66.7%`（工具阈值全过，仅 `#15 repeatedToolCalls=2 > 1`）② `recall=94.4% / precision=77.2% / exactRate=55.6%`（体验指标违例清零）。修复 gate 多轮体验指标聚合（`iterations` / `repeatedToolCalls` 取各轮最大值，`toolCallCount` 累加）。
-  - 已知差距：`v-mul-01` 只调 `todo_create` 并追问提醒时间（符合工具描述「时间不明确先追问」但语料期望双工具）；`v-typ-02`（“把预约体检改到下州”）模型因待办无截止时间选择追问日期而非直接 `todo_update`；`v-col-03`（“我开了哪些会员订阅？瞅瞅哪些能停”）模型额外调 `ledger_query`/`recall_history` 并多次调 `subscription_list`，`v-col-04` 多次调 `ledger_query` 查不同分类，按现有「同工具名去重」口径计入 `repeatedToolCalls`（轨迹确认均为合法多参数查询，非环境故障）；`case-63` 偶发选 `inventory_list` 未调 `todo_create`；`v-ref-02` 偶发换用 `list_reminders` 或取消日程；部分 `exact=✗` 为 recall=1 的合法附带只读辅助工具（如 `calendar_list`、`inventory_list`、`ledger_query`），与 §4.1.1 口径一致。
+  - 已知差距：`v-mul-01` 只调 `todo_create` 并追问提醒时间（符合工具描述「时间不明确先追问」但语料期望双工具）；`v-typ-02`（“把预约体检改到下州”）模型因待办无截止时间选择追问日期而非直接 `todo_update`；`v-col-03`（“我开了哪些会员订阅？瞅瞅哪些能停”）模型额外调 `ledger_query`/`recall_history` 并多次调 `subscription_list`，`v-col-04` 多次调 `ledger_query` 查不同分类，按现有「同工具名去重」口径计入 `repeatedToolCalls`（轨迹确认均为合法多参数查询，非环境故障；口径修订后按同名同参 duplicate 统计，见下）；`case-63` 偶发选 `inventory_list` 未调 `todo_create`；`v-ref-02` 偶发换用 `list_reminders` 或取消日程；部分 `exact=✗` 为 recall=1 的合法附带只读辅助工具（如 `calendar_list`、`inventory_list`、`ledger_query`），与 §4.1.1 口径一致。
   - 按 §4.2.3 保持 advisory，不放宽阈值；6 轮中仅 1 轮全绿，未达到连续 3 轮全绿，不切 blocking。
-- **human-sim 真实抽样**：`node scripts/acceptance/human-sim/run.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1` → `passed=10/11`；`corpus-144-tools` 漏 `recall_durable_memory`（judge 通过，按设计仅 judge 失败才触发变体重试）。临时回归描述符注入验证通过（`--only reg-injection-check` 5/5）；`human-sim-adaptive.test.mjs` 12 条离线用例通过。
+- **human-sim 真实抽样**：`node scripts/acceptance/human-sim/run.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --corpus --sample 3 --seed 1` → `passed=10/11`；`corpus-144-tools` 漏 `recall_durable_memory`（judge 通过）。随后 `--only corpus-144` 复跑 3 轮确认：工具轨迹 3/3 稳定漏 `recall_durable_memory`，judge 2 次 FAIL / 1 次 PASS（FAIL 轮触发变体重试，重试 judge 通过）；据此已把工具轨迹 recall 失败纳入失败变体重试触发，并在重试轮同时复核工具轨迹。临时回归描述符注入验证通过（`--only reg-injection-check` 5/5）；`human-sim-adaptive.test.mjs` 14 条离线用例通过。
+
+### P22 判分口径修订（2026-12-18，owner 确认）
+
+- **`allowExtra`**：语料可声明合法附带只读工具（`sideEffect === "read"` 且不与 `tools` 重叠，变体继承父用例）；`precision = matched/(matched+extra)`、`exact = 无 missing 且无 extra` 为 gate 口径，`strictExact`/`strictExactRate` 单独保留严格集合相等供报告观察；gate 阈值不变（仍 advisory）。
+- **`repeatedToolCalls`**：改为优先统计 runtime `tool:<name>:duplicate`（同名同参重复），`harness.ts` 透传 `duplicateToolCalls`；同工具不同参数查询不计重复，无 trace 时回退按工具名旧口径。
+- **human-sim 工具轨迹重试**：工具轨迹 recall 失败与 judge 失败同样触发失败变体重试，重试轮同时复核工具轨迹与 judge。
+- **新口径复跑**（2026-12-18，MiniMax 国内区 `deepseek-flash`，单轮）：`eval:gate` `recall=94.4% / precision=98.8% / exactRate=88.9% / strictExactRate=55.6%`，`verdict=PASS`（0 违例，`maxRepeatedToolCalls=0`，耗时 P50=4.1s / P95=17.6s）；`eval:tool-selection` `recall=98.1% / precision=98.8% / exactRate=92.6% / strictExactRate=63.0%`；`recall` 未满分来自 `v-typ-02`（gate 当轮 0%）与 `v-mul-01`（漏调）。单轮全绿不构成连续 3 轮全绿，gate 仍 advisory、阈值未放宽。

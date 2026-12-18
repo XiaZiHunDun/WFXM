@@ -18,7 +18,10 @@ export interface ExperienceMetrics {
   readonly replyLength: number
   readonly iterations: number
   readonly toolCallCount: number
-  /** 同一工具在单轮内的重复调用次数（count - 1 累加，去重口径）。 */
+  /**
+   * 同一工具 + 相同参数的重复调用次数（运行时命中 duplicate 的调用）。
+   * 同工具不同参数的多段查询（如多次 ledger_query）不算重复。
+   */
   readonly repeatedToolCalls: number
   readonly inputTokens: number
   readonly outputTokens: number
@@ -30,6 +33,8 @@ export interface ExperienceInput {
   readonly iterations: number
   readonly turnMs: number
   readonly capabilitiesByName: Readonly<Record<string, number>>
+  /** 运行时 trace 中 `tool:<name>:duplicate` 的数量（同名同参重复调用）。 */
+  readonly duplicateToolCalls?: number
   readonly firstResponseMs?: number
   readonly inputTokens?: number
   readonly outputTokens?: number
@@ -54,7 +59,21 @@ export const DEFAULT_EXPERIENCE_THRESHOLDS: Required<ExperienceThresholds> = {
   maxTotalTokens: 20_000,
 }
 
-/** 单轮内重复调用同一工具的次数（首次不算重复）。 */
+const DUPLICATE_TOOL_TRACE_RE = /^tool:[a-z][a-z_0-9]*:duplicate$/
+
+/** 统计 trace 中同名同参重复调用（runtime 已拦截并记 `tool:<name>:duplicate`）。 */
+export function countDuplicateToolCalls(traces: readonly string[]): number {
+  let count = 0
+  for (const trace of traces) {
+    if (DUPLICATE_TOOL_TRACE_RE.test(trace)) count += 1
+  }
+  return count
+}
+
+/**
+ * 回退口径：仅有工具名计数（无参数/trace）时，按同名调用 count - 1 估算。
+ * 真实运行应优先传 `duplicateToolCalls`（同名同参），避免把合法多参数查询算重复。
+ */
 export function countRepeatedToolCalls(
   capabilitiesByName: Readonly<Record<string, number>>,
 ): number {
@@ -74,7 +93,7 @@ export function extractExperienceMetrics(input: ExperienceInput): ExperienceMetr
     replyLength: input.replyLength,
     iterations: input.iterations,
     toolCallCount,
-    repeatedToolCalls: countRepeatedToolCalls(input.capabilitiesByName),
+    repeatedToolCalls: input.duplicateToolCalls ?? countRepeatedToolCalls(input.capabilitiesByName),
     inputTokens: input.inputTokens ?? 0,
     outputTokens: input.outputTokens ?? 0,
     totalTokens: input.totalTokens ?? 0,
