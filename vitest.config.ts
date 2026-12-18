@@ -21,6 +21,8 @@ export default defineConfig({
       // Uses node:test directly and is executed by `node --test` in CI.
       "scripts/release-eval-policy.test.mjs",
       "scripts/verify-release-assets.test.mjs",
+      // 真人模拟 fixture 是独立示例项目，其测试由场景内 `pnpm test` 运行。
+      "scripts/acceptance/human-sim/fixtures/**",
     ],
     coverage: {
       provider: "v8",
