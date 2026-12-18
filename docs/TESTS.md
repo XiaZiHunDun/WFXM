@@ -294,7 +294,7 @@ pnpm vitest run tests/_meta
 - **fixture**：`fixtures/sample-app/` 提供无外部依赖的小项目（`pnpm test` / `pnpm run typecheck` 可在复制副本内直接运行）；`fixtures/workspace/` 是微信工作区文件（会议记录、周报草稿、含注入指令的项目约定）。
 - **产物**：默认输出到 `.scratch/human-sim/run-<时间戳>/`（可 `--out` 指定），含 `results.json`、`results.jsonl`、`judge.jsonl`、`harness.log`、`gateway.log`、`mock.log`、`outbox.jsonl` 和隔离数据目录。
 - **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、judge JSON 解析、场景注册表与过滤（不联网，随 `pnpm test` 执行）。
-- **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。
+- **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。P22-D 起也可不手写：`--corpus` 从语料/变体生成场景，`<out>/regressions/` 与 `tests/acceptance/scenarios/drafts/` 的回归描述符自动注入（见 §7.6）。
 
 常用命令：
 
@@ -307,6 +307,10 @@ node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy
 node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --only h6,h10,h13
 # 指定产物目录
 node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --out /tmp/human-sim-out
+# P22-D：语料/变体生成场景 + 确定性抽样（控制真实 LLM 成本）
+node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --corpus --sample 5 --seed 1
+# 列出语料生成场景（不联网）
+node scripts/acceptance/human-sim/run.mjs --list --corpus
 ```
 
 ## §7.3 P22-A 工具选择判分与表面变体（2026-12-18）
@@ -331,8 +335,17 @@ node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --ou
 
 - **草稿证据**（`packages/domain/src/observability/scenario-draft.ts`）：`buildScenarioDraft` 从 trace 机械提取 `toolTrajectory`（`name:status`，step `tool_*` + `capability` 事件）、`clusterKey`、`errorMessage`、`route`、`finalDecision`、`painPoints`（`tool-error` / `tool-retry` / `run-failed`），写入 `observed` 与 `note`；`renderDraftTest` 输出 `describe.skip` 骨架 + 可启用的证据断言。
 - **聚类同口径**（`packages/domain/src/observability/local-trace.ts`）：新增纯函数 `failureClusterKey`（`<code> × <tool>`），`apps/api/src/observability/failure-clusters.ts` 的 `clusterKey` 委托它。
-- **串联**：失败 turn → `/复盘` 取 turnId → `/转用例` 或 `pnpm trace:to-scenario --turn` → 带证据断言与 clusterKey 的 skipped 草稿 → 人工补「应该发生什么」后启用；脚本不改期望、不自动放行。
-- **测试**：`scripts/acceptance/trace-to-scenario.test.ts` 覆盖证据提取与证据断言输出；`apps/api/src/observability/failure-clusters.test.ts`、`apps/api/src/wechat/replay-commands.test.ts` 回归通过。
+- **串联**：失败 turn → `/复盘` 取 turnId → `/转用例`（可附用户原话：`/转用例 <turnId> <原话>`）或 `pnpm trace:to-scenario --turn <id> [--input <原话> ...]` → 带证据断言与 clusterKey 的 skipped 草稿 → 人工补「应该发生什么」后启用；脚本不改期望、不自动放行。草稿 `input` 字段记录用户输入，供 P22-D 自动注入 human-sim。
+- **测试**：`scripts/acceptance/trace-to-scenario.test.ts` 覆盖证据提取、证据断言输出与 `--input`；`apps/api/src/observability/failure-clusters.test.ts`、`apps/api/src/wechat/replay-commands.test.ts` 回归通过。
+
+## §7.6 P22-D 自适应真人模拟器（2026-12-18）
+
+- **语料驱动**（`scripts/acceptance/human-sim/lib/generated-scenarios.mjs` + `corpus-loader.mjs` + `scripts/acceptance/export-eval-corpus.ts`）：`node scripts/acceptance/human-sim/run.mjs --corpus` 从 P22-A 语料（supported `butler_tool` 且带 `tools`，56 条）与 16 条表面变体生成 human-sim 场景（`corpus-<id>` / `variant-<variantId>`），跑真实 LLM + judge；工具轨迹用 `tool-score.mjs`（与 `tests/eval/tool-selection.ts` 同口径，测试做一致性对比）断言 `recall=1`。
+- **失败变体重试**（`lib/adaptive.mjs`）：生成场景 judge 判 `pass=false` 时，依据 `reason` 确定性生成同意图口语/错别字变体复测（`--seed` 控制）；变体通过记 `adaptive-retry` 归类「疑似偶发抖动」，仍失败写稳定缺陷描述符到 `<out>/regressions/`（`clusterKey = human-sim-stable-defect × <tool>`），下次运行自动注入。
+- **回归注入**（`lib/adaptive.mjs` `loadRegressionDescriptors`）：自动加载 `<out>/regressions/*.json` 与 `tests/acceptance/scenarios/drafts/*.json`（P22-C 草稿需带 `input`/`turns`，否则跳过并记日志），按 id 去重后转成场景（`reg-*`，不重试），无需手改 `scenarios/index.mjs`；`--regressions <dirs>` 可覆盖目录。
+- **采样预算**：`--only <ids>` / `--sample <n>` / `--seed <s>`（或 `WFXM_HUMAN_SIM_SAMPLE/SEED/CORPUS`）；默认不启用语料生成，成本可预期；`results.json` 的 `adaptive` 记录 matched/sample/seed/corpus。
+- **harness 采集**：隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，`askUser` 从 `gateway.log` 提取 `[butler] <conversationId> traces=...`，回复对象新增 `traces/toolNames`；`ctx.saveRegression` 落盘回归描述符。
+- **离线单测**：`scripts/acceptance/human-sim-adaptive.test.mjs`（判分口径一致、采样、trace 解析、变体重试、稳定缺陷落盘、回归注入、CLI 参数）。
 
 ## §8 跨文件指针
 

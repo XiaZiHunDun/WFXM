@@ -227,4 +227,10 @@ P22-C（G6，2026-12-18）已落地：
 - `failureClusterKey` 下沉到 domain（`local-trace.ts`），app 层 `failure-clusters.ts` 的 `clusterKey` 委托同一口径；草稿回填 `clusterKey` 便于追溯（`/复盘` → `/转用例` 或 `pnpm trace:to-scenario`）。
 - 人工仍需补「应该发生什么」；脚本不改期望、不自动放行。
 
-（P22-D 待落地。）
+P22-D（G7，2026-12-18）已落地：
+
+- **语料驱动**：`scripts/acceptance/human-sim/lib/generated-scenarios.mjs`（`buildCorpusScenarios`）+ `lib/corpus-loader.mjs` + `scripts/acceptance/export-eval-corpus.ts`；`run.mjs --corpus` 从 56 条 supported `butler_tool` 语料与 16 条表面变体生成 `corpus-*` / `variant-*` 场景，跑真实 LLM + judge；工具轨迹用 `lib/tool-score.mjs`（与 `tests/eval/tool-selection.ts` 同口径）断言 `recall=1`。
+- **失败变体重试**：`lib/adaptive.mjs` `createRetryVariant` 由 judge `reason` 确定性生成口语/错别字变体复测；通过记「偶发抖动」，仍失败由 `buildRegressionDescriptor` 写稳定缺陷描述符到 `<out>/regressions/`。
+- **回归注入**：`loadRegressionDescriptors` 自动加载 `<out>/regressions/*.json` 与 `tests/acceptance/scenarios/drafts/*.json`（P22-C 草稿带 `input`/`turns` 才注入，否则跳过并记日志），去重后由 `buildRegressionScenarios` 转场景，无需手改 `scenarios/index.mjs`；`--regressions <dirs>` 可覆盖。
+- **预算与采集**：`--only / --sample N / --seed`（+ `WFXM_HUMAN_SIM_*`）；隔离网关打开 `BUTLER_V5_TURN_TRACES=1`，harness 从 `gateway.log` 解析 turn traces 并给回复附加 `traces/toolNames`；P22-C 草稿新增可选 `input`（`trace:to-scenario --input` / `/转用例 <turnId> <原话>`）。
+- **测试**：`scripts/acceptance/human-sim-adaptive.test.mjs`（12 条离线用例）；既有 `human-simulation.test.mjs` / `trace-to-scenario.test.ts` / `replay-commands.test.ts` 回归通过。

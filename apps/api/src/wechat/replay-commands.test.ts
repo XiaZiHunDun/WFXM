@@ -27,6 +27,11 @@ describe("parseWechatReplayCommand", () => {
       kind: "to_scenario",
       token: "turn-172",
     })
+    expect(parseWechatReplayCommand("/转用例 turn-172 帮我明天提醒开会")).toEqual({
+      kind: "to_scenario",
+      token: "turn-172",
+      input: ["帮我明天提醒开会"],
+    })
     expect(parseWechatReplayCommand("/周报")).toBeNull()
     expect(parseWechatReplayCommand("复盘一下")).toBeNull()
   })

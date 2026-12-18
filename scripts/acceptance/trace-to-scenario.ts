@@ -41,6 +41,7 @@ export const TRACE_TO_SCENARIO_HELP = `trace:to-scenario — 把线上失败 tur
 
 选项：
   --turn <turnId>        必填。要转成场景的 turnId（可用 /日志 或 /v1/owner/traces 查到）
+  --input <文本>         用户原话；可重复传多次表示多轮（human-sim 回归注入需要）
   --out <目录>           草稿输出目录（默认 ${DEFAULT_DRAFT_DIR}）
   --name <slug>          文件名前缀（默认由 turnId 推导）
   -h, --help             显示本帮助
@@ -57,6 +58,7 @@ export interface TraceToScenarioOptions {
   readonly turnId: string
   readonly outDir: string
   readonly slug: string
+  readonly input: readonly string[]
 }
 
 function requireValue(argv: readonly string[], index: number, flag: string): string {
@@ -73,6 +75,7 @@ export function parseTraceToScenarioArgs(
   let turnId: string | undefined
   let outDir = DEFAULT_DRAFT_DIR
   let name: string | undefined
+  const input: string[] = []
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -90,6 +93,12 @@ export function parseTraceToScenarioArgs(
         outDir = requireValue(argv, i + 1, "--out")
         i += 1
         break
+      case "--input": {
+        const value = requireValue(argv, i + 1, "--input").trim()
+        if (value.length > 0) input.push(value)
+        i += 1
+        break
+      }
       case "--name":
         name = requireValue(argv, i + 1, "--name")
         i += 1
@@ -107,6 +116,7 @@ export function parseTraceToScenarioArgs(
     turnId: turnId.trim(),
     outDir,
     slug: slugify(name ?? turnId),
+    input,
   }
 }
 
@@ -135,7 +145,10 @@ async function main(): Promise<void> {
       return
     }
 
-    const draft = buildScenarioDraft(events, { turnId: parsed.turnId })
+    const draft = buildScenarioDraft(events, {
+      turnId: parsed.turnId,
+      input: parsed.input,
+    })
     const outDir = resolve(process.cwd(), parsed.outDir)
     await mkdir(outDir, { recursive: true })
     const jsonPath = join(outDir, `${parsed.slug}.json`)

@@ -31,6 +31,8 @@ export interface ScenarioDraft {
   readonly turnId: string
   readonly conversationId: string | null
   readonly runId: string | null
+  /** 用户输入（可选的 `--input` 记录；回归注入到 human-sim 需要它）。 */
+  readonly input: readonly string[] | null
   readonly observed: ScenarioDraftObserved
   readonly events: readonly TraceEvent[]
   readonly note: string
@@ -111,9 +113,16 @@ function firstDetail(events: readonly TraceEvent[], key: string): string | null 
 
 export function buildScenarioDraft(
   events: readonly TraceEvent[],
-  options: { readonly turnId: string; readonly generatedAt?: string },
+  options: {
+    readonly turnId: string
+    readonly generatedAt?: string
+    readonly input?: readonly string[] | null
+  },
 ): ScenarioDraft {
   const first = events[0]
+  const normalizedInput = (options.input ?? [])
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
   const terminal = findTerminal(events)
   const toolEvents = events.filter(isToolTrace)
   const toolCalls = toolEvents.map((event) => toolNameOf(event))
@@ -134,6 +143,7 @@ export function buildScenarioDraft(
     turnId: options.turnId,
     conversationId: first?.conversationId ?? null,
     runId: first?.runId ?? null,
+    input: normalizedInput.length > 0 ? normalizedInput : null,
     observed: {
       runStatus:
         terminal === undefined ? null : isFailureTerminal(terminal) ? "failed" : "succeeded",
@@ -165,6 +175,7 @@ export function renderDraftTest(draft: ScenarioDraft): string {
  * turnId: ${draft.turnId}
  * 生成时间: ${draft.generatedAt}
  * clusterKey: ${draft.observed.clusterKey ?? "(none)"}
+ * 用户输入: ${draft.input === null ? "(未记录，可加 --input 重新生成；human-sim 回归注入需要它)" : draft.input.join(" / ")}
  * 观察到的结果: ${JSON.stringify(draft.observed)}
  *
  * 证据（自动提取，供人工写期望时对照）：
@@ -174,7 +185,7 @@ export function renderDraftTest(draft: ScenarioDraft): string {
  * - painPoints: ${draft.observed.painPoints.join("; ") || "(none)"}
  *
  * 待办：
- *   1. 从 ${draft.turnId}.json 里提取用户输入与关键工具调用；
+ *   1. 从 ${draft.turnId}.json 里核对用户输入（缺失时用 --input 补）与关键工具调用；
  *   2. 写清"应该发生什么"（不仅是"实际发生了什么"）；
  *   3. 移入 tests/acceptance/scenarios/ 并去掉 .skip。
  */
