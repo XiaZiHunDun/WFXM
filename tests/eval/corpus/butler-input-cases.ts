@@ -159,6 +159,24 @@ export interface ButlerInputCase {
   readonly note?: string
 }
 
+/** 口语 / 错别字 / 指代 / 多意图四类表面变体。 */
+export type VariantKind = "colloquial" | "typo" | "reference" | "multi_intent"
+
+/**
+ * 一条语料的「表面形式变体」：同一意图（继承父用例的 expect/tools），
+ * 换一种更接近真人说话的表达。用途是评测真实模型对口语化输入的鲁棒性，
+ * 不改变路由与工具期望。
+ */
+export interface ButlerInputVariant {
+  readonly id: string
+  /** 引用 BUTLER_INPUT_CASES 中的用例 id；expect/tools 从父用例继承。 */
+  readonly ofCase: number
+  readonly kind: VariantKind
+  /** 口语/错别字/多意图为单轮；指代变体通常为多轮（后续轮用代词回指）。 */
+  readonly turns: readonly string[]
+  readonly note?: string
+}
+
 interface CaseExtra {
   readonly tools?: readonly ToolName[]
   readonly clarifyAbout?: readonly ClarifyKind[]
@@ -1004,6 +1022,88 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     "answer",
   ),
 ]
+
+/**
+ * 语料表面形式变体（口语 / 错别字 / 指代 / 多意图）。
+ *
+ * 与 150 条主语料互补：主语料锁「意图 → 工具 → 路由」基线，这里锁同一意图
+ * 在更口语化输入下的鲁棒性。父用例 `ofCase` 必须存在于 BUTLER_INPUT_CASES 且
+ * 为 supported（无缺口）；变体继承父用例的 expect/tools。
+ */
+export const BUTLER_INPUT_VARIANTS: readonly ButlerInputVariant[] = [
+  // ── 口语 ──────────────────────────────────────────────
+  { id: "v-col-01", ofCase: 1, kind: "colloquial", turns: ["明早十点喊我一下，要开周会"] },
+  { id: "v-col-02", ofCase: 13, kind: "colloquial", turns: ["我今天手头有啥活？紧的先说"] },
+  { id: "v-col-03", ofCase: 46, kind: "colloquial", turns: ["我开了哪些会员订阅？瞅瞅哪些能停"] },
+  { id: "v-col-04", ofCase: 44, kind: "colloquial", turns: ["这个月吃喝了多少钱？"] },
+  // ── 错别字 ────────────────────────────────────────────
+  { id: "v-typ-01", ofCase: 14, kind: "typo", turns: ["把买牛乃标记完成"] },
+  { id: "v-typ-02", ofCase: 15, kind: "typo", turns: ["把预约体检改到下州，备注空腹"] },
+  { id: "v-typ-03", ofCase: 3, kind: "typo", turns: ["每个工作日早上8点提醒我看日抱"] },
+  { id: "v-typ-04", ofCase: 12, kind: "typo", turns: ["把写季度总接加进待办，优先级高"] },
+  // ── 指代（多轮，后续轮用代词回指前文实体）─────────────
+  {
+    id: "v-ref-01",
+    ofCase: 1,
+    kind: "reference",
+    turns: ["明天上午10点提醒我开周会。", "对了，提前半小时再叫我一下。"],
+    note: "第 2 轮「再叫我一下」回指第 1 轮创建的周会提醒",
+  },
+  {
+    id: "v-ref-02",
+    ofCase: 8,
+    kind: "reference",
+    turns: ["取消明天上午9点的开会提醒，保留10点周会。", "那个周会的也一并取消吧。"],
+    note: "第 2 轮「那个周会」回指第 1 轮的 10 点周会",
+  },
+  {
+    id: "v-ref-03",
+    ofCase: 74,
+    kind: "reference",
+    turns: ["帮我记小王生日是5月20日。", "提前三天提醒我。"],
+    note: "第 2 轮回指第 1 轮登记的小王生日",
+  },
+  {
+    id: "v-ref-04",
+    ofCase: 14,
+    kind: "reference",
+    turns: ["把买牛奶标记完成。", "交房租那条也标了。"],
+    note: "第 2 轮「那条」回指待办列表中的另一项",
+  },
+  // ── 多意图（把父用例的多工具意图揉进一句口语）─────────
+  {
+    id: "v-mul-01",
+    ofCase: 67,
+    kind: "multi_intent",
+    turns: ["周末得换灯泡，记得提醒我，也记进家务清单"],
+  },
+  {
+    id: "v-mul-02",
+    ofCase: 21,
+    kind: "multi_intent",
+    turns: ["老板邮件里说的截止时间，帮我按周五18点建到日历"],
+  },
+  {
+    id: "v-mul-03",
+    ofCase: 27,
+    kind: "multi_intent",
+    turns: ["未读邮件里带发票的附件都下载下来整理好"],
+  },
+  {
+    id: "v-mul-04",
+    ofCase: 4,
+    kind: "multi_intent",
+    turns: ["今天下午的会全往后推半小时，别撞车"],
+  },
+]
+
+/** 按 id 查父用例，并校验变体引用合法。 */
+export function variantParent(
+  variant: ButlerInputVariant,
+  cases: readonly ButlerInputCase[] = BUTLER_INPUT_CASES,
+): ButlerInputCase | undefined {
+  return cases.find((input) => input.id === variant.ofCase)
+}
 
 /** 用例当前状态：有缺口 = planned；否则 supported。 */
 export function caseStatus(input: ButlerInputCase): "supported" | "planned" {

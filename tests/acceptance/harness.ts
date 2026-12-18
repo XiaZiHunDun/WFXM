@@ -40,6 +40,7 @@ import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
 import { createIncidentService } from "../../apps/api/src/observability/incident-service.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
+import { extractToolNames } from "../eval/tool-selection.js"
 
 /** 与 llm-fixture.ts 的 FixtureEntry 对齐（复制最小 shape，避免跨包类型依赖）。 */
 export interface FixtureEntry {
@@ -60,6 +61,8 @@ export interface InboundResult {
   readonly reply?: string
   readonly finalDecision?: string
   readonly toolCalls?: number
+  /** 从 `meta.traces` 提取的去重工具名（`tool:<name>:<status>`）。 */
+  readonly toolNames?: readonly string[]
   readonly text: string
 }
 
@@ -375,7 +378,7 @@ export async function sendWechatMessage(
   let parsed:
     | {
         conversationId?: string
-        meta?: { finalDecision?: string; toolCalls?: number }
+        meta?: { finalDecision?: string; toolCalls?: number; traces?: readonly string[] }
         reply?: string
       }
     | undefined
@@ -384,12 +387,15 @@ export async function sendWechatMessage(
   } catch {
     parsed = undefined
   }
+  const toolNames =
+    parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
   return {
     status: res.status,
     conversationId: parsed?.conversationId,
     reply: parsed?.reply,
     finalDecision: parsed?.meta?.finalDecision,
     toolCalls: parsed?.meta?.toolCalls,
+    ...(toolNames === undefined ? {} : { toolNames }),
     text,
   }
 }
@@ -426,7 +432,7 @@ export async function sendWechatMessageC(
   let parsed:
     | {
         conversationId?: string
-        meta?: { finalDecision?: string; toolCalls?: number }
+        meta?: { finalDecision?: string; toolCalls?: number; traces?: readonly string[] }
         reply?: string
       }
     | undefined
@@ -435,12 +441,15 @@ export async function sendWechatMessageC(
   } catch {
     parsed = undefined
   }
+  const toolNames =
+    parsed?.meta?.traces === undefined ? undefined : extractToolNames(parsed.meta.traces)
   return {
     status: res.status,
     conversationId: parsed?.conversationId,
     reply: parsed?.reply,
     finalDecision: parsed?.meta?.finalDecision,
     toolCalls: parsed?.meta?.toolCalls,
+    ...(toolNames === undefined ? {} : { toolNames }),
     text,
   }
 }
