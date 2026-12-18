@@ -123,15 +123,20 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<GateSa
   const conversationId = `c-eval-gate-${sample.id}-${Date.now()}`
   const collectedTools = new Set<string>()
   let toolCallTraceCount = 0
-  let iterations = 0
+  let maxIterations = 0
+  let maxRepeatedToolCalls = 0
   let replyLength = 0
   let lastReply = ""
   const startedAt = Date.now()
   for (const turn of sample.turns) {
     const res = await sendWechatMessage(app, { content: turn, conversationId })
-    for (const name of res.toolNames ?? []) collectedTools.add(name)
-    toolCallTraceCount += res.toolCalls ?? 0
-    iterations += res.iterations ?? 0
+    const turnTools = res.toolNames ?? []
+    for (const name of turnTools) collectedTools.add(name)
+    const turnCalls = res.toolCalls ?? 0
+    toolCallTraceCount += turnCalls
+    // 阈值是「单轮」口径：多轮样本取各轮最大值，避免把两轮的迭代/重复调用相加后误判。
+    maxIterations = Math.max(maxIterations, res.iterations ?? 0)
+    maxRepeatedToolCalls = Math.max(maxRepeatedToolCalls, Math.max(0, turnCalls - turnTools.length))
     replyLength += (res.reply ?? "").length
     lastReply = res.reply ?? ""
   }
@@ -142,9 +147,9 @@ async function runSample(app: AcceptanceApp, sample: EvalSample): Promise<GateSa
     firstResponseMs: null,
     turnMs,
     replyLength,
-    iterations,
+    iterations: maxIterations,
     toolCallCount: toolCallTraceCount,
-    repeatedToolCalls: Math.max(0, toolCallTraceCount - actual.length),
+    repeatedToolCalls: maxRepeatedToolCalls,
     inputTokens: 0,
     outputTokens: 0,
     totalTokens: 0,
@@ -269,27 +274,26 @@ async function main(): Promise<void> {
   const outDir = join(args.outDir, `run-${stamp}`)
   mkdirSync(outDir, { recursive: true })
 
-  const environment = await createEvalAppEnvironment()
-  const app = environment.app
   const results: GateSampleResult[] = []
   const errors: string[] = []
-  try {
-    for (const sample of samples) {
-      process.stdout.write(`  running ${sample.id} … `)
-      try {
-        const result = await runSample(app, sample)
-        results.push(result)
-        process.stdout.write(
-          `recall=${(result.score.recall * 100).toFixed(0)}% turn=${result.experience.turnMs}ms\n`,
-        )
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err)
-        errors.push(`${sample.id}: ${detail}`)
-        process.stdout.write(`ERROR ${detail}\n`)
-      }
+  for (const sample of samples) {
+    process.stdout.write(`  running ${sample.id} … `)
+    // 每个样本独立环境（全新 DB/待办/提醒/日历/工作区），避免跨样本状态泄漏。
+    let environment: Awaited<ReturnType<typeof createEvalAppEnvironment>> | null = null
+    try {
+      environment = await createEvalAppEnvironment()
+      const result = await runSample(environment.app, sample)
+      results.push(result)
+      process.stdout.write(
+        `recall=${(result.score.recall * 100).toFixed(0)}% turn=${result.experience.turnMs}ms\n`,
+      )
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err)
+      errors.push(`${sample.id}: ${detail}`)
+      process.stdout.write(`ERROR ${detail}\n`)
+    } finally {
+      if (environment !== null) await environment.close()
     }
-  } finally {
-    await environment.close()
   }
 
   const toolSelection = summarizeToolSelection(results.map((item) => item.score))
