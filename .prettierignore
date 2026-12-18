@@ -9,6 +9,8 @@ pgdata/
 
 # 测试运行时生成的报告，格式由 renderAnalyze 决定，不参与 prettier 校验
 tests/acceptance/scenarios/_analyze.md
+# 真人模拟测试的 workspace/fixture 文件是测试数据，不参与代码格式门禁
+scripts/acceptance/human-sim/fixtures/
 # 文档与报告不参与代码格式门禁
 docs/
 projects/

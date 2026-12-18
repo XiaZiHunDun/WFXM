@@ -1,0 +1,10 @@
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/wordcount.test.mjs",
+    "typecheck": "node --check src/lib/wordcount.js && node --check tests/wordcount.test.mjs"
+  }
+}

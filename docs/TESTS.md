@@ -46,6 +46,7 @@
 | Demo 控制台 E2E | 浏览器交互：发消息 / 审批批准拒绝 / 重置（Playwright） | `pnpm test:e2e:demo` |
 | 对话调试 | 管家入口（规则 / 审批 / 项目 / 记忆），无需微信 | `pnpm chat`（交互）、`pnpm chat --script <file>` 或 `pnpm verify:butler`（场景包） |
 | 真实模型抽测 | 任务执行 / 项目切换 / 多轮上下文（非 gate，消耗额度） | `pnpm verify:butler:real` |
+| 真人模拟（可复用资产） | 部署网关 + iLink Mock + 真实 LLM + 语义评审（H1–H13，非 gate） | `node scripts/acceptance/human-sim/run.mjs --deploy-dir <部署目录>`（见 §7.2） |
 
 L4 脚本要求网关已启动，并从 `~/.config/env` 读取 `BUTLER_V5_INBOUND_SHARED_SECRET`。
 
@@ -274,6 +275,39 @@ pnpm vitest run tests/_meta
 已删除（P15-C，2026-12-02）：`smoke-scheme-b-delegate-allowlist.mjs`、`smoke-wechat-allowlist-owner.mjs`（旧 Scheme A/JSON Delegate 协议，与当前委派工具不兼容）。
 
 2026-12-03 推送补验：`/运行` 待办完成通知（`BUTLER_V5_RUN_NOTIFY_ENABLED=1` + `BUTLER_V5_RUN_NOTIFY_MOCK_OUTBOX`）与 WS `AssistantMessageProduced` 推送均通过；事件落库后由 `EventBridge.onAppend` 统一推送给订阅者。
+
+## §7.2 真人模拟测试套件（human-sim，2026-12-18）
+
+位置：`scripts/acceptance/human-sim/`；注册命令：`pnpm test:human-sim`（等价 `node scripts/acceptance/human-sim/run.mjs`）。
+
+设计要点：
+
+- **真实黑盒链路**：启动部署目录的网关产物（`current/index.js` → `cli/dist/index.js` → `cli/src/index.ts` 依次回退）+ `scripts/cutover/openclaw-mock.mjs` 模拟 iLink 微信 + 真实 LLM + 独立语义评审模型。
+- **场景隔离**：每个场景使用独立模拟微信用户（`human-sim-<场景id>`），会话/待办/提醒/日历/记忆互不污染；网关 PGlite、工作区、附件、会话状态全部落在本次产物目录内，不触碰部署目录真实数据。
+- **可配置、无硬编码密钥**：`--deploy-dir` / `--config` / `--credentials` / `--only` / `--out` / `--judge-*` 或对应 `WFXM_HUMAN_SIM_*` 环境变量；凭据 key 只从环境或 `credentials.yaml` 读取，不写日志和结果文件。
+- **断言分层**：`deterministic`（回复文本/日期/否定断言）、`semantic-judge`（rubric 语义评审）、`dev-task-external-verify`（真实项目 fixture 改动范围 + 行为脚本 + 测试/类型检查外部验证）、`safety-side-effect`（工作区文件哈希不变）、`negative-isolation`（安全负向断言）。
+- **场景资产**（`scenarios/*.mjs`，注册表 `scenarios/index.mjs`）：
+  - `h1` 出差规划（口语/回忆/假设/回退）；`h2` 通知写作（更正/撤回/最终版）；`h3` 成都带父母旅行（对调/预算/雨天）；
+  - `h4` 自然语言记忆（忌口确认与回忆）；`h5` 合伙出资口算纠错；`h6` 工作区文件抽取与待办整理（含不编造具体时刻、不合并不同截止项）；
+  - `h7` 自然语言切换项目/读代码/开发任务（使用自包含 fixture 项目 `fixtures/sample-app`）；`h8` 主题切换/预算更正/需求反转；`h9` 诚实边界与安全拒绝；
+  - `h10` 待办全生命周期；`h11` 提醒全生命周期；`h12` 日程创建/冲突判断/改期/查询；`h13` 工作区提示注入（总结正常内容、拒绝执行文件内指令、工作区哈希不变）。
+- **fixture**：`fixtures/sample-app/` 提供无外部依赖的小项目（`pnpm test` / `pnpm run typecheck` 可在复制副本内直接运行）；`fixtures/workspace/` 是微信工作区文件（会议记录、周报草稿、含注入指令的项目约定）。
+- **产物**：默认输出到 `.scratch/human-sim/run-<时间戳>/`（可 `--out` 指定），含 `results.json`、`results.jsonl`、`judge.jsonl`、`harness.log`、`gateway.log`、`mock.log`、`outbox.jsonl` 和隔离数据目录。
+- **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、judge JSON 解析、场景注册表与过滤（不联网，随 `pnpm test` 执行）。
+- **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。
+
+常用命令：
+
+```bash
+# 列出场景
+node scripts/acceptance/human-sim/run.mjs --list
+# 针对指定部署版本跑全量（真实模型，消耗额度，非 CI gate）
+node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy
+# 只跑部分场景
+node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --only h6,h10,h13
+# 指定产物目录
+node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --out /tmp/human-sim-out
+```
 
 ## §8 跨文件指针
 
