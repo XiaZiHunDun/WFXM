@@ -54,8 +54,11 @@ export default {
     await say(
       "H10-8 再次列出未完成待办",
       "现在还剩哪些待办？",
-      (text) => /周报/.test(text) && !/牙医/.test(text) && !/交房租/.test(text),
-      "仅剩周报待办，不再出现已删除的牙医与已完成的交房租",
+      (text) =>
+        /周报/.test(text) &&
+        /(?:只剩|1\s*条|一条)/.test(text) &&
+        !/^\s*(?:[-*•]|\d+[.、)])\s*[^\n]*(?:牙医|交房租)/m.test(text),
+      "未完成列表只剩周报一条，不再把已删除牙医或已完成交房租列为待办",
     )
     await ctx.recordSemantic(
       "H10J 待办生命周期语义评审",
