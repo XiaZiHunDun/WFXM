@@ -26,11 +26,11 @@
 | Acceptance（harness + realistic + regression + subagent + audit-state + fault-tolerance + commands-approval + methodology） | `tests/acceptance/` | **7** | ✅ |
 | E2E（r7-wiring + r8-real-persistence） | `tests/e2e/` | **2** | ✅ |
 | Contracts（port / messages / tools / state） | `tests/contracts/` | **9** | ✅ |
-| Eval（harness + scenarios + mock-llm + 管家/任务层语料） | `tests/eval/` | **7** | ✅ |
+| Eval（harness + scenarios + mock-llm + 管家/任务层语料） | `tests/eval/` | **8** | ✅ |
 | Integration（outcome-only） | `tests/integration/` | **2** | ✅ |
 | _meta（typed-rules + unique-list） | `tests/_meta/` | **2** | ✅ |
 | Inline unit（apps/api/src + packages/*/src + cli/src） | 与源码同目录 | **229** | ✅ |
-| **Total test files** | — | **275**（`find *.test.ts`） | 见 §1–§5 |
+| **Total test files** | — | **276**（`find *.test.ts`） | 见 §1–§5 |
 
 > **数法说明**：按 `find . -name "*.test.ts"` 统计；`owner-routes-source.ts` 等非测试辅助文件不计入。2026-11-23 全量 `pnpm test` 为 277 文件 / 2,379 通过 / 2 skipped（vitest 收集口径）。§2–§5 的逐文件清单停留在 2026-09-22，仅作历史索引。
 
@@ -233,7 +233,7 @@ pnpm vitest run tests/_meta
 | **Format** | `pnpm format:check` | prettier |
 | **Lint** | `pnpm lint` | eslint `--max-warnings 0` |
 | **Typecheck** | `bash scripts/typecheck-gate.sh` | 7 个 workspace 包 |
-| **Unit / contract** | `pnpm test` | 默认全量 vitest（含 `tests/eval` 管家 150 条 + 任务层 44 条语料基线） |
+| **Unit / contract** | `pnpm test` | 默认全量 vitest（含 `tests/eval` 管家 150 条 + 16 条表面变体 + 任务层 44 条语料基线） |
 | **Acceptance** | `pnpm vitest run tests/acceptance --pool=forks` | 验收 harness |
 | **Methodology 19·19** | `pnpm test:methodology` | `acceptance/methodology.test.ts` |
 | **Butler chat scenarios** | `pnpm verify:butler` | CI `smoke` job：规则 / 审批 / 项目切换 |
@@ -308,6 +308,14 @@ node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --on
 # 指定产物目录
 node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --out /tmp/human-sim-out
 ```
+
+## §7.3 P22-A 工具选择判分与表面变体（2026-12-18）
+
+- **判分纯函数**：`tests/eval/tool-selection.ts` —— `extractToolNames`（从 trace `tool:<name>:<status>` 提取去重工具名）、`scoreToolSelection`（recall / precision / exact 集合语义）、`summarizeToolSelection`。
+- **表面变体语料**：`tests/eval/corpus/butler-input-cases.ts` 新增 `BUTLER_INPUT_VARIANTS` 16 条（口语 / 错别字 / 指代 / 多意图各 4 条），父用例 `ofCase` 均为 supported 且带 `tools`，继承父用例 expect/tools。
+- **契约测试**：`tests/eval/scenarios/25-tool-selection.test.ts` 锁判分函数边界、变体完整性，并用 `runEvalScenario` 把 1 条双工具用例晋升为运行时断言（`exact === true`）。
+- **真实 LLM runner**（owner 显式触发，非 CI gate）：`pnpm eval:tool-selection`（`scripts/acceptance/eval-tool-selection.ts`）——按 group 分层抽样 supported `butler_tool` 用例 + 全量变体，走 `makeAcceptanceApp({ noFixture: true })` 真实 LLM，从 `meta.traces` 提取实际工具名判分，报告写 `.scratch/eval-tool-selection/<stamp>/report.{json,md}`；需要真实模型 key，不落 key。
+  - 常用：`DEEPSEEK_API_KEY=... pnpm eval:tool-selection -- --sample-per-group 2`；`--variants-only` / `--cases-only` 可拆分。
 
 ## §8 跨文件指针
 
