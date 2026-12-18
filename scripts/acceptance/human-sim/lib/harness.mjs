@@ -1,5 +1,8 @@
+import { join } from "node:path"
+import { countTurnTraceLines, readTurnTraceTokens, saveRegressionDescriptor } from "./adaptive.mjs"
 import { sleep, getJson, postJson, runCommand } from "./process.mjs"
 import { replyIsUsable } from "./text.mjs"
+import { extractToolNames } from "./tool-score.mjs"
 import { fileHashMap, manifestHashOfDir, manifestOf, walkFiles } from "./fixture.mjs"
 
 export function createHarness({
@@ -13,10 +16,23 @@ export function createHarness({
   fixtureProjectDir,
 }) {
   const sessions = new Map()
+  const traceLogPath = join(tmpDir, "gateway.log")
 
   function createSession(userId) {
     async function push(text, extra = {}) {
       return mock.push(text, { from_user_id: userId, ...extra })
+    }
+
+    function readNewTurnTraces(sinceCount) {
+      const result = readTurnTraceTokens(traceLogPath, userId, sinceCount)
+      const traces = result.lines[result.lines.length - 1] ?? []
+      return { traces, count: result.count }
+    }
+
+    function saveRegression(descriptor) {
+      const path = saveRegressionDescriptor(config.outRoot, descriptor)
+      log(`REGRESSION-INJECTED ${path}`)
+      return path
     }
 
     async function assistantMessages() {
@@ -34,6 +50,7 @@ export function createHarness({
       let firstResponseMs = null
       let taskStarted = false
       const startedAt = Date.now()
+      const traceCountBefore = countTurnTraceLines(traceLogPath, userId)
       await push(text, opts.pushExtra ?? {})
       const deadline = startedAt + timeoutMs
       let lastChange = Date.now()
@@ -95,6 +112,7 @@ export function createHarness({
         firstResponseMs,
         taskStarted,
       })
+      const turnTraces = readNewTurnTraces(traceCountBefore)
       return {
         text: fresh.join("\n"),
         texts: fresh,
@@ -103,6 +121,8 @@ export function createHarness({
         taskStarted,
         confirms: confirmed.size,
         timedOut: Date.now() >= deadline,
+        traces: turnTraces.traces,
+        toolNames: extractToolNames(turnTraces.traces),
       }
     }
 
@@ -164,6 +184,8 @@ export function createHarness({
       recordSemantic,
       conversation,
       record: reporter.record,
+      saveRegression,
+      log,
       runCmd: runCommand,
       workspaceRoot,
       fixtureProjectDir,

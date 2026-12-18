@@ -14,17 +14,21 @@
  * 用法见 --help 或 docs/TESTS.md。
  */
 import { mkdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { loadRegressionDescriptors, sampleScenarios } from "./lib/adaptive.mjs"
 import {
   ADMIN_USER,
   FIXTURE_PROJECT_ID,
   FIXTURE_PROJECT_LABEL,
   HELP_TEXT,
+  REPO_ROOT,
   parseCliArgs,
   resolveConfig,
 } from "./lib/config.mjs"
+import { loadEvalCorpus } from "./lib/corpus-loader.mjs"
 import { copyDirectoryContents } from "./lib/fixture.mjs"
 import { buildIsolatedGatewayEnv, launchGateway } from "./lib/gateway.mjs"
+import { buildCorpusScenarios, buildRegressionScenarios } from "./lib/generated-scenarios.mjs"
 import { createHarness } from "./lib/harness.mjs"
 import { createJudge } from "./lib/judge.mjs"
 import { startMock } from "./lib/mock.mjs"
@@ -33,14 +37,54 @@ import { createReporter } from "./lib/reporter.mjs"
 import { isErrorFallback } from "./lib/text.mjs"
 import { scenarios, selectScenarios, validateScenarios } from "./scenarios/index.mjs"
 
+function buildAllScenarios({ repoRoot, corpus, regressionDirs, seed, log }) {
+  const list = [...scenarios]
+  if (corpus) {
+    const data = loadEvalCorpus(repoRoot)
+    list.push(
+      ...buildCorpusScenarios({
+        cases: data.cases ?? [],
+        variants: data.variants ?? [],
+        options: { seed },
+      }),
+    )
+  }
+  const descriptors = loadRegressionDescriptors(regressionDirs, { log })
+  list.push(...buildRegressionScenarios(descriptors, { seed }))
+  const seen = new Set()
+  const unique = []
+  for (const item of list) {
+    if (seen.has(item.id)) continue
+    seen.add(item.id)
+    unique.push(item)
+  }
+  return validateScenarios(unique)
+}
+
+function defaultRegressionDirs(repoRoot, outDir) {
+  return [join(outDir, "regressions"), join(repoRoot, "tests/acceptance/scenarios/drafts")]
+}
+
 const cli = parseCliArgs(process.argv.slice(2), process.env)
 if (cli.help) {
   process.stdout.write(HELP_TEXT)
   process.exit(0)
 }
 
-const allScenarios = validateScenarios(scenarios)
 if (cli.list) {
+  const outRoot = resolve(
+    cli.out ?? cli.env?.["WFXM_HUMAN_SIM_OUT"] ?? join(REPO_ROOT, ".scratch/human-sim"),
+  )
+  const regressionDirs =
+    cli.regressions.length > 0
+      ? cli.regressions.map((dir) => resolve(REPO_ROOT, dir))
+      : defaultRegressionDirs(REPO_ROOT, outRoot)
+  const allScenarios = buildAllScenarios({
+    repoRoot: REPO_ROOT,
+    corpus: cli.corpus,
+    regressionDirs,
+    seed: cli.seed ?? "1",
+  })
   for (const scenario of allScenarios) {
     process.stdout.write(`${scenario.id}\t${scenario.title}\n`)
   }
@@ -48,13 +92,6 @@ if (cli.list) {
 }
 
 const config = resolveConfig(cli)
-const selected = selectScenarios(allScenarios, config.only)
-if (selected.length === 0) {
-  throw new Error(
-    `没有匹配的场景：${config.only.join(",")}；可选：${allScenarios.map((item) => item.id).join(",")}`,
-  )
-}
-
 const stamp = new Date().toISOString().replace(/[:.]/g, "-")
 const tmpDir = join(config.outRoot, `run-${stamp}`)
 const workspaceRoot = join(tmpDir, "ws")
@@ -87,6 +124,21 @@ function log(line) {
   }
 }
 
+const allScenarios = buildAllScenarios({
+  repoRoot: config.repoRoot,
+  corpus: config.corpus,
+  regressionDirs: config.regressionDirs,
+  seed: config.seed,
+  log,
+})
+const matched = selectScenarios(allScenarios, config.only)
+if (matched.length === 0) {
+  throw new Error(
+    `没有匹配的场景：${config.only.join(",")}；可选：${allScenarios.map((item) => item.id).join(",")}`,
+  )
+}
+const selected = sampleScenarios(matched, config.sample, config.seed)
+
 try {
   reporter = createReporter({ tmpDir, log })
   const judgeClient = createJudge({
@@ -105,6 +157,9 @@ try {
     `judge=${config.judge.provider}/${config.judge.model}; apiPort=${config.ports.api} mockPort=${config.ports.mock} (keys not logged)`,
   )
   log(`scenarios=${selected.map((item) => item.id).join(",")}`)
+  log(
+    `adaptive: matched=${matched.length} selected=${selected.length} sample=${config.sample ?? "all"} seed=${config.seed} corpus=${config.corpus} regressionDirs=${config.regressionDirs.join(",")}`,
+  )
 
   mock = await startMock({
     port: config.ports.mock,
@@ -121,7 +176,7 @@ try {
     log,
   })
 
-  const ownerIds = [ADMIN_USER, ...allScenarios.map((item) => `human-sim-${item.id}`)]
+  const ownerIds = [ADMIN_USER, ...selected.map((item) => `human-sim-${item.id}`)]
   const gatewayEnv = buildIsolatedGatewayEnv({
     config,
     runDir: tmpDir,
@@ -190,6 +245,12 @@ try {
     configPath: config.configPath,
     judge: { provider: config.judge.provider, model: config.judge.model },
     scenarios: selected.map((item) => item.id),
+    adaptive: {
+      matched: matched.length,
+      sample: config.sample,
+      seed: config.seed,
+      corpus: config.corpus,
+    },
   })
   if (summary.failed > 0) process.exitCode = 2
 } catch (err) {

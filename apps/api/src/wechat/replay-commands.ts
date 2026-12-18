@@ -29,7 +29,7 @@ export const DEFAULT_DRAFT_DIR = "tests/acceptance/scenarios/drafts"
 
 export type WechatReplayCommand =
   | { readonly kind: "list"; readonly limit: number }
-  | { readonly kind: "to_scenario"; readonly token: string }
+  | { readonly kind: "to_scenario"; readonly token: string; readonly input?: readonly string[] }
 
 export function parseWechatReplayCommand(content: string): WechatReplayCommand | null {
   const trimmed = content.trim()
@@ -43,10 +43,14 @@ export function parseWechatReplayCommand(content: string): WechatReplayCommand |
         : DEFAULT_REPLAY_LIMIT
     return { kind: "list", limit }
   }
-  const scenarioMatch = /^\/转用例(?:\s+(\S+))?$/.exec(trimmed)
+  const scenarioMatch = /^\/转用例(?:\s+(\S+))?(?:\s+([\s\S]+))?$/.exec(trimmed)
   if (scenarioMatch) {
     const token = scenarioMatch[1]?.trim()
-    return token ? { kind: "to_scenario", token } : { kind: "to_scenario", token: "" }
+    const inputText = scenarioMatch[2]?.trim()
+    if (!token) return { kind: "to_scenario", token: "" }
+    return inputText
+      ? { kind: "to_scenario", token, input: [inputText] }
+      : { kind: "to_scenario", token }
   }
   return null
 }
@@ -236,7 +240,7 @@ export async function tryWechatReplayCommand(args: {
   }
 
   const turnId = events.find((event) => event.turnId)?.turnId ?? command.token
-  const draft = buildScenarioDraft(events, { turnId })
+  const draft = buildScenarioDraft(events, { turnId, input: command.input })
   const dir = resolveDraftDir(env)
   const slug = slugify(turnId)
   const jsonPath = join(dir, `${slug}.json`)

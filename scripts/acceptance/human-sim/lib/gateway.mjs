@@ -64,6 +64,7 @@ export function buildIsolatedGatewayEnv({
     BUTLER_V5_INBOUND_SHARED_SECRET: "test-inbound-secret-ilink",
     BUTLER_V5_RUN_NOTIFY_ENABLED: "1",
     BUTLER_V5_TASK_RUN_ASYNC: "1",
+    BUTLER_V5_TURN_TRACES: "1",
     BUTLER_V5_SUBAGENT_WORKER_INTERVAL_MS: "500",
     WFXM_CONFIG: config.configPath,
     WFXM_CREDENTIALS: config.credentialsPath,

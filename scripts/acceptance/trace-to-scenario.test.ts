@@ -22,7 +22,27 @@ describe("parseTraceToScenarioArgs", () => {
       "--name",
       "Wechat Failure",
     ])
-    expect(parsed).toEqual({ turnId: "turn-172", outDir: "/tmp/drafts", slug: "wechat-failure" })
+    expect(parsed).toEqual({
+      turnId: "turn-172",
+      outDir: "/tmp/drafts",
+      slug: "wechat-failure",
+      input: [],
+    })
+  })
+
+  it("accepts repeated --input for multi-turn regression injection", () => {
+    const parsed = parseTraceToScenarioArgs([
+      "--turn",
+      "turn-172",
+      "--input",
+      "帮我明天提醒我开会",
+      "--input",
+      "顺便看看日历",
+    ])
+    expect(parsed).toMatchObject({
+      turnId: "turn-172",
+      input: ["帮我明天提醒我开会", "顺便看看日历"],
+    })
   })
 
   it("returns help without touching the database", () => {
@@ -75,6 +95,19 @@ describe("buildScenarioDraft", () => {
     expect(draft.observed.toolCalls).toEqual(["write_file"])
     expect(draft.events).toHaveLength(3)
     expect(draft.note).toContain("草稿")
+  })
+
+  it("records optional input and renders it in the draft header", () => {
+    const draft = buildScenarioDraft([], {
+      turnId: "turn-9",
+      input: [" 提醒我明天开会 ", ""],
+      generatedAt: "2026-11-25T00:00:00Z",
+    })
+    expect(draft.input).toEqual(["提醒我明天开会"])
+    expect(renderDraftTest(draft)).toContain("用户输入: 提醒我明天开会")
+    const empty = buildScenarioDraft([], { turnId: "turn-10" })
+    expect(empty.input).toBeNull()
+    expect(renderDraftTest(empty)).toContain("未记录")
   })
 
   it("handles a turn with no terminal event", () => {

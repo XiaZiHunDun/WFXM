@@ -105,6 +105,10 @@ export function parseCliArgs(argv, env = process.env) {
     judgeProvider: null,
     judgeUrl: null,
     judgeModel: null,
+    sample: null,
+    seed: null,
+    corpus: false,
+    regressions: [],
   }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -130,7 +134,23 @@ export function parseCliArgs(argv, env = process.env) {
     else if (arg === "--judge-provider") cli.judgeProvider = next()
     else if (arg === "--judge-url") cli.judgeUrl = next()
     else if (arg === "--judge-model") cli.judgeModel = next()
-    else throw new Error(`未知参数：${arg}（用 --help 查看用法）`)
+    else if (arg === "--sample") {
+      const raw = next()
+      const value = Number(raw)
+      if (!Number.isInteger(value) || value <= 0) {
+        throw new Error(`--sample 必须是正整数：${raw}`)
+      }
+      cli.sample = value
+    } else if (arg === "--seed") cli.seed = next()
+    else if (arg === "--corpus") cli.corpus = true
+    else if (arg === "--regressions") {
+      cli.regressions.push(
+        ...next()
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )
+    } else throw new Error(`未知参数：${arg}（用 --help 查看用法）`)
   }
   return { ...cli, env }
 }
@@ -185,6 +205,24 @@ export function resolveConfig(cli) {
   const outRoot = resolve(
     cli.out ?? env["WFXM_HUMAN_SIM_OUT"] ?? join(repoRoot, ".scratch/human-sim"),
   )
+  const sampleRaw = cli.sample ?? env["WFXM_HUMAN_SIM_SAMPLE"] ?? null
+  const sample =
+    sampleRaw === null || sampleRaw === "" || sampleRaw === undefined ? null : Number(sampleRaw)
+  if (sample !== null && (!Number.isInteger(sample) || sample <= 0)) {
+    throw new Error(`WFXM_HUMAN_SIM_SAMPLE 必须是正整数：${sampleRaw}`)
+  }
+  const seed = cli.seed ?? env["WFXM_HUMAN_SIM_SEED"] ?? "1"
+  const corpus =
+    cli.corpus ||
+    ["1", "true", "yes", "on"].includes(
+      String(env["WFXM_HUMAN_SIM_CORPUS"] ?? "")
+        .trim()
+        .toLowerCase(),
+    )
+  const regressionDirs =
+    cli.regressions.length > 0
+      ? cli.regressions.map((dir) => resolve(repoRoot, dir))
+      : [join(outRoot, "regressions"), join(repoRoot, "tests/acceptance/scenarios/drafts")]
 
   return {
     version: VERSION,
@@ -196,6 +234,10 @@ export function resolveConfig(cli) {
     only: cli.only,
     list: cli.list,
     help: cli.help,
+    sample,
+    seed,
+    corpus,
+    regressionDirs,
     gateway,
     ports: {
       api: parsePositiveInt("WFXM_HUMAN_SIM_API_PORT", env["WFXM_HUMAN_SIM_API_PORT"], 3340),
@@ -223,9 +265,13 @@ export const HELP_TEXT = `WFXM 真人模拟测试（black-box：部署网关 + i
                        优先 current/index.js，其次 cli/dist/index.js、cli/src/index.ts
   --config <file>      网关 config.yaml（默认 <deploy-dir>/config.yaml 或仓库根 config.yaml）
   --credentials <file> 凭据 credentials.yaml（默认 <deploy-dir>/credentials.yaml）
-  --only <ids>         只跑指定场景，逗号分隔（如 h6,h10；按场景 id 前缀匹配）
-  --list               列出全部场景
+  --only <ids>         只跑指定场景，逗号分隔（如 h6,h10,corpus-12；按场景 id 匹配）
+  --list               列出全部场景（配合 --corpus 可列语料生成场景）
   --out <dir>          产物根目录（默认 .scratch/human-sim）
+  --corpus             加入 P22-A 语料/变体生成的场景（默认关闭，控制真实 LLM 成本）
+  --sample <n>         对所有选中场景做确定性抽样，只跑 n 个
+  --seed <s>           抽样与失败重试变体的种子（默认 1）
+  --regressions <dirs> 回归注入目录，逗号分隔（默认 <out>/regressions 与 tests/acceptance/scenarios/drafts）
   --judge-provider <p> 语义评审 provider（默认 minimax，从 credentials.yaml 读 key）
   --judge-url <url>    语义评审 OpenAI-compatible endpoint
   --judge-model <m>    语义评审模型（默认 deepseek-flash）
@@ -237,9 +283,11 @@ export const HELP_TEXT = `WFXM 真人模拟测试（black-box：部署网关 + i
   WFXM_HUMAN_SIM_JUDGE_API_KEY
   WFXM_HUMAN_SIM_API_PORT / WFXM_HUMAN_SIM_WS_PORT / WFXM_HUMAN_SIM_MOCK_PORT
   WFXM_HUMAN_SIM_OUT
+  WFXM_HUMAN_SIM_CORPUS / WFXM_HUMAN_SIM_SAMPLE / WFXM_HUMAN_SIM_SEED
 
 设计说明：
   - 每个场景使用独立模拟微信用户（human-sim-<场景id>），会话/待办/提醒/记忆互不污染。
   - 测试网关使用独立 PGlite/工作区/附件/会话状态目录，不触碰部署目录真实数据。
   - 凭据 key 不会写入日志或结果文件；产物包括 results.json/results.jsonl/transcript 日志。
+  - 失败重试：生成场景 judge 失败时自动用口语/错别字变体复测，仍失败则写入 <out>/regressions/ 供下次自动回归注入。
 `
