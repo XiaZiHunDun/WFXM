@@ -1095,6 +1095,68 @@ describe("ButlerRuntime", () => {
     expect(memory.events).toHaveLength(1)
   })
 
+  it("keeps messages that arrive while a summary model call is in flight", async () => {
+    const store = new MemoryButlerSessionStore()
+    let releaseSummary: (() => void) | undefined
+    let summaryStarted: (() => void) | undefined
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve
+    })
+    const summaryReady = new Promise<void>((resolve) => {
+      summaryStarted = resolve
+    })
+    const requests: ModelRequest[] = []
+    const model: ButlerModelPort = {
+      async complete(request) {
+        requests.push({
+          messages: request.messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          })),
+        })
+        const first = request.messages[0]
+        if (
+          request.tools === undefined &&
+          first?.role === "system" &&
+          first.content.includes("会话复盘")
+        ) {
+          summaryStarted?.()
+          await summaryGate
+          return { content: '{"summary":"用户把地点改成公司一楼大厅"}' }
+        }
+        const lastUser = [...request.messages].reverse().find((message) => message.role === "user")
+        return { content: `回复：${lastUser?.content ?? ""}` }
+      },
+    }
+    const runtime = new ButlerRuntime({ model, store, clock })
+    await runtime.handle({ conversationId: "c1", userId: "u1", content: "第一轮" })
+    const summary = runtime.summarize("c1")
+    await summaryReady
+    await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      content: "把地点改成公司一楼大厅，不是楼下",
+    })
+    releaseSummary?.()
+    await summary
+
+    const loaded = await store.load("c1")
+    expect(loaded?.summary).toBe("用户把地点改成公司一楼大厅")
+    expect(loaded?.messages.map((message) => message.content)).toEqual([
+      "第一轮",
+      "回复：第一轮",
+      "把地点改成公司一楼大厅，不是楼下",
+      "回复：把地点改成公司一楼大厅，不是楼下",
+    ])
+
+    await runtime.handle({ conversationId: "c1", userId: "u1", content: "把最终版发我看看" })
+    const next = requests.at(-1)?.messages ?? []
+    expect(next.some((message) => message.content.includes("公司一楼大厅，不是楼下"))).toBe(true)
+    expect(next.some((message) => message.content.includes("回复：把地点改成公司一楼大厅"))).toBe(
+      true,
+    )
+  })
+
   it("restores a session from the injected store", async () => {
     const store = new MemoryButlerSessionStore()
     const modelA = fakeModel([{ content: "第一轮回复" }])
