@@ -99,12 +99,10 @@ export function setWechatActiveProjectId(
   writeStore(path, store)
 }
 
-export function resolveWechatProjectAlias(
-  rawName: string,
+function resolveExactProjectName(
+  name: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const name = rawName.trim()
-  if (!name) return null
   const alias = PROJECT_ALIASES[name]
   if (alias) return alias
   const lower = name.toLowerCase()
@@ -113,6 +111,20 @@ export function resolveWechatProjectAlias(
     if (item.label === name || item.label.toLowerCase() === lower) return item.id
   }
   return null
+}
+
+export function resolveWechatProjectAlias(
+  rawName: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const name = rawName.trim()
+  if (!name) return null
+  const direct = resolveExactProjectName(name, env)
+  if (direct) return direct
+  // 自然口语常说「切到 X 项目」；精确匹配优先，匹配不到再去掉末尾“项目”重试。
+  const stripped = name.replace(/\s*项目$/u, "").trim()
+  if (!stripped || stripped === name) return null
+  return resolveExactProjectName(stripped, env)
 }
 
 /** Explicit body projectId wins; otherwise per-user active project (default wechat). */

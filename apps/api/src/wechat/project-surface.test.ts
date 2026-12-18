@@ -15,6 +15,7 @@ import {
   tryWechatProjectCommand,
 } from "./project-surface.js"
 import { normalizeWechatSwitchCommand } from "./project-switch.js"
+import { resolveWechatProjectAlias } from "./active-project.js"
 import { loadWechatToolAllowlistFromPath } from "./tool-allowlist.js"
 
 describe("wechat project surface", () => {
@@ -90,6 +91,15 @@ describe("wechat project surface", () => {
   it("normalizes natural-language switch phrasing", () => {
     expect(normalizeWechatSwitchCommand("切换到 灵文1号")).toBe("/切换 灵文1号")
   })
+
+  it("resolves project alias with a trailing 项目 suffix", () => {
+    const e = env()
+    expect(resolveWechatProjectAlias("LingWen", e)).toBe("LingWen1")
+    expect(resolveWechatProjectAlias("LingWen 项目", e)).toBe("LingWen1")
+    expect(resolveWechatProjectAlias("LingWen项目", e)).toBe("LingWen1")
+    expect(resolveWechatProjectAlias("WFXM 项目", e)).toBe("wechat")
+    expect(resolveWechatProjectAlias("不存在 项目", e)).toBeNull()
+  })
 })
 
 describe("tryWechatProjectCommand integration", () => {
@@ -130,6 +140,23 @@ describe("tryWechatProjectCommand integration", () => {
   afterEach(async () => {
     await db.close()
     rmSync(storeDir, { recursive: true, force: true })
+  })
+
+  it("switches natural-language「切到 X 项目」to the matching project", async () => {
+    const switched = await tryWechatProjectCommand({
+      wiring,
+      fromUserId: "u-surface-suffix",
+      content: "切到 LingWen 项目",
+      env: testEnv,
+    })
+    expect(switched?.reply).toMatch(/已切换到项目：LingWen/)
+    const status = await tryWechatProjectCommand({
+      wiring,
+      fromUserId: "u-surface-suffix",
+      content: "/状态",
+      env: testEnv,
+    })
+    expect(status?.reply).toContain("LingWen")
   })
 
   it("returns enriched /项目 and /项目概况", async () => {
