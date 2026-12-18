@@ -84,6 +84,68 @@ describe("buildScenarioDraft", () => {
     )
     expect(draft.observed.runStatus).toBeNull()
     expect(draft.observed.toolCalls).toEqual([])
+    expect(draft.observed.clusterKey).toBeNull()
+    expect(draft.observed.painPoints).toEqual([])
+  })
+
+  it("extracts evidence: tool trajectory, cluster key, pain points, error message", () => {
+    const events = [
+      createTraceEvent({
+        kind: "capability",
+        name: "email_search",
+        status: "ok",
+        turnId: "turn-9",
+        detail: { route: "agent" },
+        nowMs: 1_000,
+      }),
+      createTraceEvent({
+        kind: "capability",
+        name: "email_read",
+        status: "error",
+        turnId: "turn-9",
+        nowMs: 1_100,
+      }),
+      createTraceEvent({
+        kind: "capability",
+        name: "email_read",
+        status: "ok",
+        turnId: "turn-9",
+        nowMs: 1_200,
+      }),
+      createTraceEvent({
+        kind: "run",
+        name: "finish",
+        status: "error",
+        turnId: "turn-9",
+        detail: {
+          code: "E-TOOL-02",
+          tool: "email_read",
+          decision: "Respond",
+          error: "read failed",
+        },
+        nowMs: 1_300,
+      }),
+    ]
+    const draft = buildScenarioDraft(events, {
+      turnId: "turn-9",
+      generatedAt: "2026-11-25T00:00:00Z",
+    })
+    expect(draft.observed.toolTrajectory).toEqual([
+      "email_search:ok",
+      "email_read:error",
+      "email_read:ok",
+    ])
+    expect(draft.observed.toolCalls).toEqual(["email_search", "email_read", "email_read"])
+    expect(draft.observed.clusterKey).toBe("E-TOOL-02 × email_read")
+    expect(draft.observed.errorCode).toBe("E-TOOL-02")
+    expect(draft.observed.errorMessage).toBe("read failed")
+    expect(draft.observed.route).toBe("agent")
+    expect(draft.observed.finalDecision).toBe("Respond")
+    expect(draft.observed.painPoints).toEqual([
+      "tool-error: email_read",
+      "tool-retry: email_read ×2",
+      "run-failed: E-TOOL-02",
+    ])
   })
 })
 
@@ -93,6 +155,37 @@ describe("renderDraftTest", () => {
     const code = renderDraftTest(draft)
     expect(code).toContain('describe.skip("[draft] turn-3"')
     expect(code).toContain("TODO")
+  })
+
+  it("emits evidence assertions (clusterKey / tool trajectory / pain points)", () => {
+    const events = [
+      createTraceEvent({
+        kind: "capability",
+        name: "todo_list",
+        status: "ok",
+        turnId: "turn-4",
+        nowMs: 10,
+      }),
+      createTraceEvent({
+        kind: "run",
+        name: "finish",
+        status: "error",
+        turnId: "turn-4",
+        detail: { code: "E-LLM-01", tool: "todo_list" },
+        nowMs: 20,
+      }),
+    ]
+    const draft = buildScenarioDraft(events, {
+      turnId: "turn-4",
+      generatedAt: "2026-11-25T00:00:00Z",
+    })
+    const code = renderDraftTest(draft)
+    expect(code).toContain("expect(evidence.clusterKey).toBe")
+    expect(code).toContain("E-LLM-01 × todo_list")
+    expect(code).toContain("expect(evidence.toolTrajectory).toEqual")
+    expect(code).toContain('"todo_list:ok"')
+    expect(code).toContain("expect(evidence.painPoints).toEqual")
+    expect(code).toContain("run-failed: E-LLM-01")
   })
 })
 

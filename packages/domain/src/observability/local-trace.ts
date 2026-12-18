@@ -73,6 +73,21 @@ export function isFailedRunTrace(event: Pick<TraceEvent, "kind" | "name" | "stat
   return false
 }
 
+function clusterDetailString(event: Pick<TraceEvent, "detail">, key: string): string | null {
+  const value = (event.detail ?? {})[key]
+  return typeof value === "string" && value.length > 0 ? value : null
+}
+
+/**
+ * 失败聚类 key：`<error code> × <tool>`（缺省「未标注错误码 × 无工具」）。
+ * 纯函数，供 app 层 `failure-clusters` 与草稿证据生成共用同一口径。
+ */
+export function failureClusterKey(event: Pick<TraceEvent, "detail">): string {
+  const code = clusterDetailString(event, "code") ?? "未标注错误码"
+  const tool = clusterDetailString(event, "tool") ?? clusterDetailString(event, "name") ?? "无工具"
+  return `${code} × ${tool}`
+}
+
 export interface CreateTraceEventInput {
   readonly kind: TraceKind
   readonly name: string

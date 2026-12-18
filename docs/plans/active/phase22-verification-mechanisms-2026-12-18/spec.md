@@ -221,4 +221,10 @@ P22-B（G4–G5，2026-12-18）已落地：
 - G4 体验指标 `tests/eval/experience-metrics.ts` + `EvalMetrics` 透传 token（`runEvalScenario` 累计 `usage`）+ `InboundResult.iterations`；human-sim reporter 新增 `judgePass`。
 - G5 共享采样 `tests/eval/sampling.ts`、合成 gate `tests/eval/gate.ts`、真实 LLM gate `scripts/acceptance/eval-gate.ts`（`pnpm eval:gate`，advisory 默认 + `--strict`）、工作流 `.github/workflows/eval-gate.yml`；契约测试 `tests/eval/scenarios/26-experience-gate.test.ts`。
 
-（P22-C / P22-D 待落地。）
+P22-C（G6，2026-12-18）已落地：
+
+- `buildScenarioDraft` 机械提取证据（`toolTrajectory`/`clusterKey`/`errorMessage`/`route`/`finalDecision`/`painPoints`）并写入 `observed` 与 `note`；`renderDraftTest` 输出 `describe.skip` 骨架 + 证据断言（`expect(evidence...)`）。
+- `failureClusterKey` 下沉到 domain（`local-trace.ts`），app 层 `failure-clusters.ts` 的 `clusterKey` 委托同一口径；草稿回填 `clusterKey` 便于追溯（`/复盘` → `/转用例` 或 `pnpm trace:to-scenario`）。
+- 人工仍需补「应该发生什么」；脚本不改期望、不自动放行。
+
+（P22-D 待落地。）

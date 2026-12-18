@@ -46,8 +46,9 @@ export const TRACE_TO_SCENARIO_HELP = `trace:to-scenario — 把线上失败 tur
   -h, --help             显示本帮助
 
 产出：
-  <out>/<slug>.json            该 turn 的全部 trace 事件 + 观察到的结果
-  <out>/<slug>.draft.test.ts   describe.skip 的测试骨架，需人工补齐再移入正式目录
+  <out>/<slug>.json            该 turn 的全部 trace 事件 + 观察到的结果（含失败聚类 key 与证据）
+  <out>/<slug>.draft.test.ts   describe.skip 的测试骨架 + 自动证据断言（工具轨迹/聚类 key/痛感），
+                               需人工补齐「应该发生什么」再移入正式目录
 
 数据库连接沿用 API 的环境变量（BUTLER_V5_DB / DATABASE_URL / BUTLER_V5_PGLITE_DIR）。
 `
@@ -142,8 +143,10 @@ async function main(): Promise<void> {
     await writeFile(jsonPath, `${JSON.stringify(draft, null, 2)}\n`, "utf8")
     await writeFile(testPath, renderDraftTest(draft), "utf8")
     console.error(`已生成草稿：${jsonPath}`)
-    console.error(`已生成骨架：${testPath}（默认 skip，需人工补齐）`)
-    console.error(`共 ${events.length} 条事件；状态=${draft.observed.runStatus ?? "unknown"}`)
+    console.error(`已生成骨架：${testPath}（默认 skip，含证据断言，需人工补齐期望）`)
+    console.error(
+      `共 ${events.length} 条事件；状态=${draft.observed.runStatus ?? "unknown"}；clusterKey=${draft.observed.clusterKey ?? "(none)"}；证据轨迹=${draft.observed.toolTrajectory.join(",") || "(none)"}`,
+    )
   } finally {
     await opened.value.close()
   }
