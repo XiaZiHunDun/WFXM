@@ -484,9 +484,15 @@ export class ButlerRuntime {
 
     const occurredAt = options.now ?? this.clock()
     const parsed = await this.extractSummary(transcript)
+    // 摘要模型调用期间用户可能继续发消息；必须合并最新会话，避免旧快照覆盖新消息。
+    const latest = this.sessions.get(conversationId) ?? (await this.store.load(conversationId))
+    if (!latest) {
+      this.retrieval.clearCache()
+      return null
+    }
     const event: ButlerSessionSummaryEvent = {
-      userId: session.userId,
-      sessionId: session.conversationId,
+      userId: latest.userId,
+      sessionId: latest.conversationId,
       summary: parsed.summary,
       ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
       ...(parsed.facts === undefined ? {} : { facts: parsed.facts }),
@@ -501,17 +507,11 @@ export class ButlerRuntime {
       }
     }
 
-    await this.store.save({
-      ...session,
-      summary: event.summary,
-      updatedAt: occurredAt,
-    })
+    const updatedAt = latest.updatedAt > occurredAt ? latest.updatedAt : occurredAt
+    const merged: ButlerSessionRecord = { ...latest, summary: event.summary, updatedAt }
+    await this.store.save(merged)
     if (this.sessions.has(conversationId)) {
-      this.sessions.set(conversationId, {
-        ...session,
-        summary: event.summary,
-        updatedAt: occurredAt,
-      })
+      this.sessions.set(conversationId, merged)
     }
     // Projected memory changed; cached recall blocks are stale.
     this.retrieval.clearCache()
