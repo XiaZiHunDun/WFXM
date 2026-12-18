@@ -26,11 +26,11 @@
 | Acceptance（harness + realistic + regression + subagent + audit-state + fault-tolerance + commands-approval + methodology） | `tests/acceptance/` | **7** | ✅ |
 | E2E（r7-wiring + r8-real-persistence） | `tests/e2e/` | **2** | ✅ |
 | Contracts（port / messages / tools / state） | `tests/contracts/` | **9** | ✅ |
-| Eval（harness + scenarios + mock-llm + 管家/任务层语料） | `tests/eval/` | **8** | ✅ |
+| Eval（harness + scenarios + mock-llm + 管家/任务层语料） | `tests/eval/` | **9** | ✅ |
 | Integration（outcome-only） | `tests/integration/` | **2** | ✅ |
 | _meta（typed-rules + unique-list） | `tests/_meta/` | **2** | ✅ |
 | Inline unit（apps/api/src + packages/*/src + cli/src） | 与源码同目录 | **229** | ✅ |
-| **Total test files** | — | **276**（`find *.test.ts`） | 见 §1–§5 |
+| **Total test files** | — | **277**（`find *.test.ts`） | 见 §1–§5 |
 
 > **数法说明**：按 `find . -name "*.test.ts"` 统计；`owner-routes-source.ts` 等非测试辅助文件不计入。2026-11-23 全量 `pnpm test` 为 277 文件 / 2,379 通过 / 2 skipped（vitest 收集口径）。§2–§5 的逐文件清单停留在 2026-09-22，仅作历史索引。
 
@@ -316,6 +316,16 @@ node scripts/acceptance/human-sim/run.mjs --deploy-dir /path/to/wfxm-deploy --ou
 - **契约测试**：`tests/eval/scenarios/25-tool-selection.test.ts` 锁判分函数边界、变体完整性，并用 `runEvalScenario` 把 1 条双工具用例晋升为运行时断言（`exact === true`）。
 - **真实 LLM runner**（owner 显式触发，非 CI gate）：`pnpm eval:tool-selection`（`scripts/acceptance/eval-tool-selection.ts`）——按 group 分层抽样 supported `butler_tool` 用例 + 全量变体，走 `makeAcceptanceApp({ noFixture: true })` 真实 LLM，从 `meta.traces` 提取实际工具名判分，报告写 `.scratch/eval-tool-selection/<stamp>/report.{json,md}`；需要真实模型 key，不落 key。
   - 常用：`DEEPSEEK_API_KEY=... pnpm eval:tool-selection -- --sample-per-group 2`；`--variants-only` / `--cases-only` 可拆分。
+
+## §7.4 P22-B 体验指标与采样判分 gate（2026-12-18）
+
+- **体验指标**（`tests/eval/experience-metrics.ts`）：首响应（`firstResponseMs`，human-sim reporter 采集）/ turn 耗时 / 回复长度 / 迭代数 / 重复工具调用 / token 成本；`evaluateExperienceGate` 按可配置阈值判定，`summarizeExperience` 出 P50/P95。
+- **共享采样**（`tests/eval/sampling.ts`）：supported `butler_tool` 用例按 group 分层抽样 + 全量 16 条表面变体；`eval:tool-selection` 与 `eval:gate` 共用同一口径。
+- **合成 gate**（`tests/eval/gate.ts`）：`evaluateEvalGate` 合并工具选择（recall/precision/exactRate）与体验阈值，纯函数离线可测。
+- **真实 LLM gate**（advisory 默认，非 release needs）：`pnpm eval:gate`（`scripts/acceptance/eval-gate.ts`）——分层抽样跑真实 LLM，采集工具判分 + 体验指标，报告写 `.scratch/eval-gate/<stamp>/report.{json,md}`；`--strict` 有违例退出码 2；无 key 时 advisory 跳过；`--config <json>` 覆盖阈值。工作流 `.github/workflows/eval-gate.yml`（`AGENT_EVAL_ENABLED` 驱动，advisory）。
+- **契约测试**：`tests/eval/scenarios/26-experience-gate.test.ts`。
+- **harness 透传**：`EvalMetrics` 新增 `inputTokens/outputTokens/totalTokens`（`runEvalScenario` 累计模型 `usage`）；`InboundResult` 新增 `iterations`。
+- **human-sim reporter**：`results.json` 汇总新增 `judgePass`（语义评审通过率）。
 
 ## §8 跨文件指针
 

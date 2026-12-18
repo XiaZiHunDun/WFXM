@@ -31,6 +31,10 @@ export interface EvalMetrics {
   readonly errors: readonly string[]
   readonly traces: readonly string[]
   readonly success: boolean
+  /** 本轮累计 LLM token 用量（provider 未返回 usage 时为 0）。 */
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly totalTokens?: number
 }
 
 export interface EvalResult {

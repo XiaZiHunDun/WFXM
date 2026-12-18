@@ -210,4 +210,15 @@ interface ButlerInputVariant {
 
 ## 10. 实施进展
 
-（待实施后回填，格式对齐 phase20/phase21 §10。）
+P22-A（G1–G3，2026-12-18，PR #80）已落地：
+
+- G1 判分纯函数 `tests/eval/tool-selection.ts`（`extractToolNames`/`scoreToolSelection`/`summarizeToolSelection`）+ 契约测试 `tests/eval/scenarios/25-tool-selection.test.ts`（判分边界 + 运行时晋升断言）。
+- G2 表面变体语料 `BUTLER_INPUT_VARIANTS` 16 条（口语/错别字/指代/多意图各 4 条），父用例 supported 且带 `tools`。
+- G3 真实 LLM runner `scripts/acceptance/eval-tool-selection.ts`（`pnpm eval:tool-selection`）；`tests/acceptance/harness.ts` 的 `InboundResult` 新增 `toolNames`（从 `meta.traces` 提取）。
+
+P22-B（G4–G5，2026-12-18）已落地：
+
+- G4 体验指标 `tests/eval/experience-metrics.ts` + `EvalMetrics` 透传 token（`runEvalScenario` 累计 `usage`）+ `InboundResult.iterations`；human-sim reporter 新增 `judgePass`。
+- G5 共享采样 `tests/eval/sampling.ts`、合成 gate `tests/eval/gate.ts`、真实 LLM gate `scripts/acceptance/eval-gate.ts`（`pnpm eval:gate`，advisory 默认 + `--strict`）、工作流 `.github/workflows/eval-gate.yml`；契约测试 `tests/eval/scenarios/26-experience-gate.test.ts`。
+
+（P22-C / P22-D 待落地。）

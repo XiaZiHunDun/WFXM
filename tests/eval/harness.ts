@@ -136,8 +136,15 @@ function toLlmMessages(messages: readonly ButlerMessage[]): readonly LLMMessage[
   }))
 }
 
+/** 跨多次 LLM 调用累计 token 用量（供体验指标使用）。 */
+interface UsageAccumulator {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+}
+
 /** 把脚本化 `LLMAdapter` 桥接成管家模型端口（Effect → Promise）。 */
-function toModelPort(adapter: LLMAdapter): ButlerModelPort {
+function toModelPort(adapter: LLMAdapter, usageAcc: UsageAccumulator): ButlerModelPort {
   return {
     async complete({ messages, tools }) {
       const opts: { tools?: readonly LLMTool[] } | undefined =
@@ -159,6 +166,11 @@ function toModelPort(adapter: LLMAdapter): ButlerModelPort {
               })),
             }
       const response = await Effect.runPromise(adapter.complete(toLlmMessages(messages), opts))
+      if (response.usage !== undefined) {
+        usageAcc.inputTokens += response.usage.inputTokens
+        usageAcc.outputTokens += response.usage.outputTokens
+        usageAcc.totalTokens += response.usage.totalTokens
+      }
       return {
         content: response.content,
         ...(response.toolCalls.length === 0
@@ -195,6 +207,7 @@ interface ScenarioRun {
   readonly reply: string
   readonly traces: readonly string[]
   readonly route: "rule" | "agent"
+  readonly usage: UsageAccumulator
 }
 
 async function runButlerTurn(
@@ -202,8 +215,9 @@ async function runButlerTurn(
   store: ButlerSessionStore,
   conversationId: string,
 ): Promise<ScenarioRun> {
+  const usageAcc: UsageAccumulator = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
   const butler = new ButlerRuntime({
-    model: toModelPort(input.adapter.adapter),
+    model: toModelPort(input.adapter.adapter, usageAcc),
     tasks: taskPort(),
     memory: memoryPort(),
     store,
@@ -217,7 +231,7 @@ async function runButlerTurn(
     content: input.content,
     ...(input.allowedToolNames === undefined ? {} : { allowedTools: input.allowedToolNames }),
   })
-  return { reply: result.reply, traces: result.traces, route: result.route }
+  return { reply: result.reply, traces: result.traces, route: result.route, usage: usageAcc }
 }
 
 function metricsFromRun(args: {
@@ -250,6 +264,9 @@ function metricsFromRun(args: {
     errors: [],
     traces: args.run.traces,
     success: false,
+    inputTokens: args.run.usage.inputTokens,
+    outputTokens: args.run.usage.outputTokens,
+    totalTokens: args.run.usage.totalTokens,
   }
 }
 
@@ -276,6 +293,9 @@ function failedMetrics(args: {
     errors: args.errors,
     traces: [],
     success: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
   }
 }
 
