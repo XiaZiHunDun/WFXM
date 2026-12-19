@@ -144,7 +144,7 @@
 
 ## §5.4 P22 真实 LLM gate 升级 blocking（1 项，待 owner 决策）
 
-> spec §4.2.3：先 advisory，连续 3 轮全绿后升级为 release needs 里的 blocking。2026-12-18 保真环境下 MiniMax 6 轮仅 1 轮全绿；且 `exactRate`/`precision` 对合法附带只读工具过严、`repeatedToolCalls` 按工具名去重会把合法多参数查询计入重复（需 owner 先定口径）。
+> spec §4.2.3：先 advisory，连续 3 轮全绿后升级为 release needs 里的 blocking。2026-12-18 保真环境下 MiniMax 6 轮仅 1 轮全绿；`exactRate`/`precision` 对合法附带只读工具过严、`repeatedToolCalls` 按工具名去重会把合法多参数查询计入重复的口径问题已于 2026-12-18 按 owner 决策修订（`allowExtra` + duplicate 口径）。2026-12-19 修复评测环境记忆接入后 MiniMax 复跑 3 轮：2 轮 PASS、1 轮 FAIL（`recall=89.5% < 90%`，波动来自模型侧 `case-63`/`v-typ-02`/`v-mul-01`/`v-mul-03`），仍未达连续 3 轮全绿；口径已明确，升级 blocking 仍待 owner 确认与连续 3 轮全绿。
 
 | 项 | 当前状态 | 触发条件 | 说明 |
 |----|----------|----------|------|

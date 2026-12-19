@@ -53,7 +53,9 @@ export function buildIsolatedGatewayEnv({
     BUTLER_V5_PROJECT_KNOWLEDGE: "1",
     BUTLER_V5_MCP_ENABLED: "0",
     BUTLER_V5_INTAKE_LLM: "0",
-    BUTLER_V5_MEMORY_MODE: "off",
+    // 与生产默认一致启用本地记忆（路径已隔离到 runDir/memory.json）；
+    // 关闭会让 recall_durable_memory 从工具面消失，导致记忆类用例失真。
+    BUTLER_V5_MEMORY_MODE: "local",
     BUTLER_V5_ILINK_ENABLED: "1",
     WECHAT_TOKEN: "mock-token",
     ILINK_BASE_URL: mockBaseUrl,

@@ -18,6 +18,7 @@ import {
   saveRegressionDescriptor,
 } from "./human-sim/lib/adaptive.mjs"
 import { parseCliArgs } from "./human-sim/lib/config.mjs"
+import { buildIsolatedGatewayEnv } from "./human-sim/lib/gateway.mjs"
 import {
   buildCorpusScenarios,
   buildRegressionScenarios,
@@ -439,6 +440,24 @@ describe("P22-D 回归注入", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("P22-D 隔离网关记忆配置", () => {
+  it("启用隔离本地记忆，避免 recall_durable_memory 从工具面消失", () => {
+    const env = buildIsolatedGatewayEnv({
+      config: { configPath: "/x/config.yaml", credentialsPath: "/x/credentials.yaml" },
+      runDir: "/tmp/human-sim-run",
+      apiPort: 3340,
+      wsPort: 3341,
+      mockBaseUrl: "http://127.0.0.1:9977",
+      workspaceRoot: "/tmp/human-sim-ws",
+      fixtureProjectDir: "/tmp/human-sim-fixture",
+      ownerIds: ["owner-1"],
+    })
+    expect(env.BUTLER_V5_MEMORY_MODE).toBe("local")
+    expect(env.BUTLER_V5_MEMORY_PATH).toBe("/tmp/human-sim-run/memory.json")
+    expect(env.MINIMAX_CN_API_KEY).toBeUndefined()
   })
 })
 
