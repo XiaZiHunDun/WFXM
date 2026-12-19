@@ -1,8 +1,8 @@
-name: Eval Gate (advisory)
+name: Eval Gate
 
 # P22-B：采样判分 + 体验指标 gate（独立工作流，不进 release.yml 的 needs 链）。
-# 默认 advisory（违例不改变退出码）；连续全绿后再在 workflow 层切 --strict。
-# 需要仓库变量 AGENT_EVAL_ENABLED=true 与 DEEPSEEK_API_KEY。
+# 2026-12-19 起连续 3 轮全绿（MiniMax / DeepSeek 各 3 轮）后按 owner 决策切 --strict（blocking）：
+# 违例退出码 2 → 工作流失败。需要仓库变量 AGENT_EVAL_ENABLED=true 与 DEEPSEEK_API_KEY。
 on:
   workflow_dispatch:
   schedule:
@@ -31,14 +31,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Eval gate (advisory)
+      - name: Eval gate (strict)
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_MODEL: deepseek-flash
           BUTLER_V5_MODEL_PLAN: deepseek-flash
           BUTLER_V5_MODEL_EXEC: deepseek-flash
           BUTLER_V5_MODEL_INTAKE: deepseek-flash
-        run: pnpm eval:gate
+        run: pnpm eval:gate -- --strict
 
       - name: Upload eval-gate report
         if: always()

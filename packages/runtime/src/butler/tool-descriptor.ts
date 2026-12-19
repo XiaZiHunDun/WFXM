@@ -139,7 +139,7 @@ const LIST_DIR_TOOL = spec(
 
 const RECALL_HISTORY_TOOL = spec(
   "recall_history",
-  "检索本用户的历史会话片段。只读。",
+  "兼容旧入口：检索本用户的历史会话片段（与 session_search 等价）；模型工具面已隐藏，优先用 session_search。只读。",
   {
     query: { type: "string", description: "检索关键词" },
     limit: { type: "number", description: "最多返回几条" },
@@ -654,7 +654,7 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     idempotent: true,
     outputBudgetChars: 2_000,
     scopes: ["owner", "session", "project"],
-    summary: "检索历史会话",
+    summary: "检索历史会话（兼容旧入口，已隐藏；模型使用 session_search）",
   },
   recall_durable_memory: {
     ...RECALL_MEMORY_TOOL,
@@ -1104,7 +1104,7 @@ export function buildButlerToolSpecs(input: ButlerToolSpecInput): readonly Butle
       "summarize_today",
     )
   }
-  names.push("get_current_time", "recall_history")
+  names.push("get_current_time")
   if (input.memoryRecall) names.push("recall_durable_memory")
   if (input.workspaceRead) names.push("read_file", "list_dir")
   if (input.documentRecall) names.push("recall_document")

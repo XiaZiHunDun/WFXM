@@ -11,6 +11,7 @@ export const SCHEDULE_SUBJECT = "system:scheduler" as const
 
 /** First-cut Schedule jobs are read-only / low-risk by default. */
 export const SCHEDULE_SAFE_TOOL_NAMES: readonly string[] = [
+  "session_search",
   "recall_history",
   "recall_durable_memory",
   "recall_document",

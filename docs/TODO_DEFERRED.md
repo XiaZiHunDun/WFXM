@@ -32,8 +32,8 @@
 | §5.1 Phase 15 能力中心 deferral | **3** | phase15 tasks P15-D |
 | §5.2 真实 LLM 开发任务基准 deferral | **1** | 2026-12-17 owner 决定 |
 | §5.3 Owner 先不做决策（2026-12-17） | **4** | 本次 owner 决定 |
-| §5.4 P22 真实 LLM gate 升级 blocking | **1** | P22 真实基线收尾（2026-12-18） |
-| **Total tracked** | **~34** | — |
+| §5.4 P22 真实 LLM gate 升级 blocking | **0** active（2026-12-19 已升级） | P22 真实基线收尾 + 口径修订（2026-12-18） |
+| **Total tracked** | **~33** | — |
 
 ## §1 In-code TODO markers（D53b 实证 0 active）
 
@@ -142,13 +142,13 @@
 | **Phase 8 共享记忆生产对接** | ⏸ 后置（owner 2026-12-17 先不做） | 单仓库功能验证已完成；agent-rag 生产对接（`http → durable → off` 降级链）等 owner 明确启动后再做 | `docs/plans/active/phase8-agent-rag-2026-11-30/spec.md` |
 | **Phase 15 三项** | 📅 deferred（owner 2026-12-17 先不做） | 代码插件执行 / 策略编辑 UI / 远程 registry；见 §5.1，需 owner 单独批准 | 本文件 §5.1 |
 
-## §5.4 P22 真实 LLM gate 升级 blocking（1 项，待 owner 决策）
+## §5.4 P22 真实 LLM gate 升级 blocking（✅ 已升级，2026-12-19）
 
-> spec §4.2.3：先 advisory，连续 3 轮全绿后升级为 release needs 里的 blocking。2026-12-18 保真环境下 MiniMax 6 轮仅 1 轮全绿；`exactRate`/`precision` 对合法附带只读工具过严、`repeatedToolCalls` 按工具名去重会把合法多参数查询计入重复的口径问题已于 2026-12-18 按 owner 决策修订（`allowExtra` + duplicate 口径）。2026-12-19 修复评测环境记忆接入后 MiniMax 复跑 3 轮：2 轮 PASS、1 轮 FAIL（`recall=89.5% < 90%`，波动来自模型侧 `case-63`/`v-typ-02`/`v-mul-01`/`v-mul-03`），仍未达连续 3 轮全绿；口径已明确，升级 blocking 仍待 owner 确认与连续 3 轮全绿。
+> spec §4.2.3：先 advisory，连续 3 轮全绿后升级 blocking。口径问题（`allowExtra` + duplicate）已于 2026-12-18 按 owner 决策修订；2026-12-19 修复评测环境记忆接入并收敛重复历史工具（模型面隐藏 `recall_history`，统一用 `session_search`）后，`eval:gate` 连续 3 轮全绿（MiniMax 国内区 3 轮 + DeepSeek/工作流同款 3 轮，均 0 违例、`maxRepeatedToolCalls=0`）。`.github/workflows/eval-gate.yml` 已切 `pnpm eval:gate -- --strict`（blocking，独立工作流不进 `release.yml` needs 链）；默认阈值未放宽、未改语料期望。
 
 | 项 | 当前状态 | 触发条件 | 说明 |
 |----|----------|----------|------|
-| **P22-B gate 升级 blocking** | 📅 deferred（advisory 保持） | 连续 3 轮全绿 + owner 确认 `exact`/`repeated` 口径 | 默认阈值不放宽；升级前需稳定通过且明确评测口径；不得为了过 gate 改语料期望 |
+| **P22-B gate 升级 blocking** | ✅ 已升级（2026-12-19，`eval-gate.yml` 切 `--strict`） | 已完成：连续 3 轮全绿 + owner 确认口径 | 默认阈值不放宽；不得为了过 gate 改语料期望；后续若 workflow 因真实模型波动红灯，按评测基线流程处理而不是静默放宽阈值 |
 
 ## §6 跨文件指针
 

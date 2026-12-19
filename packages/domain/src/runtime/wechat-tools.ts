@@ -1,5 +1,6 @@
 /** Core (non-MCP) tools exposed on the WeChat butler loop by default. */
 export const WECHAT_CORE_TOOL_NAMES: readonly string[] = [
+  "session_search",
   "recall_history",
   "recall_durable_memory",
   "recall_document",

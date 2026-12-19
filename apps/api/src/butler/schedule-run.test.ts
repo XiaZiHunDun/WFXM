@@ -199,6 +199,7 @@ describe("schedule run + tick", () => {
     )
     expect(execLike).toEqual([])
     expect(SCHEDULE_SAFE_TOOL_NAMES).toContain("read_file")
+    expect(SCHEDULE_SAFE_TOOL_NAMES).toContain("session_search")
     expect(SCHEDULE_SAFE_TOOL_NAMES).toContain("recall_history")
   })
 

@@ -2,7 +2,8 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { isSensitivePath, runReadOnlyButlerTool } from "./read-only-tools.js"
+import { isReadOnlyButlerTool, isSensitivePath, runReadOnlyButlerTool } from "./read-only-tools.js"
+import { buildButlerToolSpecs } from "./tool-descriptor.js"
 
 let root = ""
 let outside = ""
@@ -104,6 +105,20 @@ describe("read-only tool guards (P19-D / Q4)", () => {
 })
 
 describe("read-only recall tools (P19-D)", () => {
+  it("模型工具面只暴露 session_search，recall_history 保留兼容分发但已隐藏", () => {
+    const names = buildButlerToolSpecs({
+      hasTasks: false,
+      memoryRecall: true,
+      workspaceRead: false,
+      documentRecall: false,
+      projectKnowledgeRecall: false,
+    }).map((spec) => spec.name)
+    expect(names).toContain("session_search")
+    expect(names).toContain("recall_durable_memory")
+    expect(names).not.toContain("recall_history")
+    expect(isReadOnlyButlerTool("recall_history")).toBe(true)
+  })
+
   it("formats durable memory hits", async () => {
     const output = await runReadOnlyButlerTool(
       "recall_durable_memory",
