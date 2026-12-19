@@ -680,6 +680,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 项 | 说明 |
 |----|------|
 | gate 升级 blocking（2026-12-19） | 按 spec §4.2.3，连续 3 轮全绿达成（MiniMax 3 轮 + DeepSeek/工作流同款 3 轮，0 违例、`maxRepeatedToolCalls=0`），`.github/workflows/eval-gate.yml` 切 `pnpm eval:gate -- --strict`（blocking）；默认阈值未放宽、未改语料期望 |
+| eval-gate 默认 MiniMax + 独立开关（2026-12-19） | `.github/workflows/eval-gate.yml` 门控改为独立仓库变量 `EVAL_GATE_ENABLED=true`，默认 MiniMax 通道（`MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY`，模型 `deepseek-flash`，显式 `*_PROVIDER=minimax`）；`eval:gate` 探测模型 key 忽略空串；外部评测 `.github/workflows/eval.yml` 保持 `AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY` |
 | 口径已修订（2026-12-18） | `allowExtra` 合法附带只读工具不计 precision 惩罚、不破坏 exact（`strictExact` 仅供报告观察）；`repeatedToolCalls` 按同名同参 `duplicate` 统计；仍不改 gate 阈值 |
 | 模型侧差距 | `v-mul-01`/`v-typ-02`/`v-col-03`/`v-ref-02` 等属模型行为或歧义追问，不是评测环境缺工具 |
 | 重复历史工具已收敛（2026-12-19） | `recall_history` 从模型工具面隐藏，统一用 `session_search`；保留内部兼容分发；`SCHEDULE_SAFE_TOOL_NAMES` / `WECHAT_CORE_TOOL_NAMES` 补入 `session_search` |

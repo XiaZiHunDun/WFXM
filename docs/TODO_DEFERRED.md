@@ -144,7 +144,7 @@
 
 ## §5.4 P22 真实 LLM gate 升级 blocking（✅ 已升级，2026-12-19）
 
-> spec §4.2.3：先 advisory，连续 3 轮全绿后升级 blocking。口径问题（`allowExtra` + duplicate）已于 2026-12-18 按 owner 决策修订；2026-12-19 修复评测环境记忆接入并收敛重复历史工具（模型面隐藏 `recall_history`，统一用 `session_search`）后，`eval:gate` 连续 3 轮全绿（MiniMax 国内区 3 轮 + DeepSeek/工作流同款 3 轮，均 0 违例、`maxRepeatedToolCalls=0`）。`.github/workflows/eval-gate.yml` 已切 `pnpm eval:gate -- --strict`（blocking，独立工作流不进 `release.yml` needs 链）；默认阈值未放宽、未改语料期望。
+> spec §4.2.3：先 advisory，连续 3 轮全绿后升级 blocking。口径问题（`allowExtra` + duplicate）已于 2026-12-18 按 owner 决策修订；2026-12-19 修复评测环境记忆接入并收敛重复历史工具（模型面隐藏 `recall_history`，统一用 `session_search`）后，`eval:gate` 连续 3 轮全绿（MiniMax 国内区 3 轮 + DeepSeek/工作流同款 3 轮，均 0 违例、`maxRepeatedToolCalls=0`）。`.github/workflows/eval-gate.yml` 已切 `pnpm eval:gate -- --strict`（blocking，独立工作流不进 `release.yml` needs 链）；默认阈值未放宽、未改语料期望。2026-12-19 owner 确认：`eval-gate.yml` 改用独立仓库变量 `EVAL_GATE_ENABLED=true` 门控并默认 MiniMax 通道（`MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY`，模型 `deepseek-flash`），`eval.yml` 保持 `AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`。
 
 | 项 | 当前状态 | 触发条件 | 说明 |
 |----|----------|----------|------|

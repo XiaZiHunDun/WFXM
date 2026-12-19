@@ -16,7 +16,7 @@ import {
   summarizeExperience,
   type ExperienceMetrics,
 } from "../experience-metrics.js"
-import { evaluateEvalGate } from "../gate.js"
+import { detectEvalModelKeyName, evaluateEvalGate } from "../gate.js"
 import { selectSamples } from "../sampling.js"
 import { scoreToolSelection, summarizeToolSelection } from "../tool-selection.js"
 import { runEvalScenario } from "../harness.js"
@@ -113,6 +113,22 @@ describe("eval/26 体验指标与采样判分 gate", () => {
     expect(summary.pass).toBe(2)
     expect(summary.failed).toBe(1)
     expect(summary.avgReplyLength).toBeCloseTo((100 + 200 + 3000) / 3)
+  })
+
+  it("detectEvalModelKeyName 跳过空串并识别 MiniMax key", () => {
+    // CI 中未配置的 secret 渲染为空串，不能遮蔽后面已配置的 provider
+    expect(
+      detectEvalModelKeyName({
+        DEEPSEEK_API_KEY: "",
+        ANTHROPIC_API_KEY: "  ",
+        MINIMAX_API_KEY: "",
+        MINIMAX_CN_API_KEY: "sk-mm-cn",
+      }),
+    ).toBe("MINIMAX_CN_API_KEY")
+    expect(detectEvalModelKeyName({ DEEPSEEK_API_KEY: "", MINIMAX_API_KEY: "" })).toBeNull()
+    expect(detectEvalModelKeyName({})).toBeNull()
+    expect(detectEvalModelKeyName({ MINIMAX_API_KEY: "sk-mm-intl" })).toBe("MINIMAX_API_KEY")
+    expect(detectEvalModelKeyName({ DEEPSEEK_API_KEY: "sk-ds" })).toBe("DEEPSEEK_API_KEY")
   })
 
   it("evaluateEvalGate 合成工具选择与体验阈值", () => {

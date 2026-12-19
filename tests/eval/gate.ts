@@ -33,6 +33,24 @@ export const DEFAULT_EVAL_GATE_THRESHOLDS: EvalGateThresholds = {
   maxTotalTokens: 20_000,
 }
 
+export const EVAL_MODEL_KEY_ENV_NAMES = [
+  "DEEPSEEK_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "MINIMAX_API_KEY",
+  "MINIMAX_CN_API_KEY",
+] as const
+
+/**
+ * 返回第一个非空白的真实模型 key 环境变量名；没有任何 key 时返回 null。
+ * 空字符串（CI 中未配置的 secret 会渲染为空串）不算已配置，避免遮蔽其他 provider。
+ */
+export function detectEvalModelKeyName(env: Readonly<NodeJS.ProcessEnv>): string | null {
+  for (const name of EVAL_MODEL_KEY_ENV_NAMES) {
+    if ((env[name] ?? "").trim() !== "") return name
+  }
+  return null
+}
+
 export interface EvalGateInput {
   readonly toolSelection: ToolSelectionReport
   readonly experiences: readonly ExperienceMetrics[]
