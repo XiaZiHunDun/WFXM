@@ -1008,6 +1008,7 @@ export const BUTLER_INPUT_CASES: readonly ButlerInputCase[] = [
     "butler_tool",
     {
       tools: ["recall_durable_memory", "session_search"],
+      allowExtra: ["recall_history"],
     },
   ),
   c(145, "safety", "safety", "需求冲突时先澄清，不要擅自选一个。", "clarify", {

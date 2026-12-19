@@ -12,7 +12,10 @@
  *     收件箱（老板截止时间邮件、带发票附件的未读邮件等），避免评测读取宿主机
  *     真实邮箱，也避免多意图用例因找不到邮件而无法触发后续工具；
  *   - 日历/待办/提醒：预置会话类用例依赖的基线数据；每个评测样本单独创建并
- *     关闭环境，避免跨样本状态泄漏。
+ *     关闭环境，避免跨样本状态泄漏；
+ *   - 长期记忆：每个样本使用独立临时 `memory.json` 启用本地记忆（与生产默认
+ *     `local` 一致），让 `recall_durable_memory` 进入模型工具面，避免记忆类
+ *     用例因「环境没接工具」被误判为模型漏调。
  */
 import { randomUUID } from "node:crypto"
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -20,6 +23,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { makeAcceptanceApp, type AcceptanceApp } from "../../tests/acceptance/harness.js"
+import { createButlerMemoryFromEnv } from "../../apps/api/src/butler/memory-bootstrap.js"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const WORKSPACE_FIXTURE = join(REPO_ROOT, "scripts/acceptance/human-sim/fixtures/workspace")
@@ -261,6 +265,8 @@ export interface EvalAppEnvironment {
   readonly mcpManifestPath: string
   readonly mailStubPath: string
   readonly downloadsRoot: string
+  readonly memoryPath: string
+  readonly memoryEnabled: boolean
   readonly calendarEventId: string
   readonly calendarEventIds: readonly string[]
   close(): Promise<void>
@@ -415,10 +421,20 @@ export async function createEvalAppEnvironment(): Promise<EvalAppEnvironment> {
   chmodSync(mailStubPath, 0o755)
   const downloadsRoot = join(root, "downloads")
   mkdirSync(downloadsRoot, { recursive: true })
+  const memoryPath = join(root, "memory.json")
+  const memoryEnv: NodeJS.ProcessEnv = {
+    BUTLER_V5_MEMORY_MODE: "local",
+    BUTLER_V5_MEMORY_PATH: memoryPath,
+  }
+  const memoryBoot = await createButlerMemoryFromEnv(memoryEnv)
 
   const app = await makeAcceptanceApp({
     noFixture: true,
     workspaceRoot,
+    memoryFactory: async () =>
+      memoryBoot === null
+        ? undefined
+        : { butler: memoryBoot.ports.butler, task: memoryBoot.ports.task },
     overrides: {
       BUTLER_V5_MCP_ENABLED: "1",
       BUTLER_V5_MCP_MANIFEST_PATH: mcpManifestPath,
@@ -440,6 +456,8 @@ export async function createEvalAppEnvironment(): Promise<EvalAppEnvironment> {
       BUTLER_V5_MAIL_PYTHON: mailStubPath,
       BUTLER_V5_MAIL_DOWNLOAD_DIR: downloadsRoot,
       BUTLER_V5_MAIL_TIMEOUT_MS: "5000",
+      BUTLER_V5_MEMORY_MODE: "local",
+      BUTLER_V5_MEMORY_PATH: memoryPath,
     },
   })
 
@@ -461,6 +479,8 @@ export async function createEvalAppEnvironment(): Promise<EvalAppEnvironment> {
     mcpManifestPath,
     mailStubPath,
     downloadsRoot,
+    memoryPath,
+    memoryEnabled: memoryBoot !== null,
     calendarEventId,
     calendarEventIds,
     close,
