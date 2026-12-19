@@ -2,8 +2,8 @@
  * P22-B 采样判分 + 体验指标 gate（owner 显式触发；默认 advisory，`--strict` 阻塞）。
  *
  * 用法:
- *   DEEPSEEK_API_KEY=... pnpm eval:gate
- *   DEEPSEEK_API_KEY=... pnpm eval:gate -- --strict
+ *   MINIMAX_CN_API_KEY=... pnpm eval:gate
+ *   MINIMAX_CN_API_KEY=... pnpm eval:gate -- --strict
  *   DEEPSEEK_API_KEY=... pnpm eval:gate -- --sample-per-group 2 --config gate.json
  *
  * 行为:
@@ -27,6 +27,7 @@ import {
   type ToolSelectionScore,
 } from "../../tests/eval/tool-selection.js"
 import {
+  detectEvalModelKeyName,
   evaluateEvalGate,
   DEFAULT_EVAL_GATE_THRESHOLDS,
   type EvalGateThresholds,
@@ -65,6 +66,9 @@ const HELP = `eval:gate — P22-B 采样判分 + 体验指标 gate（真实 LLM�
 评测环境：
   自动注入 fixture 工作区（含 README）与 MCP 只读 stub（open_meteo / github），
   让文件类用例与 weather_forecast / git_list_issues 等能力别名可见；不联网、不落 key。
+
+模型 key（至少一个，空串忽略）：
+  MINIMAX_CN_API_KEY / MINIMAX_API_KEY / DEEPSEEK_API_KEY / ANTHROPIC_API_KEY
 `
 
 function parseArgs(rawArgv: readonly string[]): GateArgs {
@@ -241,15 +245,10 @@ async function main(): Promise<void> {
     return
   }
 
-  const agentKey =
-    process.env["DEEPSEEK_API_KEY"] ??
-    process.env["ANTHROPIC_API_KEY"] ??
-    process.env["MINIMAX_API_KEY"] ??
-    process.env["MINIMAX_CN_API_KEY"] ??
-    ""
-  if (!agentKey.trim()) {
+  const modelKeyName = detectEvalModelKeyName(process.env)
+  if (modelKeyName === null) {
     const message =
-      "[eval-gate] 未配置真实模型 key（DEEPSEEK_API_KEY / ANTHROPIC_API_KEY / MINIMAX_*），跳过。"
+      "[eval-gate] 未配置真实模型 key（MINIMAX_CN_API_KEY / MINIMAX_API_KEY / DEEPSEEK_API_KEY / ANTHROPIC_API_KEY），跳过。"
     if (args.strict) {
       console.error(message)
       process.exit(1)

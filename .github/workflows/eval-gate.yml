@@ -2,7 +2,8 @@ name: Eval Gate
 
 # P22-B：采样判分 + 体验指标 gate（独立工作流，不进 release.yml 的 needs 链）。
 # 2026-12-19 起连续 3 轮全绿（MiniMax / DeepSeek 各 3 轮）后按 owner 决策切 --strict（blocking）：
-# 违例退出码 2 → 工作流失败。需要仓库变量 AGENT_EVAL_ENABLED=true 与 DEEPSEEK_API_KEY。
+# 违例退出码 2 → 工作流失败。需要仓库变量 EVAL_GATE_ENABLED=true；
+# 默认走 MiniMax 通道（MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY，二选一即可）。
 on:
   workflow_dispatch:
   schedule:
@@ -13,7 +14,7 @@ permissions:
 
 jobs:
   eval-gate:
-    if: ${{ vars.AGENT_EVAL_ENABLED == 'true' }}
+    if: ${{ vars.EVAL_GATE_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -33,10 +34,15 @@ jobs:
 
       - name: Eval gate (strict)
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          DEEPSEEK_MODEL: deepseek-flash
+          # 国内区 MINIMAX_CN_API_KEY（api.minimaxi.com）或国际区 MINIMAX_API_KEY（api.minimax.io），
+          # 二选一即可；两者都配置时按 model-port 现有语义走国际区。
+          MINIMAX_CN_API_KEY: ${{ secrets.MINIMAX_CN_API_KEY }}
+          MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
+          BUTLER_V5_MODEL_PLAN_PROVIDER: minimax
           BUTLER_V5_MODEL_PLAN: deepseek-flash
+          BUTLER_V5_MODEL_EXEC_PROVIDER: minimax
           BUTLER_V5_MODEL_EXEC: deepseek-flash
+          BUTLER_V5_MODEL_INTAKE_PROVIDER: minimax
           BUTLER_V5_MODEL_INTAKE: deepseek-flash
         run: pnpm eval:gate -- --strict
 
