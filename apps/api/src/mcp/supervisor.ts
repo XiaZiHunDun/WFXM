@@ -5,6 +5,8 @@
  * 这个 supervisor 负责"对话安装"的 server：连接、合并、断连、撤权。
  * 变更后调用方负责让 CapabilityManager.version 递增（manager 自身完成）。
  */
+import { isAbsolute, relative, resolve } from "node:path"
+import { interpolateEnvRefs } from "@butler/domain/capability.js"
 import type {
   CapabilityManifest,
   CapabilityRecord,
@@ -50,6 +52,10 @@ export interface McpSupervisorOptions {
   readonly base: McpToolBundle
   readonly runtimeStore?: RuntimeStore
   readonly logger?: { warn(message: string, extra?: unknown): void }
+  /** 解析 global 范围 MCP 的 cwd（缺省读 env/process.cwd）。 */
+  readonly workspaceRoot?: string
+  /** 解析项目范围 MCP 的 cwd；与 CapabilityManager 使用同一份项目根映射。 */
+  readonly projects?: Readonly<Record<string, string>>
   /** 测试 seam：替换真实连接实现。 */
   readonly bootstrap?: typeof bootstrapSingleMcpServer
 }
@@ -76,28 +82,50 @@ export function toMcpManifestServer(manifest: CapabilityManifest): McpManifestSe
   }
 }
 
+function resolveEnvRecord(
+  map: Readonly<Record<string, string>> | undefined,
+  env: NodeJS.ProcessEnv,
+  label: string,
+): Record<string, string> | undefined {
+  if (map === undefined) return undefined
+  const out: Record<string, string> = {}
+  for (const [key, raw] of Object.entries(map)) {
+    const resolved = interpolateEnvRefs(raw, env)
+    if (!resolved.ok) throw new Error(`MCP ${label}.${key}: ${resolved.reason}`)
+    out[key] = resolved.value
+  }
+  return out
+}
+
 function connectionOf(
   manifest: CapabilityManifest,
   env: NodeJS.ProcessEnv,
+  resolveCwd: (cwd: string) => string,
 ): McpConnectionConfig | null {
   const mcp = manifest.mcp
   if (!mcp) return null
   const token = mcp.tokenEnv ? (env[mcp.tokenEnv] ?? "").trim() : ""
   if (mcp.transport === "stdio") {
     if (!mcp.command) return null
+    const childEnv = resolveEnvRecord(mcp.env, env, "env")
+    const cwd = mcp.cwd === undefined ? undefined : resolveCwd(mcp.cwd)
     return {
       kind: "stdio",
       command: mcp.command,
       args: [...(mcp.args ?? [])],
       timeoutMs: DEFAULT_TIMEOUT_MS,
+      ...(childEnv === undefined || Object.keys(childEnv).length === 0 ? {} : { env: childEnv }),
+      ...(cwd === undefined ? {} : { cwd }),
     }
   }
   if (!mcp.url) return null
+  const headers = resolveEnvRecord(mcp.headers, env, "headers")
   return {
     kind: mcp.transport,
     url: mcp.url,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     ...(token ? { token } : {}),
+    ...(headers === undefined || Object.keys(headers).length === 0 ? {} : { headers }),
   }
 }
 
@@ -137,14 +165,40 @@ export function createMcpSupervisor(options: McpSupervisorOptions): McpSuperviso
     }
   }
 
+  function rootForScope(scope: CapabilityScope): string | null {
+    if (scope.kind === "global") {
+      const explicit = options.workspaceRoot?.trim()
+      if (explicit !== undefined && explicit.length > 0) return explicit
+      const fromEnv = (options.env["BUTLER_V5_WORKSPACE_ROOT"] ?? "").trim()
+      return fromEnv.length > 0 ? fromEnv : process.cwd()
+    }
+    const root = options.projects?.[scope.projectId]
+    return root !== undefined && root.trim().length > 0 ? root : null
+  }
+
+  function resolveCwdForScope(cwd: string, scope: CapabilityScope): string {
+    const root = rootForScope(scope)
+    if (root === null) {
+      throw new Error(
+        `无法解析 MCP cwd：未知项目 ${scope.kind === "project" ? scope.projectId : "global"}`,
+      )
+    }
+    const resolved = resolve(root, cwd)
+    const rel = relative(root, resolved)
+    if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("MCP cwd 必须位于项目工作区内")
+    return resolved
+  }
+
   async function connect(manifest: CapabilityManifest, scope: CapabilityScope): Promise<void> {
     const serverId = serverIdOf(manifest)
     if (serverId === null) throw new Error("manifest 缺少 mcp.serverId")
-    const connection = connectionOf(manifest, options.env)
-    if (connection === null) throw new Error("MCP 连接参数不完整")
     known.set(serverId, { manifest, scope })
     await closeOne(serverId)
     try {
+      const connection = connectionOf(manifest, options.env, (cwd) =>
+        resolveCwdForScope(cwd, scope),
+      )
+      if (connection === null) throw new Error("MCP 连接参数不完整")
       const bundle = await bootstrap(serverId, options.env, {
         manifestLoaded: { kind: "none" },
         namespaced: true,

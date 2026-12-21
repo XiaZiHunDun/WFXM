@@ -5,7 +5,7 @@ import {
 import type { spawn as ChildProcessSpawn } from "node:child_process"
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import {
   buildSandboxProxyEnv,
   startEgressAllowlistProxy,
@@ -516,6 +516,8 @@ export function buildBubblewrapArgs(
     readonly extraBinPaths?: readonly string[]
     /** 覆盖自动探测的 corepack pnpm 缓存种子；传 null 表示不挂载（测试注入用）。 */
     readonly corepackSeedDir?: string | null
+    /** 子进程工作目录（相对 workspaceRoot；越界时回落到 workspaceRoot）。 */
+    readonly cwd?: string
   } = {},
 ): string[] {
   const args = ["--die-with-parent"]
@@ -547,7 +549,13 @@ export function buildBubblewrapArgs(
   for (const path of binds) {
     args.push("--ro-bind", path, path)
   }
-  args.push("--chdir", profile.workspaceRoot, "--")
+  const requestedCwd = options.cwd?.trim() ?? ""
+  const candidateCwd =
+    requestedCwd.length > 0 ? resolve(profile.workspaceRoot, requestedCwd) : profile.workspaceRoot
+  const cwdRelative = relative(profile.workspaceRoot, candidateCwd)
+  const chdir =
+    cwdRelative.startsWith("..") || isAbsolute(cwdRelative) ? profile.workspaceRoot : candidateCwd
+  args.push("--chdir", chdir, "--")
   args.push(...argv)
   return args
 }

@@ -49,6 +49,7 @@ export const nodeStdioSpawn: StdioSpawnFn = (command, args, options) => {
     const bwrapArgs = buildBubblewrapArgs(profile, [command, ...args], {
       readOnly: false,
       extraBinPaths: extraBinds,
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     })
     // markitdown-mcp (Python/uv) never finishes the MCP handshake without
     // HOME: it exits the import path silently and the client waits for the
@@ -71,6 +72,7 @@ export const nodeStdioSpawn: StdioSpawnFn = (command, args, options) => {
     child = spawn(command, [...args], {
       stdio: ["pipe", "pipe", "pipe"],
       env: options.env,
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     })
   }
   const lineHandlers: ((line: string) => void)[] = []
@@ -111,7 +113,7 @@ export function makeNodeStdioSpawn(audit?: ExecAuditContext): StdioSpawnFn {
   return (command, args, options) => {
     void recordExecAudit(audit, {
       cmd: [command, ...args].join(" "),
-      cwd: process.cwd(),
+      cwd: options.cwd ?? process.cwd(),
       exit: null,
       durationMs: 0,
       outcome: "spawned",

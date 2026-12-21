@@ -37,10 +37,18 @@ export const CHANNEL_HELP: Readonly<Record<string, readonly CommandHelp[]>> = {
   "weekly-digest": [{ usage: "/周报", description: "生成周报", group: "slash" }],
 }
 
+const CAPABILITY_HELP = [
+  "能力与 MCP 命令：",
+  "- /能力｜查看已安装能力；/能力 安装 <kind> <路径>",
+  "- /mcp 列表｜/mcp 添加 <id> <url>｜/mcp 导入 <工作区文件>",
+  "- /确认能力 <requestId>｜批准安装/变更请求",
+].join("\n")
+
 /** `/help` 的最终文案：rule 命令 + 渠道命令。 */
 export function composeButlerHelp(): string {
   const section = renderCommandHelp(Object.values(CHANNEL_HELP).flat(), {
     heading: "渠道与管理命令：",
   })
-  return section.length === 0 ? BUTLER_HELP_TEXT : `${BUTLER_HELP_TEXT}\n\n${section}`
+  const base = section.length === 0 ? BUTLER_HELP_TEXT : `${BUTLER_HELP_TEXT}\n\n${section}`
+  return `${base}\n\n${CAPABILITY_HELP}`
 }

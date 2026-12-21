@@ -32,6 +32,12 @@ export interface CapabilityManifest {
     readonly command?: string
     readonly args?: readonly string[]
     readonly tokenEnv?: string
+    /** 仅允许 `${ENV}` 或 `Bearer ${ENV}` 等 env 引用，禁止明文密钥落盘。 */
+    readonly headers?: Readonly<Record<string, string>>
+    /** stdio 子进程环境；值必须为 `${ENV}` 引用。 */
+    readonly env?: Readonly<Record<string, string>>
+    /** stdio 子进程工作目录（项目内安全相对路径）。 */
+    readonly cwd?: string
     readonly tools?: readonly {
       readonly name: string
       readonly risk?: "low" | "medium" | "high"
@@ -53,7 +59,65 @@ export type ManifestParseResult =
 
 const SERVER_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/
+const HEADER_NAME_RE = /^[A-Za-z0-9_.-]+$/
+const ENV_REF_VALUE_RE = /^\$\{[A-Z_][A-Z0-9_]*\}$/
+const HEADER_REF_VALUE_RE = /^(?:[A-Za-z0-9._~+/-]+ )?\$\{[A-Z_][A-Z0-9_]*\}$/
+const ENV_PLACEHOLDER_RE = /\$\{([A-Z_][A-Z0-9_]*)\}/g
 const FILESYSTEM_MODES = new Set(["none", "workspace-read", "workspace-write"])
+
+/** 连接期解析 `${ENV}` 占位；缺变量时返回可读错误，不泄露具体值。 */
+export function interpolateEnvRefs(
+  value: string,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly reason: string } {
+  let missing: string | null = null
+  const resolved = value.replace(ENV_PLACEHOLDER_RE, (match, name: string) => {
+    const found = env[name]
+    if (found === undefined) {
+      missing = name
+      return match
+    }
+    return found
+  })
+  if (missing !== null) return { ok: false, reason: `环境变量 ${missing} 未设置` }
+  return { ok: true, value: resolved }
+}
+
+function parseEnvRefRecord(
+  raw: unknown,
+  options: {
+    readonly label: string
+    readonly keyRe: RegExp
+    readonly valueRe: RegExp
+    readonly valueHint: string
+  },
+):
+  | { readonly ok: true; readonly value: Readonly<Record<string, string>> }
+  | {
+      readonly ok: false
+      readonly reason: string
+    } {
+  const record = asRecord(raw)
+  if (!record) return { ok: false, reason: `mcp.${options.label} must be an object` }
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (!options.keyRe.test(key)) {
+      return { ok: false, reason: `mcp.${options.label} key "${key}" is invalid` }
+    }
+    const text = nonEmptyString(value)
+    if (text === null) {
+      return { ok: false, reason: `mcp.${options.label}.${key} must be a non-empty string` }
+    }
+    if (!options.valueRe.test(text)) {
+      return {
+        ok: false,
+        reason: `mcp.${options.label}.${key} must be an env reference (${options.valueHint})`,
+      }
+    }
+    out[key] = text
+  }
+  return { ok: true, value: out }
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
@@ -129,6 +193,34 @@ function parseMcpPayload(
   if (tokenEnv !== undefined && !ENV_NAME_RE.test(tokenEnv)) {
     return { ok: false, reason: "mcp.tokenEnv must be an environment variable name" }
   }
+  let headers: Readonly<Record<string, string>> | undefined
+  if (record["headers"] !== undefined) {
+    const parsed = parseEnvRefRecord(record["headers"], {
+      label: "headers",
+      keyRe: HEADER_NAME_RE,
+      valueRe: HEADER_REF_VALUE_RE,
+      valueHint: '如 "${API_TOKEN}" 或 "Bearer ${API_TOKEN}"',
+    })
+    if (!parsed.ok) return parsed
+    headers = parsed.value
+  }
+  let childEnv: Readonly<Record<string, string>> | undefined
+  if (record["env"] !== undefined) {
+    const parsed = parseEnvRefRecord(record["env"], {
+      label: "env",
+      keyRe: ENV_NAME_RE,
+      valueRe: ENV_REF_VALUE_RE,
+      valueHint: '如 "${API_KEY}"',
+    })
+    if (!parsed.ok) return parsed
+    childEnv = parsed.value
+  }
+  let cwd: string | undefined
+  if (record["cwd"] !== undefined) {
+    const safe = safeRelativeEntry(record["cwd"])
+    if (safe === null) return { ok: false, reason: "mcp.cwd must be a safe relative path" }
+    cwd = safe
+  }
   const toolsRaw = record["tools"]
   let tools: NonNullable<CapabilityManifest["mcp"]>["tools"]
   if (toolsRaw !== undefined) {
@@ -155,6 +247,9 @@ function parseMcpPayload(
       ...(command === undefined ? {} : { command }),
       ...(args === undefined || args === null ? {} : { args }),
       ...(tokenEnv === undefined ? {} : { tokenEnv }),
+      ...(headers === undefined ? {} : { headers }),
+      ...(childEnv === undefined ? {} : { env: childEnv }),
+      ...(cwd === undefined ? {} : { cwd }),
       ...(tools === undefined ? {} : { tools }),
     },
   }

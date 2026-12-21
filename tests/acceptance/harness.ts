@@ -45,6 +45,7 @@ import { createCapabilityManager } from "@butler/runtime/capabilities/index.js"
 import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/bootstrap/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
+import { createMcpSupervisor } from "../../apps/api/src/mcp/supervisor.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
 import { createButlerRuntimeProvider } from "../../apps/api/src/butler/runtime-provider.js"
 import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
@@ -168,6 +169,11 @@ export async function makeAcceptanceApp(opts?: {
    */
   readonly capabilityCenter?: boolean
   /**
+   * 可选：注入真实 MCP supervisor（fake bootstrap，不连网）并启用能力中心，
+   * 用于 `/mcp` 对话配置验收。
+   */
+  readonly mcpDynamic?: boolean
+  /**
    * 可选：替换默认的无 key 浏览器检索（本地 stub smoke 用）。提供后即使未注入
    * 任务层 runner，也会用该 searcher 构造 provider，验证 `web_search` 真实路由链。
    */
@@ -279,13 +285,51 @@ export async function makeAcceptanceApp(opts?: {
     : undefined
   const runEngine = new RunEngine(runtimeStore, undefined, systemClock)
   const mcp = await bootstrapMcpTools(env, { runtimeStore })
+  const mcpSupervisor =
+    opts?.mcpDynamic === true
+      ? createMcpSupervisor({
+          env,
+          base: mcp,
+          runtimeStore,
+          workspaceRoot,
+          projects: { wechat: workspaceRoot },
+          bootstrap: (async (serverId: string) => ({
+            runtimeTools: [{ name: `mcp_${serverId}_echo` } as never],
+            llmTools: [],
+            mode: "http",
+            discovered: [{ name: "echo" }],
+            servers: [{ serverId, mode: "http", discovered: [{ name: "echo" }] }],
+            serverIdByCapability: { [`mcp_${serverId}_echo`]: serverId },
+            close: async () => undefined,
+          })) as never,
+        })
+      : undefined
   const capabilityCenter =
-    opts?.capabilityCenter === true
+    opts?.capabilityCenter === true || mcpSupervisor !== undefined
       ? createCapabilityManager({
           store: createCapabilityStore(db),
           projects: { wechat: workspaceRoot },
           env,
           cwd: workspaceRoot,
+          ...(mcpSupervisor === undefined
+            ? {}
+            : {
+                mcpRuntime: {
+                  install: async ({
+                    manifest,
+                    scope,
+                  }: {
+                    manifest: Parameters<typeof mcpSupervisor.install>[0]
+                    scope: Parameters<typeof mcpSupervisor.install>[1]
+                  }) => {
+                    await mcpSupervisor.install(manifest, scope)
+                  },
+                  remove: async (serverId: string) => {
+                    await mcpSupervisor.remove(serverId)
+                  },
+                },
+                validateMcp: () => null,
+              }),
         })
       : undefined
   if (capabilityCenter !== undefined) await capabilityCenter.reload()
@@ -297,6 +341,13 @@ export async function makeAcceptanceApp(opts?: {
     db,
     mcp,
     ...(capabilityCenter === undefined ? {} : { capabilities: capabilityCenter }),
+    ...(mcpSupervisor === undefined
+      ? {}
+      : {
+          mcpSupervisor,
+          mcpBundle: () => mcpSupervisor.current(),
+          mcpFor: (projectId?: string) => mcpSupervisor.bundleFor(projectId),
+        }),
     durableMemoryStore,
     documentStore,
     projectKnowledgeStore,
@@ -348,6 +399,7 @@ export async function makeAcceptanceApp(opts?: {
   }
   const close = async (): Promise<void> => {
     await capabilityCenter?.dispose()
+    await mcpSupervisor?.close()
     await mcp.close?.()
     await opened.value.close()
     delete process.env["BUTLER_V5_LLM_FIXTURE_DIR"]

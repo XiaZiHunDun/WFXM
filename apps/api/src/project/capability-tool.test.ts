@@ -156,4 +156,48 @@ describe("capability_manage tool", () => {
     await manager.approve(uninstallId ?? "", owner)
     expect(manager.get("skill:demo")?.status).toBe("uninstalled")
   })
+
+  it("creates an MCP install request from inline connection params", async () => {
+    const result = await tool.execute(
+      {
+        action: "install",
+        kind: "mcp",
+        serverId: "remote",
+        url: "https://remote.example.com/mcp",
+        headers: { Authorization: "Bearer ${REMOTE_TOKEN}" },
+        exposure: "task",
+      },
+      input,
+    )
+    expect(result).toContain("/确认能力")
+    expect(manager.get("mcp:remote")).toBeNull()
+    const requests = await manager.listRequests()
+    const request = requests.find((entry) => entry.capabilityId === "mcp:remote")
+    expect(request).toBeDefined()
+    const approved = await manager.approve(request?.requestId ?? "", owner)
+    expect(approved.ok).toBe(true)
+    const record = manager.get("mcp:remote")
+    expect(record?.status).toBe("enabled")
+    expect(record?.manifest.mcp).toMatchObject({
+      serverId: "remote",
+      transport: "http",
+      url: "https://remote.example.com/mcp",
+      headers: { Authorization: "Bearer ${REMOTE_TOKEN}" },
+    })
+    expect(record?.exposure).toBe("task")
+
+    const plaintext = await tool.execute(
+      {
+        action: "install",
+        kind: "mcp",
+        serverId: "bad",
+        url: "https://bad.example.com/mcp",
+        headers: { Authorization: "Bearer plain" },
+      },
+      input,
+    )
+    expect(plaintext).toContain("env reference")
+    const missing = await tool.execute({ action: "install", kind: "mcp" }, input)
+    expect(missing).toContain("需要 path")
+  })
 })

@@ -11,6 +11,7 @@ type McpHttpConnection = {
   readonly url: string
   readonly timeoutMs: number
   readonly token?: string
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 type McpSseConnection = {
@@ -18,6 +19,7 @@ type McpSseConnection = {
   readonly url: string
   readonly timeoutMs: number
   readonly token?: string
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 type McpStdioConnection = {
@@ -26,6 +28,7 @@ type McpStdioConnection = {
   readonly args: readonly string[]
   readonly timeoutMs: number
   readonly env?: Readonly<Record<string, string>>
+  readonly cwd?: string
 }
 
 export type McpConnectionConfig = McpHttpConnection | McpSseConnection | McpStdioConnection

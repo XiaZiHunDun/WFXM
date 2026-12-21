@@ -23,6 +23,7 @@ import { appendTaskSettledEvent } from "../task/run-background.js"
 import { advanceProcedureAfterApproval, reconcileProcedureTasks } from "../task/run.js"
 import { formatTaskSettledNotice } from "./inbound.js"
 import { tryCapabilityCommand } from "../project/capability-commands.js"
+import { tryMcpCommand } from "../project/mcp-commands.js"
 import { createButlerExtraTools } from "./extra-tools.js"
 import { createImageTools } from "../media/image-tools.js"
 import { createSpeechTools } from "../media/speech-tools.js"
@@ -356,6 +357,20 @@ export function createButlerRuntimeProvider(
         return capability === null
           ? null
           : { kind: "handled", result: loopToTurn(capability, "command") }
+      },
+    },
+    {
+      id: "mcp-command",
+      async run(input) {
+        // 通用 MCP 配置：/mcp 命令与 /能力 共用能力中心，写操作只创建待确认请求。
+        const mcp = await tryMcpCommand({
+          wiring,
+          content: input.content,
+          userId: input.userId,
+          conversationId: input.conversationId,
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        })
+        return mcp === null ? null : { kind: "handled", result: loopToTurn(mcp, "command") }
       },
     },
     {

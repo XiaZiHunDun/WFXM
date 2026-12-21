@@ -209,7 +209,7 @@ const SKILL_TOOL = spec(
 
 const CAPABILITY_TOOL = spec(
   "capability_manage",
-  "管理能力中心（安装/启停/卸载 Skill 与工具包）。安装类操作只创建请求。",
+  "管理能力中心（安装/启停/卸载 Skill、工具包与 MCP server）。安装类操作只创建请求，MCP 凭据只能用 ${ENV} 引用。",
   undefined,
   undefined,
 )

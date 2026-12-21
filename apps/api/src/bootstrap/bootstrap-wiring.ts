@@ -46,7 +46,7 @@ import { createArtifactService, resolveArtifactRootDir } from "../artifacts/arti
 import { pushEventToSubscribers } from "../http/ws-routes.js"
 import { bootstrapMcpTools, type McpToolBundle } from "../mcp/bootstrap.js"
 import { createMcpSupervisor } from "../mcp/supervisor.js"
-import { isBlockedMcpHost } from "../mcp/config.js"
+import { envAllowsPrivateMcpHosts, isBlockedMcpHost } from "../mcp/config.js"
 import { parseProjectRoots } from "../butler/projects.js"
 import { WEIBUTLER_LLM_TOOLS } from "../project/tools.js"
 import { createIncidentService } from "../observability/incident-service.js"
@@ -215,11 +215,17 @@ export async function createProductionWiring(
   // Composition Root: 注入系统时钟；测试可用 fixedClock 注入假时钟做确定性断言。
   const runEngine = new RunEngine(runtimeStore, undefined, systemClock)
   const mcp = await bootstrapMcpTools(env, { runtimeStore })
-  // Phase 15：动态安装的 MCP server 走 supervisor；基础 bundle 保持原样。
-  const mcpSupervisor = createMcpSupervisor({ env, base: mcp, runtimeStore })
   const channels = buildChannelPorts(env)
   const workspaceRoot = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? process.cwd()).trim() || process.cwd()
-  const projects = { ...parseProjectRoots(env), task: workspaceRoot }
+  const projects = { wechat: workspaceRoot, ...parseProjectRoots(env), task: workspaceRoot }
+  // Phase 15：动态安装的 MCP server 走 supervisor；基础 bundle 保持原样。
+  const mcpSupervisor = createMcpSupervisor({
+    env,
+    base: mcp,
+    runtimeStore,
+    workspaceRoot,
+    projects,
+  })
   const capabilityPolicy = loadCapabilityPolicy({ cwd: workspaceRoot, env }).policy
   const capabilities = createCapabilityManager({
     store: createCapabilityStore(db),
@@ -253,7 +259,9 @@ export async function createProductionWiring(
       if (mcp.transport === "stdio") return null
       try {
         const host = new URL(mcp.url ?? "").hostname
-        if (isBlockedMcpHost(host)) return `MCP host ${host} 属于私网/回环地址，已拒绝`
+        if (!envAllowsPrivateMcpHosts(env) && isBlockedMcpHost(host)) {
+          return `MCP host ${host} 属于私网/回环地址，已拒绝`
+        }
         if (
           capabilityPolicy.mcp.hostAllowlist.length > 0 &&
           !capabilityPolicy.mcp.hostAllowlist.includes(host)
