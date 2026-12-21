@@ -1,0 +1,118 @@
+# 实时对话模拟测试（live-dialog）操作手册
+
+> 更新：2026-12-21
+> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`
+> 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
+
+## §1 定位
+
+`live-dialog` 是**探索式**的真实对话测试：用真实模型、真实网关产物、iLink Mock 模拟主人多轮对话，驱动一个真实代码仓库（例如灵文项目）持续开发，并用同样方式复测刚发布的修复。
+
+- `human-sim`（`scripts/acceptance/human-sim/`）：场景化、可断言、可评分、可回归，适合门禁外的固定用例与语料抽样。
+- `live-dialog`：像主人一样下指令、看回复、追问、纠正、审批，适合发现「真实使用中的体验与语义问题」，并把问题沉淀成修复与复测清单。
+
+## §2 隔离环境四原则
+
+1. **独立数据目录**：`lab.mjs --out .scratch/live-dialog`，PGlite、会话、记忆、outbox、日志全部落在该目录；每次启动会清空 `--out`。
+2. **独立端口与用户**：默认网关 3360/3361、Mock 9960、用户 `owner-live-dialog`；不与生产 3010/3011 共用状态。绝不向真实 3010 发送入站消息。
+3. **只复用部署产物**：`--deploy-dir <部署目录>` 读取 `current/index.js` 与 `config.yaml`/`credentials.yaml`（只引用路径，不复制、不打印密钥）；不要停止生产后台任务。
+4. **项目用独立 worktree**：例如灵文放 `/tmp/lingwen-wfxm-lab`，不要直接写原仓库的受保护分支；`node_modules` 可符号链接原仓以避免重复安装。
+
+启动（前台常驻，Ctrl+C/SIGTERM 同时回收网关与 mock）：
+
+```bash
+node scripts/acceptance/live-dialog/lab.mjs \
+  --deploy-dir /home/ailearn/wfxm-zero-rc15 \
+  --out .scratch/live-dialog \
+  --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md
+```
+
+- `--project Id1,Id2=<项目根>[:<展示名>[:<知识文件相对路径>]]` 可重复；不传时只有 `wechat` 工作区项目。
+- 启动就绪后写 `<out>/info.json`（api/mock/runDir/日志路径/项目映射），并打印 `HEALTH`。
+- 就绪自查：`curl -s http://127.0.0.1:3360/health` 版本与部署目录 `current` 一致；`curl -s http://127.0.0.1:9960/admin/timeline` 初始为空；`ss -ltn` 确认 3360/3361/9960 未被占用。
+
+## §3 驱动对话与取证
+
+```bash
+# 普通短消息：回复后静默 2.5s 退出
+node scripts/acceptance/live-dialog/say.mjs "切到灵文项目"
+
+# 任务消息：自动确认审批并等到完成/失败通知，再静默 5s 退出
+node scripts/acceptance/live-dialog/say.mjs "给灵文项目跑 pnpm test，不要改代码"
+
+# 等特定文案（例如继续 closed 任务应被拒绝）
+node scripts/acceptance/live-dialog/say.mjs "继续任务 task-xxx" --until "已结束|不能继续"
+
+# 验证拒绝路径：审批请求自动回「拒绝」
+node scripts/acceptance/live-dialog/say.mjs "在项目里创建一个临时文件" --approval reject
+
+# 不发言：续接当前待审批/未完成任务，等待后续结果
+node scripts/acceptance/live-dialog/say.mjs --timeout 300000
+
+# 只看审批请求、不自动处理（人工用 --approval confirm/reject 或脚本推进）
+node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --approval off
+```
+
+常用参数：`--info`（默认 `.scratch/live-dialog/info.json`）、`--timeout <ms>`、`--until <regex>`、`--approval confirm|reject|off`、`--settle <ms>`。
+
+取证位置：
+
+- `info.json` 中的 `gatewayLog`：每轮有 `[butler] ... traces=... tool:<name>:ok|error` 一行；任务层日志含 `[pi-task-runner] ...`。
+- `info.json` 中的 `outboxPath`（`outbox.jsonl`）：按时间看实际发出的每条消息文本。
+- Mock 时间线：`curl -s http://127.0.0.1:9960/admin/timeline`（含 role/to/text/id）。
+- 网关状态接口：`GET /v1/owner/incidents`、`/v1/owner/traces`、`/health`。
+- 人工触发审批预览/拒绝时，用 `--approval off` 或独立脚本推「确认」/「拒绝」，避免 `say.mjs` 默认自动确认掩盖文案问题。
+
+## §4 模拟真人对话技巧
+
+- **主人式指令**：一次一个目标，写清「做什么 + 约束 + 不要做什么」，例如“只读检查……不要修改任何文件”“不改代码但要跑测试”。任务层会把口述拆成任务目标。
+- **用纠正代替改库**：发现 WFXM 沿用旧任务 id 或误判状态时，直接以主人身份说“task-xxx 是已取消的旧任务，不要再用它，请新建任务……”。
+- **逼出证据**：要求 WFXM 复述实际命令与输出，再与 `gatewayLog`、`outbox.jsonl` 对照，检查空话、编造或状态误报。
+- **独立验收**：任务完成后自己在 worktree 跑 `pnpm test` / `pnpm typecheck` / `pnpm build`、看 `git status --short`，不要只信完成通知。
+- **最小触发条件**：复测体验修复时构造明确触发场景，例如让任务层“不要调用工具，只回复：我先查看仓库结构和相关文件。”验证中文计划句判定；让只读大范围扫描触发工具额度耗尽；显式要求“使用 write 文件写入工具（不要用 bash）”验证 edit/write 审批预览的行数。
+- **保留失败证据**：记录现象、预期、任务 id / 消息 id、traces 关键行，再进入修复 PR。
+
+## §5 开发型任务经验（灵文案例）
+
+- 流程：切项目 → 只读探测结构 → 拆小步任务开发（如重试、自动备份、页面）→ 每步独立测试与构建。
+- 任务层工具预算有限（默认 24，环境常配 40）：大范围全仓扫描会耗尽额度，改成聚焦目录的小任务。
+- 测试不要假设默认目录为空（如启动自动备份已生成文件），用运行前后集合比对。
+- 任务产生的 `.next`、临时脚本、`/tmp` 日志、后台 `next start` 进程要主动清理；验收后确认 worktree 是否干净。
+- 结束测试后不要留下隔离网关的 mock/任务进程；生产网关保持运行。
+
+## §6 修复 → 发版 → 部署 → 复测闭环
+
+1. **修复 PR**：分支开发 + 单测 → `pnpm typecheck` / `pnpm verify:static` → 定向测试与全量 `pnpm test` → PR 等 CI 7/7 → `gh pr merge --squash --delete-branch` → 回 `main`。
+2. **发版**：`chore/release-0.1.0-rc.XX` 分支 → `node scripts/version.mjs --set 0.1.0-rc.XX`（9 个 package.json）→ PR CI 7/7 → merge → `git tag v0.1.0-rc.XX && git push origin v0.1.0-rc.XX` → Release 工作流（validate / sbom / verify-and-package / release / post-publish / upgrade-rollback）全部 success。
+3. **部署**：`gh release download` 下载 `wfxm-0.1.0-rc.XX.tgz`、`SHA256SUMS`、`release-manifest.json` → `sha256sum -c` → 解包 `package/` 到 `versions/0.1.0-rc.XX` → 停旧生产后台任务 → `ln -sfn versions/0.1.0-rc.XX current` → 以独立后台任务启动 `exec <deploy>/bin/butler start`（不要用 `start --daemon`，会被进程组回收）→ 轮询 `http://127.0.0.1:3010/health` 确认新版本；核对 `config.yaml`/`credentials.yaml`/`env` 哈希未变。
+4. **隔离复测**：启动 lab 指向新 `current`，确认 3360 `/health` 版本号一致，按修复清单逐项复测正常路径与边界/拒绝路径；完成后停 lab、确认 3360/3361/9960 释放、删除临时文件、复查 3010 健康。
+
+## §7 已知坑与判读
+
+- 主人侧文本中的 `项目目录/xxx` 是绝对路径脱敏（`presentation.redactWorkspacePath` 等），不代表模型把占位符写进命令；用实际产物文件路径确认。
+- 取消任务按 P21 G4 回到 `idle`（可 `/continue` 或 `/retry`）；只有**拒绝审批**的任务进入 `closed` 且不可继续。测「继续已关闭任务被拒」要先走审批→拒绝。
+- 中文计划句、工具额度耗尽、任务超时：rc.37 起任务落 `failed` 且原因可读、不落 `E-INT-01` incident；更早版本可能显示“内部错误”。
+- rc.37 起后台任务启动时主循环直接回执（“已把任务 X 交给任务层在后台执行……”）并结束本轮，不再轮询 `task_status`；完成通知是独立后续推送。
+- 审批结算/任务完成通知带 `【任务完成】` / `【任务失败】` 前缀；审批预览 write/edit 带“约 N 行”。
+- `lab.mjs` 启动即清空 `--out`；不要把 `--out` 指到生产数据目录。
+- 端口冲突时 lab 启动失败并打印网关尾部日志；先检查 `ss -ltn`。
+- 真实模型偶发只回计划句、误用旧任务或编造未执行内容；先查 traces / outbox / 任务日志再归因。
+- 测试期间产生的 `/tmp` 文件与后台进程在收尾时统一清理；不要停止生产网关后台任务。
+
+## §8 复测检查清单（可复制）
+
+```text
+版本一致性：3010 /health、current、隔离 3360 /health 三者一致
+基础对话：切换项目、短消息回复
+审批路径：正常审批确认 + 结算结果带【任务完成】；拒绝审批 → closed → continue_task 被拒
+只读命令：node -e 含箭头函数等只读探测不误触发审批
+预览格式：write/edit 审批显示「约 N 行」
+失败语义：中文计划句/额度耗尽 → 任务失败且原因可读（非“内部错误”）
+后台任务：启动后只有回执，完成后独立通知，无过期“仍在执行中”回复
+清理：worktree git status 干净、无残留进程/临时文件
+收尾：停 lab、3360/3361/9960 释放、3010 健康、测试文件清理
+```
+
+## §9 经验来源
+
+- 2026-12-21 与 WFXM 多轮真实对话开发灵文项目（worktree 提交 `1ed42df2` → `3e460537`），发现的问题经 PR #105、#107、#109 修复，并在 rc.35–rc.37 隔离环境复测。
