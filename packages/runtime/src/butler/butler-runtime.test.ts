@@ -620,6 +620,37 @@ describe("ButlerRuntime", () => {
     expect(result.traces).toContain("tool:start_task:ok")
   })
 
+  it("acks a detached background task without continuing the model loop", async () => {
+    const model = fakeModel([
+      {
+        content: "",
+        toolCalls: [{ id: "call-1", name: "start_task", args: { goal: "补一版 README" } }],
+      },
+      { content: "不应再调用模型" },
+    ])
+    const base = fakeTasks()
+    const tasks: ButlerTaskPort = {
+      ...base,
+      async start(input) {
+        const task = await base.start(input)
+        return { ...task, status: "running", outcome: "progress" }
+      },
+    }
+    const runtime = new ButlerRuntime({ model, tasks, clock })
+    const result = await runtime.handle({
+      conversationId: "c1",
+      userId: "u1",
+      projectId: "p1",
+      content: "顺手补一版 README 吧",
+    })
+
+    expect(model.requests).toHaveLength(1)
+    expect(result.taskId).toBe("task-1")
+    expect(result.reply).toContain("task-1")
+    expect(result.reply).toContain("后台执行")
+    expect(result.traces).toContain("agent:background-task")
+  })
+
   it("rejects delegate_to_subagent: subagents belong to the task layer", async () => {
     const model = fakeModel([
       {

@@ -214,6 +214,8 @@ describe("PiTaskRunner", () => {
     const result = await run.start("t1", "收拾下首页")
     expect(result.status).toBe("failed")
     expect(result.reply).toContain("只给出了执行计划")
+    const record = await run.load("t1")
+    expect(record?.snapshot.lastError).toContain("只给出了执行计划")
   })
 
   it("不被误判为计划句的中文完成说明仍正常返回", async () => {
@@ -557,7 +559,8 @@ describe("PiTaskRunner", () => {
     await openTask(run)
     const result = await run.start("t1", "读两次")
     expect(result.toolCalls).toHaveLength(1)
-    expect(result.status).toBe("idle")
+    expect(result.status).toBe("failed")
+    expect(result.reply).toMatch(/额度/)
   })
 
   it("rejects start on a paused session", async () => {
@@ -646,8 +649,10 @@ describe("PiTaskRunner", () => {
       await openTask(run)
 
       const result = await run.start("t1", "读 a.txt")
-      expect(result.status).toBe("idle")
+      expect(result.status).toBe("failed")
       expect(result.reply).toMatch(/额度/)
+      const record = await run.load("t1")
+      expect(record?.snapshot.lastError).toMatch(/额度/)
     })
 
     it("surfaces a model error as the turn reply", async () => {

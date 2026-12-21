@@ -51,6 +51,35 @@ describe("createTaskFailureRecorder", () => {
     }
   })
 
+  it("passes through owner-safe task-layer reasons without recording an incident", async () => {
+    const testDb = await makeTestDb()
+    try {
+      const service = createIncidentService(createIncidentStore(testDb.db))
+      const record = createTaskFailureRecorder({
+        incidentService: service,
+        resolveSubject: (userId) => userId ?? "unknown",
+      })
+
+      const planOnly = await record({
+        ref: failedRef("模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"),
+        userId: "u-owner",
+      })
+      expect(planOnly).toEqual({
+        reason: "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。",
+      })
+
+      const budget = await record({
+        ref: failedRef("工具调用额度已用尽（上限 40 次）"),
+        userId: "u-owner",
+      })
+      expect(budget).toEqual({ reason: "工具调用额度已用尽（上限 40 次）" })
+
+      expect(await service.listIncidents()).toEqual([])
+    } finally {
+      await testDb.close()
+    }
+  })
+
   it("returns a safe fallback when no incident service is configured", async () => {
     const record = createTaskFailureRecorder({
       incidentService: null,

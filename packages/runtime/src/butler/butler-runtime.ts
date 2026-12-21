@@ -96,6 +96,15 @@ const DEFAULT_MAX_TOOL_CALLS = 8
 const DEFAULT_SUMMARY_EVERY_MESSAGES = 20
 const MAX_TRANSCRIPT_CHARS = 6_000
 
+/** 工具分发结果：`background` 表示任务已在后台运行，主循环应直接回执。 */
+interface ButlerToolOutcome {
+  output: string
+  taskId?: string
+  failed?: boolean
+  decision?: ButlerDecision
+  background?: boolean
+}
+
 /** `/undo` boundary: the task layer owns file edits and has no undo stack. */
 const UNDO_BOUNDARY_TEXT =
   "管家的文件改动由任务层执行，暂不支持自动撤销。可以先用「状态」查看任务结果；需要回滚时，在项目目录用 git diff 确认改动后手工处理。"
@@ -1235,6 +1244,7 @@ export class ButlerRuntime {
     let reply = ""
     let taskId: string | undefined
     let decision: ButlerDecision | undefined
+    let backgroundTaskId: string | undefined
     /** Latest `send_wechat_file` failure; overrides a fake "sent" reply. */
     let deliveryError: string | undefined
     /** 至少有一次 `send_wechat_file` 成功：用于迭代耗尽时的收尾文案。 */
@@ -1335,12 +1345,18 @@ export class ButlerRuntime {
         }
         if (outcome.taskId) taskId = outcome.taskId
         if (outcome.decision) decision = outcome.decision
+        if (outcome.background && outcome.taskId) backgroundTaskId = outcome.taskId
         messages.push({
           role: "tool",
           content: outcome.output,
           toolCallId: call.id,
           toolName: call.name,
         })
+      }
+      if (backgroundTaskId !== undefined) {
+        reply = `已把任务 ${backgroundTaskId} 交给任务层在后台执行；完成后我会主动通知你结果。`
+        traces.push("agent:background-task")
+        break
       }
     }
 
@@ -1397,12 +1413,7 @@ export class ButlerRuntime {
     projectId: string | undefined,
     ledger: ToolCallLedger,
     hookCtx: ButlerHookContext,
-  ): Promise<{
-    output: string
-    taskId?: string
-    failed?: boolean
-    decision?: ButlerDecision
-  }> {
+  ): Promise<ButlerToolOutcome> {
     const view: ButlerToolCallView = {
       id: call.id,
       name: call.name,
@@ -1425,7 +1436,7 @@ export class ButlerRuntime {
     if (authorized.reason !== null) {
       return { output: `[error] ${authorized.reason}`, failed: true }
     }
-    let outcome: { output: string; taskId?: string; failed?: boolean; decision?: ButlerDecision }
+    let outcome: ButlerToolOutcome
     try {
       const result = await this.gateway.run(call, (signal) =>
         this.dispatchTool(call, input, projectId, signal),
@@ -1456,12 +1467,7 @@ export class ButlerRuntime {
     input: ButlerTurnInput,
     projectId: string | undefined,
     signal?: AbortSignal,
-  ): Promise<{
-    output: string
-    taskId?: string
-    failed?: boolean
-    decision?: ButlerDecision
-  }> {
+  ): Promise<ButlerToolOutcome> {
     try {
       const extra = this.options.extraTools?.(input).find((tool) => tool.spec.name === call.name)
       if (extra) {
@@ -1604,7 +1610,12 @@ export class ButlerRuntime {
               : task.lastReply && task.status !== "running" && task.status !== "paused"
                 ? `任务 ${task.taskId}（${task.status}）：\n${task.lastReply}`
                 : `已创建任务 ${task.taskId}（${task.status}）。`
-          return { output, taskId: task.taskId, decision }
+          return {
+            output,
+            taskId: task.taskId,
+            decision,
+            ...(task.status === "running" ? { background: true } : {}),
+          }
         }
       }
     } catch (error) {
