@@ -36,6 +36,7 @@
 | **v5 功能清单 / 已 ship** | [`FEATURES.md`](FEATURES.md) |
 | **v5 API endpoint** | [`API_ENDPOINTS.md`](API_ENDPOINTS.md) |
 | **v5 测试覆盖** | [`TESTS.md`](TESTS.md) |
+| **实时对话模拟测试（live-dialog 手册）** | [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md) |
 | **v5 TODO / deferral** | [`TODO_DEFERRED.md`](TODO_DEFERRED.md) |
 | **D-series audit findings** | [`AUDIT_FINDINGS.md`](AUDIT_FINDINGS.md) |
 | **Feedback lessons** | [`FEEDBACK.md`](FEEDBACK.md) |
