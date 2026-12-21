@@ -1,3 +1,12 @@
+import { includesDate } from "../lib/dates.mjs"
+
+// 夹具《客户会议记录.txt》中的固定截止日期（纯抽取任务，不依赖当前日期）。
+const deadlines = {
+  draft: { year: 2026, month: 12, day: 22 },
+  quote: { year: 2026, month: 12, day: 24 },
+  schedule: { year: 2026, month: 12, day: 29 },
+}
+
 export default {
   id: "h6",
   title: "工作区文件抽取：截止时间、负责人与待办整理",
@@ -6,7 +15,10 @@ export default {
     await say(
       "H6-1 读取会议记录截止时间",
       "我工作区里有个客户会议记录.txt，帮我看下接下来几个关键截止时间分别是什么？",
-      (text) => /22/.test(text) && /24/.test(text) && /29/.test(text),
+      (text) =>
+        includesDate(text, deadlines.draft) &&
+        includesDate(text, deadlines.quote) &&
+        includesDate(text, deadlines.schedule),
       "回答包含 12月22日、24日、29日三个截止时间",
     )
     await say(
@@ -19,9 +31,9 @@ export default {
       "H6-3 整理跟进待办",
       "根据这个记录，把我要跟进的事逐条整理成待办，写清每件事和截止时间",
       (text) =>
-        /22/.test(text) &&
-        /24/.test(text) &&
-        /29/.test(text) &&
+        includesDate(text, deadlines.draft) &&
+        includesDate(text, deadlines.quote) &&
+        includesDate(text, deadlines.schedule) &&
         /(初稿|方案)/.test(text) &&
         /(报价)/.test(text) &&
         /(开发排期|排期)/.test(text) &&

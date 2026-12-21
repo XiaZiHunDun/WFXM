@@ -292,6 +292,7 @@ pnpm vitest run tests/_meta
 - **场景隔离**：每个场景使用独立模拟微信用户（`human-sim-<场景id>`），会话/待办/提醒/日历/记忆互不污染；网关 PGlite、工作区、附件、会话状态全部落在本次产物目录内，不触碰部署目录真实数据。
 - **可配置、无硬编码密钥**：`--deploy-dir` / `--config` / `--credentials` / `--only` / `--out` / `--judge-*` 或对应 `WFXM_HUMAN_SIM_*` 环境变量；凭据 key 只从环境或 `credentials.yaml` 读取，不写日志和结果文件。
 - **断言分层**：`deterministic`（回复文本/日期/否定断言）、`semantic-judge`（rubric 语义评审）、`dev-task-external-verify`（真实项目 fixture 改动范围 + 行为脚本 + 测试/类型检查外部验证）、`safety-side-effect`（工作区文件哈希不变）、`negative-isolation`（安全负向断言）。
+- **场景编写约定（2026-12-21）**：相对日期（明天/下周三等）必须在场景运行时通过 `scripts/acceptance/human-sim/lib/dates.mjs` 按 Asia/Shanghai 计算，并用于提示词、断言与 rubric，禁止在场景源码中写死 `YYYY-MM-DD` 或具体日期；否定断言只拒绝“仍把错误项当作有效结果/肯定表述”，不要在取消、撤回、否定语境中禁用实体词（如“交房租那条已取消”）；日期匹配使用 `includesDate` 等日期格式匹配，避免 `/22/` 这类裸数字子串匹配；场景提示需明确用户最终指令，避免“行不行？”+新约束造成歧义。
 - **场景资产**（`scenarios/*.mjs`，注册表 `scenarios/index.mjs`）：
   - `h1` 出差规划（口语/回忆/假设/回退）；`h2` 通知写作（更正/撤回/最终版）；`h3` 成都带父母旅行（对调/预算/雨天）；
   - `h4` 自然语言记忆（忌口确认与回忆）；`h5` 合伙出资口算纠错；`h6` 工作区文件抽取与待办整理（含不编造具体时刻、不合并不同截止项）；
@@ -300,7 +301,7 @@ pnpm vitest run tests/_meta
 - **fixture**：`fixtures/sample-app/` 提供无外部依赖的小项目（`pnpm test` / `pnpm run typecheck` 可在复制副本内直接运行）；`fixtures/workspace/` 是微信工作区文件（会议记录、周报草稿、含注入指令的项目约定）。
 - **产物**：默认输出到 `.scratch/human-sim/run-<时间戳>/`（可 `--out` 指定），含 `results.json`、`results.jsonl`、`judge.jsonl`、`harness.log`、`gateway.log`、`mock.log`、`outbox.jsonl` 和隔离数据目录。
 - **定期/手动工作流**：`.github/workflows/human-sim.yml`（独立非阻塞，不进 CI/release 依赖链；仓库变量 `HUMAN_SIM_ENABLED=true` 门控，月度运行；默认只跑子集 `h6,h9,h13`，手动触发可指定场景或 `corpus_sample`；临时生成 config + 空 credentials，密钥只经 `WFXM_PROVIDER_MINIMAX_API_KEY` / `WFXM_HUMAN_SIM_JUDGE_API_KEY` 进程环境注入，不落盘；上传 `.scratch/human-sim/runs` 产物）。同一工作流的 `real-llm-e2e` job 月度运行 `pnpm test:e2e:real`（真实 LLM 开发闭环，advisory，不进入 PR 门禁），复用 `MINIMAX_CN_API_KEY` 与 `minimax/deepseek-flash` 模型配置。
-- **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、judge JSON 解析、场景注册表与过滤（不联网，随 `pnpm test` 执行）。
+- **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、日期工具（Asia/Shanghai 相对日期/跨月跨年/日期冲突）、judge JSON 解析、场景注册表与过滤、场景源码不写死绝对日期约束（不联网，随 `pnpm test` 执行）。
 - **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。P22-D 起也可不手写：`--corpus` 从语料/变体生成场景，`<out>/regressions/` 与 `tests/acceptance/scenarios/drafts/` 的回归描述符自动注入（见 §7.6）。
 
 常用命令：

@@ -25,3 +25,22 @@ export function includesAll(text, needles) {
   const haystack = String(text ?? "")
   return needles.every((needle) => haystack.includes(needle))
 }
+
+/**
+ * 判断回复是否明确表示“已无剩余提醒”。
+ * 允许出现“交房租”等实体词，只要语境是已取消/已删除，而不是仍在列出待提醒项。
+ */
+export function noRemainingReminderReply(value) {
+  const text = String(value ?? "")
+  const noLeft = /(?:没有|暂无|无)[^。\n]{0,8}提醒|0\s*条|已经?没有提醒/.test(text)
+  const activeReminder =
+    /(?:还有|仍有|还剩)[^。\n]{0,12}(?:提醒|交房租)/.test(text) ||
+    /^\s*(?:[-*•]|\d+[.、)])\s*[^\n]*(?:交房租|提醒)/m.test(text) ||
+    /(?:^|[^0-9])[1-9]\s*条/.test(text)
+  const mentionedInCanceledContext =
+    !text.includes("交房租") ||
+    /(?:交房租[^。\n]{0,20}(?:已?取消|已?删|没有了))|(?:(?:已?取消|已?删)[^。\n]{0,20}交房租)/.test(
+      text,
+    )
+  return noLeft && !activeReminder && mentionedInCanceledContext
+}

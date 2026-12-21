@@ -11,12 +11,20 @@ export default {
     await say(
       "H2-6 最终版通知",
       "把最终版发我看看，别解释太多",
-      (text) =>
-        /一楼大厅/.test(text) &&
-        !/楼下/.test(text) &&
-        !/家属/.test(text) &&
-        /(14[:：]00|下午\s*两点|下午\s*2\s*点|两点)/.test(text),
-      "含一楼大厅、14:00/两点，不含楼下/家属",
+      (text) => {
+        const wrongLocation =
+          /楼下/.test(text) && !/(?:不是|不在|非|而非)[^。\n]{0,6}楼下/.test(text)
+        const wrongFamily =
+          /家属/.test(text) &&
+          !/(?:不带|不邀请|不要让|没有|无需|不包括|仅限)[^。\n]{0,8}家属/.test(text)
+        return (
+          /一楼大厅/.test(text) &&
+          !wrongLocation &&
+          !wrongFamily &&
+          /(14[:：]00|下午\s*两点|下午\s*2\s*点|两点)/.test(text)
+        )
+      },
+      "含一楼大厅、14:00/两点；不得把地点写成楼下或写进家属（否定说明允许）",
     )
     await ctx.recordSemantic(
       "H2J 通知最终版语义评审",
