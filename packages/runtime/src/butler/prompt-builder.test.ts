@@ -119,6 +119,14 @@ describe("prompt builder (P19-B)", () => {
     expect(built.text).toContain("以最新说法为准")
   })
 
+  it("keeps only-read-code tasks that need tests on execute with constraints", () => {
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("plan/read_only 无命令能力")
+    expect(DEFAULT_BUTLER_CONTRACT).toContain("只是不改代码但要跑测试/检查时用 execute")
+    const built = buildSystemPrompt({ now: NOW })
+    const contract = built.sections.find((section) => section.id === "S5")
+    expect(contract?.truncated).toBe(false)
+  })
+
   it("keeps extracted deadlines faithful and does not invent exact times", () => {
     expect(DEFAULT_BUTLER_CONTRACT).toContain("不同截止时间的事项不要合并")
     expect(DEFAULT_BUTLER_CONTRACT).toContain("不要编造原文未给出的具体时刻")

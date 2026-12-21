@@ -27,12 +27,25 @@ export interface ButlerApprovalIntent {
   readonly approved: boolean
 }
 
+const MAX_SUMMARY_CHARS = 120
+
+/** 目标只保留首行摘要，避免同一任务多次审批时反复推送整段任务说明。 */
+function summaryLine(summary: string | undefined): string {
+  const sanitized = sanitizeForWechat(summary ?? "")
+  const first =
+    sanitized
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? ""
+  return first.length <= MAX_SUMMARY_CHARS ? first : `${first.slice(0, MAX_SUMMARY_CHARS - 1)}…`
+}
+
 export function buildApprovalNotice(task: ButlerTaskRef): ButlerApprovalNotice | null {
   const pending = task.pending
   if (!pending || task.status !== "paused") return null
 
   const title = `任务 ${task.taskId} 需要确认`
-  const summary = task.summary === undefined ? "" : sanitizeForWechat(task.summary)
+  const summary = summaryLine(task.summary)
   const reason = sanitizeForWechat(pending.reason)
   const text = [
     title,
@@ -54,6 +67,15 @@ export function buildApprovalNotice(task: ButlerTaskRef): ButlerApprovalNotice |
       { id: "reject", label: "拒绝", payload: `reject:${task.taskId}` },
     ],
   }
+}
+
+export function approvalDecisionText(
+  approved: boolean,
+  taskId: string,
+  notice: ButlerApprovalNotice | null,
+): string {
+  if (!approved) return `已拒绝 ${taskId} 的待执行步骤。`
+  return notice !== null ? "已确认上一步，下一步仍需确认。" : `已确认，继续执行 ${taskId}。`
 }
 
 /**

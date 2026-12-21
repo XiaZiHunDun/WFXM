@@ -40,6 +40,20 @@ describe("approval preview", () => {
     expect(buildApprovalPreview({ toolName: "read", args: { path: "/repo/a.ts" } })).toBeUndefined()
   })
 
+  it("is enabled by default and can be disabled by env", () => {
+    expect(isApprovalPreviewEnabled({})).toBe(true)
+    expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "1" })).toBe(true)
+    expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "0" })).toBe(false)
+    expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "false" })).toBe(false)
+  })
+
+  it("includes a preview without setting the env switch", () => {
+    delete process.env["BUTLER_V5_APPROVAL_PREVIEW"]
+    expect(
+      buildApprovalPreview({ toolName: "bash", args: { command: "pnpm test" }, cwd: "/repo" }),
+    ).toBe("pnpm test")
+  })
+
   it("can be disabled by env", () => {
     process.env["BUTLER_V5_APPROVAL_PREVIEW"] = "0"
     expect(isApprovalPreviewEnabled()).toBe(false)

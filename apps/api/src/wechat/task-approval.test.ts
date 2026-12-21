@@ -250,6 +250,38 @@ describe("wechat-task-approval：M2 审批转发到任务层", () => {
     expect(out?.reply).not.toContain("无需重复审批")
   })
 
+  it("paused 审批后返回下一步预览，不再重复同一提示", async () => {
+    const ref = pausedRef({
+      pending: { toolName: "edit", reason: "修改文件前需要你确认。", preview: "src/a.ts" },
+    })
+    registerTaskLayerPort(async () => ({
+      async start() {
+        return ref
+      },
+      async status() {
+        return ref
+      },
+      async list() {
+        return [ref]
+      },
+      async approve() {
+        return { ...ref, approvalOutcome: "approved" as const }
+      },
+    }))
+
+    const out = await tryPiTaskApproval({
+      wiring: wiringFor(),
+      conversationId: "c1",
+      fromUserId: "u1",
+      intent: "approve",
+    })
+
+    expect(out?.reply).toContain("已确认上一步")
+    expect(out?.reply).toContain("待执行：修改文件")
+    expect(out?.reply).toContain("预览：src/a.ts")
+    expect(out?.reply).toContain("回复「确认」继续")
+  })
+
   it("任务归属不匹配时不代为审批", async () => {
     const ref = pausedRef()
     registerTaskLayerPort(async () => ({

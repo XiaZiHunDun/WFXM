@@ -17,14 +17,23 @@ describe("buildToolApprovalPreview", () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  it("is off by default", () => {
-    expect(isApprovalPreviewEnabled({})).toBe(false)
+  it("is on by default and can be disabled", () => {
+    expect(isApprovalPreviewEnabled({})).toBe(true)
+    expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "0" })).toBe(false)
     expect(
       buildToolApprovalPreview({
         capability: "run_command",
         args: { argv: ["pnpm", "test"] },
         workspaceRoot: root,
         env: {},
+      }),
+    ).toBe("命令：pnpm test")
+    expect(
+      buildToolApprovalPreview({
+        capability: "run_command",
+        args: { argv: ["pnpm", "test"] },
+        workspaceRoot: root,
+        env: { BUTLER_V5_APPROVAL_PREVIEW: "0" },
       }),
     ).toBeNull()
   })

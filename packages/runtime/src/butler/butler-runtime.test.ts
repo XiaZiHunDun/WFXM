@@ -1422,8 +1422,12 @@ describe("ButlerRuntime", () => {
       taskId: "t1",
       projectId: "p1",
       status: "paused",
-      summary: "写 b.txt",
-      pending: { toolName: "write", reason: "还需要审批" },
+      summary: "写 b.txt\n\n约束：\n- 只改必要文件",
+      pending: {
+        toolName: "write",
+        reason: "还需要审批",
+        preview: "src/b.txt（约 2 行）",
+      },
     }
     const tasks: ButlerTaskPort = {
       async start() {
@@ -1446,9 +1450,11 @@ describe("ButlerRuntime", () => {
       taskId: "t1",
       approved: true,
     })
-    expect(result.reply).toContain("已确认")
+    expect(result.reply).toContain("已确认上一步，下一步仍需确认")
     expect(result.reply).toContain("还需要审批")
+    expect(result.reply).toContain("预览：src/b.txt（约 2 行）")
     expect(result.reply).toContain("回复「确认」继续")
+    expect(result.reply).not.toContain("约束：")
   })
 
   it("reports unavailable tasks on a callback", async () => {

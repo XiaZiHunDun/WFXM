@@ -332,7 +332,7 @@
 | `BUTLER_V5_TASK_VERIFY` | bool | `1` | `0/false/no/off` 关闭 write/edit 后的自动验证 | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
 | `BUTLER_V5_TASK_VERIFY_COMMANDS` | string | — | 验证命令，分号/换行分隔；缺省时读 `<cwd>/.butler/verify.json` 的 `commands` | [`packages/runtime/src/execution/write-verify.ts`](../packages/runtime/src/execution/write-verify.ts) | 🟡 |
 | `BUTLER_V5_INBOUND_ORDER_WINDOW_MS` | int | `120000` | 入站乱序时间窗（毫秒）；`0` 仅按序号判定 | [`apps/api/src/wechat/inbound-ordering.ts`](../apps/api/src/wechat/inbound-ordering.ts) | ✅ |
-| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `0` | `1` 时审批消息附带命令/文件预览（legacy 与任务审批共用） | [`apps/api/src/task/approval-preview.ts`](../apps/api/src/task/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
+| `BUTLER_V5_APPROVAL_PREVIEW` | bool | `1` | 审批消息附带命令/文件/改动预览（legacy 与任务审批共用）；`0/false/no/off` 关闭 | [`apps/api/src/task/approval-preview.ts`](../apps/api/src/task/approval-preview.ts), [`packages/runtime/src/butler/approval-preview.ts`](../packages/runtime/src/butler/approval-preview.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_ENABLED` | bool | `0` | `1` 启用 `create/list/cancel_reminder` 工具与提醒 worker | [`apps/api/src/butler/reminder-config.ts`](../apps/api/src/butler/reminder-config.ts) | 🟡 |
 | `BUTLER_V5_REMINDERS_TICK_MS` | int | `30000` | 提醒轮询间隔（限定 5s–5min） | `reminder-config.ts` | 🟡 |
 | `BUTLER_V5_REMINDERS_MAX_PER_OWNER` | int | `20` | 每个 owner 的 active 提醒上限（1–100） | `reminder-config.ts` | 🟡 |

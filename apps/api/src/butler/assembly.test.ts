@@ -384,6 +384,7 @@ describe("createButlerAssembly", () => {
     expect(created.taskId).toBe("t-1")
     expect(created.reply).toContain("需要确认")
     expect(created.reply).toContain("待执行：修改文件")
+    expect(created.reply).toContain("预览：a.txt（约 1 行）")
 
     const approved = await assembly.butler.handleApprovalCallback({
       conversationId: "c1",

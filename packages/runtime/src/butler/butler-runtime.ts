@@ -45,7 +45,8 @@ import {
   resolveButlerDecision,
   type ButlerDecision,
 } from "./butler-decision.js"
-import { buildApprovalNotice, type ButlerApprovalNotice } from "./approval-notice.js"
+import { approvalDecisionText, buildApprovalNotice } from "./approval-notice.js"
+import type { ButlerApprovalNotice } from "./approval-notice.js"
 import type { ButlerApprovalResult } from "./approval-result.js"
 import { finalizeReplyForChannel, taskStatusLabel } from "./presentation.js"
 import { MemoryButlerSessionStore } from "./session-store.js"
@@ -650,10 +651,8 @@ export class ButlerRuntime {
           : task.lastReply
             ? `\n${task.lastReply}`
             : ""
-    const decision = input.approved
-      ? `已确认，继续执行 ${task.taskId}。`
-      : `已拒绝 ${task.taskId} 的待执行步骤。`
     const notice = buildApprovalNotice(task)
+    const decision = approvalDecisionText(input.approved, task.taskId, notice)
     const syncWarning = procedureSyncFailed
       ? "\n\n注意：任务执行已结束，但待办步骤同步失败，请查看任务列表。"
       : ""

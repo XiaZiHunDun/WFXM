@@ -1,18 +1,23 @@
 /**
  * C2 app-layer approval preview: reads the previous file content for a
- * readable diff and renders the command line. Gated by
- * BUTLER_V5_APPROVAL_PREVIEW so the default behavior stays byte-identical.
+ * readable diff and renders the command line. Enabled by default so owners
+ * can tell which file/command they are approving; set
+ * BUTLER_V5_APPROVAL_PREVIEW=0 to restore the old wording.
  */
 import { readFileSync, statSync } from "node:fs"
 import { renderApprovalPreview } from "@butler/runtime/approval-preview.js"
 import { redactSecretText } from "@butler/runtime/secret-redact.js"
-import { envTruthy } from "../bootstrap/env-util.js"
 import { resolveUnderWorkspace } from "../project/workspace-tools.js"
 
 const MAX_PREVIEW_FILE_BYTES = 256 * 1024
 
+function envFalse(raw: string | undefined): boolean {
+  const value = (raw ?? "").trim().toLowerCase()
+  return value === "0" || value === "false" || value === "no" || value === "off"
+}
+
 export function isApprovalPreviewEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return envTruthy(env["BUTLER_V5_APPROVAL_PREVIEW"])
+  return !envFalse(env["BUTLER_V5_APPROVAL_PREVIEW"])
 }
 
 function previousWriteFileContent(

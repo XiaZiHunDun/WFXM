@@ -453,9 +453,9 @@ export function createButlerRuntimeProvider(
                 // M3：子任务完成/暂停都要通知；非 detached 的 track(..., false)
                 // 不会触发 onSettled，所以这里始终注入。
                 onTaskSettled: notifier,
-                // 审批恢复后任务结束：补一次主动推送 + WS 事件。
+                // 审批恢复后任务结束：只补 WS 事件；用户回复本身已带完整结果，
+                // 不再额外主动推送，避免重复通知与「已精简 + 全文」双发。
                 onApprovalSettled: async (ref) => {
-                  await notifier(ref)
                   await appendTaskSettledEvent(
                     wiring,
                     ref.conversationId ?? null,
