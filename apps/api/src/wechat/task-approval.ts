@@ -10,12 +10,12 @@ import { resolveTaskLayerPort } from "../task/layer.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 import type { InlineApprovalIntent } from "@butler/runtime/inline-approval-intent.js"
 import { ButlerTaskAdmissionError, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
+import { buildApprovalNotice } from "@butler/runtime/butler/approval-notice.js"
 import { formatTaskSettledNotice } from "../butler/inbound.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
 import { advanceProcedureAfterApproval } from "../task/run.js"
 import { parseCsvIds } from "./ilink-config.js"
 import { resolveOwnerSubject } from "../project/tool-boundary-helpers.js"
-import { isRunNotifyEnabled, sendWechatProactiveNotify, taskRunDeliveryKey } from "./run-notify.js"
 
 function reply(text: string, trace: string): ButlerLoopResult {
   return {
@@ -137,8 +137,11 @@ export async function tryPiTaskApproval(args: {
     )
   }
   if (result.status === "paused") {
+    const notice = buildApprovalNotice(result)
     return reply(
-      `已确认，任务还需要下一步确认：${result.pending?.reason ?? "继续执行需要审批"}。`,
+      notice !== null
+        ? `已确认上一步，任务还需要下一步确认。\n\n${notice.text}`
+        : `已确认，任务还需要下一步确认：${result.pending?.reason ?? "继续执行需要审批"}。`,
       `pi-approval: approved ${ref.taskId} paused`,
     )
   }
@@ -153,8 +156,8 @@ export async function tryPiTaskApproval(args: {
 }
 
 /**
- * 暂停任务经「确认」恢复并结束后，补一次完成/失败推送与 WS 事件。
- * 后台 runner 在暂停时已返回，不会走到它自己的完成分支。
+ * 暂停任务经「确认」恢复并结束后，补一次 WS 事件（供订阅者收到完成推送）。
+ * 审批回复本身已返回完整结果，不再另行主动推送，避免重复通知。
  */
 async function pushSettled(
   ref: ButlerTaskRef,
@@ -166,22 +169,5 @@ async function pushSettled(
 ): Promise<void> {
   const text = formatTaskSettledNotice(ref)
   if (text.trim() === "") return
-  const env = process.env
-  if (isRunNotifyEnabled(env)) {
-    try {
-      await sendWechatProactiveNotify({
-        to: args.fromUserId,
-        text,
-        env,
-        deliveryKey: taskRunDeliveryKey({
-          taskId: ref.taskId,
-          ok: ref.status !== "failed",
-          revision: Date.now(),
-        }),
-      })
-    } catch {
-      // 主动推送失败不影响审批结果返回
-    }
-  }
   await appendTaskSettledEvent(args.wiring, args.conversationId, text)
 }

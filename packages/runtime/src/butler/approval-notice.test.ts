@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
-import { buildApprovalNotice, parseApprovalPayload } from "./approval-notice.js"
+import {
+  approvalDecisionText,
+  buildApprovalNotice,
+  parseApprovalPayload,
+} from "./approval-notice.js"
 
 const paused: ButlerTaskRef = {
   taskId: "task-1",
@@ -44,6 +48,27 @@ describe("buildApprovalNotice", () => {
     expect(notice?.text).toContain("项目目录")
     expect(notice?.text).not.toContain("/home/")
     expect(notice?.text).not.toContain("write_file")
+  })
+
+  it("keeps only the first summary line and clips very long goals", () => {
+    const multi = buildApprovalNotice({
+      ...paused,
+      summary: "修复登录超时\n\n约束：\n- 只改必要文件",
+    })
+    expect(multi?.text).toContain("目标：修复登录超时")
+    expect(multi?.text).not.toContain("只改必要文件")
+
+    const long = buildApprovalNotice({ ...paused, summary: "长".repeat(200) })
+    expect(long?.text).toContain(`目标：${"长".repeat(119)}…`)
+    expect(long?.text).not.toContain("长".repeat(120))
+  })
+
+  it("distinguishes confirming the last step from confirming a step that pauses again", () => {
+    expect(approvalDecisionText(true, "t1", null)).toBe("已确认，继续执行 t1。")
+    expect(approvalDecisionText(true, "t1", buildApprovalNotice(paused))).toBe(
+      "已确认上一步，下一步仍需确认。",
+    )
+    expect(approvalDecisionText(false, "t1", null)).toBe("已拒绝 t1 的待执行步骤。")
   })
 })
 

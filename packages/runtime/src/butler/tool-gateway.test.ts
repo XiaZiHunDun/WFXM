@@ -27,6 +27,14 @@ describe("tool gateway (P19-D)", () => {
     expect(isForbiddenButlerTool("run_command")).toBe(true)
   })
 
+  it("explains that plan/read_only cannot run commands for verification tasks", () => {
+    const descriptor = descriptorOf("start_task")
+    expect(descriptor.description).toContain("plan/read_only 不含命令能力")
+    expect(descriptor.description).toContain("用户只是「不要改代码」但仍要求跑测试/检查命令时")
+    const mode = descriptor.parameters.properties?.["mode"]
+    expect(JSON.stringify(mode)).toContain("只要求不改代码但要跑测试/检查时用 execute")
+  })
+
   it("rejects a missing required parameter with a readable reason", () => {
     const gateway = createToolGateway()
     const authorized = gateway.authorize(

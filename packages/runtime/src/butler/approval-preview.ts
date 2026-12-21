@@ -1,13 +1,13 @@
 import { isAbsolute, relative } from "node:path"
 
-function envTruthy(raw: string | undefined): boolean {
+function envFalse(raw: string | undefined): boolean {
   const value = (raw ?? "").trim().toLowerCase()
-  return value === "1" || value === "true" || value === "yes" || value === "on"
+  return value === "0" || value === "false" || value === "no" || value === "off"
 }
 
-/** P13-C：沿用 BUTLER_V5_APPROVAL_PREVIEW 开关，默认关闭以保持旧行为。 */
+/** P13-C：审批预览默认开启（只展示路径/命令等最小事实）；显式设 0/false 可关闭。 */
 export function isApprovalPreviewEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return envTruthy(env["BUTLER_V5_APPROVAL_PREVIEW"])
+  return !envFalse(env["BUTLER_V5_APPROVAL_PREVIEW"])
 }
 
 function stringArg(args: Readonly<Record<string, unknown>>, key: string): string | undefined {

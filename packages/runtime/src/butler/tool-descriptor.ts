@@ -58,7 +58,7 @@ const SEARCH_TOOL = spec(
 
 const START_TASK_TOOL = spec(
   "start_task",
-  "把编码任务交给任务层执行。明确的编码、开发、重构、测试、修 bug 或跨文件代码排查需求应直接调用本工具，不要先自己 read_file/list_dir 长链排查或反复追问；即使工作区为空或上下文不完整也交给任务层核实。目标尽量具体、可验证。用户要求「先给方案」「只读分析」「先别改代码」时传 mode=plan 或 read_only。",
+  "把编码任务交给任务层执行。明确的编码、开发、重构、测试、修 bug 或跨文件代码排查需求应直接调用本工具，不要先自己 read_file/list_dir 长链排查或反复追问；即使工作区为空或上下文不完整也交给任务层核实。目标尽量具体、可验证。plan/read_only 不含命令能力（不能跑测试/构建），仅用于纯只读分析或先给方案；用户只是「不要改代码」但仍要求跑测试/检查命令时，用默认 execute 并在 constraints 写明「不要修改代码，只运行检查命令」。",
   {
     goal: { type: "string", description: "任务目标" },
     constraints: {
@@ -69,7 +69,8 @@ const START_TASK_TOOL = spec(
     mode: {
       type: "string",
       enum: ["execute", "plan", "read_only"],
-      description: "execute（默认）可落写；plan 只读分析并给方案；read_only 只读分析不跑写命令。",
+      description:
+        "execute（默认）可落写且可运行命令；plan/read_only 只读分析且无命令能力。只要求不改代码但要跑测试/检查时用 execute 并加约束。",
     },
   },
   ["goal"],

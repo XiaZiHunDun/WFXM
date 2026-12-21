@@ -74,7 +74,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 能力 | 变量 | 默认 |
 |------|------|------|
 | 自然语言提醒 | `BUTLER_V5_REMINDERS_ENABLED` | 开启（`0` 关闭） |
-| 审批前预览 | `BUTLER_V5_APPROVAL_PREVIEW` | `0` |
+| 审批前预览 | `BUTLER_V5_APPROVAL_PREVIEW` | 开启（`0` 关闭） |
 | 每周周报 | `BUTLER_V5_WEEKLY_DIGEST_ENABLED` | `0` |
 | 周报接收人 | `BUTLER_V5_WEEKLY_DIGEST_TO` | 空 |
 | MCP 只读外部能力 | `BUTLER_V5_MCP_ENABLED=1` + `BUTLER_V5_MCP_MANIFEST_PATH=config/mcp-manifest.json` + `BUTLER_V5_MCP_READONLY_TOOLS` | 关闭（需显式配置 manifest、只读工具与渠道 allowlist） |
