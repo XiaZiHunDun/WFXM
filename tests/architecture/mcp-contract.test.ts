@@ -24,16 +24,16 @@ describe("P3 MCP contract (architecture)", () => {
   })
 
   it("requires per-tool mcp scope for new grants when server id is known", () => {
-    const scope = normalizeMcpGrantScope({ serverId: "todoist", toolName: "lst-projects" })
-    expect(scope).toEqual({ serverId: "todoist", toolName: "lst-projects" })
-    const parsed = parseMcpCapability("mcp_todoist_lst-projects", ["todoist"])
+    const scope = normalizeMcpGrantScope({ serverId: "github", toolName: "list_issues" })
+    expect(scope).toEqual({ serverId: "github", toolName: "list_issues" })
+    const parsed = parseMcpCapability("mcp_github_list_issues", ["github"])
     expect(scope).toBeDefined()
     expect(parsed).toBeDefined()
     if (!scope || !parsed) return
     expect(
       grantScopeMatchesMcpTool(
         {
-          capabilities: ["mcp_todoist_lst-projects"],
+          capabilities: ["mcp_github_list_issues"],
           digest: "d1",
           mcp: scope,
           network: "allow",
@@ -50,9 +50,9 @@ describe("P3 MCP contract (architecture)", () => {
           id: "g1",
           subject: "owner",
           scope: {
-            capabilities: ["mcp_todoist_lst-projects"],
+            capabilities: ["mcp_github_list_issues"],
             digest: "d1",
-            mcp: { serverId: "todoist", toolName: "lst-projects" },
+            mcp: { serverId: "github", toolName: "list_issues" },
             network: "allow",
           },
           remainingUses: 1,
@@ -62,10 +62,10 @@ describe("P3 MCP contract (architecture)", () => {
           sandboxProfile: null,
         },
         {
-          capability: "mcp_todoist_get-task",
+          capability: "mcp_github_search_issues",
           kind: "command",
           subject: "owner",
-          resource: "mcp_todoist_get-task",
+          resource: "mcp_github_search_issues",
           digest: "d1",
           risk: "low",
         },
@@ -107,7 +107,10 @@ describe("P3 MCP contract (architecture)", () => {
 
   it("revoke helper targets grants by normalized server id", () => {
     expect(
-      scopedGrantScopeTargetsMcpServer({ mcp: { serverId: "Todoist", toolName: "x" } }, "todoist"),
+      scopedGrantScopeTargetsMcpServer(
+        { mcp: { serverId: "Firecrawl", toolName: "x" } },
+        "firecrawl",
+      ),
     ).toBe(true)
     expect(defaultMcpProviderMetadata("Demo").serverId).toBe("demo")
   })

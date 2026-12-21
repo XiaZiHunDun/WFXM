@@ -82,7 +82,6 @@ export interface PermissionPolicy {
 /** Owner-facing names for MCP providers; unknown ids fall back to the raw id. */
 const MCP_PROVIDER_LABELS: Readonly<Record<string, string>> = {
   github: "GitHub",
-  todoist: "Todoist",
   firecrawl: "Firecrawl",
   markitdown: "MarkItDown",
   git: "Git",
@@ -183,7 +182,7 @@ export function decidePolicy(
       // task progress UI — a known operator token, not full jargon).
       //
       // MCP capabilities carry the same string as resource, which produced
-      // "[待审批] 需要 mcp_todoist_lst-tasks 操作 mcp_todoist_lst-tasks，请确认"
+      // "[待审批] 需要 mcp_github_list_issues 操作 mcp_github_list_issues，请确认"
       // (L4-5). Name the external service once instead of echoing the id twice.
       question: approvalQuestion(request.capability, request.resource),
       expiresAtMs: approvalTtlMs <= 0 ? Number.MAX_SAFE_INTEGER : nowMs + approvalTtlMs,

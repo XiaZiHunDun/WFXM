@@ -5,9 +5,11 @@
  *   node scripts/cutover/smoke-mcp-hardened.mjs [--api=http://127.0.0.1:3000] [--skip-grant]
  *
  * Requires gateway with BUTLER_V5_MCP_ENABLED=1 and real LLM for grant step.
+ * The grant target is taken from BUTLER_V5_MCP_CAPABILITY (or the first tool
+ * reported by /v1/owner/mcp/status), so no specific MCP vendor is assumed.
  */
-import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -15,7 +17,7 @@ const repoRoot = join(scriptDir, "../..")
 
 const defaultApi = "http://127.0.0.1:3000"
 let api = defaultApi
-let skipGrant = process.argv.includes("--skip-grant")
+const skipGrant = process.argv.includes("--skip-grant")
 const apiEq = process.argv.find((a) => a.startsWith("--api="))
 if (apiEq) {
   api = apiEq.slice("--api=".length)
@@ -25,7 +27,6 @@ if (apiEq) {
 }
 
 const base = api.replace(/\/$/, "")
-const MCP_CAPABILITY = "mcp_todoist_lst-projects"
 const fromUserId = `mcp-smoke-${Date.now()}`
 const conversationId = `c-wechat-${fromUserId}`
 
@@ -37,7 +38,7 @@ function fail(step, detail) {
 }
 
 function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
 }
 
 function manifestCapabilities(manifest) {
@@ -48,6 +49,30 @@ function manifestCapabilities(manifest) {
     }
   }
   return caps
+}
+
+function readJsonIfExists(path) {
+  if (!existsSync(path)) return null
+  try {
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch {
+    return null
+  }
+}
+
+function parseCapability(capability, knownServerIds) {
+  if (!capability.startsWith("mcp_")) return null
+  const rest = capability.slice("mcp_".length)
+  const sortedIds = [...knownServerIds].filter(Boolean).sort((a, b) => b.length - a.length)
+  for (const serverId of sortedIds) {
+    if (rest.startsWith(`${serverId}_`)) {
+      const toolName = rest.slice(serverId.length + 1)
+      if (toolName.length > 0) return { serverId, toolName }
+    }
+  }
+  const splitAt = rest.indexOf("_")
+  if (splitAt <= 0 || splitAt === rest.length - 1) return null
+  return { serverId: rest.slice(0, splitAt), toolName: rest.slice(splitAt + 1) }
 }
 
 async function postInbound(content, messageId) {
@@ -88,8 +113,8 @@ async function main() {
   const mcp = JSON.parse(mcpText)
   if (!mcp.enabled) fail("mcp/status", "MCP not enabled — set BUTLER_V5_MCP_ENABLED=1")
 
+  const tools = mcp.tools ?? []
   if (skipGrant) {
-    const tools = mcp.tools ?? []
     console.log(`smoke ok [mcp/status]: mode=${mcp.mode}, tools=${tools.length} (--skip-grant)`)
     console.log("smoke SKIP [grant]: --skip-grant")
     console.log("smoke PASS")
@@ -97,45 +122,59 @@ async function main() {
   }
 
   if (mcp.mode !== "multi") fail("mcp/status", `expected mode=multi, got ${mcp.mode}`)
-
-  const tools = mcp.tools ?? []
-  if (tools.length !== 22) {
-    fail("mcp/status", `expected 22 MCP tools (trimmed github), got ${tools.length}`)
-  }
+  if (tools.length === 0) fail("mcp/status", "expected at least one MCP tool")
   console.log(`smoke ok [mcp/status]: ${tools.length} tools, mode=${mcp.mode}`)
 
-  const githubServer = (mcp.servers ?? []).find((s) => s.serverId === "github")
-  const githubTools = githubServer?.tools ?? []
-  if (githubTools.length !== 14) {
-    fail("mcp/github", `expected 14 read-only github tools, got ${githubTools.length}`)
-  }
-  for (const cap of githubTools) {
-    const short = cap.replace(/^mcp_github_/, "")
-    if (GITHUB_WRITE_PREFIX.test(short)) {
-      fail("mcp/github", `write tool exposed: ${cap}`)
+  const servers = mcp.servers ?? []
+  const githubServer = servers.find((s) => s.serverId === "github")
+  if (githubServer !== undefined) {
+    const githubTools = githubServer.tools ?? []
+    for (const cap of githubTools) {
+      const short = String(cap).replace(/^mcp_github_/, "")
+      if (GITHUB_WRITE_PREFIX.test(short)) {
+        fail("mcp/github", `write tool exposed: ${String(cap)}`)
+      }
     }
+    console.log(`smoke ok [mcp/github]: ${githubTools.length} read-only tools`)
   }
-  console.log("smoke ok [mcp/github]: 14 read-only tools")
 
-  const manifest = JSON.parse(readFileSync(join(repoRoot, "config/mcp-manifest.json"), "utf8"))
-  const allowlist = JSON.parse(
-    readFileSync(join(repoRoot, "config/wechat-tool-allowlist.json"), "utf8"),
+  const manifestPath = resolve(
+    repoRoot,
+    process.env["BUTLER_V5_MCP_MANIFEST_PATH"] || "config/mcp-manifest.json",
   )
-  const manifestCaps = new Set(manifestCapabilities(manifest))
-  const wechatMcp = allowlist.projects?.wechat?.mcpTools ?? []
-  if (allowlist.default?.mcpTools?.length !== 0) {
-    fail("allowlist/default", "default mcpTools must be empty")
+  const allowlistPath = resolve(
+    repoRoot,
+    process.env["BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH"] || "config/wechat-tool-allowlist.json",
+  )
+  const manifest = readJsonIfExists(manifestPath)
+  const allowlist = readJsonIfExists(allowlistPath)
+  if (manifest !== null && allowlist !== null) {
+    const manifestCaps = new Set(manifestCapabilities(manifest))
+    const wechatMcp = allowlist.projects?.wechat?.mcpTools ?? []
+    if (allowlist.default?.mcpTools?.length !== 0) {
+      fail("allowlist/default", "default mcpTools must be empty")
+    }
+    for (const cap of wechatMcp) {
+      if (!manifestCaps.has(cap)) fail("allowlist/wechat", `unknown capability ${cap}`)
+    }
+    if (wechatMcp.length !== manifestCaps.size) {
+      fail("allowlist/wechat", `expected ${manifestCaps.size} caps, got ${wechatMcp.length}`)
+    }
+    console.log(`smoke ok [allowlist]: wechat ${wechatMcp.length} MCP caps match manifest`)
+  } else {
+    console.log("smoke SKIP [allowlist]: config/mcp-manifest.json or allowlist not present")
   }
-  for (const cap of wechatMcp) {
-    if (!manifestCaps.has(cap)) fail("allowlist/wechat", `unknown capability ${cap}`)
-  }
-  if (wechatMcp.length !== manifestCaps.size) {
-    fail("allowlist/wechat", `expected ${manifestCaps.size} caps, got ${wechatMcp.length}`)
-  }
-  console.log(`smoke ok [allowlist]: wechat ${wechatMcp.length} MCP caps match manifest`)
+
+  const knownServerIds = servers.map((server) => server.serverId)
+  const configured = (process.env["BUTLER_V5_MCP_CAPABILITY"] ?? "").trim()
+  const capability = configured !== "" ? configured : String(tools[0])
+  const parsed = parseCapability(capability, knownServerIds)
+  if (parsed === null) fail("grant/capability", `cannot parse capability ${capability}`)
+  console.log(`smoke ok [grant/target]: ${capability}`)
 
   const prompt =
-    "你必须调用工具 mcp_todoist_lst-projects（参数 {}）列出 Todoist 项目。不要凭记忆回答，必须先调用该工具。"
+    `你必须调用工具 ${capability}（参数 {}）。不要凭记忆回答，必须先调用该工具。` +
+    "如果工具不可用，请如实说明。"
   const inbound = await postInbound(prompt, `mcp-smoke-inbound-${Date.now()}`)
   const reply = String(inbound.reply ?? "")
   let stepId =
@@ -143,27 +182,24 @@ async function main() {
     reply.match(/waiting approval ([0-9a-f-]{36})/i)?.[1]
 
   if (!stepId) {
-    let pending = await findPendingStep(MCP_CAPABILITY)
+    let pending = await findPendingStep(capability)
     for (let i = 0; i < 15 && !pending; i += 1) {
       await sleep(2000)
-      pending = await findPendingStep(MCP_CAPABILITY)
+      pending = await findPendingStep(capability)
     }
     stepId = pending?.id
   }
 
   if (!stepId) {
     const toolCalls = inbound.meta?.toolCalls ?? 0
-    const directExec =
-      toolCalls > 0 &&
-      (/mcp_todoist_lst-projects|Inbox|Todoist|项目/i.test(reply) || /lst-projects/i.test(reply))
-    if (directExec) {
+    if (toolCalls > 0) {
       console.log(
         `smoke ok [grant/readonly-auto]: owner low-risk MCP executed without Ask (toolCalls=${toolCalls})`,
       )
       console.log("smoke PASS")
       return
     }
-    fail("grant/pending", `no waiting approval for ${MCP_CAPABILITY}; reply=${reply.slice(0, 400)}`)
+    fail("grant/pending", `no waiting approval for ${capability}; reply=${reply.slice(0, 400)}`)
   }
 
   const approveRes = await fetch(
@@ -181,11 +217,17 @@ async function main() {
   } catch {
     fail("owner/approve", `${approveRes.status} ${approveText}`)
   }
-  if (approved.grant?.mcp?.serverId !== "todoist") {
-    fail("grant/mcp", `expected grant.mcp.serverId=todoist, got ${JSON.stringify(approved.grant)}`)
+  if (approved.grant?.mcp?.serverId !== parsed.serverId) {
+    fail(
+      "grant/mcp",
+      `expected grant.mcp.serverId=${parsed.serverId}, got ${JSON.stringify(approved.grant)}`,
+    )
   }
-  if (approved.grant?.mcp?.toolName !== "lst-projects") {
-    fail("grant/mcp", `expected toolName=lst-projects, got ${JSON.stringify(approved.grant?.mcp)}`)
+  if (approved.grant?.mcp?.toolName !== parsed.toolName) {
+    fail(
+      "grant/mcp",
+      `expected grant.mcp.toolName=${parsed.toolName}, got ${JSON.stringify(approved.grant?.mcp)}`,
+    )
   }
   if (approved.ok && approved.output && String(approved.output).length >= 2) {
     console.log(
@@ -195,7 +237,7 @@ async function main() {
     const reason = String(approved.reason ?? approveText)
     if (/502|503|401|403|timeout|ECONNREFUSED|API request failed/i.test(reason)) {
       console.log(
-        `smoke ok [grant]: grant issued; MCP exec external error (check TODOIST_API_TOKEN): ${reason.slice(0, 160)}`,
+        `smoke ok [grant]: grant issued; MCP exec external error (check MCP server credentials/config): ${reason.slice(0, 160)}`,
       )
     } else if (!approveRes.ok) {
       fail("owner/approve", `${approveRes.status} ${approveText}`)

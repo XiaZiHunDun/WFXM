@@ -98,7 +98,6 @@
     "postinstall": "bash scripts/ai_guard/install-pre-commit-hook.sh"
   },
   "devDependencies": {
-    "@ivotoby/openapi-mcp-server": "^1.16.1",
     "@modelcontextprotocol/server-github": "^2025.4.8",
     "@playwright/test": "1.65.1",
     "@types/node": "^20.11.5",

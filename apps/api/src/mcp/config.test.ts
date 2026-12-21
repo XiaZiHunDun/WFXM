@@ -101,15 +101,15 @@ describe("parseMcpConnectionConfig", () => {
   })
 
   it("resolves manifest-relative --openapi-spec for stdio transport", () => {
-    const todoistServer: McpManifestServer = {
-      id: "todoist",
+    const openapiServer: McpManifestServer = {
+      id: "openapi",
       transport: "stdio",
       command: "openapi-mcp-server",
       args: [
         "--api-base-url",
-        "https://api.todoist.com",
+        "https://api.example.com",
         "--openapi-spec",
-        "openapi/todoist-v1-readonly.yml",
+        "openapi/example-v1.yml",
       ],
     }
     const parsed = parseMcpConnectionConfig(
@@ -117,16 +117,16 @@ describe("parseMcpConnectionConfig", () => {
         BUTLER_V5_MCP_ENABLED: "1",
         BUTLER_V5_MCP_MANIFEST_PATH: "/repo/config/mcp-manifest.json",
       },
-      todoistServer,
-      { serverId: "todoist" },
+      openapiServer,
+      { serverId: "openapi" },
     )
     expect(parsed.ok).toBe(true)
     if (!parsed.ok || parsed.value.kind !== "stdio") return
     expect(parsed.value.args).toEqual([
       "--api-base-url",
-      "https://api.todoist.com",
+      "https://api.example.com",
       "--openapi-spec",
-      "/repo/config/openapi/todoist-v1-readonly.yml",
+      "/repo/config/openapi/example-v1.yml",
     ])
   })
 })

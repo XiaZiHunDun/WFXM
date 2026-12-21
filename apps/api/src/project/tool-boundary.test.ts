@@ -126,7 +126,7 @@ describe("tool-boundary", () => {
     const prev = process.env["BUTLER_V5_MCP_TIMEOUT_MS"]
     process.env["BUTLER_V5_MCP_TIMEOUT_MS"] = "90000"
     try {
-      expect(toolTimeoutMs("mcp_todoist_lst-projects")).toBe(90000)
+      expect(toolTimeoutMs("mcp_github_list_issues")).toBe(90000)
       expect(toolTimeoutMs("read_file")).toBe(5000)
     } finally {
       if (prev === undefined) delete process.env["BUTLER_V5_MCP_TIMEOUT_MS"]

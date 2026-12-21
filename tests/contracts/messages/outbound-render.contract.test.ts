@@ -73,7 +73,7 @@ describe("sanitizeForWechat：不把内部形态泄漏给用户", () => {
   })
 
   it("不把原始工具名或 mcp_ 标识泄漏给用户（F-08）", () => {
-    const out = finalizeReply("已调用 write_file 和 run_command，mcp_todoist_lst-tasks 完成")
+    const out = finalizeReply("已调用 write_file 和 run_command，mcp_github_list_issues 完成")
     expect(out).not.toContain("write_file")
     expect(out).not.toContain("run_command")
     expect(out).not.toContain("mcp_")

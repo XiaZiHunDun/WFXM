@@ -27,14 +27,6 @@ describe("grant network hosts", () => {
     expect(hosts).toEqual(["mcp.internal", "cdn.example.com"])
   })
 
-  it("adds Todoist outbound host for todoist MCP capabilities", () => {
-    const hosts = resolveGrantNetworkHosts({
-      capability: "mcp_todoist_lst-projects",
-      env: {},
-    })
-    expect(hosts).toEqual(["api.todoist.com"])
-  })
-
   it("adds Firecrawl outbound host for firecrawl MCP capabilities", () => {
     expect(
       resolveGrantNetworkHosts({
@@ -78,7 +70,6 @@ describe("grant network host helpers", () => {
 
   it("derives outbound hosts for known mcp capability prefixes", () => {
     expect(mcpCapabilityOutboundHosts("mcp_github_get_repo")).toEqual(["api.github.com"])
-    expect(mcpCapabilityOutboundHosts("mcp_todoist_list_tasks")).toEqual(["api.todoist.com"])
     expect(mcpCapabilityOutboundHosts("mcp_firecrawl_crawl")).toEqual(["api.firecrawl.dev"])
     expect(mcpCapabilityOutboundHosts("mcp_unknown_x")).toBeUndefined()
     expect(mcpCapabilityOutboundHosts("read_file")).toBeUndefined()

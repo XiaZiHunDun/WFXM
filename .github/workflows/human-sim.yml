@@ -112,3 +112,40 @@ jobs:
           name: human-sim-report-${{ github.run_id }}
           path: .scratch/human-sim/runs
           if-no-files-found: warn
+
+  real-llm-e2e:
+    if: ${{ vars.HUMAN_SIM_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Real LLM dev loop (advisory)
+        env:
+          MINIMAX_CN_API_KEY: ${{ secrets.MINIMAX_CN_API_KEY }}
+          BUTLER_V5_MODEL_PLAN_PROVIDER: minimax
+          BUTLER_V5_MODEL_PLAN: deepseek-flash
+          BUTLER_V5_MODEL_EXEC_PROVIDER: minimax
+          BUTLER_V5_MODEL_EXEC: deepseek-flash
+          BUTLER_V5_MODEL_INTAKE_PROVIDER: minimax
+          BUTLER_V5_MODEL_INTAKE: deepseek-flash
+        run: pnpm test:e2e:real
