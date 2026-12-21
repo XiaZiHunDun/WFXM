@@ -149,7 +149,7 @@ L4 脚本要求网关已启动，并从 `~/.config/env` 读取 `BUTLER_V5_INBOUN
 | `section0-1-2-19-sweep.test.ts` | §0 + §1 + §2 + §19 sweep | ✅ |
 | `p3-seam-guard.test.ts` | P3 seam 守护 | ✅ |
 
-## §3 Acceptance Tests（8 files）
+## §3 Acceptance Tests（9 files）
 
 > `pnpm test:acceptance`；harness 启动生产 wiring + 内存 PGlite + 脚本化 fixture LLM。
 
@@ -162,13 +162,14 @@ L4 脚本要求网关已启动，并从 `~/.config/env` 读取 `BUTLER_V5_INBOUN
 | `acceptance/subagent-multiturn.test.ts` | subagent 多轮 | ✅ |
 | `acceptance/fault-tolerance.test.ts` | fault tolerance：入站校验 + fixture 耗尽降级 | ✅ |
 | `acceptance/audit-state.test.ts` | event_store 事件流 + task_sessions 审批状态落库 + 跨重启恢复 | ✅ |
+| `acceptance/external-capabilities.test.ts` | 外部能力本地 stub smoke：MCP manifest+consent+只读白名单 / 邮件两阶段确认发送 / web_search | ✅ |
 | `acceptance/methodology.test.ts` | methodology 19·19（含 M15 docker-deploy） | ✅ |
 
 ### §3.1 Acceptance harness 支持
 
 | File | 作用 |
 |------|------|
-| `acceptance/harness.ts` | `makeAcceptanceApp()` — 生产 wiring + 内存 PGlite + 脚本化 LLM；可选注入任务层 runner |
+| `acceptance/harness.ts` | `makeAcceptanceApp()` — 生产 wiring + 内存 PGlite + 脚本化 LLM；可选注入任务层 runner / 无 key 检索器 |
 | `apps/api/src/acceptance/scripted-task.ts` | `createScriptedTaskRunner()` — 脚本化 streamFn + 真实 PiTaskRunner / Drizzle 会话存储 |
 | `acceptance/multi-round.ts` | N-round verify helper |
 | `acceptance/methodology-index.ts` | methodology 索引 |

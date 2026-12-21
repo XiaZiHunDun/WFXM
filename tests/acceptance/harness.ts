@@ -46,6 +46,7 @@ import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
 import { createButlerRuntimeProvider } from "../../apps/api/src/butler/runtime-provider.js"
 import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
+import type { KeylessWebSearcher } from "@butler/runtime/web/index.js"
 import { createIncidentService } from "../../apps/api/src/observability/incident-service.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 import { extractToolNames } from "../eval/tool-selection.js"
@@ -159,6 +160,11 @@ export async function makeAcceptanceApp(opts?: {
    * 提供后，`/v1/wechat/inbound` 的 `/new`、审批、拒绝、恢复走真实任务层整链。
    */
   readonly createTaskRunner?: (wiring: Wiring) => PiTaskRunner
+  /**
+   * 可选：替换默认的无 key 浏览器检索（本地 stub smoke 用）。提供后即使未注入
+   * 任务层 runner，也会用该 searcher 构造 provider，验证 `web_search` 真实路由链。
+   */
+  readonly keylessWebSearch?: KeylessWebSearcher
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
   const ownsWorkspaceRoot = opts?.workspaceRoot === undefined
@@ -296,11 +302,14 @@ export async function makeAcceptanceApp(opts?: {
     opts?.memory !== undefined ? opts.memory : await opts?.memoryFactory?.(wiring)
   const taskRunner = opts?.createTaskRunner?.(wiring)
   const butlerProvider =
-    taskRunner === undefined
+    taskRunner === undefined && opts?.keylessWebSearch === undefined
       ? undefined
       : createButlerRuntimeProvider(wiring, {
           ...(injectedMemory === undefined ? {} : { memory: injectedMemory }),
-          taskRunner,
+          ...(taskRunner === undefined ? {} : { taskRunner }),
+          ...(opts?.keylessWebSearch === undefined
+            ? {}
+            : { keylessWebSearch: opts.keylessWebSearch }),
         })
   const server = buildHonoApp(wiring, {
     ...(injectedMemory === undefined ? {} : { memory: injectedMemory }),

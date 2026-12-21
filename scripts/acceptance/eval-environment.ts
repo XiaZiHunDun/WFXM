@@ -103,7 +103,7 @@ const PACKAGE_JSON = {
   },
 }
 
-const MAIL_STUB_SOURCE = `#!/usr/bin/env node
+export const MAIL_STUB_SOURCE = `#!/usr/bin/env node
 const chunks = []
 process.stdin.setEncoding("utf8")
 process.stdin.on("data", (chunk) => chunks.push(chunk))
@@ -205,6 +205,17 @@ process.stdin.on("end", () => {
         sizeBytes: mail.sizeBytes,
         seen: mail.seen,
       })),
+    })
+    return
+  }
+  if (action === "send" || action === "draft") {
+    reply({
+      ok: true,
+      to: request.to,
+      cc: request.cc,
+      subject: request.subject,
+      folder: "Drafts",
+      messageId: action === "send" ? "eval-sent-1" : "eval-draft-1",
     })
     return
   }
