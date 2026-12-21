@@ -57,8 +57,12 @@ export function createCapabilityManageTool(manager: CapabilityManager): ButlerEx
       }
       if (action === "list") {
         const records = manager.list()
-        if (records.length === 0) return "当前没有已安装能力。"
         const pending = await manager.listRequests()
+        if (records.length === 0) {
+          return pending.length === 0
+            ? "当前没有已安装能力。"
+            : ["当前没有已安装能力。", `待确认请求：${pending.length}`].join("\n")
+        }
         const lines = records.map(
           (record) =>
             `- ${record.id}（${record.status}，${record.scope.kind === "project" ? record.scope.projectId : "global"}，exposure=${record.exposure}）`,

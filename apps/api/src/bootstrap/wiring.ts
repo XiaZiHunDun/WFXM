@@ -140,8 +140,8 @@ export function makeWiring(config: WiringConfig): Wiring {
     // `wiring.mcp` 读取点生效，避免逐个调用方改造。
     get mcp(): McpToolBundle {
       return (
-        config.mcpFor?.(undefined) ??
         config.mcpBundle?.() ??
+        config.mcpFor?.(undefined) ??
         config.mcp ?? {
           runtimeTools: [],
           llmTools: [],

@@ -163,6 +163,8 @@ L4 脚本要求网关已启动，并从 `~/.config/env` 读取 `BUTLER_V5_INBOUN
 | `acceptance/fault-tolerance.test.ts` | fault tolerance：入站校验 + fixture 耗尽降级 | ✅ |
 | `acceptance/audit-state.test.ts` | event_store 事件流 + task_sessions 审批状态落库 + 跨重启恢复 | ✅ |
 | `acceptance/external-capabilities.test.ts` | 外部能力本地 stub smoke：MCP manifest+consent+只读白名单 / 邮件两阶段确认发送 / web_search | ✅ |
+| `acceptance/capability-center.test.ts` | 真实入站 `/能力` 命令：MCP 模板、安装请求与 `/确认能力`、列表回显、`--global` 拒绝 | ✅ |
+| `acceptance/notify-outbox.test.ts` | `/待办 新增` + `/运行` 后台任务完成后写 mock outbox（脚本化任务层，无真实 LLM） | ✅ |
 | `acceptance/methodology.test.ts` | methodology 19·19（含 M15 docker-deploy） | ✅ |
 
 ### §3.1 Acceptance harness 支持
@@ -229,7 +231,7 @@ pnpm vitest run tests/_meta
 
 ## §7 CI / 方法学 gate
 
-> `pnpm test:full` 跑全部 vitest 测试；CI 见 `.github/workflows/ci.yml`（static/unit/integration/smoke/package/deploy 6 个 job）。
+> `pnpm test:full` 跑全部 vitest 测试；CI 见 `.github/workflows/ci.yml`（static/unit/integration/smoke/package/docker/deploy 7 个 job）。`package` job 额外跑 `smoke:dist-startup`（构建产物启动 + PGlite 重启）；`docker` job 构建镜像并跑只读根文件系统 + 数据卷重启冒烟；`tests/acceptance/notify-outbox.test.ts` 在 integration job 覆盖后台任务完成通知出站。
 
 | Gate | 命令 | 锚定 |
 |------|------|------|

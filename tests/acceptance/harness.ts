@@ -36,10 +36,12 @@ import {
   createHealthStore,
   createIncidentStore,
   createSupportTicketStore,
+  createCapabilityStore,
   backfillRuntimeFromEventStore,
   type ButlerDb,
 } from "@butler/persistence"
 import { RunEngine } from "@butler/runtime/run-engine.js"
+import { createCapabilityManager } from "@butler/runtime/capabilities/index.js"
 import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/bootstrap/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
@@ -161,6 +163,11 @@ export async function makeAcceptanceApp(opts?: {
    */
   readonly createTaskRunner?: (wiring: Wiring) => PiTaskRunner
   /**
+   * 可选：注入真实能力中心（CapabilityManager + 持久化 store）。默认关闭，
+   * 保持既有验收行为不变；`/能力` 命令验收用。
+   */
+  readonly capabilityCenter?: boolean
+  /**
    * 可选：替换默认的无 key 浏览器检索（本地 stub smoke 用）。提供后即使未注入
    * 任务层 runner，也会用该 searcher 构造 provider，验证 `web_search` 真实路由链。
    */
@@ -272,6 +279,16 @@ export async function makeAcceptanceApp(opts?: {
     : undefined
   const runEngine = new RunEngine(runtimeStore, undefined, systemClock)
   const mcp = await bootstrapMcpTools(env, { runtimeStore })
+  const capabilityCenter =
+    opts?.capabilityCenter === true
+      ? createCapabilityManager({
+          store: createCapabilityStore(db),
+          projects: { wechat: workspaceRoot },
+          env,
+          cwd: workspaceRoot,
+        })
+      : undefined
+  if (capabilityCenter !== undefined) await capabilityCenter.reload()
   const wiring = makeWiring({
     bridge,
     workerId,
@@ -279,6 +296,7 @@ export async function makeAcceptanceApp(opts?: {
     runEngine,
     db,
     mcp,
+    ...(capabilityCenter === undefined ? {} : { capabilities: capabilityCenter }),
     durableMemoryStore,
     documentStore,
     projectKnowledgeStore,
@@ -329,6 +347,7 @@ export async function makeAcceptanceApp(opts?: {
     }
   }
   const close = async (): Promise<void> => {
+    await capabilityCenter?.dispose()
     await mcp.close?.()
     await opened.value.close()
     delete process.env["BUTLER_V5_LLM_FIXTURE_DIR"]

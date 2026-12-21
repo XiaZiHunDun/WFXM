@@ -44,6 +44,10 @@ export default defineConfig({
     },
     testTimeout: 10_000,
     hookTimeout: 10_000,
+    // 限制本地高核机器上的并发 worker 数，降低 PGlite/WASM 与计时类用例
+    // 因过载导致的偶发超时；CI 2 核 runner 不受上限影响。
+    minWorkers: 1,
+    maxWorkers: 4,
   },
   resolve: {
     alias: [
