@@ -28,6 +28,7 @@ export function createNoopCapabilityManager(): CapabilityManager {
     updatePolicy: async () => notSupported,
     rollbackPolicy: async () => notSupported,
     skillRegistryFor: (cwd) => createSkillRegistry({ cwd }),
+    projectRoot: () => null,
     exposure: () => ({ toolNames: [], diagnostics: [] }),
     dispose: async () => undefined,
   }

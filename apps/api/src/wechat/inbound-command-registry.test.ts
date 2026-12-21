@@ -19,5 +19,7 @@ describe("inbound command registry", () => {
     expect(help).toContain("/config")
     expect(help).toContain("/详情")
     expect(help).toContain("/确认记忆")
+    expect(help).toContain("/能力")
+    expect(help).toContain("/mcp 列表")
   })
 })

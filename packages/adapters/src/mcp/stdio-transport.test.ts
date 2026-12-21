@@ -50,4 +50,29 @@ describe("MCP stdio transport", () => {
     await transport.close()
     expect(spawn).toHaveBeenCalled()
   })
+
+  it("passes merged env and optional cwd to the spawn function", async () => {
+    const spawn = vi.fn(() => ({
+      writeLine: () => undefined,
+      onLine: () => undefined,
+      kill: vi.fn(),
+    }))
+    const transport = makeMcpStdioTransport({
+      command: "mock-mcp",
+      args: ["--flag"],
+      env: { MCP_CHILD_KEY: "child-value" },
+      cwd: "/tmp/project/sub",
+      spawn: spawn as never,
+    })
+    await transport.request({ method: "notifications/initialized" } as never)
+    expect(spawn).toHaveBeenCalledWith(
+      "mock-mcp",
+      ["--flag"],
+      expect.objectContaining({
+        env: expect.objectContaining({ MCP_CHILD_KEY: "child-value" }),
+        cwd: "/tmp/project/sub",
+      }),
+    )
+    await transport.close()
+  })
 })

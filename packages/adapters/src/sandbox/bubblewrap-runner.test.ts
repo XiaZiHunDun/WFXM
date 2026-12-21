@@ -468,6 +468,20 @@ describe("bubblewrap runner", () => {
     expect(args[bindIdx + 1]).toBe(DEFAULT_SANDBOX_PROFILE.workspaceRoot)
   })
 
+  it("buildBubblewrapArgs sets --chdir inside workspace and clamps escapes", () => {
+    const inside = buildBubblewrapArgs(DEFAULT_SANDBOX_PROFILE, ["node", "s.js"], {
+      cwd: "sub/dir",
+    })
+    const insideIdx = inside.indexOf("--chdir")
+    expect(inside[insideIdx + 1]).toBe(`${DEFAULT_SANDBOX_PROFILE.workspaceRoot}/sub/dir`)
+
+    const escaped = buildBubblewrapArgs(DEFAULT_SANDBOX_PROFILE, ["node", "s.js"], {
+      cwd: "../../outside",
+    })
+    const escapedIdx = escaped.indexOf("--chdir")
+    expect(escaped[escapedIdx + 1]).toBe(DEFAULT_SANDBOX_PROFILE.workspaceRoot)
+  })
+
   it("executeArgvInSandbox readOnly=true passes options to runInBubblewrap (R16)", async () => {
     const runner: ProcessRunner = {
       spawn: vi.fn(async (_cmd, args) => {

@@ -103,7 +103,7 @@ function makeTransport(
       return makeMcpHttpTransport({
         url: conn.url,
         timeoutMs: conn.timeoutMs,
-        headers: authHeaders(conn.token),
+        headers: { ...(conn.headers ?? {}), ...authHeaders(conn.token) },
         session: options.session,
         fetch: guardedFetch,
       })
@@ -111,7 +111,7 @@ function makeTransport(
       return makeMcpSseTransport({
         url: conn.url,
         timeoutMs: conn.timeoutMs,
-        headers: authHeaders(conn.token),
+        headers: { ...(conn.headers ?? {}), ...authHeaders(conn.token) },
         session: options.session,
         fetch: guardedFetch,
       })
@@ -121,6 +121,7 @@ function makeTransport(
         args: conn.args,
         timeoutMs: conn.timeoutMs,
         ...(conn.env === undefined ? {} : { env: conn.env }),
+        ...(conn.cwd === undefined ? {} : { cwd: conn.cwd }),
         spawn: makeNodeStdioSpawn(options.audit),
       })
   }

@@ -121,6 +121,7 @@
 | **能力详情与分页** | `GET /v1/owner/capabilities/:id` 返回记录、曝光影响、待确认请求、MCP 状态与 grants；列表支持 `limit/offset/total`（≤100） | owner api | [`capability-routes.ts`](../apps/api/src/http/capability-routes.ts) | ✅ (P0) |
 | **MCP 运行期健康与重连** | 控制台展示动态 server 连接状态 / 工具数 / 最近错误；`POST /v1/owner/capabilities/mcp/:id/reconnect` 手动重连 | mcp-supervisor | [`mcp-supervisor.ts`](../apps/api/src/mcp/supervisor.ts), [`capability-console.ts`](../apps/api/src/project/capability-console.ts) | ✅ (P0) |
 | **能力策略（文件 + ENV）** | `.butler/capabilities.json` / `BUTLER_V5_CAPABILITY_*` 控制类型、来源、上限、stdio、插件执行 | capability policy | [`policy.ts`](../packages/runtime/src/capabilities/policy.ts), [`ENV.md`](ENV.md) §7.1 | ✅ |
+| **通用 MCP 配置（`/mcp` 对话命令）** | `/mcp 添加/导入/列表/详情/重连/启用/停用/删除`；导入兼容 `{"mcpServers": ...}` 配置；支持 headers/env（仅 `${ENV}` 引用，连接期解析）与 stdio `cwd`（限制在项目工作区内）；写操作仍需 `/确认能力` | capability-manager + mcp-supervisor | [`mcp-commands.ts`](../apps/api/src/project/mcp-commands.ts), [`mcp-servers.ts`](../packages/domain/src/capability/mcp-servers.ts), [`supervisor.ts`](../apps/api/src/mcp/supervisor.ts) | ✅ |
 
 ## §5 权限与治理（Policy / Governance）
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
-import { bootstrapMcpTools } from "./bootstrap.js"
+import { bootstrapMcpTools, bootstrapSingleMcpServer } from "./bootstrap.js"
 
 describe("bootstrapMcpTools", () => {
   it("returns off bundle when MCP disabled", async () => {
@@ -331,5 +331,49 @@ describe("bootstrapMcpTools", () => {
       }
     })
     expect(callSent).toBe(true)
+  })
+
+  it("sends resolved custom headers on HTTP MCP requests", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { method: string; id?: number }
+      if (body.method === "initialize") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { protocolVersion: "2024-11-05", capabilities: {} },
+        })
+      }
+      if (body.method === "notifications/initialized") {
+        return new Response("", { status: 202 })
+      }
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: {
+          tools: [{ name: "echo", description: "echo", inputSchema: { type: "object" } }],
+        },
+      })
+    })
+    const bundle = await bootstrapSingleMcpServer(
+      "remote",
+      { BUTLER_V5_MCP_ENABLED: "1", BUTLER_V5_MCP_ALLOW_PRIVATE_HOSTS: "1" },
+      {
+        manifestLoaded: { kind: "none" },
+        namespaced: true,
+        skipConsent: true,
+        skipStub: true,
+        connection: {
+          kind: "http",
+          url: "http://127.0.0.1:7777/mcp",
+          timeoutMs: 1000,
+          headers: { Authorization: "Bearer resolved-token", "X-Api-Key": "resolved-key" },
+        },
+        fetch: fetchMock as typeof fetch,
+      },
+    )
+    expect(bundle.runtimeTools.map((tool) => tool.name)).toEqual(["mcp_remote_echo"])
+    const firstHeaders = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>
+    expect(firstHeaders["Authorization"]).toBe("Bearer resolved-token")
+    expect(firstHeaders["X-Api-Key"]).toBe("resolved-key")
   })
 })

@@ -11,13 +11,14 @@ export interface StdioLineProcess {
 export type StdioSpawnFn = (
   command: string,
   args: readonly string[],
-  options: { readonly env: NodeJS.ProcessEnv },
+  options: { readonly env: NodeJS.ProcessEnv; readonly cwd?: string },
 ) => StdioLineProcess
 
 export interface McpStdioTransportConfig {
   readonly command: string
   readonly args: readonly string[]
   readonly env?: Readonly<Record<string, string>>
+  readonly cwd?: string
   readonly timeoutMs?: number
   readonly spawn?: StdioSpawnFn
 }
@@ -42,6 +43,7 @@ export function makeMcpStdioTransport(config: McpStdioTransportConfig): McpTrans
     }
     const child = spawnFn(config.command, config.args, {
       env: { ...globalThis.process.env, ...config.env },
+      ...(config.cwd === undefined ? {} : { cwd: config.cwd }),
     })
     child.onLine((line) => {
       const trimmed = line.trim()

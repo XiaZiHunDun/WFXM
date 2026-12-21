@@ -27,6 +27,11 @@ function manifest(
   }
 }
 
+function mcpOf(source: CapabilityManifest): NonNullable<CapabilityManifest["mcp"]> {
+  if (!source.mcp) throw new Error("test manifest missing mcp payload")
+  return source.mcp
+}
+
 function bundle(serverId: string, close = vi.fn()): McpToolBundle {
   return {
     runtimeTools: [{ name: `mcp_${serverId}_echo` } as never],
@@ -173,5 +178,105 @@ describe("McpSupervisor", () => {
     await expect(
       supervisor.install(manifest("alpha"), { kind: "project", projectId: "A" }),
     ).rejects.toThrow("未连接成功")
+  })
+
+  it("resolves http headers from env references at connect time", async () => {
+    const bootstrap = vi.fn(async (serverId: string) => bundle(serverId))
+    const supervisor = createMcpSupervisor({
+      env: { MCP_TOKEN: "tok-123" },
+      base,
+      bootstrap: bootstrap as never,
+    })
+    const source = manifest("remote")
+    const withHeaders: CapabilityManifest = {
+      ...source,
+      mcp: {
+        ...mcpOf(source),
+        headers: {
+          Authorization: "Bearer ${MCP_TOKEN}",
+          "X-Api-Key": "${MCP_TOKEN}",
+        },
+      },
+    }
+    await supervisor.install(withHeaders, { kind: "project", projectId: "A" })
+    expect(bootstrap).toHaveBeenCalledWith(
+      "remote",
+      { MCP_TOKEN: "tok-123" },
+      expect.objectContaining({
+        connection: expect.objectContaining({
+          kind: "http",
+          headers: { Authorization: "Bearer tok-123", "X-Api-Key": "tok-123" },
+        }),
+      }),
+    )
+  })
+
+  it("resolves stdio env/cwd inside the project root and rejects escapes or missing env", async () => {
+    const bootstrap = vi.fn(async (serverId: string) => bundle(serverId))
+    const supervisor = createMcpSupervisor({
+      env: { MCP_API_KEY: "key-456" },
+      base,
+      projects: { DemoPilot: "/srv/projects/DemoPilot" },
+      bootstrap: bootstrap as never,
+    })
+    const stdio: CapabilityManifest = {
+      schemaVersion: 1,
+      kind: "mcp",
+      name: "local",
+      version: "1.0.0",
+      description: "local",
+      exposure: "task",
+      mcp: {
+        serverId: "local",
+        transport: "stdio",
+        command: "node",
+        args: ["server.js"],
+        env: { API_KEY: "${MCP_API_KEY}" },
+        cwd: "sub/dir",
+      },
+    }
+    await supervisor.install(stdio, { kind: "project", projectId: "DemoPilot" })
+    expect(bootstrap).toHaveBeenCalledWith(
+      "local",
+      { MCP_API_KEY: "key-456" },
+      expect.objectContaining({
+        connection: expect.objectContaining({
+          kind: "stdio",
+          command: "node",
+          args: ["server.js"],
+          env: { API_KEY: "key-456" },
+          cwd: "/srv/projects/DemoPilot/sub/dir",
+        }),
+      }),
+    )
+
+    const missingEnv: CapabilityManifest = {
+      ...stdio,
+      name: "missing-env",
+      mcp: { ...mcpOf(stdio), serverId: "missing-env", env: { API_KEY: "${NOT_SET}" } },
+    }
+    await expect(
+      supervisor.install(missingEnv, { kind: "project", projectId: "DemoPilot" }),
+    ).rejects.toThrow("环境变量 NOT_SET 未设置")
+
+    const escaping: CapabilityManifest = {
+      ...stdio,
+      name: "escape",
+      mcp: { ...mcpOf(stdio), serverId: "escape", cwd: "../../outside" },
+    }
+    await expect(
+      supervisor.install(escaping, { kind: "project", projectId: "DemoPilot" }),
+    ).rejects.toThrow("cwd 必须位于项目工作区内")
+
+    await expect(
+      supervisor.install(
+        {
+          ...stdio,
+          name: "unknown-project",
+          mcp: { ...mcpOf(stdio), serverId: "unknown-project" },
+        },
+        { kind: "project", projectId: "Other" },
+      ),
+    ).rejects.toThrow("未知项目 Other")
   })
 })

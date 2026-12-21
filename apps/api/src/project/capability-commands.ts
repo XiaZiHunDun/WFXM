@@ -184,7 +184,7 @@ export async function tryCapabilityCommand(args: {
       return {
         reply:
           kind === "mcp"
-            ? `请提供 MCP manifest 路径，例如：/能力 安装 mcp ./mcp-echo.json\n最小模板：\n${MCP_MANIFEST_TEMPLATE}`
+            ? `请提供 MCP manifest 路径，例如：/能力 安装 mcp ./mcp-echo.json\n也可直接用 /mcp 添加 <id> <url> 或 /mcp 导入 .mcp.json（headers/env 仅允许 \${ENV} 引用）\n最小模板：\n${MCP_MANIFEST_TEMPLATE}`
             : "请提供安装来源路径，例如：/能力 安装 skill ./skills/code-review",
         traces: ["capability:install:usage"],
       }
@@ -311,7 +311,8 @@ export async function tryCapabilityCommand(args: {
     reply: [
       "能力命令：",
       "- /能力｜查看已安装能力",
-      "- /能力 安装 <kind> <路径> [--global]",
+      "- /能力 安装 <kind> <路径> [--global]（MCP 推荐用 /mcp 命令配置）",
+      "- /mcp 列表|添加|导入|详情|重连|启用|停用|删除｜通用 MCP 配置",
       "- /能力 升级 <id|名称> <新版本路径>",
       "- /能力 回滚 <id|名称>",
       "- /能力 详情 <id|名称>",

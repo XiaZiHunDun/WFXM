@@ -119,6 +119,8 @@ export interface CapabilityManager {
   /** 恢复上一次策略文件快照（只回滚一步）。 */
   rollbackPolicy(actor: CapabilityActor): Promise<CapabilityPolicyUpdateOutcome>
   skillRegistryFor(cwd: string): SkillRegistry
+  /** 解析 scope 对应的工作区根（global → cwd，project → 项目根）。 */
+  projectRoot(scope: CapabilityScope): string | null
   exposure(input: {
     readonly layer: "butler" | "task"
     readonly projectId?: string
@@ -875,7 +877,12 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
             await emit("capability.install_rejected", { requestId, reason: "digest_changed" })
             return { ok: false, reason: "安装内容在确认前发生变化，已拒绝；请重新发起" }
           }
-          const outcome = await applyAction(request.action, rebuilt, target, actor)
+          let outcome: CapabilityRequestOutcome
+          try {
+            outcome = await applyAction(request.action, rebuilt, target, actor)
+          } catch (error) {
+            return { ok: false, reason: errorMessage(error) }
+          }
           if (!outcome.ok) return outcome
           await options.store.decideRequest({
             requestId,
@@ -894,7 +901,12 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
 
         const record = records.get(request.capabilityId) ?? null
         if (!record) return { ok: false, reason: `能力 ${request.capabilityId} 不存在` }
-        const outcome = await applyAction(request.action, null, record, actor)
+        let outcome: CapabilityRequestOutcome
+        try {
+          outcome = await applyAction(request.action, null, record, actor)
+        } catch (error) {
+          return { ok: false, reason: errorMessage(error) }
+        }
         if (!outcome.ok) return outcome
         await options.store.decideRequest({
           requestId,
@@ -1039,6 +1051,10 @@ export function createCapabilityManager(options: CapabilityManagerOptions): Capa
         skillRegistries.set(cwd, registry)
       }
       return registry
+    },
+
+    projectRoot(scope) {
+      return projectRootOf(scope)
     },
 
     exposure(input) {
