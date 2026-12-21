@@ -1417,6 +1417,48 @@ describe("ButlerRuntime", () => {
     expect(result.reply).not.toContain("已确认")
   })
 
+  it("marks a settled approval reply with the unified task result markers", async () => {
+    const paused: ButlerTaskRef = {
+      taskId: "t1",
+      projectId: "p1",
+      conversationId: "c1",
+      status: "paused",
+      summary: "写 a.txt",
+      pending: { toolName: "write", reason: "需要审批" },
+    }
+    const tasks = fakeTasks([paused])
+    tasks.approve = async () => ({
+      ...paused,
+      status: "idle",
+      approvalOutcome: "approved",
+      lastReply: "已写入 a.txt",
+    })
+    const runtime = new ButlerRuntime({ model: fakeModel(), tasks, clock })
+    const ok = await runtime.handleApprovalCallback({
+      conversationId: "c1",
+      userId: "u1",
+      taskId: "t1",
+      approved: true,
+    })
+    expect(ok.reply).toContain("已确认，继续执行 t1。")
+    expect(ok.reply).toContain("【任务完成】\n已写入 a.txt")
+
+    tasks.approve = async () => ({
+      ...paused,
+      status: "failed",
+      approvalOutcome: "approved",
+      error: "模型只给出了执行计划",
+    })
+    const failed = await runtime.handleApprovalCallback({
+      conversationId: "c1",
+      userId: "u1",
+      taskId: "t1",
+      approved: true,
+    })
+    expect(failed.reply).toContain("【任务失败】")
+    expect(failed.reply).toContain("模型只给出了执行计划")
+  })
+
   it("returns the next notice when approval pauses on another step", async () => {
     const nextPaused: ButlerTaskRef = {
       taskId: "t1",

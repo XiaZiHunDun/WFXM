@@ -44,8 +44,10 @@ export function buildApprovalPreview(input: {
     const path = stringArg(input.args, "path") ?? stringArg(input.args, "file_path")
     if (!path) return undefined
     const rel = relativeToCwd(path, input.cwd)
-    if (input.toolName === "edit") return rel
-    const content = stringArg(input.args, "content")
+    const content =
+      input.toolName === "write"
+        ? stringArg(input.args, "content")
+        : (stringArg(input.args, "newText") ?? stringArg(input.args, "new_string"))
     const lines = content === undefined ? 0 : content.split("\n").length
     return lines > 0 ? `${rel}（约 ${lines} 行）` : rel
   }

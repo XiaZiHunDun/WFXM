@@ -40,6 +40,16 @@ describe("approval preview", () => {
     expect(buildApprovalPreview({ toolName: "read", args: { path: "/repo/a.ts" } })).toBeUndefined()
   })
 
+  it("shows a line count for edit when newText is provided", () => {
+    expect(
+      buildApprovalPreview({
+        toolName: "edit",
+        args: { path: "/repo/src/a.ts", oldText: "a", newText: "a\nb" },
+        cwd: "/repo",
+      }),
+    ).toBe("src/a.ts（约 2 行）")
+  })
+
   it("is enabled by default and can be disabled by env", () => {
     expect(isApprovalPreviewEnabled({})).toBe(true)
     expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "1" })).toBe(true)

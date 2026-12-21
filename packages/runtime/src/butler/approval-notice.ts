@@ -78,6 +78,33 @@ export function approvalDecisionText(
   return notice !== null ? "已确认上一步，下一步仍需确认。" : `已确认，继续执行 ${taskId}。`
 }
 
+/** 已结算任务的统一结果块：成功带【任务完成】，失败带【任务失败】，便于客户端识别终态。 */
+export function taskResultBlock(task: ButlerTaskRef): string {
+  if (task.status === "paused" || task.status === "running" || task.status === "closed") return ""
+  if (task.error && task.error.trim().length > 0) {
+    return `\n【任务失败】\n原因：${task.error.trim()}`
+  }
+  const reply = task.lastReply?.trim() ?? ""
+  return reply.length === 0 ? "" : `\n【任务完成】\n${reply}`
+}
+
+/** continue_task 的统一结果：closed 明确失败；其余带上结果块，避免只回“已继续”。 */
+export function continueTaskOutcome(task: ButlerTaskRef): {
+  readonly output: string
+  readonly failed?: true
+} {
+  if (task.status === "closed") {
+    return { output: `任务 ${task.taskId} 已结束，不能继续；请新建任务。`, failed: true }
+  }
+  if (task.status === "paused") {
+    return { output: `任务 ${task.taskId} 正在等待审批，请先确认或拒绝。` }
+  }
+  if (task.status === "running") {
+    return { output: `任务 ${task.taskId} 正在执行，完成后我会汇报。` }
+  }
+  return { output: `已继续任务 ${task.taskId}（${task.status}）。${taskResultBlock(task)}` }
+}
+
 /**
  * Parses a card callback payload (`approve:<taskId>` / `reject:<taskId>`) or a
  * bare action id together with the active task.
