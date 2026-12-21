@@ -49,6 +49,9 @@ function fakeTasks(initial: readonly ButlerTaskRef[]): ButlerTaskPort & {
       items.set(taskId, closed)
       return closed
     },
+    async continue(taskId) {
+      return items.get(taskId) ?? null
+    },
   }
 }
 
@@ -300,5 +303,58 @@ describe("P0 tools (P19-G)", () => {
 
     expect(result.reply).toContain("approval:required:write")
     expect(result.reply).not.toContain("旧正文")
+  })
+})
+
+describe("continue_task feedback", () => {
+  it("rejects continuing a closed task with a clear error", async () => {
+    const tasks = fakeTasks([ref({ taskId: "t1", status: "closed" })])
+    let calls = 0
+    const model: ButlerModelPort = {
+      async complete({ messages }) {
+        calls += 1
+        if (calls === 1) {
+          return {
+            content: "",
+            toolCalls: [{ id: "c1", name: "continue_task", args: { taskId: "t1" } }],
+          }
+        }
+        const tool = [...messages].reverse().find((message) => message.role === "tool")
+        return { content: tool?.content ?? "" }
+      },
+    }
+    const runtime = new ButlerRuntime({ model, tasks, clock })
+    const result = await runtime.handle({ conversationId: "c1", userId: "u1", content: "继续 t1" })
+    expect(result.traces).toContain("tool:continue_task:error")
+    expect(result.reply).toContain("已结束，不能继续")
+  })
+
+  it("reports a continued task's failure instead of only saying it continued", async () => {
+    const tasks = fakeTasks([ref({ taskId: "t1", status: "idle" })])
+    tasks.continue = async () => ({
+      taskId: "t1",
+      projectId: "WFXM",
+      status: "failed",
+      error: "模型只给出了执行计划，没有实际执行任何操作",
+    })
+    let calls = 0
+    const model: ButlerModelPort = {
+      async complete({ messages }) {
+        calls += 1
+        if (calls === 1) {
+          return {
+            content: "",
+            toolCalls: [{ id: "c1", name: "continue_task", args: { taskId: "t1" } }],
+          }
+        }
+        const tool = [...messages].reverse().find((message) => message.role === "tool")
+        return { content: tool?.content ?? "" }
+      },
+    }
+    const runtime = new ButlerRuntime({ model, tasks, clock })
+    const result = await runtime.handle({ conversationId: "c1", userId: "u1", content: "继续 t1" })
+    expect(result.traces).toContain("tool:continue_task:ok")
+    expect(result.reply).toContain("【任务失败】")
+    expect(result.reply).toContain("只给出了执行计划")
   })
 })

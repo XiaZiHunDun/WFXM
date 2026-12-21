@@ -3,7 +3,9 @@ import type { ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import {
   approvalDecisionText,
   buildApprovalNotice,
+  continueTaskOutcome,
   parseApprovalPayload,
+  taskResultBlock,
 } from "./approval-notice.js"
 
 const paused: ButlerTaskRef = {
@@ -69,6 +71,39 @@ describe("buildApprovalNotice", () => {
       "已确认上一步，下一步仍需确认。",
     )
     expect(approvalDecisionText(false, "t1", null)).toBe("已拒绝 t1 的待执行步骤。")
+  })
+})
+
+describe("task result markers", () => {
+  it("wraps settled results in completion or failure markers", () => {
+    expect(
+      taskResultBlock({ taskId: "t1", projectId: "p1", status: "idle", lastReply: "改好了" }),
+    ).toBe("\n【任务完成】\n改好了")
+    expect(
+      taskResultBlock({
+        taskId: "t1",
+        projectId: "p1",
+        status: "failed",
+        error: "模型只给出了执行计划",
+      }),
+    ).toBe("\n【任务失败】\n原因：模型只给出了执行计划")
+    expect(taskResultBlock({ taskId: "t1", projectId: "p1", status: "paused" })).toBe("")
+    expect(taskResultBlock({ taskId: "t1", projectId: "p1", status: "closed" })).toBe("")
+  })
+
+  it("reports closed tasks as a clear failure and includes final results", () => {
+    const closed = continueTaskOutcome({ taskId: "t1", projectId: "p1", status: "closed" })
+    expect(closed.failed).toBe(true)
+    expect(closed.output).toContain("已结束，不能继续")
+    const done = continueTaskOutcome({
+      taskId: "t1",
+      projectId: "p1",
+      status: "idle",
+      lastReply: "继续完成",
+    })
+    expect(done.failed).toBeUndefined()
+    expect(done.output).toContain("已继续任务 t1（idle）")
+    expect(done.output).toContain("【任务完成】")
   })
 })
 

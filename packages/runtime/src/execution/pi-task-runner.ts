@@ -353,6 +353,21 @@ function lastAssistantText(messages: readonly AgentMessage[]): string {
   return ""
 }
 
+const PLAN_ONLY_EN = /^(?:I'll|I will|Let me|I'm going to|I am going to|First,? I(?:'ll| will))\b/i
+const PLAN_ONLY_ZH =
+  /^(?:我(?:先|准备|打算|来|要|会先|将先|先去?)?(?:去)?(?:查看|看(?:一下|下)?|读|阅读|检查|分析|了解|探索|搜索|查一下|打开|梳理|理一下|确认一下)|让我(?:先)?(?:去)?(?:查看|看(?:一下|下)?|读|阅读|检查|分析|了解|探索|搜索|打开|梳理)|接下来我?(?:先|会|将|来)?(?:查看|看|读|检查|分析|探索|梳理|确认))/u
+const PLAN_ONLY_DONE =
+  /已完成|已修复|已修改|已更新|已创建|已写入|已运行|已通过|已提交|已实现|已删除|已新增|执行完毕|全部通过|测试通过|修改完成|实现完成/u
+
+/** 模型只给计划句、没有调用任何工具：不能当成完成结果（D6，覆盖中文计划句）。 */
+function isPlanOnlyReply(text: string): boolean {
+  const value = text.trim()
+  if (value.length === 0 || value.length > 120 || value.includes("\n")) return false
+  if (PLAN_ONLY_DONE.test(value)) return false
+  if (/了/u.test(value.replace(/了解/g, ""))) return false
+  return PLAN_ONLY_EN.test(value) || PLAN_ONLY_ZH.test(value)
+}
+
 function lastUserText(messages: readonly AgentMessage[]): string {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
@@ -1349,9 +1364,7 @@ export class PiTaskRunner {
       !failed &&
       !session.closed &&
       toolCalls.length === 0 &&
-      /^(?:I'll|I will|Let me|I'm going to|I am going to|First,? I(?:'ll| will))\b/i.test(
-        draftReply,
-      )
+      isPlanOnlyReply(draftReply)
     const failedFinal = failed || planOnly || integrityBlocked
     // close() is final: the record was deleted, so an in-flight turn must not
     // resurrect it with a trailing save.

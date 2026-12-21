@@ -45,7 +45,12 @@ import {
   resolveButlerDecision,
   type ButlerDecision,
 } from "./butler-decision.js"
-import { approvalDecisionText, buildApprovalNotice } from "./approval-notice.js"
+import {
+  approvalDecisionText,
+  buildApprovalNotice,
+  continueTaskOutcome,
+  taskResultBlock,
+} from "./approval-notice.js"
 import type { ButlerApprovalNotice } from "./approval-notice.js"
 import type { ButlerApprovalResult } from "./approval-result.js"
 import { finalizeReplyForChannel, taskStatusLabel } from "./presentation.js"
@@ -643,14 +648,7 @@ export class ButlerRuntime {
         // 通知失败不影响审批结果
       }
     }
-    const detail =
-      task.status === "paused"
-        ? ""
-        : task.error
-          ? `\n执行失败：${task.error}`
-          : task.lastReply
-            ? `\n${task.lastReply}`
-            : ""
+    const detail = taskResultBlock(task)
     const notice = buildApprovalNotice(task)
     const decision = approvalDecisionText(input.approved, task.taskId, notice)
     const syncWarning = procedureSyncFailed
@@ -966,9 +964,11 @@ export class ButlerRuntime {
         }
       }
       return {
-        reply: continued.lastReply?.trim()
-          ? `已继续任务 ${continued.taskId}：\n${continued.lastReply.trim()}`
-          : `已继续任务 ${continued.taskId}（${continued.status}）。`,
+        reply: continued.error
+          ? `继续任务 ${continued.taskId} 失败：${continued.error}`
+          : continued.lastReply?.trim()
+            ? `已继续任务 ${continued.taskId}：\n${continued.lastReply.trim()}`
+            : `已继续任务 ${continued.taskId}（${continued.status}）。`,
         taskId: continued.taskId,
       }
     }
@@ -1174,14 +1174,7 @@ export class ButlerRuntime {
     if (!task) return { reply: `任务 ${taskId} 当前无法重试。` }
 
     const notice = buildApprovalNotice(task)
-    const detail =
-      task.status === "paused"
-        ? ""
-        : task.error
-          ? `\n执行失败：${task.error}`
-          : task.lastReply
-            ? `\n${task.lastReply}`
-            : ""
+    const detail = taskResultBlock(task)
     const reply = `已重新执行任务 ${task.taskId}（${taskStatusLabel(task.status)}）。${detail}`
     return {
       reply: notice ? `${reply}\n\n${notice.text}` : reply,
@@ -1524,18 +1517,10 @@ export class ButlerRuntime {
               ? await this.latestTask(tasks, input.conversationId)
               : await tasks.status(decision.taskId)
           if (!target) return { output: "这个会话还没有可继续的任务。", failed: true }
+          if (target.status === "closed") return continueTaskOutcome(target)
           const continued = await tasks.continue(target.taskId, decision.goal, decision.constraints)
           if (!continued) return { output: `没有找到任务 ${target.taskId}。`, failed: true }
-          return {
-            output:
-              continued.status === "paused"
-                ? `任务 ${continued.taskId} 正在等待审批，请先确认或拒绝。`
-                : continued.status === "running"
-                  ? `任务 ${continued.taskId} 正在执行，完成后我会汇报。`
-                  : `已继续任务 ${continued.taskId}（${continued.status}）。`,
-            taskId: continued.taskId,
-            decision,
-          }
+          return { ...continueTaskOutcome(continued), taskId: continued.taskId, decision }
         }
         case "cancel_task": {
           const tasks = this.options.tasks

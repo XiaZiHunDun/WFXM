@@ -326,6 +326,8 @@ describe("createPiTaskPortAdapter", () => {
     expect(record?.snapshot.systemPrompt).toContain("仓库地图")
     expect(record?.snapshot.systemPrompt).toContain("demo.ts")
     expect(record?.snapshot.systemPrompt).toContain("greet")
+    expect(record?.snapshot.systemPrompt).toContain("不要把「项目目录」")
+    expect(record?.snapshot.systemPrompt).toContain("临时文件")
   })
 
   it("forwards approval and resumes the paused task", async () => {
