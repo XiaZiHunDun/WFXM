@@ -34,7 +34,7 @@
 
 ```
 mode: multi
-servers: markitdown(1) + firecrawl(3) + github(14 read-only) + todoist(4) = 22 tools
+servers: markitdown(1) + firecrawl(3) + github(14 read-only) + open_meteo(3) = 21 tools
 wechat allowlist: BUTLER_V5_WECHAT_TOOL_ALLOWLIST_PATH=config/wechat-tool-allowlist.json
 activeGrants: 0（常态；MCP 调用走 Ask → Owner approve → 单次 Grant）
 ```
@@ -75,12 +75,11 @@ BUTLER_V5_MCP_ENABLED=1
 BUTLER_V5_MCP_MANIFEST_PATH=config/mcp-manifest.json
 BUTLER_V5_MCP_TIMEOUT_MS=120000
 BUTLER_V5_MCP_REQUIRE_CONSENT=1
-BUTLER_V5_MCP_CONSENT=markitdown,firecrawl,github,todoist
+BUTLER_V5_MCP_CONSENT=markitdown,firecrawl,github,open_meteo
 # 密钥（勿提交）：
 # FIRECRAWL_API_KEY=...
 # GITHUB_PERSONAL_ACCESS_TOKEN=...
-# TODOIST_API_TOKEN=...
-# API_HEADERS="Authorization:Bearer ..."   # todoist stdio；必须加引号
+# （2026-12-21 起 Todoist 示例 server 及 TODOIST_API_TOKEN / API_HEADERS 已移除）
 ```
 
 **不要**在生产 env 留 `BUTLER_V5_MCP_COMMAND` / `BUTLER_V5_MCP_SERVER_ID`（会覆盖 manifest，曾导致 github 串到 markitdown）。
@@ -93,14 +92,15 @@ systemctl --user restart butler-v5-gateway.service
 
 ---
 
-## 5. manifest 四 server 摘要
+## 5. manifest server 摘要
 
 | id | command | 工具过滤 |
 | --- | --- | --- |
 | markitdown | `/home/ailearn/.local/bin/markitdown-mcp` | `convert_to_markdown` |
 | firecrawl | `node_modules/.bin/firecrawl-mcp` | scrape/crawl/map only |
 | github | `node_modules/.bin/mcp-server-github` | manifest `tools` 只读 14 项（search/get/list） |
-| todoist | `node_modules/.bin/openapi-mcp-server` + openapi spec | lst/get 只读 4 工具 |
+| todoist（已移除） | 2026-12-21 移除；不再作为示例或凭据要求 | — |
+| open_meteo | `node_modules/.bin/open-meteo-mcp-server` | weather_forecast / air_quality / geocoding |
 
 markitdown 用 `uv tool install markitdown-mcp` 预装；其余三者在 workspace `pnpm add -wD`。**勿用 npx 冷启动**（bootstrap 超时/并行失败）。
 
@@ -121,9 +121,9 @@ pnpm exec tsx cli/src/index.ts mcp status --api http://127.0.0.1:3000
 
 ### B. 真调用验收（Owner 点验）
 
-1. 微信触发 Todoist / Firecrawl 等 MCP 任务  
+1. 微信触发 GitHub / Firecrawl 等 MCP 任务  
 2. 回复「确认」或 Owner API approve → 查 `grant.scope.mcp`  
-3. Todoist 502 时查 `~/.config/env` 中 `TODOIST_API_TOKEN` / `API_HEADERS`  
+3. MCP 外部 API 502 时查对应 server 的凭据环境变量  
 4. `butler traces` 或 Owner traces API  
 
 ### C. 可选产品向
@@ -145,7 +145,7 @@ pnpm exec tsx cli/src/index.ts mcp status --api http://127.0.0.1:3000
 
 ## 7. 已知问题 / 运维备注
 
-1. **gateway 启动**：四 server 并行 bootstrap ~20s；本地 bin 路径依赖 workspace 绝对路径  
+1. **gateway 启动**：多 server 并行 bootstrap ~20s；本地 bin 路径依赖 workspace 绝对路径  
 2. **firecrawl**：manifest 仅暴露 3 工具；discover 实际更多，已被 filter  
 3. **github**：26 工具均为 high risk；Policy 默认 Ask  
 4. **测试**：全量末次 749 passed；`workspace-tools.test.ts` 偶有环境 flaky  

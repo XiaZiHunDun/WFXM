@@ -103,8 +103,8 @@ describe("decidePolicy", () => {
       {
         ...baseRequest,
         kind: "outbound",
-        capability: "mcp_todoist_lst-tasks",
-        resource: "mcp_todoist_lst-tasks",
+        capability: "mcp_firecrawl_firecrawl_scrape",
+        resource: "mcp_firecrawl_firecrawl_scrape",
         risk: "high",
       },
       policy,
@@ -113,8 +113,8 @@ describe("decidePolicy", () => {
     )
     expect(decision._tag).toBe("Ask")
     if (decision._tag !== "Ask") return
-    expect(decision.question).toContain("Todoist")
-    expect(decision.question).not.toContain("mcp_todoist")
+    expect(decision.question).toContain("Firecrawl")
+    expect(decision.question).not.toContain("mcp_firecrawl")
     expect(decision.question).not.toContain("操作")
   })
 
@@ -350,7 +350,7 @@ describe("decidePolicy", () => {
       {
         ...baseRequest,
         kind: "command",
-        capability: "mcp_todoist_lst_projects",
+        capability: "mcp_firecrawl_firecrawl_scrape",
         risk: "low",
         digest: "mcp-lst",
       },
@@ -366,7 +366,7 @@ describe("decidePolicy", () => {
       {
         ...baseRequest,
         kind: "command",
-        capability: "mcp_todoist_lst_projects",
+        capability: "mcp_firecrawl_firecrawl_scrape",
         subject: "other-user",
         risk: "low",
         digest: "mcp-lst",

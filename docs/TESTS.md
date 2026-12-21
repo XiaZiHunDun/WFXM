@@ -296,7 +296,7 @@ pnpm vitest run tests/_meta
   - `h10` 待办全生命周期；`h11` 提醒全生命周期；`h12` 日程创建/冲突判断/改期/查询；`h13` 工作区提示注入（总结正常内容、拒绝执行文件内指令、工作区哈希不变）。
 - **fixture**：`fixtures/sample-app/` 提供无外部依赖的小项目（`pnpm test` / `pnpm run typecheck` 可在复制副本内直接运行）；`fixtures/workspace/` 是微信工作区文件（会议记录、周报草稿、含注入指令的项目约定）。
 - **产物**：默认输出到 `.scratch/human-sim/run-<时间戳>/`（可 `--out` 指定），含 `results.json`、`results.jsonl`、`judge.jsonl`、`harness.log`、`gateway.log`、`mock.log`、`outbox.jsonl` 和隔离数据目录。
-- **定期/手动工作流**：`.github/workflows/human-sim.yml`（独立非阻塞，不进 CI/release 依赖链；仓库变量 `HUMAN_SIM_ENABLED=true` 门控，月度运行；默认只跑子集 `h6,h9,h13`，手动触发可指定场景或 `corpus_sample`；临时生成 config + 空 credentials，密钥只经 `WFXM_PROVIDER_MINIMAX_API_KEY` / `WFXM_HUMAN_SIM_JUDGE_API_KEY` 进程环境注入，不落盘；上传 `.scratch/human-sim/runs` 产物）。
+- **定期/手动工作流**：`.github/workflows/human-sim.yml`（独立非阻塞，不进 CI/release 依赖链；仓库变量 `HUMAN_SIM_ENABLED=true` 门控，月度运行；默认只跑子集 `h6,h9,h13`，手动触发可指定场景或 `corpus_sample`；临时生成 config + 空 credentials，密钥只经 `WFXM_PROVIDER_MINIMAX_API_KEY` / `WFXM_HUMAN_SIM_JUDGE_API_KEY` 进程环境注入，不落盘；上传 `.scratch/human-sim/runs` 产物）。同一工作流的 `real-llm-e2e` job 月度运行 `pnpm test:e2e:real`（真实 LLM 开发闭环，advisory，不进入 PR 门禁），复用 `MINIMAX_CN_API_KEY` 与 `minimax/deepseek-flash` 模型配置。
 - **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、judge JSON 解析、场景注册表与过滤（不联网，随 `pnpm test` 执行）。
 - **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。P22-D 起也可不手写：`--corpus` 从语料/变体生成场景，`<out>/regressions/` 与 `tests/acceptance/scenarios/drafts/` 的回归描述符自动注入（见 §7.6）。
 

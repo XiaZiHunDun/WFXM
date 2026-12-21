@@ -58,20 +58,20 @@ describe("MCP manifest", () => {
   it("resolves --openapi-spec paths relative to manifest directory", () => {
     const resolved = resolveManifestStdioArgs("/repo/config/mcp-manifest.json", [
       "--api-base-url",
-      "https://api.todoist.com",
+      "https://api.example.com",
       "--openapi-spec",
-      "openapi/todoist-v1-readonly.yml",
+      "openapi/example-v1.yml",
     ])
     expect(resolved).toEqual([
       "--api-base-url",
-      "https://api.todoist.com",
+      "https://api.example.com",
       "--openapi-spec",
-      "/repo/config/openapi/todoist-v1-readonly.yml",
+      "/repo/config/openapi/example-v1.yml",
     ])
   })
 
   it("leaves absolute --openapi-spec paths unchanged", () => {
-    const abs = "/abs/todoist.yml"
+    const abs = "/abs/example-v1.yml"
     const resolved = resolveManifestStdioArgs("/repo/config/mcp.json", ["--openapi-spec", abs])
     expect(resolved).toEqual(["--openapi-spec", abs])
   })

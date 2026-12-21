@@ -30,9 +30,6 @@ export function mcpServerHostnameFromEnv(
 
 /** External API hosts reached by stdio MCP subprocesses (not BUTLER_V5_MCP_URL). */
 export function mcpCapabilityOutboundHosts(capability: string): readonly string[] | undefined {
-  if (capability.startsWith("mcp_todoist_")) {
-    return ["api.todoist.com"]
-  }
   if (capability.startsWith("mcp_firecrawl_")) {
     return ["api.firecrawl.dev"]
   }

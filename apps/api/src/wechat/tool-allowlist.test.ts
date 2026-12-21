@@ -24,7 +24,7 @@ describe("wechat-tool-allowlist", () => {
         version: 1,
         projects: {
           wechat: {
-            mcpTools: ["mcp_firecrawl_firecrawl_scrape", "mcp_todoist_lst-projects"],
+            mcpTools: ["mcp_firecrawl_firecrawl_scrape", "mcp_github_list_issues"],
           },
         },
       }),
@@ -37,13 +37,13 @@ describe("wechat-tool-allowlist", () => {
       availableMcpCapabilities: [
         "mcp_firecrawl_firecrawl_scrape",
         "mcp_github_get_file_contents",
-        "mcp_todoist_lst-projects",
+        "mcp_github_list_issues",
       ],
     })
     expect(allowed).toEqual([
       ...WECHAT_CORE_TOOL_NAMES,
       "mcp_firecrawl_firecrawl_scrape",
-      "mcp_todoist_lst-projects",
+      "mcp_github_list_issues",
     ])
   })
 })

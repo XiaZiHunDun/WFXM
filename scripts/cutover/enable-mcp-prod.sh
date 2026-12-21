@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Enable multi-server MCP + WeChat tool allowlist in ~/.config/env (idempotent).
-# Does NOT write API keys — set FIRECRAWL_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN,
-# TODOIST_API_TOKEN, API_HEADERS in env separately.
+# Does NOT write API keys — set FIRECRAWL_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN
+# in env separately.
 set -euo pipefail
 
 ENV_FILE="${HOME}/.config/env"

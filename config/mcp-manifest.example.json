@@ -56,28 +56,6 @@
       ]
     },
     {
-      "id": "todoist",
-      "transport": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@ivotoby/openapi-mcp-server",
-        "--api-base-url",
-        "https://api.todoist.com",
-        "--openapi-spec",
-        "openapi/todoist-v1-readonly.yml"
-      ],
-      "defaultRisk": "low",
-      "auditPolicy": "summary",
-      "defaultSandboxProfile": "workspace-write-network-deny",
-      "tools": [
-        { "name": "lst-projects", "risk": "low" },
-        { "name": "get-project", "risk": "low" },
-        { "name": "lst-tasks", "risk": "low" },
-        { "name": "get-task", "risk": "low" }
-      ]
-    },
-    {
       "id": "open_meteo",
       "transport": "stdio",
       "command": "npx",

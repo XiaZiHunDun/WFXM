@@ -43,7 +43,6 @@
 |------|--------|-------|------|
 | _(none — production code clean)_ | — | — | ✅ 健康状态 |
 | `apps/api/src/project/tools.ts:498` | `TODO` (in string literal) | false positive | keep（example usage `"rg", "TODO", "src"`） |
-| `scripts/cutover/*` | `TODOIST_API_TOKEN` (env var name) | false positive | keep（env var literal） |
 | `tests/.../recordings-archive/*.json` | `TODO` (in 2 files) | archived body text | gitignored（D45 engineering-hygiene） |
 
 **New TODOs policy**: 未来 ship batch 若引入 TODO marker（in `.ts` 或非 planning `.md`），必须更新 `todo-inventory.md` + D# tracking；D53c 提议 `pnpm todo:check` CI gate（未实施）。
