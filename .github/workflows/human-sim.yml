@@ -1,0 +1,114 @@
+name: Human Sim (advisory)
+
+# 月度非阻塞真人模拟：独立工作流，不进入 CI / release 依赖链。
+# 需要仓库变量 HUMAN_SIM_ENABLED=true 与 secret MINIMAX_CN_API_KEY（与 eval-gate 共用）。
+# 默认只跑精选子集控制真实调用成本；手动触发可指定场景或语料抽样。
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "场景 id（逗号分隔；corpus_sample>0 时忽略）"
+        required: false
+        default: "h6,h9,h13"
+        type: string
+      corpus_sample:
+        description: "语料抽样条数（>0 时改用 --corpus --sample N --seed 1）"
+        required: false
+        default: "0"
+        type: string
+  schedule:
+    - cron: "0 4 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  human-sim:
+    if: ${{ vars.HUMAN_SIM_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare ephemeral config
+        run: |
+          mkdir -p .scratch/human-sim
+          cat > .scratch/human-sim/config.yaml <<'YAML'
+          version: 1
+          providers:
+            minimax:
+              api: openai
+              baseUrl: https://api.minimaxi.com
+              models:
+                - id: deepseek-flash
+                  input: [text, image]
+          model:
+            plan:
+              provider: minimax
+              model: deepseek-flash
+            exec:
+              provider: minimax
+              model: deepseek-flash
+            intake:
+              provider: minimax
+              model: deepseek-flash
+          wechat:
+            enabled: false
+            dmPolicy: open
+          YAML
+          printf 'providers: {}\n' > .scratch/human-sim/credentials.yaml
+
+      - name: Run human-sim subset (real LLM + judge)
+        env:
+          # 密钥只走进程环境，不落盘、不入 argv；隔离网关继承后由配置层读取。
+          WFXM_PROVIDER_MINIMAX_API_KEY: ${{ secrets.MINIMAX_CN_API_KEY }}
+          WFXM_HUMAN_SIM_JUDGE_PROVIDER: minimax
+          WFXM_HUMAN_SIM_JUDGE_MODEL: deepseek-flash
+          WFXM_HUMAN_SIM_JUDGE_API_KEY: ${{ secrets.MINIMAX_CN_API_KEY }}
+          INPUT_SCENARIOS: ${{ inputs.scenarios }}
+          INPUT_CORPUS_SAMPLE: ${{ inputs.corpus_sample }}
+        run: |
+          ARGS=(
+            --deploy-dir .
+            --config .scratch/human-sim/config.yaml
+            --credentials .scratch/human-sim/credentials.yaml
+            --out .scratch/human-sim/runs
+          )
+          if [ -n "$INPUT_CORPUS_SAMPLE" ] && [ "$INPUT_CORPUS_SAMPLE" -gt 0 ] 2>/dev/null; then
+            ARGS+=(--corpus --sample "$INPUT_CORPUS_SAMPLE" --seed 1)
+          else
+            SCENARIOS="${INPUT_SCENARIOS:-h6,h9,h13}"
+            if ! printf '%s' "$SCENARIOS" | grep -Eq '^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$'; then
+              echo "invalid scenarios input" >&2
+              exit 1
+            fi
+            ARGS+=(--only "$SCENARIOS")
+          fi
+          node scripts/acceptance/human-sim/run.mjs "${ARGS[@]}"
+
+      - name: Upload human-sim report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: human-sim-report-${{ github.run_id }}
+          path: .scratch/human-sim/runs
+          if-no-files-found: warn
