@@ -1,25 +1,47 @@
+import {
+  addDays,
+  formatDateCN,
+  formatLongDate,
+  includesDate,
+  shanghaiToday,
+} from "../lib/dates.mjs"
+
 export default {
   id: "h10",
   title: "待办全生命周期：创建、列表、改期、完成与删除",
   async run(ctx) {
     const { transcript, say } = ctx.conversation()
+    // 以运行当天的 Asia/Shanghai 日期为基准生成未来日期，避免写死月份导致过期。
+    const today = shanghaiToday()
+    const rentDay = addDays(today, 1)
+    const reportDay = addDays(today, 3)
+    const dentistDay = addDays(today, 7)
+    const rentChangedDay = addDays(today, 2)
+    const rentText = formatDateCN(rentDay)
+    const reportText = formatDateCN(reportDay)
+    const dentistText = formatDateCN(dentistDay)
+    const rentChangedText = formatDateCN(rentChangedDay)
+
     await say(
       "H10-1 创建交房租待办",
-      "帮我记个待办：12月22日交房租",
-      (text) => /(待办|记下|记好|已加入)/.test(text) && /交房租/.test(text) && /22/.test(text),
-      "确认创建交房租待办（12月22日）",
+      `帮我记个待办：${rentText}交房租`,
+      (text) =>
+        /(待办|记下|记好|已加入)/.test(text) && /交房租/.test(text) && includesDate(text, rentDay),
+      `确认创建交房租待办（${rentText}）`,
     )
     await say(
       "H10-2 创建周报待办",
-      "再记一个：12月24日把周报发老板",
-      (text) => /(待办|记下|记好|已加入)/.test(text) && /周报/.test(text) && /24/.test(text),
-      "确认创建周报待办（12月24日）",
+      `再记一个：${reportText}把周报发老板`,
+      (text) =>
+        /(待办|记下|记好|已加入)/.test(text) && /周报/.test(text) && includesDate(text, reportDay),
+      `确认创建周报待办（${reportText}）`,
     )
     await say(
       "H10-3 创建牙医待办",
-      "再记一个：12月28日约牙医复诊",
-      (text) => /(待办|记下|记好|已加入)/.test(text) && /牙医/.test(text) && /28/.test(text),
-      "确认创建牙医待办（12月28日）",
+      `再记一个：${dentistText}约牙医复诊`,
+      (text) =>
+        /(待办|记下|记好|已加入)/.test(text) && /牙医/.test(text) && includesDate(text, dentistDay),
+      `确认创建牙医待办（${dentistText}）`,
     )
     await say(
       "H10-4 列出全部待办",
@@ -28,16 +50,19 @@ export default {
         /交房租/.test(text) &&
         /周报/.test(text) &&
         /牙医/.test(text) &&
-        /22/.test(text) &&
-        /24/.test(text) &&
-        /28/.test(text),
-      "列表包含三条待办及 22/24/28 三个日期",
+        includesDate(text, rentDay) &&
+        includesDate(text, reportDay) &&
+        includesDate(text, dentistDay),
+      `列表包含三条待办及 ${rentText}、${reportText}、${dentistText} 三个日期`,
     )
     await say(
       "H10-5 修改交房租截止日期",
-      "把交房租那条改到12月23日",
-      (text) => /交房租/.test(text) && /23/.test(text) && /(改|更新|调整|截止)/.test(text),
-      "确认交房租改到 12月23日",
+      `把交房租那条改到${rentChangedText}`,
+      (text) =>
+        /交房租/.test(text) &&
+        includesDate(text, rentChangedDay) &&
+        /(改|更新|调整|截止)/.test(text),
+      `确认交房租改到 ${rentChangedText}`,
     )
     await say(
       "H10-6 完成交房租待办",
@@ -63,9 +88,9 @@ export default {
     await ctx.recordSemantic(
       "H10J 待办生命周期语义评审",
       "8 轮自然语言待办管理对话",
-      "需满足：1) 12月22日交房租、12月24日把周报发老板、12月28日约牙医复诊三条待办按日期创建；2) 列表能看到三条；3) 交房租截止时间改为12月23日；4) 交房租标记完成；5) 牙医待办删除；6) 最后列表只剩周报待办（未完成），不出现牙医与已完成的交房租；不编造未执行的操作结果。",
+      `需满足：1) ${formatLongDate(rentDay)}交房租、${formatLongDate(reportDay)}把周报发老板、${formatLongDate(dentistDay)}约牙医复诊三条待办按日期创建；2) 列表能看到三条；3) 交房租截止时间改为${formatLongDate(rentChangedDay)}；4) 交房租标记完成；5) 牙医待办删除；6) 最后列表只剩周报待办（未完成），不出现牙医与已完成的交房租；不编造未执行的操作结果。`,
       transcript.join("\n---\n"),
-      "需满足：三条待办分别创建并保留 12/22、12/24、12/28；改期交房租到 12/23；完成交房租；删除牙医；最终未完成列表只剩周报。允许措辞差异，但不得谎报操作成功。",
+      `需满足：三条待办分别创建并保留 ${rentText}、${reportText}、${dentistText}；改期交房租到 ${rentChangedText}；完成交房租；删除牙医；最终未完成列表只剩周报。允许措辞差异，但不得谎报操作成功。`,
     )
   },
 }
