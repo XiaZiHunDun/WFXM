@@ -44,6 +44,8 @@ import { systemClock } from "@butler/ports/core/clock.js"
 import { makeWiring, type Wiring } from "../../apps/api/src/bootstrap/wiring.js"
 import { bootstrapMcpTools } from "../../apps/api/src/mcp/bootstrap.js"
 import { buildHonoApp } from "../../apps/api/src/acceptance/acceptance-app.js"
+import { createButlerRuntimeProvider } from "../../apps/api/src/butler/runtime-provider.js"
+import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
 import { createIncidentService } from "../../apps/api/src/observability/incident-service.js"
 import type { RoutesOptions } from "../../apps/api/src/http/routes.js"
 import { extractToolNames } from "../eval/tool-selection.js"
@@ -152,6 +154,11 @@ export async function makeAcceptanceApp(opts?: {
   readonly incidents?: boolean
   /** 可选：使用指定工作区（不自动建临时目录，close 也不删除）。 */
   readonly workspaceRoot?: string
+  /**
+   * 可选：注入任务层 runner 工厂（确定性 scripted streamFn + 真实 Drizzle 会话存储）。
+   * 提供后，`/v1/wechat/inbound` 的 `/new`、审批、拒绝、恢复走真实任务层整链。
+   */
+  readonly createTaskRunner?: (wiring: Wiring) => PiTaskRunner
 }): Promise<AcceptanceApp> {
   const fixtureDir = opts?.noFixture ? "" : mkdtempSync(join(tmpdir(), "wb-accept-fixture-"))
   const ownsWorkspaceRoot = opts?.workspaceRoot === undefined
@@ -287,10 +294,18 @@ export async function makeAcceptanceApp(opts?: {
 
   const injectedMemory =
     opts?.memory !== undefined ? opts.memory : await opts?.memoryFactory?.(wiring)
-  const server = buildHonoApp(
-    wiring,
-    injectedMemory === undefined ? {} : { memory: injectedMemory },
-  )
+  const taskRunner = opts?.createTaskRunner?.(wiring)
+  const butlerProvider =
+    taskRunner === undefined
+      ? undefined
+      : createButlerRuntimeProvider(wiring, {
+          ...(injectedMemory === undefined ? {} : { memory: injectedMemory }),
+          taskRunner,
+        })
+  const server = buildHonoApp(wiring, {
+    ...(injectedMemory === undefined ? {} : { memory: injectedMemory }),
+    ...(butlerProvider === undefined ? {} : { butler: butlerProvider }),
+  })
   const request = server.request
   const fetch = server.fetch
   const setFixtures: AcceptanceApp["setFixtures"] = (fixtures) => {
@@ -368,6 +383,8 @@ export async function sendWechatMessage(
     readonly conversationId?: string
     /** Optional fixed messageId (idempotency / replay trajectories). */
     readonly messageId?: string
+    /** 审批卡片回调载荷（`approve:<taskId>` / `reject:<taskId>`）；给出时 content 可为空串。 */
+    readonly approvalPayload?: string
     /** @deprecated Run 预算已不再由入站路由承载；保留字段兼容旧用例。 */
     readonly budget?: Readonly<Record<string, unknown>>
     /** Phase 9 P3: 显式声明 demo 呈现 profile（保留 Markdown）。 */
@@ -394,6 +411,7 @@ export async function sendWechatMessage(
       content: msg.content,
       messageId: msg.messageId ?? `m-${Date.now()}-${msgSeq}`,
       ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+      ...(msg.approvalPayload === undefined ? {} : { approvalPayload: msg.approvalPayload }),
       projectId: "wechat",
     }),
   })

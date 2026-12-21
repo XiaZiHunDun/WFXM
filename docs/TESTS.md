@@ -149,25 +149,27 @@ L4 脚本要求网关已启动，并从 `~/.config/env` 读取 `BUTLER_V5_INBOUN
 | `section0-1-2-19-sweep.test.ts` | §0 + §1 + §2 + §19 sweep | ✅ |
 | `p3-seam-guard.test.ts` | P3 seam 守护 | ✅ |
 
-## §3 Acceptance Tests（7 files）
+## §3 Acceptance Tests（8 files）
 
 > `pnpm test:acceptance`；harness 启动生产 wiring + 内存 PGlite + 脚本化 fixture LLM。
 
 | File | 类别 | 状态 |
 |------|------|------|
 | `acceptance/scenarios/realistic.test.ts` | 真实场景产品层行为（A/B/C/D/E 组） | ✅ |
-| `acceptance/product-regressions.test.ts` | 微信产品层回归：/undo + spam guard + LLM tracer + inline-approval + run_command argv + P2 batch | ✅ |
-| `acceptance/commands-approval.test.ts` | 命令 + approval 矩阵：/撤销 /重试 /确认 /拒绝 | ✅ |
+| `acceptance/task-approval.test.ts` | 任务层审批整链：/new → 暂停 → 确认 / 拒绝 / 审批卡片 → 真实落盘 / 不落盘 + 撤销边界 | ✅ |
+| `acceptance/product-regressions.test.ts` | 微信产品层回归：撤销边界 + spam guard + LLM tracer + run_command read-only + P2 batch | ✅ |
+| `acceptance/commands-approval.test.ts` | 命令快捷方式与普通回复（写文件审批已迁任务层） | ✅ |
 | `acceptance/subagent-multiturn.test.ts` | subagent 多轮 | ✅ |
-| `acceptance/fault-tolerance.test.ts` | fault tolerance：3 层自愈（G-8） | ✅ |
-| `acceptance/audit-state.test.ts` | audit emit actor（currentOwnerActor） | ✅ |
+| `acceptance/fault-tolerance.test.ts` | fault tolerance：入站校验 + fixture 耗尽降级 | ✅ |
+| `acceptance/audit-state.test.ts` | event_store 事件流 + task_sessions 审批状态落库 + 跨重启恢复 | ✅ |
 | `acceptance/methodology.test.ts` | methodology 19·19（含 M15 docker-deploy） | ✅ |
 
 ### §3.1 Acceptance harness 支持
 
 | File | 作用 |
 |------|------|
-| `acceptance/harness.ts` | `makeAcceptanceApp()` — 生产 wiring + 内存 PGlite + 脚本化 LLM |
+| `acceptance/harness.ts` | `makeAcceptanceApp()` — 生产 wiring + 内存 PGlite + 脚本化 LLM；可选注入任务层 runner |
+| `apps/api/src/acceptance/scripted-task.ts` | `createScriptedTaskRunner()` — 脚本化 streamFn + 真实 PiTaskRunner / Drizzle 会话存储 |
 | `acceptance/multi-round.ts` | N-round verify helper |
 | `acceptance/methodology-index.ts` | methodology 索引 |
 | `acceptance/scenarios/_fixtures.ts` | scenario fixtures |

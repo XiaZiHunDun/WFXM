@@ -87,7 +87,9 @@ export function registerInboundRoutes(
     const inboundProjectId = resolveWechatInboundProjectId(parsed.fromUserId, parsed.projectId, env)
     const normalized = normalizeWechatInbound({
       fromUserId: parsed.fromUserId,
-      content: parsed.content,
+      // 审批卡片回调可以不带正文；与 handleButlerInboundHttp 一致用「确认」占位，
+      // 实际处理走 approvalPayload → resolveApproval → 任务审批，不经过文本规则。
+      content: approvalPayload === undefined ? parsed.content : "确认",
       ...(parsed.messageId ? { messageId: parsed.messageId } : {}),
       projectId: inboundProjectId,
       conversationId: parsed.conversationId,
