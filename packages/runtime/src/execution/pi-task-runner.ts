@@ -1248,11 +1248,13 @@ export class PiTaskRunner {
     agent.finishTurn = async () => (pendingStep === undefined ? undefined : { action: "end" })
     session.activeAgent = agent
     let toolCount = 0
+    let toolBudgetExhausted = false
     const startedAt = new Map<string, number>()
 
     agent.beforeToolCall = async (context) => {
       if (toolCount >= this.maxToolCalls) {
         const reason = `工具调用额度已用尽（上限 ${this.maxToolCalls} 次）`
+        toolBudgetExhausted = true
         terminationReason ??= reason
         return { block: true, terminate: true, reason }
       }
@@ -1354,7 +1356,10 @@ export class PiTaskRunner {
     const cancelled = session.cancelRequested
     const pausedByRequest = session.pauseRequested && pendingStep === undefined && !cancelled
     const paused = (pendingStep !== undefined || session.pauseRequested) && !cancelled
-    const failed = !paused && !cancelled && (Boolean(agent.state.errorMessage) || timedOut)
+    const failed =
+      !paused &&
+      !cancelled &&
+      (Boolean(agent.state.errorMessage) || timedOut || toolBudgetExhausted)
     // 模型偶尔只回一句英文计划（"I'll start by exploring..."）就结束回合，
     // 没有任何工具调用。不能把它当成完成结果推给用户（验收 D6）。
     const draftReply = lastAssistantText(agent.state.messages).trim()
