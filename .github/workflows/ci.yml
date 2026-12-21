@@ -186,7 +186,7 @@ jobs:
 
   package:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -212,6 +212,9 @@ jobs:
       - name: Package, install and release asset verification
         run: pnpm verify:package
 
+      - name: Dist startup smoke (built CLI bundle)
+        run: pnpm smoke:dist-startup
+
       - name: Upload test log on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -219,6 +222,23 @@ jobs:
           name: package-test-log-${{ github.run_id }}
           path: test-output.txt
           if-no-files-found: warn
+
+  # 容器镜像构建与重启冒烟：只读根文件系统 + PGlite 数据卷持久化。
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build Docker image
+        run: docker build -t "wfxm-ci:${GITHUB_SHA}" .
+
+      - name: Docker image startup and restart smoke
+        run: |
+          SMOKE_PORT=3031 \
+          SMOKE_CONTAINER=wfxm-ci-smoke \
+          SMOKE_VOLUME=wfxm-ci-smoke-data \
+          bash scripts/cutover/smoke-docker-image.sh "wfxm-ci:${GITHUB_SHA}"
 
   # 部署场景回归：契约锚点 + 安装/故障注入/备份恢复/N-1 与 N-2 升级。
   deploy:
