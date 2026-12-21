@@ -16,6 +16,7 @@ import type {
 } from "@butler/runtime/butler/butler-runtime.js"
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
 import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
+import type { KeylessWebSearcher } from "@butler/runtime/web/index.js"
 import { createButlerAssembly, type ButlerAssembly } from "./assembly.js"
 import { getConfigVersion } from "./config-version.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
@@ -100,6 +101,8 @@ export interface ButlerRuntimeProviderOptions {
    * 不传时按 env 构造真实模型与 Drizzle 会话存储。
    */
   readonly taskRunner?: PiTaskRunner
+  /** Test seam：替换默认的无 key 浏览器检索（本地 stub smoke 用）。 */
+  readonly keylessWebSearch?: KeylessWebSearcher
 }
 
 /** Default proactive transport per channel kind. */
@@ -306,6 +309,9 @@ export function createButlerRuntimeProvider(
       speechTools: speechTools.butlerTools,
       stageMemory,
       mailSendCoordinator,
+      ...(options.keylessWebSearch === undefined
+        ? {}
+        : { keylessWebSearch: options.keylessWebSearch }),
     })
   /**
    * A4：preTurn 的判定顺序显式化。
