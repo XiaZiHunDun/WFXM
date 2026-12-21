@@ -15,6 +15,7 @@ import type {
   ButlerTurnResult,
 } from "@butler/runtime/butler/butler-runtime.js"
 import { matchButlerRule } from "@butler/runtime/butler/rule-router.js"
+import type { PiTaskRunner } from "@butler/runtime/execution/pi-task-runner.js"
 import { createButlerAssembly, type ButlerAssembly } from "./assembly.js"
 import { getConfigVersion } from "./config-version.js"
 import { appendTaskSettledEvent } from "../task/run-background.js"
@@ -94,6 +95,11 @@ export interface ButlerRuntimeProviderOptions {
   }) => readonly ButlerExtraTool[]
   /** Test seam / alternate channel commands and shortcuts. */
   readonly preTurn?: (input: ButlerTurnInput) => Promise<ButlerTurnResult | null>
+  /**
+   * Test seam：注入确定性任务层 runner（脚本化 streamFn + 真实 store）。
+   * 不传时按 env 构造真实模型与 Drizzle 会话存储。
+   */
+  readonly taskRunner?: PiTaskRunner
 }
 
 /** Default proactive transport per channel kind. */
@@ -420,6 +426,7 @@ export function createButlerRuntimeProvider(
                 taskSessionStore: new DrizzlePiTaskSessionStore(wiring.db),
                 env,
                 detachedTasks: detached,
+                ...(options.taskRunner === undefined ? {} : { taskRunner: options.taskRunner }),
                 ...(rebuilding ? { skipTaskRecovery: true } : {}),
                 resolveProjectName: (raw) => resolveWechatProjectAlias(raw, env),
                 // M3：子任务完成/暂停都要通知；非 detached 的 track(..., false)

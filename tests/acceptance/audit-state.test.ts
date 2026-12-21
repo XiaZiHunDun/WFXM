@@ -1,22 +1,20 @@
 /**
  * 微信消息模拟验收 — 审计 + 状态。
  *
- * 覆盖：事件流（event_store）写入、审批授予（scoped_grants）记录、跨"重启"
- * 恢复（同一 PGlite data dir 重开 harness，重放同一 conversationId 的
- * 「确认」→ pending approval 仍可恢复）。
+ * 覆盖：事件流（event_store）写入、任务审批状态落库（task_sessions）、
+ * 跨"重启"恢复（同一 PGlite data dir 重开 harness，pending approval 仍可
+ * 通过真实任务层恢复执行并落盘）。
  */
 import { describe, expect, it, afterAll, beforeAll } from "vitest"
 import { eq } from "drizzle-orm"
-import { eventStore, scopedGrants } from "@butler/persistence/schema.js"
-import { mkdtempSync } from "node:fs"
+import { eventStore, taskSessions } from "@butler/persistence/schema.js"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import {
-  makeAcceptanceApp,
-  sendWechatMessage,
-  toolCallEntry,
-  type AcceptanceApp,
-} from "./harness.js"
+import { createScriptedTaskRunner } from "../../apps/api/src/acceptance/scripted-task.js"
+import { makeAcceptanceApp, sendWechatMessage, textEntry, type AcceptanceApp } from "./harness.js"
+
+const DETACHED_OFF = { BUTLER_V5_DETACHED_TASKS: "0" } as const
 
 describe("acceptance/audit-state (微信审计 + 跨重启恢复)", () => {
   let app: AcceptanceApp
@@ -29,11 +27,9 @@ describe("acceptance/audit-state (微信审计 + 跨重启恢复)", () => {
   })
 
   it("入站 → eventStore 写入 ConversationStarted 行（事件流不断）", async () => {
-    app.setFixtures({
-      plan: [toolCallEntry("write_file", { path: "audit.txt", content: "audit" })],
-    })
+    app.setFixtures({ plan: [textEntry("audit event ok")] })
     const res = await sendWechatMessage(app, {
-      content: "帮我写 audit.txt 内容是 audit",
+      content: "帮我记录一下 audit 事件",
       conversationId: "c-audit-event-store",
     })
     expect(res.status).toBe(201)
@@ -53,81 +49,138 @@ describe("acceptance/audit-state (微信审计 + 跨重启恢复)", () => {
     }
   }, 30_000)
 
-  // P19-C 退役：入口不再直接 write_file，grant 行由任务层 capability 执行路径写入；
-  // 覆盖见 task/tool-boundary 与 approval-resume 测试。
-  it.skip("write_file 审批通过后 scoped_grants 表写入 grant 行（capability 审计可追溯）", async () => {
-    app.setFixtures({
-      plan: [toolCallEntry("write_file", { path: "grant-audit.txt", content: "x" })],
+  it("任务审批产物落 task_sessions：暂停时记录 pending_step，确认后清空并完成", async () => {
+    const taskApp = await makeAcceptanceApp({
+      overrides: DETACHED_OFF,
+      createTaskRunner: (wiring) =>
+        createScriptedTaskRunner({
+          db: wiring.db,
+          steps: [
+            {
+              tools: [
+                {
+                  id: "call-audit-write",
+                  name: "write",
+                  args: { path: "audit-task.txt", content: "audited" },
+                },
+              ],
+            },
+            { text: "审计任务已写入 audit-task.txt" },
+          ],
+        }),
     })
-    const first = await sendWechatMessage(app, {
-      content: "帮我写 grant-audit.txt 内容是 x",
-      conversationId: "c-audit-grants",
-    })
-    expect(first.finalDecision).toBe("WaitForApproval")
-
-    const second = await sendWechatMessage(app, {
-      content: "确认",
-      conversationId: first.conversationId,
-    })
-    expect(second.status).toBe(201)
-
-    // 审批后应该至少有一条 scoped_grants 记录写入（capability 授予的审计可追溯）
-    const grantRows = await app.db.select().from(scopedGrants)
-    expect(grantRows.length).toBeGreaterThan(0)
-  }, 30_000)
-
-  it.skip("跨「重启」：close harness → 同 PGlite data dir 重开 → pending approval 仍可恢复", async () => {
-    // 共享 PGlite dir，模拟"进程崩溃后重新启动"。每个用例独立 conversationId
-    // 避免跨用例 ActiveMainRunConflict 状态污染。
-    const sharedDir = mkdtempSync(join(tmpdir(), "wb-accept-restart-"))
-
-    const appA = await makeAcceptanceApp({ pgliteDataDir: sharedDir })
     try {
-      appA.setFixtures({
-        plan: [
-          toolCallEntry("write_file", {
-            path: "restart.txt",
-            content: "survive restart",
-          }),
-        ],
-      })
-      const first = await sendWechatMessage(appA, {
-        content: "帮我写 restart.txt",
-        conversationId: "c-audit-restart",
+      const convId = "c-audit-task-sessions"
+      const first = await sendWechatMessage(taskApp, {
+        content: "/new 写文件 audit-task.txt",
+        conversationId: convId,
       })
       expect(first.status).toBe(201)
-      expect(first.finalDecision).toBe("WaitForApproval")
-      expect(first.conversationId).toBeTypeOf("string")
-      const convId = first.conversationId as string
+      expect(first.reply).toContain("需要确认")
 
-      // 模拟「重启」：close A → 新建 B 同 data dir
+      const pendingRows = await taskApp.db.select().from(taskSessions)
+      expect(pendingRows).toHaveLength(1)
+      expect(pendingRows[0]?.status).toBe("paused")
+      expect(pendingRows[0]?.pendingStep).toMatchObject({
+        toolName: "write",
+        args: { path: "audit-task.txt", content: "audited" },
+      })
+      const snapshot = pendingRows[0]?.snapshot as
+        { readonly conversationId?: string; readonly userId?: string } | undefined
+      expect(snapshot?.conversationId).toBe(convId)
+      expect(snapshot?.userId).toBe("u-owner")
+
+      const approved = await sendWechatMessage(taskApp, { content: "确认", conversationId: convId })
+      expect(approved.status).toBe(201)
+      expect(approved.reply).toContain("已确认")
+      expect(readFileSync(join(taskApp.workspaceRoot, "audit-task.txt"), "utf8")).toBe("audited")
+
+      const doneRows = await taskApp.db.select().from(taskSessions)
+      expect(doneRows[0]?.status).toBe("idle")
+      expect(doneRows[0]?.pendingStep).toBeNull()
+      const doneSnapshot = doneRows[0]?.snapshot as { readonly lastReply?: string } | undefined
+      expect(doneSnapshot?.lastReply).toContain("审计任务已写入")
+    } finally {
+      await taskApp.close()
+    }
+  }, 60_000)
+
+  it("跨「重启」：close harness → 同 PGlite data dir 重开 → pending approval 仍可恢复并落盘", async () => {
+    // 共享 PGlite dir + 工作区，模拟"进程崩溃后重新启动"。
+    const sharedDir = mkdtempSync(join(tmpdir(), "wb-accept-restart-"))
+    const sharedWorkspace = mkdtempSync(join(tmpdir(), "wb-accept-restart-ws-"))
+    const convId = "c-audit-restart"
+    const restartPath = join(sharedWorkspace, "restart.txt")
+
+    const appA = await makeAcceptanceApp({
+      pgliteDataDir: sharedDir,
+      workspaceRoot: sharedWorkspace,
+      overrides: DETACHED_OFF,
+      createTaskRunner: (wiring) =>
+        createScriptedTaskRunner({
+          db: wiring.db,
+          steps: [
+            {
+              tools: [
+                {
+                  id: "call-restart-write",
+                  name: "write",
+                  args: { path: "restart.txt", content: "survive restart" },
+                },
+              ],
+            },
+          ],
+        }),
+    })
+    try {
+      const first = await sendWechatMessage(appA, {
+        content: "/new 写文件 restart.txt",
+        conversationId: convId,
+      })
+      expect(first.status).toBe(201)
+      expect(first.reply).toContain("需要确认")
+      expect(existsSync(restartPath)).toBe(false)
+      const rowsA = await appA.db.select().from(taskSessions)
+      expect(rowsA[0]?.status).toBe("paused")
+      expect(rowsA[0]?.pendingStep).not.toBeNull()
+
+      // 模拟「重启」：close A → 新建 B 同 data dir / 同工作区
       await appA.close()
 
-      const appB = await makeAcceptanceApp({ pgliteDataDir: sharedDir })
+      const appB = await makeAcceptanceApp({
+        pgliteDataDir: sharedDir,
+        workspaceRoot: sharedWorkspace,
+        overrides: DETACHED_OFF,
+        createTaskRunner: (wiring) =>
+          createScriptedTaskRunner({
+            db: wiring.db,
+            steps: [{ text: "重启后写入完成" }],
+          }),
+      })
       try {
-        // 审批流由 tryWechatInlineApproval 拦截，不走到 LLM；保险起见也 set 一下
-        appB.setFixtures({ plan: [] })
+        // 重启后待审批状态仍在库里，未被恢复扫描误清
+        const rowsB = await appB.db.select().from(taskSessions)
+        expect(rowsB[0]?.status).toBe("paused")
+        expect(rowsB[0]?.pendingStep).not.toBeNull()
 
         const approved = await sendWechatMessage(appB, {
           content: "确认",
           conversationId: convId,
         })
         expect(approved.status).toBe(201)
-        // 真实行内审批：pending step 仍在 step 表里 → 恢复执行 → 终态
-        expect(approved.reply).toBeTypeOf("string")
-        expect(approved.reply).not.toContain("没有待审批")
-        expect(approved.reply).not.toContain("当前对话没有")
+        expect(approved.reply).toContain("已确认")
+        expect(approved.reply).toContain("重启后写入完成")
+        expect(readFileSync(restartPath, "utf8")).toBe("survive restart")
+
+        const doneRows = await appB.db.select().from(taskSessions)
+        expect(doneRows[0]?.status).toBe("idle")
+        expect(doneRows[0]?.pendingStep).toBeNull()
       } finally {
         await appB.close()
       }
     } finally {
-      try {
-        // eslint-disable-next-line no-restricted-imports -- 测试 cleanup
-        const { rmSync } = await import("node:fs")
-        rmSync(sharedDir, { recursive: true, force: true })
-      } catch {
-        // ignore cleanup failure
-      }
+      rmSync(sharedDir, { recursive: true, force: true })
+      rmSync(sharedWorkspace, { recursive: true, force: true })
     }
   }, 60_000)
 })

@@ -2,19 +2,11 @@
  * 微信消息模拟验收 — 核心命令 + 审批流。
  *
  * 脚本化 LLM(fixture) 驱动真实 `/v1/wechat/inbound`，不调真模型/真微信/真服务。
- * 覆盖：/记住 命令捷径（LLM-free）、普通回复（Respond）、写文件审批往返
- * （CallCapability write_file → policy Ask → waiting_approval → 微信「确认」
- * 恢复执行 → run 达终态）。
+ * 覆盖：/记住 命令捷径（LLM-free）、普通回复（Respond）。
+ * 写文件审批/拒绝整链已迁到任务层，覆盖见 tests/acceptance/task-approval.test.ts。
  */
 import { describe, expect, it, afterAll, beforeAll } from "vitest"
-import { eq } from "drizzle-orm"
-import { runs } from "@butler/persistence/schema.js"
-import {
-  makeAcceptanceApp,
-  sendWechatMessage,
-  toolCallEntry,
-  type AcceptanceApp,
-} from "./harness.js"
+import { makeAcceptanceApp, sendWechatMessage, type AcceptanceApp } from "./harness.js"
 
 describe("acceptance/commands-approval (微信核心命令 + 审批流)", () => {
   let app: AcceptanceApp
@@ -41,47 +33,8 @@ describe("acceptance/commands-approval (微信核心命令 + 审批流)", () => 
     expect(res.finalDecision).toBe("Respond")
   }, 30_000)
 
-  // P19-C 退役：入口不再直接执行 write_file；审批/终态由任务层（start_task）承接，
-  // 覆盖见 apps/api/src/task/approval-resume.test.ts 与 execution/pi-task-runner 测试。
-  it.skip("write_file 触发审批（policy Ask → waiting_approval），微信「确认」后恢复执行并达终态", async () => {
-    app.setFixtures({
-      plan: [
-        toolCallEntry("write_file", {
-          path: "notes.txt",
-          content: "hello from acceptance",
-        }),
-      ],
-    })
-    const first = await sendWechatMessage(app, {
-      content: "帮我写个文件 notes.txt 内容是 hello from acceptance",
-    })
-    expect(first.status).toBe(201)
-    // policy 门控：不静默执行、不自动发 grant，回复含审批提示
-    // D59 T3 (audit #3 F-06 + F-08): owner-facing reply no longer
-    // contains "审批编号" (the UUID was misleading). The reply still
-    // surfaces an approval prompt — match on the new text shape.
-    expect(first.reply).toMatch(/需要确认|待审批|审批编号|approve/i)
-    expect(first.finalDecision).toBe("WaitForApproval")
-    expect(first.conversationId).toBeTypeOf("string")
-
-    // 审批恢复走真实行内审批处理（tryWechatInlineApproval）
-    const approved = await sendWechatMessage(app, {
-      content: "确认",
-      conversationId: first.conversationId,
-    })
-    expect(approved.status).toBe(201)
-    expect(approved.reply).toBeTypeOf("string")
-    expect(approved.reply).not.toContain("没有待审批")
-
-    // run 达终态
-    expect(first.conversationId).toBeDefined()
-    const convId = first.conversationId as string
-    const runRows = await app.db.select().from(runs).where(eq(runs.conversationId, convId))
-    expect(runRows.length).toBeGreaterThan(0)
-    const run = runRows[runRows.length - 1]
-    expect(run).toBeDefined()
-    expect(run?.status).toBe("succeeded")
-  }, 30_000)
+  // P19-C 退役：入口不再直接执行 write_file。当前任务层审批整链（暂停 → 确认 →
+  // 落盘 → 终态）见 tests/acceptance/task-approval.test.ts 与 audit-state.test.ts。
 })
 
 function textResponse(content: string) {
