@@ -24,6 +24,29 @@ describe("approval preview", () => {
     expect(preview?.length).toBeLessThanOrEqual(200)
   })
 
+  it("summarizes a multiline heredoc command with line count and target", () => {
+    const preview = buildApprovalPreview({
+      toolName: "bash",
+      args: {
+        command: "cat > src/app/page.tsx <<'EOF'\nconst a = 1\nconst b = 2\nEOF",
+      },
+    })
+    expect(preview).toContain("cat > src/app/page.tsx <<'EOF'")
+    expect(preview).toContain("共 4 行")
+    expect(preview).toContain("涉及 src/app/page.tsx")
+    expect(preview?.length).toBeLessThanOrEqual(200)
+  })
+
+  it("summarizes a heredoc script without redirection", () => {
+    const preview = buildApprovalPreview({
+      toolName: "bash",
+      args: { command: "python3 - <<'PY'\nprint(1)\nPY" },
+    })
+    expect(preview).toContain("python3 - <<'PY'")
+    expect(preview).toContain("共 3 行")
+    expect(preview).not.toContain("涉及")
+  })
+
   it("shows a relative path and line count for write", () => {
     const preview = buildApprovalPreview({
       toolName: "write",

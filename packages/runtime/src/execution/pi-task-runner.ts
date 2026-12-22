@@ -58,6 +58,23 @@ export type { PiApprovalCheck, PiApprovalPolicy } from "./pi-approval-policy.js"
 
 const DEFAULT_MAX_TOOL_CALLS = 24
 const DEFAULT_APPROVAL_TTL_MS = 30 * 60_000
+
+/** Trace 摘要：让 task_log 能看到具体命令和改动文件，而不只是 tool:xxx:ok。 */
+function toolTraceDetail(name: string, args: unknown): string | undefined {
+  if (!args || typeof args !== "object") return undefined
+  const record = args as Record<string, unknown>
+  if (name === "bash") {
+    const command = record["command"]
+    if (typeof command !== "string" || command.trim().length === 0) return undefined
+    const line = command.replace(/\s+/g, " ").trim()
+    return `cmd:${line.length <= 100 ? line : `${line.slice(0, 99)}…`}`
+  }
+  if (name === "write" || name === "edit") {
+    const path = record["path"]
+    return typeof path === "string" && path.trim().length > 0 ? `file:${path.trim()}` : undefined
+  }
+  return undefined
+}
 const RESTRICTED_EXTRA_TOOL_NAMES: ReadonlySet<string> = new Set([
   "web_search",
   "web_fetch",
@@ -1250,6 +1267,16 @@ export class PiTaskRunner {
     let toolCount = 0
     let toolBudgetExhausted = false
     const startedAt = new Map<string, number>()
+    const toolBudgetReason = (): string => {
+      const changed = [
+        ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
+      ]
+      const progress =
+        changed.length === 0
+          ? `已执行 ${toolCalls.length} 次工具调用，尚未改动文件`
+          : `已改动 ${changed.length} 个文件（${changed.slice(0, 5).join("、")}${changed.length > 5 ? " 等" : ""}）`
+      return `工具调用额度已用尽（上限 ${this.maxToolCalls} 次）：${progress}；可发送「继续任务」从当前进度接着做。`
+    }
 
     agent.beforeToolCall = async (context) => {
       if (toolCount >= this.maxToolCalls) {
@@ -1308,6 +1335,8 @@ export class PiTaskRunner {
         ...(text ? { output: text.slice(0, 2_000) } : {}),
       })
       traces.push(`tool:${context.toolCall.name}:${context.isError ? "error" : "ok"}`)
+      const detail = toolTraceDetail(context.toolCall.name, context.args)
+      if (detail !== undefined) traces.push(detail)
 
       // P14-E：只在 write/edit 批次的最后一个调用后验证一次，避免每条编辑都跑命令。
       if (!context.isError && isLastToolCall(context.assistantMessage, context.toolCall.id)) {
@@ -1354,6 +1383,7 @@ export class PiTaskRunner {
     }
 
     const cancelled = session.cancelRequested
+    if (toolBudgetExhausted) terminationReason = toolBudgetReason()
     const pausedByRequest = session.pauseRequested && pendingStep === undefined && !cancelled
     const paused = (pendingStep !== undefined || session.pauseRequested) && !cancelled
     const failed =

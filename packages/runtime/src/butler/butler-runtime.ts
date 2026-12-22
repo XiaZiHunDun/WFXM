@@ -1575,10 +1575,11 @@ export class ButlerRuntime {
           const rows = target.lastTrace ?? (target.lastReply ?? "").split("\n")
           const tail = rows.slice(-lines).join("\n").trim() || "（没有可显示的日志）"
           const error = target.error?.trim()
+          const changed = target.changedFiles?.join("、") ?? ""
           return {
             output: `任务 ${target.taskId}（${taskStatusLabel(target.status)}）最近日志：\n${tail}${
-              error === undefined || error.length === 0 ? "" : `\n失败原因：${error}`
-            }`,
+              changed.length === 0 ? "" : `\n改动：${changed}`
+            }${error === undefined || error.length === 0 ? "" : `\n失败原因：${error}`}`,
             decision,
           }
         }

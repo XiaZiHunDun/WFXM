@@ -490,6 +490,10 @@ export function createPiTaskPortAdapter(
       const effective = merged.length === 0 ? undefined : merged
       try {
         const run = runner.start(taskId, composePrompt(goal, effective), turnOptions)
+        if (options.detached === true) {
+          void track(taskId, run, true)
+          return { ...((await statusOf(taskId)) ?? toRef(record)), status: "running" }
+        }
         await track(taskId, run, false)
         return (await statusOf(taskId)) ?? toRef(record)
       } catch (error) {
@@ -520,6 +524,10 @@ export function createPiTaskPortAdapter(
             return null
           }
           run = runner.start(taskId, composePrompt(goal, record.snapshot.constraints), turnOptions)
+        }
+        if (options.detached === true) {
+          void track(taskId, run, true)
+          return { ...((await statusOf(taskId)) ?? toRef(record)), status: "running" }
         }
         await track(taskId, run, false)
         return (await statusOf(taskId)) ?? toRef(record)
