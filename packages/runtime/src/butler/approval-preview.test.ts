@@ -73,6 +73,21 @@ describe("approval preview", () => {
     ).toBe("src/a.ts（约 2 行）")
   })
 
+  it("labels temporary patch writes with their target files", () => {
+    const preview = buildApprovalPreview({
+      toolName: "write",
+      args: {
+        path: "/repo/tmp-chapter-version.patch",
+        content:
+          "diff --git a/src/lib/repo.js b/src/lib/repo.js\n--- a/src/lib/repo.js\n+++ b/src/lib/repo.js\n@@ -1 +1 @@\n-old\n+new\n",
+      },
+      cwd: "/repo",
+    })
+    expect(preview).toContain("tmp-chapter-version.patch")
+    expect(preview).toContain("临时补丁文件")
+    expect(preview).toContain("目标：src/lib/repo.js")
+  })
+
   it("is enabled by default and can be disabled by env", () => {
     expect(isApprovalPreviewEnabled({})).toBe(true)
     expect(isApprovalPreviewEnabled({ BUTLER_V5_APPROVAL_PREVIEW: "1" })).toBe(true)

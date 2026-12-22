@@ -125,16 +125,57 @@ describe("native tools stay inside the workspace", () => {
 })
 
 describe("resource limits", () => {
-  it("rejects oversized reads and writes but keeps the run usable", async () => {
+  it("paginates oversized reads and rejects oversized writes", async () => {
     const tools = createPiNativeTools({ cwd: root, maxReadBytes: 8, maxWriteBytes: 8 })
     writeFileSync(join(root, "big.txt"), "0123456789")
     writeFileSync(join(root, "small.txt"), "ok")
 
-    expect((await call(tools, "read", { path: "big.txt" })).isError).toBe(true)
+    const read = await call(tools, "read", { path: "big.txt" })
+    expect(read.isError).toBe(false)
+    expect(textOf(read)).toContain("1 |")
+    expect(textOf(read)).toContain("truncated at 8 bytes")
+    expect(read.details).toMatchObject({ truncated: true, nextOffset: 2 })
     expect((await call(tools, "write", { path: "new.txt", content: "0123456789" })).isError).toBe(
       true,
     )
     expect((await call(tools, "read", { path: "small.txt" })).isError).toBe(false)
+  })
+
+  it("reads and edits large files in fragments", async () => {
+    const lines = Array.from({ length: 5000 }, (_, index) => `line ${index + 1} ${"x".repeat(40)}`)
+    writeFileSync(join(root, "large.ts"), `${lines.join("\n")}\n`)
+    const tools = createPiNativeTools({ cwd: root })
+
+    const page = await call(tools, "read", { path: "large.ts", offset: 4200, limit: 3 })
+    expect(page.isError).toBe(false)
+    expect(textOf(page)).toContain("4200 | line 4200")
+    expect(textOf(page)).toContain("4202 | line 4202")
+    expect(textOf(page)).not.toContain("4199 |")
+
+    const edited = await call(tools, "edit", {
+      path: "large.ts",
+      oldText: "line 4990 ",
+      newText: "line 4990 edited ",
+    })
+    expect(edited.isError).toBe(false)
+    expect(readFileSync(join(root, "large.ts"), "utf8")).toContain("line 4990 edited ")
+
+    const first = await call(tools, "read", { path: "large.ts" })
+    expect(first.isError).toBe(false)
+    expect(textOf(first)).toContain("truncated at 65536 bytes")
+    expect(first.details).toMatchObject({ truncated: true })
+  })
+
+  it("rejects oversized edit fragments", async () => {
+    const tools = createPiNativeTools({ cwd: root, maxWriteBytes: 8 })
+    writeFileSync(join(root, "a.txt"), "hello")
+    const result = await call(tools, "edit", {
+      path: "a.txt",
+      oldText: "hello",
+      newText: "0123456789",
+    })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain("exceeds 8 bytes")
   })
 
   it("truncates bash output at the configured limit", async () => {

@@ -26,6 +26,22 @@ function relativeToCwd(path: string, cwd: string | undefined): string {
   return rel.startsWith("..") ? path : rel || "."
 }
 
+const PATCH_PATH = /\.(?:patch|diff)$/i
+
+/** 从补丁内容提取目标文件（diff 的 ---/+++ 头），让审批预览能看出补丁会改哪些文件。 */
+function patchTargets(content: string | undefined): string[] {
+  if (!content) return []
+  const targets = new Set<string>()
+  for (const line of content.split(/\r?\n/)) {
+    const match = /^(?:\+\+\+|---)\s+(?:[ab]\/)?([^\s\t]+)/.exec(line)
+    const target = match?.[1]
+    if (!target || target === "/dev/null") continue
+    targets.add(clip(target, 30))
+    if (targets.size >= 3) break
+  }
+  return [...targets]
+}
+
 function bashCommandPreview(command: string): string {
   const lines = command
     .split(/\r?\n/)
@@ -68,7 +84,14 @@ export function buildApprovalPreview(input: {
         ? stringArg(input.args, "content")
         : (stringArg(input.args, "newText") ?? stringArg(input.args, "new_string"))
     const lines = content === undefined ? 0 : content.split("\n").length
-    return lines > 0 ? `${rel}（约 ${lines} 行）` : rel
+    const meta: string[] = []
+    if (lines > 0) meta.push(`约 ${lines} 行`)
+    if (PATCH_PATH.test(path)) {
+      meta.push("临时补丁文件")
+      const targets = patchTargets(content)
+      if (targets.length > 0) meta.push(`目标：${targets.join("、")}`)
+    }
+    return meta.length > 0 ? `${rel}（${meta.join("，")}）` : rel
   }
   return undefined
 }

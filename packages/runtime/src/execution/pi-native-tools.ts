@@ -51,6 +51,9 @@ const DEFAULT_MAX_WRITE_BYTES = 64 * 1024
 const DEFAULT_MAX_OUTPUT_BYTES = 32 * 1024
 const DEFAULT_TIMEOUT_MS = 60_000
 const MAX_READ_LINES = 2_000
+/** 读取/编辑的硬上限，只防失控大文件；正常大文件靠 offset/limit 与字节预算分页。 */
+const MAX_READ_FILE_BYTES = 16 * 1024 * 1024
+const MAX_EDIT_FILE_BYTES = 16 * 1024 * 1024
 const MAX_SEARCH_RESULTS = 200
 const MAX_SCAN_ENTRIES = 20_000
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".turbo", "coverage", ".butler"])
@@ -144,6 +147,20 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function truncateToBytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return ""
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text
+  let result = ""
+  let used = 0
+  for (const char of text) {
+    const bytes = Buffer.byteLength(char, "utf8")
+    if (used + bytes > maxBytes) break
+    result += char
+    used += bytes
+  }
+  return result
+}
+
 function safeEnv(source?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const key of SAFE_ENV_KEYS) {
@@ -221,7 +238,8 @@ function makeReadTool(cwd: string, maxBytes: number): AgentTool {
   return {
     name: "read",
     label: "read",
-    description: "Read a text file inside the workspace with line numbers.",
+    description:
+      "Read a text file inside the workspace with line numbers. Large files are paginated with offset/limit and a per-call byte budget.",
     parameters: {
       type: "object",
       properties: {
@@ -241,8 +259,12 @@ function makeReadTool(cwd: string, maxBytes: number): AgentTool {
       try {
         const info = await stat(resolved.path)
         if (!info.isFile()) return textResult("[error] path is not a file", { tool: "read" }, true)
-        if (info.size > maxBytes) {
-          return textResult(`[error] file exceeds ${maxBytes} bytes`, { tool: "read" }, true)
+        if (info.size > MAX_READ_FILE_BYTES) {
+          return textResult(
+            `[error] file exceeds ${MAX_READ_FILE_BYTES} bytes; use grep or bash to inspect it in parts`,
+            { tool: "read" },
+            true,
+          )
         }
         const buffer = await readFile(resolved.path)
         if (buffer.includes(0)) {
@@ -256,19 +278,47 @@ function makeReadTool(cwd: string, maxBytes: number): AgentTool {
             ? Math.min(Math.floor(params.limit), MAX_READ_LINES)
             : MAX_READ_LINES
         const slice = lines.slice(offset - 1, offset - 1 + limit)
+        // 大文件不再整文件拒绝：只按本次返回的字节预算截断，并给出下一次 offset。
+        const numbered = slice.map(
+          (line, index) => `${String(offset + index).padStart(6, " ")} | ${line}`,
+        )
+        const budget = Math.max(1, maxBytes)
+        const kept: string[] = []
+        let usedBytes = 0
+        let truncated = false
+        for (let index = 0; index < numbered.length; index += 1) {
+          const row = numbered[index] ?? ""
+          const rowBytes = Buffer.byteLength(row, "utf8")
+          const separatorBytes = kept.length === 0 ? 0 : 1
+          if (usedBytes + separatorBytes + rowBytes <= budget) {
+            kept.push(row)
+            usedBytes += separatorBytes + rowBytes
+            continue
+          }
+          if (kept.length === 0) {
+            kept.push(truncateToBytes(row, budget))
+          }
+          truncated = true
+          break
+        }
+        const nextOffset = offset + kept.length
+        const hasMoreLines = offset - 1 + slice.length < lines.length
+        const notice = truncated
+          ? `\n…(truncated at ${budget} bytes; next offset=${nextOffset}; total ${lines.length} lines)`
+          : hasMoreLines
+            ? `\n…(showing up to line ${offset + kept.length - 1} of ${lines.length}; next offset=${nextOffset})`
+            : ""
         // F-11: a truly empty file must read as "(empty file)", not as a
         // numbered blank line invented by "".split("\n").
         const text =
-          buffer.byteLength === 0
-            ? "(empty file)"
-            : slice
-                .map((line, index) => `${String(offset + index).padStart(6, " ")} | ${line}`)
-                .join("\n") || "(empty file)"
+          buffer.byteLength === 0 ? "(empty file)" : `${kept.join("\n")}${notice}` || "(empty file)"
         return textResult(text, {
           tool: "read",
           path: resolved.path,
-          lines: slice.length,
+          lines: kept.length,
           bytes: buffer.byteLength,
+          totalLines: lines.length,
+          ...(truncated || hasMoreLines ? { truncated: true, nextOffset } : {}),
         })
       } catch (error) {
         return textResult(`[error] ${errorText(error)}`, { tool: "read" }, true)
@@ -281,7 +331,8 @@ function makeWriteTool(cwd: string, maxBytes: number): AgentTool {
   return {
     name: "write",
     label: "write",
-    description: "Create or overwrite a text file inside the workspace.",
+    description:
+      "Create or overwrite a text file inside the workspace. Prefer edit with small fragments for large existing files.",
     parameters: {
       type: "object",
       properties: {
@@ -299,7 +350,11 @@ function makeWriteTool(cwd: string, maxBytes: number): AgentTool {
         return textResult("[error] content is required", { tool: "write" }, true)
       }
       if (Buffer.byteLength(params.content, "utf8") > maxBytes) {
-        return textResult(`[error] content exceeds ${maxBytes} bytes`, { tool: "write" }, true)
+        return textResult(
+          `[error] content exceeds ${maxBytes} bytes; use edit with small fragments for large existing files`,
+          { tool: "write" },
+          true,
+        )
       }
       if (params.content.includes("\0")) {
         return textResult("[error] refusing binary content", { tool: "write" }, true)
@@ -325,7 +380,8 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
   return {
     name: "edit",
     label: "edit",
-    description: "Replace an exact text fragment in a workspace file.",
+    description:
+      "Replace an exact text fragment in a workspace file. Works on large files; keep oldText/newText small.",
     parameters: {
       type: "object",
       properties: {
@@ -355,10 +411,23 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
       const resolved = await resolveInsideWorkspace(cwd, params.path)
       if (!resolved.ok) return textResult(`[error] ${resolved.reason}`, { tool: "edit" }, true)
       try {
+        const oldBytes = Buffer.byteLength(params.oldText, "utf8")
+        const newBytes = Buffer.byteLength(params.newText, "utf8")
+        if (oldBytes > maxBytes || newBytes > maxBytes) {
+          return textResult(
+            `[error] oldText/newText exceeds ${maxBytes} bytes; replace a smaller fragment`,
+            { tool: "edit" },
+            true,
+          )
+        }
         const info = await stat(resolved.path)
         if (!info.isFile()) return textResult("[error] path is not a file", { tool: "edit" }, true)
-        if (info.size > maxBytes) {
-          return textResult(`[error] file exceeds ${maxBytes} bytes`, { tool: "edit" }, true)
+        if (info.size > MAX_EDIT_FILE_BYTES) {
+          return textResult(
+            `[error] file exceeds ${MAX_EDIT_FILE_BYTES} bytes; split the change into smaller edits`,
+            { tool: "edit" },
+            true,
+          )
         }
         const before = await readFile(resolved.path, "utf8")
         const occurrences = before.split(params.oldText).length - 1

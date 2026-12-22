@@ -1338,6 +1338,8 @@ export class PiTaskRunner {
       const detail = toolTraceDetail(context.toolCall.name, context.args)
       if (detail !== undefined) traces.push(detail)
 
+      const additions: string[] = []
+      let verifyFailed = false
       // P14-E：只在 write/edit 批次的最后一个调用后验证一次，避免每条编辑都跑命令。
       if (!context.isError && isLastToolCall(context.assistantMessage, context.toolCall.id)) {
         const verified = await this.verifyAfterWrite(
@@ -1346,20 +1348,31 @@ export class PiTaskRunner {
           traces,
         )
         if (verified !== null && !verified.ok) {
-          return {
-            content: [
-              ...context.result.content,
-              { type: "text" as const, text: `\n[verify 失败]\n${verified.output}` },
-            ],
-            details: {
-              ...((context.result.details ?? {}) as Record<string, unknown>),
-              verify: "failed",
-            },
-            isError: false,
-          }
+          verifyFailed = true
+          additions.push(`\n[verify 失败]\n${verified.output}`)
         }
       }
-      return undefined
+      // 接近额度上限时提醒模型先落最小改动，避免全部预算耗在探索上。
+      const remaining = this.maxToolCalls - toolCount
+      const warnWithin = Math.max(1, Math.min(8, Math.ceil(this.maxToolCalls * 0.25)))
+      if (remaining > 0 && remaining <= warnWithin) {
+        traces.push(`budget:low:${remaining}`)
+        additions.push(
+          `\n[预算提醒] 工具调用额度还剩 ${remaining} 次：请停止探索，优先用 write/edit 落最小改动并运行必要测试。`,
+        )
+      }
+      if (additions.length === 0) return undefined
+      const details = verifyFailed
+        ? { ...((context.result.details ?? {}) as Record<string, unknown>), verify: "failed" }
+        : context.result.details
+      return {
+        content: [
+          ...context.result.content,
+          ...additions.map((entry) => ({ type: "text" as const, text: entry })),
+        ],
+        ...(details === undefined ? {} : { details }),
+        ...(context.isError ? { isError: true } : {}),
+      }
     }
 
     const timeoutMs = opts.timeoutMs
