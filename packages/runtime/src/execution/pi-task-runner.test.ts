@@ -130,6 +130,8 @@ describe("PiTaskRunner", () => {
     expect(bashNeedsApproval("git reset --hard")).toBe(true)
     expect(bashNeedsApproval("git clean -fd")).toBe(true)
     expect(bashNeedsApproval("node --test test/a.test.mjs")).toBe(false)
+    expect(bashNeedsApproval("sed -n 1,60p tests/chapter-revision-delete.test.mjs")).toBe(false)
+    expect(bashNeedsApproval("node --test tests/chapter-revision-delete.test.mjs")).toBe(false)
     expect(bashNeedsApproval("grep -rn needle . 2>/dev/null")).toBe(false)
     expect(
       bashNeedsApproval(`node -e "import('./src/lib/llm.ts').then(m=>console.log('ok', m))" 2>&1`),
