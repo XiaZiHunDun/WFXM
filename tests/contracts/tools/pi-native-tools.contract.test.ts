@@ -102,11 +102,24 @@ describe("pi native read contract", () => {
     expect(textOf(result)).toContain("refusing binary file")
   })
 
-  it("rejects files above the 64KiB budget", async () => {
-    writeFileSync(join(tmp.root, "big.txt"), Buffer.alloc(READ_LIMIT_BYTES + 1, 0x61))
+  it("paginates files above the 64KiB budget instead of rejecting them", async () => {
+    const lines = Array.from(
+      { length: 1_500 },
+      (_, index) => `${String(index + 1).padStart(5, "0")} ${"a".repeat(60)}`,
+    )
+    writeFileSync(join(tmp.root, "big.txt"), `${lines.join("\n")}\n`, "utf8")
     const result = await call(build(), "read", { path: "big.txt" })
-    expect(result.isError).toBe(true)
-    expect(textOf(result)).toContain(`file exceeds ${READ_LIMIT_BYTES} bytes`)
+    expect(result.isError).toBeFalsy()
+    expect(result.details["truncated"]).toBe(true)
+    expect(textOf(result)).toContain(`truncated at ${READ_LIMIT_BYTES} bytes`)
+    const nextOffset = result.details["nextOffset"]
+    expect(typeof nextOffset).toBe("number")
+    const tail = await call(build(), "read", {
+      path: "big.txt",
+      offset: nextOffset as number,
+    })
+    expect(tail.isError).toBeFalsy()
+    expect(Number(tail.details["lines"])).toBeGreaterThan(0)
   })
 
   it("accepts a file exactly at the 64KiB budget", async () => {
@@ -195,6 +208,18 @@ describe("pi native edit contract", () => {
     const result = await call(build(), "edit", { path: "a.txt", oldText: "b", newText: "" })
     expect(result.isError).toBeFalsy()
     expect(readFileSync(join(tmp.root, "a.txt"), "utf8")).toBe("ac")
+  })
+
+  it("edits a large file with a small fragment", async () => {
+    const content = `${"a".repeat(80_000)}\nNEEDLE\n${"b".repeat(80_000)}\n`
+    writeFileSync(join(tmp.root, "large.txt"), content, "utf8")
+    const result = await call(build(), "edit", {
+      path: "large.txt",
+      oldText: "NEEDLE",
+      newText: "REPLACED",
+    })
+    expect(result.isError).toBeFalsy()
+    expect(readFileSync(join(tmp.root, "large.txt"), "utf8")).toContain("REPLACED")
   })
 })
 

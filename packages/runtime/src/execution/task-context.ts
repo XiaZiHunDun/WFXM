@@ -70,8 +70,45 @@ function isSummaryMessage(message: AgentMessage): boolean {
   return message.role === "system" && messageText(message).startsWith(SUMMARY_PREFIX)
 }
 
+type FileAction = "已读" | "已改"
+
+/** 从 assistant 的 toolCall 参数里提取 read/write/edit 涉及的文件，供历史摘要保留进度。 */
+function fileActionsOf(message: AgentMessage): { path: string; action: FileAction }[] {
+  if (message.role !== "assistant" || typeof message.content === "string") return []
+  const actions: { path: string; action: FileAction }[] = []
+  for (const part of message.content) {
+    if (typeof part !== "object" || part === null) continue
+    const record = part as { type?: unknown; name?: unknown; arguments?: unknown }
+    if (record.type !== "toolCall" || typeof record.name !== "string") continue
+    if (record.name !== "read" && record.name !== "write" && record.name !== "edit") continue
+    const args = record.arguments
+    if (typeof args !== "object" || args === null) continue
+    const rawPath = (args as Record<string, unknown>)["path"]
+    if (typeof rawPath !== "string" || rawPath.trim().length === 0) continue
+    actions.push({ path: rawPath.trim(), action: record.name === "read" ? "已读" : "已改" })
+  }
+  return actions
+}
+
 function summarizeDropped(dropped: readonly AgentMessage[]): string {
   const lines = [`已省略 ${dropped.length} 条较早消息。`]
+  const fileActions = new Map<string, FileAction>()
+  for (const message of dropped) {
+    for (const entry of fileActionsOf(message)) {
+      const previous = fileActions.get(entry.path)
+      if (entry.action === "已改" || previous === undefined) {
+        fileActions.set(entry.path, entry.action)
+      }
+    }
+  }
+  if (fileActions.size > 0) {
+    const entries = [...fileActions.entries()]
+    const listed = entries
+      .slice(0, 12)
+      .map(([path, action]) => `${clip(path, 80)}（${action}）`)
+      .join("、")
+    lines.push(`- 已涉及文件：${listed}${entries.length > 12 ? ` 等 ${entries.length} 个` : ""}`)
+  }
   const sample = dropped.slice(-24)
   for (const message of sample) {
     if (message.role === "system") continue

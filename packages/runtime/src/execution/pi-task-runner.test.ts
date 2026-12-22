@@ -659,6 +659,29 @@ describe("PiTaskRunner", () => {
       expect(record?.snapshot.lastError).toMatch(/额度/)
     })
 
+    it("warns the model when the tool budget is nearly exhausted", async () => {
+      writeFileSync(join(root, "a.txt"), "x\n")
+      const seen: string[] = []
+      const steps: Step[] = [
+        { tools: [{ id: "c1", name: "read", args: { path: "a.txt" } }] },
+        { tools: [{ id: "c2", name: "read", args: { path: "a.txt" } }] },
+        { text: "完成" },
+      ]
+      let index = 0
+      const streamFn: StreamFn = (_model, context) => {
+        seen.push(JSON.stringify(context))
+        const step = steps[Math.min(index, steps.length - 1)] ?? { text: "done" }
+        index += 1
+        return scriptedStream([step])()
+      }
+      const run = runner(streamFn, { maxToolCalls: 2 })
+      await openTask(run)
+      const result = await run.start("t1", "读两次")
+      expect(result.status).toBe("idle")
+      expect(seen[1]).toContain("预算提醒")
+      expect(seen[1]).toContain("还剩 1 次")
+    })
+
     it("reports changed files and keeps working after continuing a budget failure", async () => {
       const run = runner(
         scriptedStream([

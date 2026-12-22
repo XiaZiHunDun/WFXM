@@ -23,6 +23,22 @@ function assistant(text: string, toolCallId?: string): AgentMessage {
   } as unknown as AgentMessage
 }
 
+function toolCallAssistant(
+  text: string,
+  id: string,
+  name: string,
+  args: Record<string, unknown>,
+): AgentMessage {
+  return {
+    role: "assistant",
+    content: [
+      { type: "text", text },
+      { type: "toolCall", id, name, arguments: args },
+    ],
+    timestamp: 1,
+  } as unknown as AgentMessage
+}
+
 function toolResult(id: string, text: string, isError = false): AgentMessage {
   return {
     role: "toolResult",
@@ -99,5 +115,32 @@ describe("compactTaskMessages", () => {
     const result = compactTaskMessages(messages, { maxChars: 0 })
     expect(result.compacted).toBe(false)
     expect(result.messages).toEqual(messages)
+  })
+
+  it("remembers read and edited files in the history summary", () => {
+    const messages: AgentMessage[] = [
+      system("task system"),
+      user("修改前先读"),
+      toolCallAssistant("先读", "call-1", "read", { path: "src/a.ts" }),
+      toolCallAssistant("再改", "call-2", "edit", {
+        path: "src/a.ts",
+        oldText: "x",
+        newText: "y",
+      }),
+      toolCallAssistant("写新文件", "call-3", "write", { path: "src/b.ts", content: "ok" }),
+    ]
+    for (let index = 0; index < 30; index += 1) {
+      messages.push(user(`filler ${index} ${"x".repeat(300)}`))
+      messages.push(assistant(`reply ${index} ${"y".repeat(300)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 4_000 })
+    expect(result.compacted).toBe(true)
+    const summary = result.messages
+      .filter((message) => message.role === "system")
+      .map(textOf)
+      .join("\n")
+    expect(summary).toContain("已涉及文件")
+    expect(summary).toContain("src/a.ts（已改）")
+    expect(summary).toContain("src/b.ts（已改）")
   })
 })
