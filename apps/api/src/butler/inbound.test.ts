@@ -344,6 +344,7 @@ describe("detached task notifications", () => {
     expect(failed).toContain("问题编号：IN-ABC123")
     expect(failed).toContain("原因：模型调用失败")
     expect(failed).not.toContain("测试未通过")
+    expect(failed).toContain("改动：无（未修改文件）")
 
     const failedWithoutRecord = formatTaskSettledNotice({
       taskId: "task-987654321",

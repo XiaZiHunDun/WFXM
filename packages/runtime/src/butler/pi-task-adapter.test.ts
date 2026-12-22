@@ -328,6 +328,9 @@ describe("createPiTaskPortAdapter", () => {
     expect(record?.snapshot.systemPrompt).toContain("greet")
     expect(record?.snapshot.systemPrompt).toContain("不要把「项目目录」")
     expect(record?.snapshot.systemPrompt).toContain("临时文件")
+    expect(record?.snapshot.systemPrompt).toContain("必须使用 write/edit 文件工具")
+    expect(record?.snapshot.systemPrompt).toContain("不要放弃需求")
+    expect(record?.snapshot.systemPrompt).toContain("实际完成并验证过的改动")
   })
 
   it("forwards approval and resumes the paused task", async () => {
@@ -448,6 +451,70 @@ describe("createPiTaskPortAdapter", () => {
 
     expect(settled).toHaveLength(1)
     expect(settled[0]).toMatchObject({ status: "paused", pending: { toolName: "write" } })
+  })
+
+  it("detached continue notifies when the new turn pauses for approval", async () => {
+    const settled: ButlerTaskRef[] = []
+    const { adapter } = setup(
+      scriptedStream([
+        { text: "初版完成" },
+        { tools: [{ id: "c1", name: "write", args: { path: "next.txt", content: "x" } }] },
+      ]),
+      {
+        detached: true,
+        approvalPolicy: createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "always" }),
+        onSettled: (ref) => {
+          settled.push(ref)
+        },
+      },
+    )
+
+    const first = await adapter.start({ projectId: "p1", goal: "先做一版" })
+    await adapter.idle()
+    expect((await adapter.status(first.taskId))?.status).toBe("idle")
+
+    settled.length = 0
+    const continued = await adapter.continue?.(first.taskId, "再写一份")
+    expect(continued?.status).toBe("running")
+    await adapter.idle()
+
+    expect(settled).toHaveLength(1)
+    expect(settled[0]).toMatchObject({
+      taskId: first.taskId,
+      status: "paused",
+      pending: { toolName: "write" },
+    })
+    expect(settled[0]?.pending?.preview).toContain("next.txt")
+  })
+
+  it("detached retry settles asynchronously and notifies", async () => {
+    const settled: ButlerTaskRef[] = []
+    let calls = 0
+    const retryStream = scriptedStream([{ text: "重试成功" }])
+    const stream: StreamFn = (model, context) => {
+      calls += 1
+      if (calls === 1) throw new Error("model down")
+      return retryStream(model, context)
+    }
+    const { adapter } = setup(stream, {
+      detached: true,
+      onSettled: (ref) => {
+        settled.push(ref)
+      },
+    })
+
+    const failed = await adapter.start({ projectId: "p1", goal: "写 a.txt" })
+    await adapter.idle()
+    expect((await adapter.status(failed.taskId))?.status).toBe("failed")
+
+    settled.length = 0
+    const retried = await adapter.retry?.(failed.taskId)
+    expect(retried?.status).toBe("running")
+    await adapter.idle()
+
+    expect(settled).toHaveLength(1)
+    expect(settled[0]).toMatchObject({ taskId: failed.taskId, status: "idle" })
+    expect(settled[0]?.lastReply).toContain("重试成功")
   })
 
   it("lists tasks from the durable store after a restart", async () => {

@@ -74,7 +74,8 @@ const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)
 const approvalRe = /【待办待确认】|回复「确认」继续|任务需要确认：/
 const notApprovalRe = /当前没有待确认|没有需要确认|无需确认|已拒绝|已停止/
 const isApproval = (text) => approvalRe.test(text) && !notApprovalRe.test(text)
-const taskStartedRe = /已创建任务|已把任务.*交给任务层|已交给任务层|已在后台运行|任务 task-/
+const taskStartedRe =
+  /已创建任务|已把任务.*交给任务层|已交给任务层|已在后台运行|已在后台继续执行|已重新执行任务|已重新启动任务|正在执行，完成后我会汇报/
 const doneRe =
   /【任务完成】|【任务失败】|任务已完成|任务失败|任务已失败|已拒绝|已停止|执行完毕|全部完成|已完成/
 const settledRe = /【任务完成】|【任务失败】|待办完成|任务完成|任务失败|已拒绝|已停止/

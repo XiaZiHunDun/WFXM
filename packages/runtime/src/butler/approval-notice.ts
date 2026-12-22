@@ -92,15 +92,22 @@ export function taskResultBlock(task: ButlerTaskRef): string {
 export function continueTaskOutcome(task: ButlerTaskRef): {
   readonly output: string
   readonly failed?: true
+  readonly background?: true
 } {
   if (task.status === "closed") {
     return { output: `任务 ${task.taskId} 已结束，不能继续；请新建任务。`, failed: true }
   }
   if (task.status === "paused") {
-    return { output: `任务 ${task.taskId} 正在等待审批，请先确认或拒绝。` }
+    const notice = buildApprovalNotice(task)
+    return {
+      output: `任务 ${task.taskId} 正在等待审批，请先确认或拒绝。${notice ? `\n\n${notice.text}` : ""}`,
+    }
   }
   if (task.status === "running") {
-    return { output: `任务 ${task.taskId} 正在执行，完成后我会汇报。` }
+    return {
+      output: `任务 ${task.taskId} 已在后台继续执行，完成后我会主动通知你结果。`,
+      background: true,
+    }
   }
   return { output: `已继续任务 ${task.taskId}（${task.status}）。${taskResultBlock(task)}` }
 }

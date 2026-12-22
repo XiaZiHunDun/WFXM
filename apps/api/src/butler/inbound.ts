@@ -78,7 +78,9 @@ export function formatTaskSettledNotice(ref: ButlerTaskRef, failure?: TaskFailur
   const shown = files.slice(0, 8)
   const changes =
     files.length === 0
-      ? []
+      ? failed
+        ? ["改动：无（未修改文件）"]
+        : []
       : [
           `改动：${shown.join("、")}${
             files.length > shown.length ? ` 等 ${files.length} 个文件` : ""

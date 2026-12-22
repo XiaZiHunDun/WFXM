@@ -105,6 +105,25 @@ describe("task result markers", () => {
     expect(done.output).toContain("已继续任务 t1（idle）")
     expect(done.output).toContain("【任务完成】")
   })
+
+  it("shows the next approval notice when continue pauses and marks running as background", () => {
+    const pausedOutcome = continueTaskOutcome({
+      ...paused,
+      pending: {
+        toolName: "edit",
+        reason: "修改文件前需要你确认。",
+        requestedAt: "2026-11-17T10:00:00Z",
+        preview: "src/a.ts（约 2 行）",
+      },
+    })
+    expect(pausedOutcome.output).toContain("正在等待审批")
+    expect(pausedOutcome.output).toContain("预览：src/a.ts（约 2 行）")
+    expect(pausedOutcome.output).toContain("回复「确认」继续")
+
+    const running = continueTaskOutcome({ taskId: "t1", projectId: "p1", status: "running" })
+    expect(running.background).toBe(true)
+    expect(running.output).toContain("后台继续执行")
+  })
 })
 
 describe("parseApprovalPayload", () => {

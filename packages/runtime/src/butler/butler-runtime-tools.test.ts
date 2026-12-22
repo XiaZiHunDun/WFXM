@@ -357,4 +357,27 @@ describe("continue_task feedback", () => {
     expect(result.reply).toContain("【任务失败】")
     expect(result.reply).toContain("只给出了执行计划")
   })
+
+  it("acks a detached continue as background without another model round", async () => {
+    const tasks = fakeTasks([ref({ taskId: "t1", status: "failed" })])
+    tasks.continue = async () => ({
+      taskId: "t1",
+      projectId: "WFXM",
+      status: "running",
+      outcome: "progress",
+    })
+    const model = scriptedModel([
+      {
+        content: "",
+        toolCalls: [{ id: "c1", name: "continue_task", args: { taskId: "t1", goal: "继续" } }],
+      },
+      { content: "不应再调用模型" },
+    ])
+    const runtime = new ButlerRuntime({ model, tasks, clock })
+    const result = await runtime.handle({ conversationId: "c1", userId: "u1", content: "继续 t1" })
+    expect(model.requests).toBe(1)
+    expect(result.taskId).toBe("t1")
+    expect(result.reply).toContain("后台执行")
+    expect(result.traces).toContain("agent:background-task")
+  })
 })

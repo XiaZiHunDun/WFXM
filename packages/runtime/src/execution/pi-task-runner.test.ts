@@ -344,6 +344,8 @@ describe("PiTaskRunner", () => {
     expect(record?.snapshot.lastTrace).toBeDefined()
     expect(record?.snapshot.lastTrace?.length).toBeGreaterThan(0)
     expect(record?.snapshot.lastTrace?.length).toBeLessThanOrEqual(40)
+    expect(record?.snapshot.lastTrace).toContain("file:d.txt")
+    expect(record?.snapshot.lastTrace).toContain("cmd:node --test x.test.mjs")
     expect(record?.snapshot.tests).toEqual({ command: "node --test x.test.mjs", passed: true })
   })
 
@@ -651,8 +653,31 @@ describe("PiTaskRunner", () => {
       const result = await run.start("t1", "读 a.txt")
       expect(result.status).toBe("failed")
       expect(result.reply).toMatch(/额度/)
+      expect(result.reply).toContain("尚未改动文件")
+      expect(result.reply).toContain("继续任务")
       const record = await run.load("t1")
       expect(record?.snapshot.lastError).toMatch(/额度/)
+    })
+
+    it("reports changed files and keeps working after continuing a budget failure", async () => {
+      const run = runner(
+        scriptedStream([
+          { tools: [{ id: "c1", name: "write", args: { path: "a.txt", content: "x" } }] },
+          { tools: [{ id: "c2", name: "read", args: { path: "a.txt" } }] },
+          { tools: [{ id: "c3", name: "read", args: { path: "a.txt" } }] },
+          { text: "继续后完成" },
+        ]),
+        { maxToolCalls: 1 },
+      )
+      await openTask(run)
+
+      const failed = await run.start("t1", "写 a.txt 再检查")
+      expect(failed.status).toBe("failed")
+      expect(failed.reply).toContain("已改动 1 个文件（a.txt）")
+
+      const continued = await run.start("t1", "继续完成任务。")
+      expect(continued.status).toBe("idle")
+      expect(continued.reply).toContain("继续后完成")
     })
 
     it("surfaces a model error as the turn reply", async () => {
