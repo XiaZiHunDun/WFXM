@@ -22,7 +22,7 @@ const RISKY_BROWSER_TOOLS = new Set([
   "browser_handle_dialog",
 ])
 const DESTRUCTIVE_BASH =
-  /(^|[\s;&|])(rm|rmdir|unlink|shred|truncate|mv|cp|ln|dd|chmod|chown|chgrp|touch|install)(\s|$)|-delete\b|\btee\b|\bsed\s+-i\b|\bperl\s+-i\b|(^|[^0-9&=>])>{1,2}(?!\s*\/dev\/null)|\bgit\s+(?:checkout|switch|restore|reset|clean|rm|mv|apply|am|merge|rebase|cherry-pick|revert|stash|pull)\b/
+  /(^|[\s;&|])(rm|rmdir|unlink|shred|truncate|mv|cp|ln|dd|chmod|chown|chgrp|touch|install)(\s|$)|(?:^|\s)-delete(?:\s|$)|\btee\b|\bsed\s+-i\b|\bperl\s+-i\b|(^|[^0-9&=>])>{1,2}(?!\s*\/dev\/null)|\bgit\s+(?:checkout|switch|restore|reset|clean|rm|mv|apply|am|merge|rebase|cherry-pick|revert|stash|pull)\b/
 
 /** bash is allowed for exploration/tests; destructive commands need approval. */
 export function bashNeedsApproval(command: string): boolean {
