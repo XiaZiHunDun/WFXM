@@ -117,6 +117,50 @@ describe("compactTaskMessages", () => {
     expect(result.messages).toEqual(messages)
   })
 
+  it("keeps the original task goal and user follow-ups after many compactions", () => {
+    const goal = `实现删除单条版本快照：1) repo 2) API 3) UI 4) tests 5) docs；保留标记 REQ-TAIL-END ${"需".repeat(250)}`
+    const followUp = "补充要求：不要修改 README，保留标记 USER-FOLLOW-UP"
+    const messages: AgentMessage[] = [system("task system"), user(goal), user(followUp)]
+    for (let index = 0; index < 40; index += 1) {
+      messages.push(assistant(`过程 ${index} ${"y".repeat(300)}`))
+      messages.push(toolResult(`call-${index}`, `输出 ${index} ${"z".repeat(300)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 4_000 })
+    expect(result.compacted).toBe(true)
+    expect(result.dropped).toBeGreaterThan(24)
+    const summary = result.messages
+      .filter((message) => message.role === "system" && textOf(message).includes("[历史摘要]"))
+      .map(textOf)
+      .join("\n")
+    expect(summary).toContain("任务目标")
+    expect(summary).toContain("REQ-TAIL-END")
+    expect(summary).toContain("USER-FOLLOW-UP")
+  })
+
+  it("carries forward progress from a previous summary message", () => {
+    const previousSummary = system(
+      "[历史摘要]\n已省略 2 条较早消息。\n- 任务目标：旧目标 OLD-GOAL\n- 已涉及文件：src/old.ts（已改）",
+    )
+    const messages: AgentMessage[] = [
+      system("task system"),
+      previousSummary,
+      user("当前任务 CURRENT-GOAL"),
+    ]
+    for (let index = 0; index < 40; index += 1) {
+      messages.push(assistant(`过程 ${index} ${"y".repeat(300)}`))
+      messages.push(toolResult(`call-${index}`, `输出 ${index} ${"z".repeat(300)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 4_000 })
+    expect(result.compacted).toBe(true)
+    const summary = result.messages
+      .filter((message) => message.role === "system" && textOf(message).includes("[历史摘要]"))
+      .map(textOf)
+      .join("\n")
+    expect(summary).toContain("CURRENT-GOAL")
+    expect(summary).toContain("先前摘要")
+    expect(summary).toContain("OLD-GOAL")
+  })
+
   it("remembers read and edited files in the history summary", () => {
     const messages: AgentMessage[] = [
       system("task system"),

@@ -11,7 +11,9 @@ export const DEFAULT_TASK_CONTEXT_MAX_CHARS = 48_000
 export const DEFAULT_KEEP_RECENT_MESSAGES = 12
 
 const SUMMARY_PREFIX = "[历史摘要]"
-const MAX_SUMMARY_CHARS = 2_400
+const MAX_SUMMARY_CHARS = 4_000
+const MAX_GOAL_CHARS = 1_500
+const MAX_USER_LINE_CHARS = 400
 const MIN_KEEP_MESSAGES = 4
 
 export interface TaskContextOptions {
@@ -90,8 +92,21 @@ function fileActionsOf(message: AgentMessage): { path: string; action: FileActio
   return actions
 }
 
-function summarizeDropped(dropped: readonly AgentMessage[]): string {
+/** 取原始任务目标：转录中的第一条用户消息，压缩后必须始终保留。 */
+function originalGoalOf(messages: readonly AgentMessage[]): string {
+  for (const message of messages) {
+    if (message.role !== "user") continue
+    const text = messageText(message).replace(/\s+/g, " ").trim()
+    if (text) return text
+  }
+  return ""
+}
+
+function summarizeDropped(dropped: readonly AgentMessage[], originalGoal: string): string {
   const lines = [`已省略 ${dropped.length} 条较早消息。`]
+  if (originalGoal) {
+    lines.push(`- 任务目标：${clip(originalGoal, MAX_GOAL_CHARS)}`)
+  }
   const fileActions = new Map<string, FileAction>()
   for (const message of dropped) {
     for (const entry of fileActionsOf(message)) {
@@ -109,14 +124,34 @@ function summarizeDropped(dropped: readonly AgentMessage[]): string {
       .join("、")
     lines.push(`- 已涉及文件：${listed}${entries.length > 12 ? ` 等 ${entries.length} 个` : ""}`)
   }
-  const sample = dropped.slice(-24)
+  // 每次压缩都基于完整转录重算，旧摘要会被丢弃；这里把其中的进度信息带上，避免逐轮丢失。
+  const previousSummaries: string[] = []
+  for (const message of dropped) {
+    if (!isSummaryMessage(message)) continue
+    const text = messageText(message).replace(SUMMARY_PREFIX, "").trim()
+    if (text) previousSummaries.push(text)
+  }
+  if (previousSummaries.length > 0) {
+    lines.push(`- 先前摘要：${clip(previousSummaries.join(" "), 900)}`)
+  }
+  // 所有被丢弃的用户消息都要保留（不限于最近 24 条），避免用户补充要求被挤出摘要。
+  let goalSeen = false
+  for (const message of dropped) {
+    if (message.role !== "user") continue
+    const text = messageText(message).replace(/\s+/g, " ").trim()
+    if (!text) continue
+    if (!goalSeen && originalGoal && text === originalGoal) {
+      goalSeen = true
+      continue
+    }
+    lines.push(`- 用户：${clip(text, MAX_USER_LINE_CHARS)}`)
+  }
+  const sample = dropped.filter((message) => message.role !== "user").slice(-24)
   for (const message of sample) {
     if (message.role === "system") continue
     const text = clip(messageText(message).replace(/\s+/g, " ").trim(), 180)
     if (!text) continue
-    if (message.role === "user") {
-      lines.push(`- 用户：${text}`)
-    } else if (message.role === "assistant") {
+    if (message.role === "assistant") {
       lines.push(`- 助手：${text}`)
     } else {
       lines.push(`- 工具 ${message.toolName}${message.isError ? "（失败）" : ""}：${text}`)
@@ -178,7 +213,8 @@ export function compactTaskMessages(
   }
 
   const dropped = body.slice(0, keepStart)
-  const summary = summarizeDropped(dropped)
+  const originalGoal = originalGoalOf(messages)
+  const summary = summarizeDropped(dropped, originalGoal)
   const summaryMessage: AgentMessage = {
     role: "system",
     content: `${SUMMARY_PREFIX}\n${summary}`,
