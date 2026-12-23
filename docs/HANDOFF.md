@@ -1,13 +1,13 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-19** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-22** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
-> [`ENV.md`](ENV.md)（环境变量）。
+> [`ENV.md`](ENV.md)（环境变量）、[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)（实时对话隔离测试手册）。
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#93 与依赖维护 #34）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#119 与依赖维护 #34）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。**当前线上版本 `0.1.0-rc.41`**（`/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.41`，生产网关 3010 端口运行中）。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 条件触发本地子集（预算超支提醒 `alertOnOverspend`、固定间隔提醒 `repeat=interval` 与本地日历忙时顺延 `delayIfBusyMinutes`）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
@@ -19,6 +19,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 **Phase 22（全方位测试验证机制，P22-A/B/C/D 已落地，PR #80–#93）**：P22-A 工具选择判分（`tests/eval/tool-selection.ts`）+ 16 条表面变体 + `pnpm eval:tool-selection`；P22-B 体验指标 + 共享采样 + `tests/eval/gate.ts` + `pnpm eval:gate` + `.github/workflows/eval-gate.yml`；P22-C 失败→回归闭环证据断言草稿（`trace-to-scenario` + `/复盘` → `/转用例`）；P22-D 自适应真人模拟器（`--corpus` 语料驱动、失败变体重试、回归注入）。评测环境保真（PR #85–#87）：每样本独立环境，fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github`）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历/待办/提醒/账本；`eval-gate` 多轮体验指标取单轮最大值、耗时用 `performance.now()`。收敛（PR #90–#93）：判分口径 `allowExtra` + duplicate + human-sim 工具轨迹失败触发变体重试；评测环境与 human-sim 网关接回本地记忆（`BUTLER_V5_MEMORY_MODE=local` + 每样本独立 `memory.json`）；模型可见工具面隐藏 `recall_history` 统一用 `session_search`；`eval-gate` 连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`）后切 `pnpm eval:gate -- --strict`（blocking），默认阈值未放宽；工作流改用独立仓库变量 `EVAL_GATE_ENABLED=true` 门控，默认 MiniMax 通道（`MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY`，模型 `deepseek-flash`），每周一 UTC 03:00 定时 + 手动触发；外部 `eval.yml` 保持 `AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`（暂未启用）。
 
+**实时对话驱动开发闭环（2026-12-19 → 2026-12-22，PR #94–#119，rc.33–rc.41）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `361f3fea`，已推 `origin/wfxm-lab-20261221`），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）。已逐项发版部署到 rc.41，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
+
 ## 1. 新对话先读顺序
 
 1. 本文；
@@ -27,19 +29,39 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
    （§10 实施进展与真实基线；需要管家/任务层细节再读 Phase 20/21 spec）；
 4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
-## 2. 运行态（本机开发，2026-12-16 核对）
+## 2. 运行态（本机开发，2026-12-22 核对）
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 仓库 | `/home/ailearn/projects/WFXM`，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
-| Demo 控制台 | 按需启动（`pnpm demo:real`），端口默认 4521/4522 | `curl -s http://127.0.0.1:4522/demo/api/status` |
-| 微信网关 | 本阶段未操作；使用前需重新核对 | `systemctl --user status butler-v5-gateway.service` |
-| CI | GitHub Actions 6 个 job（static/unit/integration/package/smoke/deploy） | `gh pr checks <n> --watch` |
+| 仓库 | `/home/ailearn/projects/WFXM`，`main` 干净，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
+| 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.41`；网关运行在 3010/3011，配置 `config.yaml`（hash `fc4d3633…`）与 `credentials.yaml`（hash `eb059e07…`）未变 | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
+| 隔离实时对话环境 | 按需启动 `node scripts/acceptance/live-dialog/lab.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --out .scratch/live-dialog --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md`（3360/3361/9960，测试后停 lab 并清理 `.scratch/live-dialog`） | `curl -s http://127.0.0.1:3360/health` |
+| 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `361f3fea`（`origin/wfxm-lab-20261221`）；`pnpm typecheck` 通过、`pnpm test` 338/338；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
+| 微信网关 | 生产 3010 已运行 rc.41；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
+| CI | GitHub Actions 7 个 job（static/unit/integration/package/smoke/deploy/docker） | `gh pr checks <n> --watch` |
 
 ## 3. 关键提交（主仓库，近期 P20–P22）
 
 | 提交 | 内容 |
 |------|------|
+| `5d937764` | 发版 0.1.0-rc.41（PR #119） |
+| `0740e2ca` | 修复审批误判：文件名含 `-delete` 不再触发 bash 审批（PR #118） |
+| `6d3083d1` | 发版 0.1.0-rc.40（PR #117） |
+| `64741cfb` | 任务层上下文压缩保留原始任务目标/用户补充要求/先前摘要，摘要容量 4000（PR #116） |
+| `c5d6609e` | 发版 0.1.0-rc.39（PR #115） |
+| `1aaa2a42` | 大文件 read 分页、edit 小片段、16MB 硬上限、预算提醒、补丁审批预览（PR #114） |
+| `abb48e74` | 继续/重试任务接入后台通知并增强任务诊断（PR #112） |
+| `a0735543` | 实时对话模拟测试手册与可复用驱动脚本（PR #111） |
+| `501fa158` | 修正任务失败原因与后台任务回执（PR #109） |
+| `9475fdf7` | 修复中文计划句、继续任务反馈、审批误判与完成通知格式（PR #107） |
+| `1cd89c54` | 审批预览默认开启并修正只读模式提示与重复完成通知（PR #105） |
+| `791b3493` | 修复 human-sim 场景日期与断言设计（PR #102） |
+| `6d9fdd89` | 通用 MCP 配置与 `/mcp` 对话命令（PR #100） |
+| `39324c7e` | 补齐能力中心测试与部署冒烟门禁（PR #99） |
+| `7c43b0e0` | 移除 Todoist MCP 示例并补充真实 LLM 定时验证（PR #98） |
+| `42051459` | human-sim 月度非阻塞子集工作流（PR #97） |
+| `3f280b4a` | 补齐外部能力本地 stub smoke（PR #96） |
+| `e28b51e6` | 补齐任务层审批整链与重启恢复验收（PR #95） |
 | `834327f5` | 依赖维护：GitHub Actions 版本升级（PR #34） |
 | `2607aab9` | eval-gate 默认 MiniMax 通道并拆分独立开关 `EVAL_GATE_ENABLED`（PR #93） |
 | `30828407` | P22 收敛：隐藏 `recall_history`，eval-gate 升级 blocking（PR #92） |
@@ -101,6 +123,10 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 输入语料与覆盖基线 | `tests/eval/corpus/butler-input-cases.ts`、`tests/eval/scenarios/23-input-coverage.test.ts` |
 | 任务层输入语料与覆盖基线 | `tests/eval/corpus/task-layer-cases.ts`、`tests/eval/scenarios/24-task-layer-coverage.test.ts` |
 | 任务层会话/适配器/取消/子代理 | `packages/runtime/src/execution/pi-task-runner.ts`、`packages/runtime/src/butler/pi-task-adapter.ts`、`packages/ports/src/core/{pi-task-session.ts,butler-task.ts}` |
+| 任务层上下文压缩（历史摘要） | `packages/runtime/src/execution/task-context.ts`（固定保留原始任务目标/用户补充要求/先前摘要，摘要容量 4000）、`task-context.test.ts` |
+| 任务层只读/编辑工具与大文件处理 | `packages/runtime/src/execution/pi-native-tools.ts`（read 分页/16MB 硬上限、edit 小片段）、`pi-task-prompt.ts`（分段读/小片段 edit/汇报核对/历史摘要目标优先级）、`pi-task-runner.ts`（预算提醒剩余 ≤25% 封顶 8 次） |
+| 审批策略与预览 | `packages/runtime/src/execution/pi-approval-policy.ts`（`-delete` 仅匹配独立参数）、`packages/runtime/src/butler/approval-preview.ts`（临时补丁标注与目标解析） |
+| 实时对话隔离测试 | `scripts/acceptance/live-dialog/{lab,say}.mjs`、`scripts/acceptance/human-sim/lib/`、`docs/testing/live-dialog-simulation.md` |
 | 冻结文件 | `packages/runtime/src/butler/butler-runtime.ts`（基线 1912 行，非必要不改） |
 | P22 评测环境（工作区/MCP stub/邮件 stub/固定时钟/基线数据） | `scripts/acceptance/eval-environment.ts`、`scripts/acceptance/eval-environment.test.ts` |
 | P22 真实 LLM runner | `scripts/acceptance/eval-tool-selection.ts`、`scripts/acceptance/eval-gate.ts`（`pnpm eval:tool-selection` / `pnpm eval:gate`，默认 MiniMax 国内区 `deepseek-flash`；CI 工作流 `.github/workflows/eval-gate.yml` 由 `EVAL_GATE_ENABLED=true` 门控，每周一 UTC 03:00 + 手动触发，`--strict` blocking） |
@@ -122,6 +148,12 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 6. 每个插件落地后（若未来解冻）：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
 7. **P22 验证机制（已完成，2026-12-19 起 blocking）**：P22-A/B/C/D 已落地（PR #80–#93），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发；CI 工作流 `.github/workflows/eval-gate.yml` 由仓库变量 `EVAL_GATE_ENABLED=true` 门控、默认 `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` + `deepseek-flash`，周一 UTC 03:00 定时 + 手动触发，已切 `pnpm eval:gate -- --strict`（blocking，违例退出码 2）；连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`），默认阈值未放宽、语料期望未改。外部 `.github/workflows/eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
+8. **实时对话测试观察到的次要问题（2026-12-22，未修，可按需排期）**：
+   - 同一文件多次零碎 `edit` 产生多次独立审批（如 `page.tsx` 6 次、`docs/STATUS.md` 2 次），提示词“一次替换完整片段”约束有限；
+   - 默认任务上下文预算 `48_000` 字符在长任务/大文件只读分析时触发频繁压缩（单任务最多观察到 9 次 `context:compacted`），可考虑提高默认预算或减少摘要重建；
+   - 摘要会把 runner 生成的「用户：审批已通过，请继续完成任务。」重复写入多条，占少量摘要篇幅，可去重；
+   - 更早的真实对话观察项仍未处理：任务状态显示「待命」与实际不一致、`/workspace` 路径提示、工具列表显示「0 核心」、`maxCallsPerTurn:1` 相关误导文案。
+   - 灵文 lab 后续功能开发（`wfxm-lab-20261221`，已推远端）已完成：编辑器状态徽标 `14d6a7e7`、删除单条版本快照 `5442c2d9`、导出单条版本快照为 Markdown `361f3fea`；`pnpm test` 338/338。
 
 ## 7. 验证命令（提交前全跑）
 
@@ -154,7 +186,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 ## 8. 约束与已知坑
 
 - 所有文档 / 回复用中文；代码注释沿用中文。
-- **不自动提交、不自动推送**；提交需 owner 明确指令。`main` 受保护：分支 → PR → CI 6/6 绿 → squash 合并。
+- **不自动提交、不自动推送**；提交需 owner 明确指令。`main` 受保护：分支 → PR → CI 7/7 绿 → squash 合并。
 - 受保护文件（见 `AGENTS.md`）修改后提交需在 message 加 `[MANUAL-OVERRIDE]` 并写明理由。
 - `pnpm test` 在负载高时，`apps/api/src/project/tool-boundary-helpers.test.ts` 可能超时；先单跑复验再判断回归。
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
@@ -166,13 +198,12 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 
 > 你在 WFXM / Butler v5 仓库接手后续开发，工作目录 `/home/ailearn/projects/WFXM`。
 >
-> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节（背景见 Phase 20/21）→
-> `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
+> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节与「实时对话驱动开发闭环（2026-12-19 → 2026-12-22）」小节 → `docs/testing/live-dialog-simulation.md` → `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
 >
-> 现状：Phase 20 已完成 P0 与 P1 提醒/记账/本地个人事务，以及外部能力 Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（内置无 key 浏览器检索 `web_search`）、邮件只读/草稿/附件下载/确认发送、本地健康档案（手工记录 + 本地汇总）与条件触发本地子集；语料基线 `supported=128 / planned=22`。Phase 21 任务层收口完成。Phase 22 四个验证机制已落地（P22-A 工具选择判分、P22-B 采样判分 + 体验 gate、P22-C 失败→回归闭环、P22-D 自适应真人模拟器，PR #80–#93）；`eval-gate` 连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿后切 `--strict`（blocking），工作流由 `EVAL_GATE_ENABLED=true` 门控并默认 MiniMax 通道（`MINIMAX_CN_API_KEY`），周一 UTC 03:00 定时 + 手动触发；默认阈值未放宽。
+> 现状：`main` 最新 `5d937764`（rc.41），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.41`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-22 用实时对话驱动开发灵文项目，完成 PR #94–#119（含 rc.33–rc.41 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `361f3fea`（338/338 通过），worktree 在 `/tmp/lingwen-wfxm-lab`；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。
 >
-> 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。外部 `eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。
+> 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。外部 `eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。近期次要观察项见 §6 第 8 条。
 >
 > 约定：中文回复与注释；不新建 `*.md`（阶段文档除外）；`butler-runtime.ts` 冻结 1912 行；
-> `main` 受保护（分支 → PR → CI 6/6 → squash）；**不要自动提交或推送**，完成一步先汇报，
+> `main` 受保护（分支 → PR → CI 7/7 → squash）；**不要自动提交或推送**，完成一步先汇报，
 > 提交/PR 前等我确认。门禁命令见本文 §7，已知坑见 §8。

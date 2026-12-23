@@ -3,7 +3,7 @@
 > **用途**：按「阶段」记录开发进度——目标、验收口径、证据、遗留。D-series 单笔 ship 仍记 [`ROADMAP.md`](ROADMAP.md)；架构依据见 [`DESIGN.md`](../DESIGN.md) 与 [`architecture/wfxm-agent-runtime.html`](architecture/wfxm-agent-runtime.html)。
 > **新会话**：先读 [`HANDOFF.md`](HANDOFF.md) 恢复当前运行态与待办，再读本台账。
 > **更新时机**：阶段开始/结束时；验收证据必须是复跑结果，不引用历史结论。
-> **最近更新**：2026-12-18
+> **最近更新**：2026-12-22
 
 ---
 
@@ -23,6 +23,7 @@
 | Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 22 | 全方位测试验证机制：语料矩阵 / 采样判分与体验 gate / 失败回归闭环 / 自适应模拟器 | ✅ P22-A/B/C/D 已落地；eval-gate 连续 3 轮全绿后已切 `--strict`（blocking），工作流由 `EVAL_GATE_ENABLED` 门控并默认 MiniMax 通道（PR #90–#93） | 2026-12-19 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
+| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#119 / rc.33–rc.41；生产 rc.41 运行中；灵文 lab 分支 `wfxm-lab-20261221`（338/338 测试通过） | 2026-12-22 |
 
 ---
 
@@ -685,3 +686,34 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 模型侧差距 | `v-mul-01`/`v-typ-02`/`v-col-03`/`v-ref-02` 等属模型行为或歧义追问，不是评测环境缺工具 |
 | 重复历史工具已收敛（2026-12-19） | `recall_history` 从模型工具面隐藏，统一用 `session_search`；保留内部兼容分发；`SCHEDULE_SAFE_TOOL_NAMES` / `WECHAT_CORE_TOOL_NAMES` 补入 `session_search` |
 | 暂缓未启动 | P20 剩余 22 条 planned、P2 其余外部副作用、Phase 8 共享记忆生产对接、Phase 15 三项、真实 LLM 开发任务基准（owner 2026-12-17 决定） |
+
+---
+
+## 实时对话驱动开发闭环（✅ 2026-12-22，PR #94–#119，rc.33–rc.41）
+
+> 手册与踩坑：[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)；交接状态见 [`HANDOFF.md`](HANDOFF.md)。
+
+### 做法
+
+在隔离环境（`scripts/acceptance/live-dialog/lab.mjs` + `say.mjs`，独立 PGlite/端口 3360/3361/9960、mock iLink）中模拟主人与 WFXM 真实对话，驱动开发灵文项目（worktree `/tmp/lingwen-wfxm-lab`，分支 `wfxm-lab-20261221`，原仓 `WFXM` 分支未改动），把实际使用中暴露的问题逐个修复、发版、部署并在隔离环境复测。
+
+### 修复与验证
+
+| 版本 | PR | 内容 | 验证 |
+|------|----|------|------|
+| rc.35–rc.37 | #105 / #107 / #109 / #111 | 审批预览默认开启与只读提示、中文计划句/继续任务反馈/审批误判/完成通知格式、继续/重试后台通知与任务诊断、实时对话测试手册与驱动脚本 | 隔离环境逐项复测；PR CI 7/7 |
+| rc.38 | #112 | 继续/重试任务接入后台通知并增强任务诊断 | 隔离复测 8 项通过 |
+| rc.39 | #114 | `pi-native-tools.ts` read 分页/字节预算与 16MB 硬上限、edit 大文件小片段；`task-context.ts` 摘要记录已涉及文件；`pi-task-runner.ts` 剩余 ≤25%（封顶 8 次）预算提醒；`approval-preview.ts` 临时补丁文件标注与目标解析；`pi-task-prompt.ts` 强化 | 大文件 5455 行 read/edit 正常，审批减少（2 任务 3 条正常 edit 审批、0 条补丁审批）；灵文提交 `30a921d0` |
+| rc.40 | #116 | `task-context.ts` 压缩摘要固定保留原始任务目标（1500 字）、所有被丢弃用户消息、先前摘要（900 字），摘要容量 4000；`pi-task-prompt.ts` 压缩后以「任务目标」为唯一依据 | 隔离复测（minimax）：导出 Markdown 任务压缩 dropped=55 后目标完整保留，5 项落实，灵文测试 338/338；只读分析任务 0 改动 0 审批 |
+| rc.41 | #118 | `pi-approval-policy.ts` 将 `-delete\b` 收窄为 `(?:^|\s)-delete(?:\s|$)`，避免文件名含 `-delete` 误触发审批 | `pi-task-runner.test.ts` 73 passed；CI 7/7；已部署生产 |
+
+灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown），已推送 `origin/wfxm-lab-20261221`，`pnpm typecheck` 通过、`pnpm test` 338/338。
+
+### 生产部署（2026-12-22 核对）
+
+- `current -> versions/0.1.0-rc.41`，3010/3011 网关运行中；`curl http://127.0.0.1:3010/health` 返回 `version: 0.1.0-rc.41`、db up。
+- `config.yaml` hash `fc4d3633…`、`credentials.yaml` hash `eb059e07…` 未变（与 rc.39 部署时一致）。
+
+### 遗留观察（未修）
+
+- 零碎 edit / 单条命令导致多次审批；默认 `48_000` 字符任务上下文预算在长任务/大文件只读分析时触发频繁压缩（最多观察到 9 次）；摘要重复出现「用户：审批已通过，请继续完成任务。」；更早观察项（任务状态「待命」不一致、`/workspace` 路径提示、工具显示「0 核心」、`maxCallsPerTurn:1` 文案）仍在待办池。

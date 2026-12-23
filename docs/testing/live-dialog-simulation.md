@@ -78,6 +78,9 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 - 任务层工具预算有限（默认 24，环境常配 40）：大范围全仓扫描会耗尽额度，改成聚焦目录的小任务。
 - 测试不要假设默认目录为空（如启动自动备份已生成文件），用运行前后集合比对。
 - 任务产生的 `.next`、临时脚本、`/tmp` 日志、后台 `next start` 进程要主动清理；验收后确认 worktree 是否干净。
+- 多文件任务（读大文件 + 改 repo/路由/页面/测试/文档）会多次触发上下文压缩；rc.40 起压缩摘要固定保留「任务目标」与全部用户补充要求，可查看 `task_sessions.snapshot` 的 `lastTrace` 中 `context:compacted:N` 确认是否压过。
+- 任务快照的持久化读取：`/v1/owner/tasks` 看不到任务层会话，需在 lab 停止前把 `.scratch/live-dialog/session/pglite` 复制到临时目录，用 `@electric-sql/pglite` 查询 `task_sessions.snapshot`（含 `messages` / `lastTrace` / `changedFiles` / `tests` / `summary`）。
+- 模型通道配额 429（如 MiniMax「Token Plan 用量上限」）时，隔离环境可临时复制配置切换到 `deepseek` provider 复测（仅临时隔离配置，不改生产 `config.yaml`，测完删除临时配置）。
 - 结束测试后不要留下隔离网关的 mock/任务进程；生产网关保持运行。
 
 ## §6 修复 → 发版 → 部署 → 复测闭环
@@ -97,6 +100,9 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 - `lab.mjs` 启动即清空 `--out`；不要把 `--out` 指到生产数据目录。
 - 端口冲突时 lab 启动失败并打印网关尾部日志；先检查 `ss -ltn`。
 - 真实模型偶发只回计划句、误用旧任务或编造未执行内容；先查 traces / outbox / 任务日志再归因。
+- rc.40 前存在「上下文压缩摘要丢失原始用户目标」缺陷：压缩次数多/丢弃 >24 条后摘要只剩工具片段，模型会顺着 `git log` 把任务误认成旧功能并虚报完成（rc.39 隔离环境复现，PR #116 修复）。排查时可用 `compactTaskMessages(snapshot.messages, { maxChars: 48000 })` 复现摘要，确认 `[历史摘要]` 中有「任务目标」。
+- rc.41 前 `DESTRUCTIVE_BASH` 的 `-delete\b` 会误匹配文件名（如 `tests/chapter-revision-delete.test.mjs`），导致只读 `sed -n`、`node --test` 也被要求审批（PR #118 已收窄为独立参数 `(?:^|\s)-delete(?:\s|$)`）。
+- 审批预览/命令确认的「待执行」可能在一次任务里出现多次（零碎 edit / 单条命令）；`say.mjs` 默认 `--approval confirm` 会自动确认，观察审批文案时用 `--approval off` 或人工推进。
 - 测试期间产生的 `/tmp` 文件与后台进程在收尾时统一清理；不要停止生产网关后台任务。
 
 ## §8 复测检查清单（可复制）
@@ -105,8 +111,9 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 版本一致性：3010 /health、current、隔离 3360 /health 三者一致
 基础对话：切换项目、短消息回复
 审批路径：正常审批确认 + 结算结果带【任务完成】；拒绝审批 → closed → continue_task 被拒
-只读命令：node -e 含箭头函数等只读探测不误触发审批
+只读命令：node -e 含箭头函数、sed -n 读取 `*-delete*` 文件、node --test 等只读探测不误触发审批（rc.41+）
 预览格式：write/edit 审批显示「约 N 行」
+上下文压缩：长任务出现 context:compacted 后摘要仍含「任务目标」（rc.40+）
 失败语义：中文计划句/额度耗尽 → 任务失败且原因可读（非“内部错误”）
 后台任务：启动后只有回执，完成后独立通知，无过期“仍在执行中”回复
 清理：worktree git status 干净、无残留进程/临时文件
@@ -116,3 +123,4 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 ## §9 经验来源
 
 - 2026-12-21 与 WFXM 多轮真实对话开发灵文项目（worktree 提交 `1ed42df2` → `3e460537`），发现的问题经 PR #105、#107、#109 修复，并在 rc.35–rc.37 隔离环境复测。
+- 2026-12-21 → 2026-12-22 继续真实对话开发灵文（worktree 提交 `be41a809` → `361f3fea`），发现并修复：大文件 read/edit 与审批预览（PR #114，rc.39）、上下文压缩丢目标（PR #116，rc.40）、文件名 `-delete` 审批误判（PR #118，rc.41）；各版本均在隔离环境复测，生产已部署 rc.41。灵文已完成功能提交 `14d6a7e7`（状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown）。
