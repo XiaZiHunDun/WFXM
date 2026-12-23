@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { resolveProjectKnowledgeInboundProjectId } from "@butler/domain/knowledge/project-knowledge.js"
+import { WECHAT_CORE_TOOL_NAMES } from "@butler/domain/runtime.js"
 import {
   getWechatActiveProjectId,
   parseWechatProjectCatalog,
@@ -91,21 +92,26 @@ export function summarizeWechatToolProfile(args: {
   readonly mcpBundle?: McpToolBundle
 }): { readonly total: number; readonly mcp: number; readonly label: string } {
   const env = args.env ?? process.env
-  const allowed =
-    resolveWechatAllowedToolNames({
-      projectId: args.projectId,
-      env,
-      ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
-    }) ?? []
-  const mcp = allowed.filter((name) => name.startsWith("mcp_")).length
-  const core = allowed.length - mcp
+  const allowed = resolveWechatAllowedToolNames({
+    projectId: args.projectId,
+    env,
+    ...(args.mcpBundle === undefined ? {} : { mcpBundle: args.mcpBundle }),
+  })
+  // 未配置白名单时默认暴露全部核心工具与已发现 MCP 工具，避免显示误导性的「0 核心」。
+  const mcp =
+    allowed === undefined
+      ? (args.mcpBundle?.runtimeTools ?? []).filter((tool) => String(tool.name).startsWith("mcp_"))
+          .length
+      : allowed.filter((name) => name.startsWith("mcp_")).length
+  const core = allowed === undefined ? WECHAT_CORE_TOOL_NAMES.length : allowed.length - mcp
+  const total = core + mcp
   const label =
     mcp === 0
       ? `${core} 核心`
       : mcp >= 20
         ? `${core} 核心 + MCP 全量(${mcp})`
         : `${core} 核心 + ${mcp} MCP`
-  return { total: allowed.length, mcp, label: label }
+  return { total, mcp, label }
 }
 
 async function pkCountForInbound(

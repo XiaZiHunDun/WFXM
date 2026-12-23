@@ -68,8 +68,11 @@ describe("tool gateway (P19-D)", () => {
     const capped = { id: "c", name: "start_task", args: { goal: "x" } }
     const twice = new ToolCallLedger()
     expect(gateway.authorize(capped, twice).reason).toBeNull()
-    expect(gateway.authorize(capped, twice).reason).toContain("已达上限")
-    expect(gateway.authorize(capped, twice).reason).toContain("不要再调用该工具")
+    const secondReason = gateway.authorize(capped, twice).reason
+    expect(secondReason).toContain("已达上限")
+    expect(secondReason).toContain("单轮仅限 1 次")
+    expect(secondReason).toContain("不要再调用该工具")
+    expect(secondReason).toContain("不要当作系统故障")
   })
 
   it("exposes no write-workspace tool in the descriptor table (D5)", () => {

@@ -156,7 +156,10 @@ export class ToolGateway {
     if (!ledger.consume(call.name, max)) {
       return {
         descriptor,
-        reason: `本轮 ${call.name} 调用次数已达上限，不要再调用该工具，请直接用已完成操作和未完成部分给出结论。`,
+        reason:
+          max === 1
+            ? `本轮 ${call.name} 调用次数已达上限（单轮仅限 1 次），不要再调用该工具，请直接基于已执行的结果回复用户（如需再次操作请等下一轮，不要当作系统故障）。`
+            : `本轮 ${call.name} 调用次数已达上限（单轮上限 ${max} 次），不要再调用该工具，请直接用已完成操作和未完成部分给出结论。`,
       }
     }
     return { descriptor, reason: null }

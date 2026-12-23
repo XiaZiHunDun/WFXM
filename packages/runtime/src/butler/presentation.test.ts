@@ -28,6 +28,8 @@ describe("taskStatusLabel", () => {
     expect(taskStatusLabel("paused")).toBe("等待确认")
     expect(taskStatusLabel("running")).toBe("执行中")
     expect(taskStatusLabel("idle")).toBe("待命")
+    expect(taskStatusLabel("idle", "ready")).toBe("已完成")
+    expect(taskStatusLabel("idle", "dropped")).toBe("已取消")
   })
 })
 
