@@ -187,4 +187,47 @@ describe("compactTaskMessages", () => {
     expect(summary).toContain("src/a.ts（已改）")
     expect(summary).toContain("src/b.ts（已改）")
   })
+
+  it("collapses repeated approval-continue prompts and deduplicates user follow-ups", () => {
+    const messages: AgentMessage[] = [
+      system("task system"),
+      user("实现多处编辑功能 GOAL-1"),
+      user("审批已通过，请继续完成任务。"),
+      assistant(`step 1 ${"x".repeat(400)}`),
+      user("补充：不要改 README"),
+      user("审批已通过，请继续完成任务。"),
+      user("补充：不要改 README"),
+      user("审批已通过，请继续完成任务。"),
+    ]
+    for (let index = 0; index < 20; index += 1) {
+      messages.push(assistant(`过程 ${index} ${"y".repeat(300)}`))
+      messages.push(toolResult(`call-${index}`, `输出 ${index} ${"z".repeat(300)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 4_000 })
+    expect(result.compacted).toBe(true)
+    const summary = result.messages
+      .filter((message) => message.role === "system" && textOf(message).includes("[历史摘要]"))
+      .map(textOf)
+      .join("\n")
+    expect(summary).toContain("GOAL-1")
+    expect(summary).not.toContain("- 用户：审批已通过，请继续完成任务。")
+    expect(summary).toContain("- 已通过审批继续 3 次")
+    const followUpMatches = summary.match(/- 用户：补充：不要改 README/g) ?? []
+    expect(followUpMatches).toHaveLength(1)
+  })
+
+  it("tolerates messages with undefined content without throwing", () => {
+    const messages: AgentMessage[] = [
+      system("task system"),
+      { role: "system", content: undefined, timestamp: 1 } as unknown as AgentMessage,
+      user("真实任务目标"),
+    ]
+    for (let index = 0; index < 20; index += 1) {
+      messages.push(assistant(`过程 ${index} ${"y".repeat(300)}`))
+      messages.push(toolResult(`call-${index}`, `输出 ${index} ${"z".repeat(300)}`))
+    }
+    const result = compactTaskMessages(messages, { maxChars: 4_000 })
+    expect(result.compacted).toBe(true)
+    expect(result.dropped).toBeGreaterThan(0)
+  })
 })
