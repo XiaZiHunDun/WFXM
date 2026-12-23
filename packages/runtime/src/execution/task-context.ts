@@ -15,6 +15,7 @@ const MAX_SUMMARY_CHARS = 4_000
 const MAX_GOAL_CHARS = 1_500
 const MAX_USER_LINE_CHARS = 400
 const MIN_KEEP_MESSAGES = 4
+const APPROVAL_CONTINUE_PROMPT = "审批已通过，请继续完成任务。"
 
 export interface TaskContextOptions {
   /** 发给模型的消息总字符预算；`<= 0` 关闭压缩。 */
@@ -30,8 +31,9 @@ export interface TaskContextResult {
   readonly summaryChars: number
 }
 
-function contentText(content: string | readonly unknown[]): string {
+function contentText(content: string | readonly unknown[] | undefined): string {
   if (typeof content === "string") return content
+  if (!Array.isArray(content)) return ""
   return content
     .map((part) => {
       if (typeof part !== "object" || part === null) return ""
@@ -92,14 +94,17 @@ function fileActionsOf(message: AgentMessage): { path: string; action: FileActio
   return actions
 }
 
-/** 取原始任务目标：转录中的第一条用户消息，压缩后必须始终保留。 */
+/** 取原始任务目标：转录中的第一条真实用户消息，压缩后必须始终保留。 */
 function originalGoalOf(messages: readonly AgentMessage[]): string {
+  let fallback = ""
   for (const message of messages) {
     if (message.role !== "user") continue
     const text = messageText(message).replace(/\s+/g, " ").trim()
-    if (text) return text
+    if (!text) continue
+    if (!fallback) fallback = text
+    if (text !== APPROVAL_CONTINUE_PROMPT) return text
   }
-  return ""
+  return fallback
 }
 
 function summarizeDropped(dropped: readonly AgentMessage[], originalGoal: string): string {
@@ -134,17 +139,28 @@ function summarizeDropped(dropped: readonly AgentMessage[], originalGoal: string
   if (previousSummaries.length > 0) {
     lines.push(`- 先前摘要：${clip(previousSummaries.join(" "), 900)}`)
   }
-  // 所有被丢弃的用户消息都要保留（不限于最近 24 条），避免用户补充要求被挤出摘要。
+  // 所有被丢弃的用户补充要求都要保留（不限于最近 24 条），但合并 runner 注入的重复审批续跑句并对同文案去重。
   let goalSeen = false
+  let approvalContinueCount = 0
+  const seenUserLines = new Set<string>()
   for (const message of dropped) {
     if (message.role !== "user") continue
     const text = messageText(message).replace(/\s+/g, " ").trim()
     if (!text) continue
+    if (text === APPROVAL_CONTINUE_PROMPT) {
+      approvalContinueCount += 1
+      continue
+    }
     if (!goalSeen && originalGoal && text === originalGoal) {
       goalSeen = true
       continue
     }
+    if (seenUserLines.has(text)) continue
+    seenUserLines.add(text)
     lines.push(`- 用户：${clip(text, MAX_USER_LINE_CHARS)}`)
+  }
+  if (approvalContinueCount > 0) {
+    lines.push(`- 已通过审批继续 ${approvalContinueCount} 次`)
   }
   const sample = dropped.filter((message) => message.role !== "user").slice(-24)
   for (const message of sample) {
