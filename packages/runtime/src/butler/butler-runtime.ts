@@ -1577,7 +1577,7 @@ export class ButlerRuntime {
           const error = target.error?.trim()
           const changed = target.changedFiles?.join("、") ?? ""
           return {
-            output: `任务 ${target.taskId}（${taskStatusLabel(target.status)}）最近日志：\n${tail}${
+            output: `任务 ${target.taskId}（${taskStatusLabel(target.status, target.outcome)}）最近日志：\n${tail}${
               changed.length === 0 ? "" : `\n改动：${changed}`
             }${error === undefined || error.length === 0 ? "" : `\n失败原因：${error}`}`,
             decision,
@@ -1874,7 +1874,7 @@ function describeTask(task: ButlerTaskRef): string {
         : task.lastReply
           ? `\n结果：${task.lastReply}`
           : ""
-  return `${task.taskId}（${taskStatusLabel(task.status)}${suffix}）${result}`
+  return `${task.taskId}（${taskStatusLabel(task.status, task.outcome)}${suffix}）${result}`
 }
 
 function formatTaskList(items: readonly ButlerTaskRef[]): string {

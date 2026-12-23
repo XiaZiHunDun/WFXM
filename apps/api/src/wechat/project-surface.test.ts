@@ -88,6 +88,39 @@ describe("wechat project surface", () => {
     expect(lingwen.total).toBeGreaterThan(lingwen.mcp)
   })
 
+  it("reports default core and MCP tool counts when no allowlist is configured", () => {
+    const profile = summarizeWechatToolProfile({
+      projectId: "灵文1号",
+      env: {},
+    })
+    expect(profile.total).toBeGreaterThan(0)
+    expect(profile.mcp).toBe(0)
+    expect(profile.label).not.toBe("0 核心")
+    expect(profile.label).toContain("核心")
+
+    const withMcp = summarizeWechatToolProfile({
+      projectId: "灵文1号",
+      env: {},
+      mcpBundle: {
+        mode: "multi",
+        runtimeTools: [
+          {
+            name: "mcp_github_search_code" as never,
+            risk: "low",
+            run: async () => ({ ok: true, output: "" }),
+          },
+        ],
+        llmTools: [],
+        discovered: [],
+        servers: [],
+        serverIdByCapability: {},
+      },
+    })
+    expect(withMcp.mcp).toBe(1)
+    expect(withMcp.total).toBe(profile.total + 1)
+    expect(withMcp.label).toContain("1 MCP")
+  })
+
   it("normalizes natural-language switch phrasing", () => {
     expect(normalizeWechatSwitchCommand("切换到 灵文1号")).toBe("/切换 灵文1号")
   })

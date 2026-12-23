@@ -41,8 +41,12 @@ export function toolActionLabel(name: string): string {
   return TOOL_ACTION_LABELS[name] ?? "执行操作"
 }
 
-/** Turns a task status into user-facing Chinese. */
-export function taskStatusLabel(status: string): string {
+/** Turns a task status (and optional outcome) into user-facing Chinese. */
+export function taskStatusLabel(status: string, outcome?: string): string {
+  if (status === "idle") {
+    if (outcome === "ready") return "已完成"
+    if (outcome === "dropped") return "已取消"
+  }
   return TASK_STATUS_LABELS[status] ?? status
 }
 
