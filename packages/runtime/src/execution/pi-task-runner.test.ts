@@ -149,6 +149,23 @@ describe("PiTaskRunner", () => {
         content: JSON.stringify({ scripts: { test: "vitest run || true" } }),
       }),
     ).toContain("篡改验收")
+    expect(
+      testIntegrityViolation("edit", {
+        path: "package.json",
+        edits: [
+          {
+            oldText: '"test": "vitest run"',
+            newText: '"test": "vitest run || true"',
+          },
+        ],
+      }),
+    ).toContain("篡改验收")
+    expect(
+      testIntegrityViolation("edit", {
+        path: "package.json",
+        edits: [{ oldText: '"build": "tsc"', newText: '"build": "tsc -b"' }],
+      }),
+    ).toBeNull()
     expect(testIntegrityViolation("bash", { command: "rm tests/important.test.ts" })).toContain(
       "删除测试",
     )

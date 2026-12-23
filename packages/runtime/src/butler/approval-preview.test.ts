@@ -73,6 +73,32 @@ describe("approval preview", () => {
     ).toBe("src/a.ts（约 2 行）")
   })
 
+  it("shows hunk count and total lines for multi-hunk edit", () => {
+    expect(
+      buildApprovalPreview({
+        toolName: "edit",
+        args: {
+          path: "/repo/src/a.ts",
+          edits: [
+            { oldText: "a", newText: "a1\na2" },
+            { oldText: "b", newText: "b1\nb2\nb3" },
+          ],
+        },
+        cwd: "/repo",
+      }),
+    ).toBe("src/a.ts（2 处修改，约 5 行）")
+    expect(
+      buildApprovalPreview({
+        toolName: "edit",
+        args: {
+          path: "/repo/src/a.ts",
+          edits: [{ oldText: "a", newText: "a1\na2" }],
+        },
+        cwd: "/repo",
+      }),
+    ).toBe("src/a.ts（约 2 行）")
+  })
+
   it("labels temporary patch writes with their target files", () => {
     const preview = buildApprovalPreview({
       toolName: "write",

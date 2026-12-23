@@ -54,6 +54,7 @@ const MAX_READ_LINES = 2_000
 /** 读取/编辑的硬上限，只防失控大文件；正常大文件靠 offset/limit 与字节预算分页。 */
 const MAX_READ_FILE_BYTES = 16 * 1024 * 1024
 const MAX_EDIT_FILE_BYTES = 16 * 1024 * 1024
+const MAX_EDIT_HUNKS = 20
 const MAX_SEARCH_RESULTS = 200
 const MAX_SCAN_ENTRIES = 20_000
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".turbo", "coverage", ".butler"])
@@ -376,21 +377,102 @@ function makeWriteTool(cwd: string, maxBytes: number): AgentTool {
   }
 }
 
+interface EditHunk {
+  readonly oldText: string
+  readonly newText: string
+  readonly replaceAll: boolean
+}
+
+function parseEditHunks(params: {
+  readonly oldText?: unknown
+  readonly newText?: unknown
+  readonly replaceAll?: unknown
+  readonly edits?: unknown
+}):
+  | { readonly ok: true; readonly hunks: readonly EditHunk[]; readonly multi: boolean }
+  | { readonly ok: false; readonly reason: string } {
+  if (params.edits !== undefined) {
+    if (!Array.isArray(params.edits) || params.edits.length === 0) {
+      return { ok: false, reason: "edits must be a non-empty array" }
+    }
+    if (params.edits.length > MAX_EDIT_HUNKS) {
+      return { ok: false, reason: `edits cannot exceed ${MAX_EDIT_HUNKS} items in one call` }
+    }
+    const hunks: EditHunk[] = []
+    for (let index = 0; index < params.edits.length; index += 1) {
+      const item = params.edits[index]
+      if (!item || typeof item !== "object") {
+        return { ok: false, reason: `edits[${index}] must be an object` }
+      }
+      const record = item as { oldText?: unknown; newText?: unknown; replaceAll?: unknown }
+      if (typeof record.oldText !== "string" || record.oldText.length === 0) {
+        return { ok: false, reason: `edits[${index}].oldText is required` }
+      }
+      if (typeof record.newText !== "string") {
+        return { ok: false, reason: `edits[${index}].newText is required` }
+      }
+      if (record.newText.includes("\0")) {
+        return { ok: false, reason: `edits[${index}]: refusing binary content` }
+      }
+      hunks.push({
+        oldText: record.oldText,
+        newText: record.newText,
+        replaceAll: record.replaceAll === true,
+      })
+    }
+    return { ok: true, hunks, multi: true }
+  }
+  if (typeof params.oldText !== "string" || params.oldText.length === 0) {
+    return { ok: false, reason: "oldText is required" }
+  }
+  if (typeof params.newText !== "string") {
+    return { ok: false, reason: "newText is required" }
+  }
+  if (params.newText.includes("\0")) {
+    return { ok: false, reason: "refusing binary content" }
+  }
+  return {
+    ok: true,
+    hunks: [
+      {
+        oldText: params.oldText,
+        newText: params.newText,
+        replaceAll: params.replaceAll === true,
+      },
+    ],
+    multi: false,
+  }
+}
+
 function makeEditTool(cwd: string, maxBytes: number): AgentTool {
   return {
     name: "edit",
     label: "edit",
     description:
-      "Replace an exact text fragment in a workspace file. Works on large files; keep oldText/newText small.",
+      "Replace one or more exact text fragments in a workspace file atomically. For multiple changes in the same file, pass `edits` in one call instead of calling edit repeatedly.",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Workspace-relative file path" },
-        oldText: { type: "string", description: "Exact text to replace" },
-        newText: { type: "string", description: "Replacement text" },
-        replaceAll: { type: "boolean", description: "Replace every occurrence" },
+        oldText: { type: "string", description: "Exact text to replace (single edit)" },
+        newText: { type: "string", description: "Replacement text (single edit)" },
+        replaceAll: { type: "boolean", description: "Replace every occurrence (single edit)" },
+        edits: {
+          type: "array",
+          description:
+            "Multiple exact replacements applied sequentially and atomically to the same file",
+          items: {
+            type: "object",
+            properties: {
+              oldText: { type: "string", description: "Exact text to replace" },
+              newText: { type: "string", description: "Replacement text" },
+              replaceAll: { type: "boolean", description: "Replace every occurrence" },
+            },
+            required: ["oldText", "newText"],
+          },
+        },
       },
-      required: ["path", "oldText", "newText"],
+      required: ["path"],
     },
     execute: async (_id, raw) => {
       const params = raw as {
@@ -398,27 +480,37 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
         oldText?: unknown
         newText?: unknown
         replaceAll?: unknown
+        edits?: unknown
       }
       if (typeof params.path !== "string") {
         return textResult("[error] path is required", { tool: "edit" }, true)
       }
-      if (typeof params.oldText !== "string" || params.oldText.length === 0) {
-        return textResult("[error] oldText is required", { tool: "edit" }, true)
-      }
-      if (typeof params.newText !== "string") {
-        return textResult("[error] newText is required", { tool: "edit" }, true)
+      const parsed = parseEditHunks(params)
+      if (!parsed.ok) {
+        return textResult(`[error] ${parsed.reason}`, { tool: "edit" }, true)
       }
       const resolved = await resolveInsideWorkspace(cwd, params.path)
       if (!resolved.ok) return textResult(`[error] ${resolved.reason}`, { tool: "edit" }, true)
       try {
-        const oldBytes = Buffer.byteLength(params.oldText, "utf8")
-        const newBytes = Buffer.byteLength(params.newText, "utf8")
-        if (oldBytes > maxBytes || newBytes > maxBytes) {
-          return textResult(
-            `[error] oldText/newText exceeds ${maxBytes} bytes; replace a smaller fragment`,
-            { tool: "edit" },
-            true,
-          )
+        let totalOldBytes = 0
+        let totalNewBytes = 0
+        for (const hunk of parsed.hunks) {
+          const oldBytes = Buffer.byteLength(hunk.oldText, "utf8")
+          const newBytes = Buffer.byteLength(hunk.newText, "utf8")
+          totalOldBytes += oldBytes
+          totalNewBytes += newBytes
+          if (
+            oldBytes > maxBytes ||
+            newBytes > maxBytes ||
+            totalOldBytes > maxBytes ||
+            totalNewBytes > maxBytes
+          ) {
+            return textResult(
+              `[error] oldText/newText exceeds ${maxBytes} bytes; replace a smaller fragment`,
+              { tool: "edit" },
+              true,
+            )
+          }
         }
         const info = await stat(resolved.path)
         if (!info.isFile()) return textResult("[error] path is not a file", { tool: "edit" }, true)
@@ -429,24 +521,37 @@ function makeEditTool(cwd: string, maxBytes: number): AgentTool {
             true,
           )
         }
-        const before = await readFile(resolved.path, "utf8")
-        const occurrences = before.split(params.oldText).length - 1
-        if (occurrences === 0) {
-          return textResult("[error] oldText was not found", { tool: "edit" }, true)
+        // 多处修改全部在内存中按顺序校验通过后再一次性落盘，任一处失败均不写盘。
+        let current = await readFile(resolved.path, "utf8")
+        let totalReplacements = 0
+        for (let index = 0; index < parsed.hunks.length; index += 1) {
+          const hunk = parsed.hunks[index]
+          if (!hunk) continue
+          const prefix = parsed.multi ? `edits[${index}]: ` : ""
+          const occurrences = current.split(hunk.oldText).length - 1
+          if (occurrences === 0) {
+            return textResult(`[error] ${prefix}oldText was not found`, { tool: "edit" }, true)
+          }
+          if (occurrences > 1 && !hunk.replaceAll) {
+            return textResult(
+              `[error] ${prefix}oldText matched ${occurrences} times; pass replaceAll or provide more context`,
+              { tool: "edit" },
+              true,
+            )
+          }
+          current = current.split(hunk.oldText).join(hunk.newText)
+          totalReplacements += hunk.replaceAll ? occurrences : 1
         }
-        if (occurrences > 1 && params.replaceAll !== true) {
-          return textResult(
-            `[error] oldText matched ${occurrences} times; pass replaceAll or provide more context`,
-            { tool: "edit" },
-            true,
-          )
-        }
-        const after = before.split(params.oldText).join(params.newText)
-        await writeFile(resolved.path, after, "utf8")
-        return textResult(`edited ${params.path.trim()} (${occurrences} replacement(s))`, {
+        await writeFile(resolved.path, current, "utf8")
+        const summary =
+          parsed.hunks.length > 1
+            ? `edited ${params.path.trim()} (${parsed.hunks.length} edits, ${totalReplacements} replacement(s))`
+            : `edited ${params.path.trim()} (${totalReplacements} replacement(s))`
+        return textResult(summary, {
           tool: "edit",
           path: resolved.path,
-          replacements: params.replaceAll === true ? occurrences : 1,
+          replacements: totalReplacements,
+          edits: parsed.hunks.length,
         })
       } catch (error) {
         return textResult(`[error] ${errorText(error)}`, { tool: "edit" }, true)

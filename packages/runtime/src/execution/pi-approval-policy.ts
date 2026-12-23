@@ -65,7 +65,14 @@ export function testIntegrityViolation(toolName: string, args: unknown): string 
     return null
   }
   const filePath = String(record["path"] ?? record["filePath"] ?? "").replaceAll("\\", "/")
-  const content = [record["content"], record["newText"], record["oldText"]]
+  const editChunks = Array.isArray(record["edits"])
+    ? record["edits"].flatMap((item) => {
+        if (!item || typeof item !== "object") return []
+        const entry = item as Record<string, unknown>
+        return [entry["newText"], entry["oldText"]]
+      })
+    : []
+  const content = [record["content"], record["newText"], record["oldText"], ...editChunks]
     .filter((value): value is string => typeof value === "string")
     .join("\n")
   if (

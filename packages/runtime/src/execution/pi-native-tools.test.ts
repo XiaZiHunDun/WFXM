@@ -178,6 +178,60 @@ describe("resource limits", () => {
     expect(textOf(result)).toContain("exceeds 8 bytes")
   })
 
+  it("applies multiple edits to the same file atomically in one call", async () => {
+    const tools = createPiNativeTools({ cwd: root })
+    writeFileSync(join(root, "multi.ts"), "const a = 1\nconst b = 2\nconst c = 2\n")
+    const result = await call(tools, "edit", {
+      path: "multi.ts",
+      edits: [
+        { oldText: "const a = 1", newText: "const a = 10" },
+        { oldText: "= 2", newText: "= 20", replaceAll: true },
+      ],
+    })
+    expect(result.isError).toBe(false)
+    expect(textOf(result)).toContain("2 edits")
+    expect(textOf(result)).toContain("3 replacement(s)")
+    expect(result.details).toMatchObject({ edits: 2, replacements: 3 })
+    expect(readFileSync(join(root, "multi.ts"), "utf8")).toBe(
+      "const a = 10\nconst b = 20\nconst c = 20\n",
+    )
+  })
+
+  it("leaves the file untouched if any hunk in multi-edit fails", async () => {
+    const tools = createPiNativeTools({ cwd: root })
+    const original = "line one\nline two\n"
+    writeFileSync(join(root, "atomic.ts"), original)
+    const result = await call(tools, "edit", {
+      path: "atomic.ts",
+      edits: [
+        { oldText: "line one", newText: "LINE ONE" },
+        { oldText: "missing", newText: "nope" },
+      ],
+    })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain("edits[1]: oldText was not found")
+    expect(readFileSync(join(root, "atomic.ts"), "utf8")).toBe(original)
+  })
+
+  it("rejects empty edits arrays and oversized combined multi-edit payloads", async () => {
+    const tools = createPiNativeTools({ cwd: root, maxWriteBytes: 10 })
+    writeFileSync(join(root, "budget.ts"), "aaaa\nbbbb\n")
+    const empty = await call(tools, "edit", { path: "budget.ts", edits: [] })
+    expect(empty.isError).toBe(true)
+    expect(textOf(empty)).toContain("non-empty array")
+
+    const oversized = await call(tools, "edit", {
+      path: "budget.ts",
+      edits: [
+        { oldText: "aaaa", newText: "123456" },
+        { oldText: "bbbb", newText: "789012" },
+      ],
+    })
+    expect(oversized.isError).toBe(true)
+    expect(textOf(oversized)).toContain("exceeds 10 bytes")
+    expect(readFileSync(join(root, "budget.ts"), "utf8")).toBe("aaaa\nbbbb\n")
+  })
+
   it("truncates bash output at the configured limit", async () => {
     const tools = createPiNativeTools({ cwd: root, maxOutputBytes: 16 })
     const result = await call(tools, "bash", { command: "printf abcdefghijklmnopqrstuvwxyz" })

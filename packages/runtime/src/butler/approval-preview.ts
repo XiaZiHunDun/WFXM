@@ -79,12 +79,29 @@ export function buildApprovalPreview(input: {
     const path = stringArg(input.args, "path") ?? stringArg(input.args, "file_path")
     if (!path) return undefined
     const rel = relativeToCwd(path, input.cwd)
+    const rawEdits = input.toolName === "edit" ? input.args["edits"] : undefined
+    const edits = Array.isArray(rawEdits)
+      ? rawEdits.filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object"),
+        )
+      : []
+    const editTexts = edits
+      .map((item) => stringArg(item, "newText") ?? stringArg(item, "new_string"))
+      .filter((value): value is string => value !== undefined)
     const content =
       input.toolName === "write"
         ? stringArg(input.args, "content")
-        : (stringArg(input.args, "newText") ?? stringArg(input.args, "new_string"))
-    const lines = content === undefined ? 0 : content.split("\n").length
+        : edits.length > 0
+          ? editTexts.join("\n")
+          : (stringArg(input.args, "newText") ?? stringArg(input.args, "new_string"))
+    const lines =
+      edits.length > 0
+        ? editTexts.reduce((sum, text) => sum + text.split("\n").length, 0)
+        : content === undefined
+          ? 0
+          : content.split("\n").length
     const meta: string[] = []
+    if (edits.length > 1) meta.push(`${edits.length} 处修改`)
     if (lines > 0) meta.push(`约 ${lines} 行`)
     if (PATCH_PATH.test(path)) {
       meta.push("临时补丁文件")
