@@ -469,6 +469,14 @@ export function createPiTaskPortAdapter(
           if (result.traces.includes("approval:expired")) approvalOutcome = "expired"
           else if (result.traces.includes("approval:duplicate")) approvalOutcome = "duplicate"
         })
+        // detached 模式下「确认」改走后台续跑（与 start / continue / retry 一致）：
+        // 避免最后一步跑 build/test 超过渠道 HTTP 超时导致丢回复；后续暂停或终态由
+        // onSettled 主动推送。「拒绝」不调模型、瞬间落 closed，保持同步返回。
+        if (options.detached === true && approved) {
+          void track(taskId, run, true)
+          const { pending: _pending, ...rest } = toRef(record)
+          return { ...rest, status: "running", approvalOutcome: "approved" }
+        }
         await track(taskId, run, false)
         const ref = (await statusOf(taskId)) ?? toRef(record)
         return { ...ref, approvalOutcome }
