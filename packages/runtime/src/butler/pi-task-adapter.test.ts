@@ -937,4 +937,70 @@ describe("pi-task-adapter Phase 11: 按项目准入与改动文件", () => {
     expect(ref.changedFiles).toEqual(["note.txt"])
     expect(ref.changedFiles?.join(",")).not.toContain(root)
   })
+
+  it("detached 模式下确认审批立即返回 running 并在后台完成后触发 onSettled", async () => {
+    const { streamFn: waitTurn, release } = gatedStream()
+    let turn = 0
+    const settled: ButlerTaskRef[] = []
+    const { adapter } = setup(
+      (model, context, options) => {
+        turn += 1
+        if (turn === 1) {
+          return scriptedStream([
+            { tools: [{ id: "c1", name: "write", args: { path: "a.txt", content: "ok" } }] },
+          ])(model, context, options)
+        }
+        return waitTurn()
+      },
+      {
+        detached: true,
+        approvalPolicy: createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "always" }),
+        onSettled: (ref) => {
+          settled.push(ref)
+        },
+      },
+    )
+
+    const started = await adapter.start({ projectId: "p1", goal: "写 a.txt" })
+    await adapter.idle()
+    expect(settled).toHaveLength(1)
+    expect(settled[0]?.status).toBe("paused")
+
+    const approved = await adapter.approve(started.taskId, true)
+    expect(approved?.status).toBe("running")
+    expect(approved?.pending).toBeUndefined()
+    expect(approved?.approvalOutcome).toBe("approved")
+    expect(settled).toHaveLength(1)
+
+    release()
+    await adapter.idle()
+    expect(settled).toHaveLength(2)
+    expect(settled[1]?.status).toBe("idle")
+    expect(settled[1]?.lastReply).toContain("完成")
+  })
+
+  it("detached 模式下拒绝审批保持同步返回 closed 且不重复触发 onSettled", async () => {
+    const settled: ButlerTaskRef[] = []
+    const { adapter } = setup(
+      scriptedStream([
+        { tools: [{ id: "c1", name: "write", args: { path: "a.txt", content: "ok" } }] },
+      ]),
+      {
+        detached: true,
+        approvalPolicy: createDefaultApprovalPolicy({ BUTLER_V5_PI_APPROVAL: "always" }),
+        onSettled: (ref) => {
+          settled.push(ref)
+        },
+      },
+    )
+
+    const started = await adapter.start({ projectId: "p1", goal: "写 a.txt" })
+    await adapter.idle()
+    expect(settled).toHaveLength(1)
+
+    const denied = await adapter.approve(started.taskId, false)
+    expect(denied?.status).toBe("closed")
+    expect(denied?.approvalOutcome).toBe("denied")
+    expect(settled).toHaveLength(1)
+  })
 })
