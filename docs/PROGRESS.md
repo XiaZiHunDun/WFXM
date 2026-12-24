@@ -23,7 +23,7 @@
 | Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 22 | 全方位测试验证机制：语料矩阵 / 采样判分与体验 gate / 失败回归闭环 / 自适应模拟器 | ✅ P22-A/B/C/D 已落地；eval-gate 连续 3 轮全绿后已切 `--strict`（blocking），工作流由 `EVAL_GATE_ENABLED` 门控并默认 MiniMax 通道（PR #90–#93） | 2026-12-19 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
-| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#119 / rc.33–rc.41；生产 rc.41 运行中；灵文 lab 分支 `wfxm-lab-20261221`（338/338 测试通过） | 2026-12-22 |
+| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#129 / rc.33–rc.45；生产 rc.45 运行中；灵文 lab 分支 `wfxm-lab-20261221`（338/338 测试通过，另有 5 个未提交改动待定夺） | 2026-12-24 |
 
 ---
 
@@ -689,7 +689,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 ---
 
-## 实时对话驱动开发闭环（✅ 2026-12-22，PR #94–#119，rc.33–rc.41）
+## 实时对话驱动开发闭环（✅ 2026-12-22 → 2026-12-24，PR #94–#129，rc.33–rc.45）
 
 > 手册与踩坑：[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)；交接状态见 [`HANDOFF.md`](HANDOFF.md)。
 
@@ -706,14 +706,20 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | rc.39 | #114 | `pi-native-tools.ts` read 分页/字节预算与 16MB 硬上限、edit 大文件小片段；`task-context.ts` 摘要记录已涉及文件；`pi-task-runner.ts` 剩余 ≤25%（封顶 8 次）预算提醒；`approval-preview.ts` 临时补丁文件标注与目标解析；`pi-task-prompt.ts` 强化 | 大文件 5455 行 read/edit 正常，审批减少（2 任务 3 条正常 edit 审批、0 条补丁审批）；灵文提交 `30a921d0` |
 | rc.40 | #116 | `task-context.ts` 压缩摘要固定保留原始任务目标（1500 字）、所有被丢弃用户消息、先前摘要（900 字），摘要容量 4000；`pi-task-prompt.ts` 压缩后以「任务目标」为唯一依据 | 隔离复测（minimax）：导出 Markdown 任务压缩 dropped=55 后目标完整保留，5 项落实，灵文测试 338/338；只读分析任务 0 改动 0 审批 |
 | rc.41 | #118 | `pi-approval-policy.ts` 将 `-delete\b` 收窄为 `(?:^|\s)-delete(?:\s|$)`，避免文件名含 `-delete` 误触发审批 | `pi-task-runner.test.ts` 73 passed；CI 7/7；已部署生产 |
+| rc.42 | #121 | `pi-native-tools.ts` 的 `edit` 新增 `edits[]` 多处原子替换（上限 20 处，内存中整批校验后落盘），解决 5 个小文件触发 13 次零碎审批；审批策略同步扫描 `edits[]`、多处预览文案、任务提示词引导合并调用 | 定向 113/113；隔离复测：`docs/STATUS.md` 两处修改仅 1 次审批，预览「2 处修改，约 2 行」，diff 精确 |
+| rc.43 | #123 / #124 | #123：`task-context.ts` 合并重复「审批已通过」续跑句为计数行、用户补充去重、真实目标提取跳过模板句、`content: undefined` 防御；#124：未配白名单时工具计数修复（不再显示「0 核心」）、`idle`+outcome 状态文案细化、单轮限 1 次拒绝提示澄清（`/workspace` 提示经核查生产代码已无硬编码） | 隔离复测：切项目显示「13 核心」；长任务压缩实际触发且无 `TypeError`；任务列表显示「已完成」 |
+| rc.44 | #126 | iLink poller 按 1800 字分条顺序发送长回复（多条 `clientId` 加 `-pN`）；`truncateForReply` 边界感知截断（行边界优先、预算后 25% 内生效、避代理对、总长含通知不超上限）并同步 outbound-render 契约断言；`run-notify`/`reminder-worker` 分段改 `join("\n")` | 定向 139/139；CI 首跑因契约长度断言失败，修正后 7/7；隔离复测发现 legacy 拼接残余粘连 |
+| rc.45 | #128 | `/v1/wechat/inbound` legacy 响应 `parts.join("")` 改 `join("\n")`——该响应形状即生产 iLink poller 的消费路径，其拼接在到达 poller 前吞掉行边界换行（实测详情单条内 `4 \|\| tests/...` 粘连） | 定向 136/136、HTTP 全目录 212/212；隔离复测：`/详情` 25 行表格完整、详情与主动推送两路径粘连特征均为 0、尾部完整 |
 
-灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown），已推送 `origin/wfxm-lab-20261221`，`pnpm typecheck` 通过、`pnpm test` 338/338。
+灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown），已推送 `origin/wfxm-lab-20261221`，`pnpm typecheck` 通过、`pnpm test` 338/338。其后真实开发任务「卷管理定稿进度」（`finalCount`/`formatFinalProgress`，5 个文件）独立复跑 typecheck 通过、`pnpm test` 343/343，尚在 lab worktree 未提交，去向待 owner 定夺。
 
-### 生产部署（2026-12-22 核对）
+### 生产部署（2026-12-24 核对）
 
-- `current -> versions/0.1.0-rc.41`，3010/3011 网关运行中；`curl http://127.0.0.1:3010/health` 返回 `version: 0.1.0-rc.41`、db up。
+- `current -> versions/0.1.0-rc.45`，3010/3011 网关运行中；`curl http://127.0.0.1:3010/health` 返回 `version: 0.1.0-rc.45`、db up。
 - `config.yaml` hash `fc4d3633…`、`credentials.yaml` hash `eb059e07…` 未变（与 rc.39 部署时一致）。
 
-### 遗留观察（未修）
+### 遗留观察（2026-12-24 更新）
 
-- 零碎 edit / 单条命令导致多次审批；默认 `48_000` 字符任务上下文预算在长任务/大文件只读分析时触发频繁压缩（最多观察到 9 次）；摘要重复出现「用户：审批已通过，请继续完成任务。」；更早观察项（任务状态「待命」不一致、`/workspace` 路径提示、工具显示「0 核心」、`maxCallsPerTurn:1` 文案）仍在待办池。
+- 已修：零碎 edit 多次审批（#121 多处原子替换）、摘要重复「用户：审批已通过，请继续完成任务。」（#123 合并计次）、任务状态「待命」不一致/工具「0 核心」/`maxCallsPerTurn:1` 文案（#124）；`/workspace` 路径提示经核查生产代码已无硬编码，无需改。
+- 仍观察：默认 `48_000` 字符任务上下文预算在长任务/大文件只读分析时触发频繁压缩（最多观察到 9 次）；不放宽默认预算前提下仅观察，是否调整等 owner 决定。
+- 待 owner 定夺：灵文 lab「卷管理定稿进度」5 个未提交改动（提交到 `wfxm-lab-20261221` 或回滚）；原仓 `/home/ailearn/projects/LingWen` 始终未改动。
