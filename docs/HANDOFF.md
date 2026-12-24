@@ -7,7 +7,7 @@
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#129 与依赖维护 #34）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。**当前线上版本 `0.1.0-rc.45`**（`/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.45`，生产网关 3010 端口运行中）。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#133 与依赖维护 #34）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。**当前线上版本 `0.1.0-rc.46`**（`/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.46`，生产网关 3010 端口运行中）。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 条件触发本地子集（预算超支提醒 `alertOnOverspend`、固定间隔提醒 `repeat=interval` 与本地日历忙时顺延 `delayIfBusyMinutes`）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
@@ -19,7 +19,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 **Phase 22（全方位测试验证机制，P22-A/B/C/D 已落地，PR #80–#93）**：P22-A 工具选择判分（`tests/eval/tool-selection.ts`）+ 16 条表面变体 + `pnpm eval:tool-selection`；P22-B 体验指标 + 共享采样 + `tests/eval/gate.ts` + `pnpm eval:gate` + `.github/workflows/eval-gate.yml`；P22-C 失败→回归闭环证据断言草稿（`trace-to-scenario` + `/复盘` → `/转用例`）；P22-D 自适应真人模拟器（`--corpus` 语料驱动、失败变体重试、回归注入）。评测环境保真（PR #85–#87）：每样本独立环境，fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github`）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历/待办/提醒/账本；`eval-gate` 多轮体验指标取单轮最大值、耗时用 `performance.now()`。收敛（PR #90–#93）：判分口径 `allowExtra` + duplicate + human-sim 工具轨迹失败触发变体重试；评测环境与 human-sim 网关接回本地记忆（`BUTLER_V5_MEMORY_MODE=local` + 每样本独立 `memory.json`）；模型可见工具面隐藏 `recall_history` 统一用 `session_search`；`eval-gate` 连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`）后切 `pnpm eval:gate -- --strict`（blocking），默认阈值未放宽；工作流改用独立仓库变量 `EVAL_GATE_ENABLED=true` 门控，默认 MiniMax 通道（`MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY`，模型 `deepseek-flash`），每周一 UTC 03:00 定时 + 手动触发；外部 `eval.yml` 保持 `AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`（暂未启用）。
 
-**实时对话驱动开发闭环（2026-12-19 → 2026-12-24，PR #94–#129，rc.33–rc.45）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `361f3fea`，已推 `origin/wfxm-lab-20261221`），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）、同文件多处修改合并为一次 `edit` 原子替换（#121）、压缩摘要合并重复审批续跑句（#123）、未配白名单工具计数/idle 状态文案/单轮限次提示（#124）、`/详情` 长文分条下发与边界感知截断（#126）、legacy 入站响应分段拼接入行修复表格粘连（#128）。已逐项发版部署到 rc.45，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
+**实时对话驱动开发闭环（2026-12-19 → 2026-12-24，PR #94–#133，rc.33–rc.46）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `0209438d`，已推 `origin/wfxm-lab-20261221`），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）、同文件多处修改合并为一次 `edit` 原子替换（#121）、压缩摘要合并重复审批续跑句（#123）、未配白名单工具计数/idle 状态文案/单轮限次提示（#124）、`/详情` 长文分条下发与边界感知截断（#126）、legacy 入站响应分段拼接入行修复表格粘连（#128）、默认任务上下文预算由 48_000 提升至 96_000（#132）。已逐项发版部署到 rc.46，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
 
 ## 1. 新对话先读顺序
 
@@ -34,16 +34,18 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
 | 仓库 | `/home/ailearn/projects/WFXM`，`main` 干净，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
-| 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.45`；网关运行在 3010/3011，配置 `config.yaml`（hash `fc4d3633…`）与 `credentials.yaml`（hash `eb059e07…`）未变 | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
+| 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.46`；网关运行在 3010/3011，配置 `config.yaml`（hash `fc4d3633…`）与 `credentials.yaml`（hash `eb059e07…`）未变 | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
 | 隔离实时对话环境 | 按需启动 `node scripts/acceptance/live-dialog/lab.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --out .scratch/live-dialog --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md`（3360/3361/9960，测试后停 lab 并清理 `.scratch/live-dialog`） | `curl -s http://127.0.0.1:3360/health` |
 | 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `0209438d`（`origin/wfxm-lab-20261221`，含卷管理定稿进度；`pnpm typecheck` 通过、`pnpm test` 343/343），worktree 干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
-| 微信网关 | 生产 3010 已运行 rc.45；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
+| 微信网关 | 生产 3010 已运行 rc.46；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
 | CI | GitHub Actions 7 个 job（static/unit/integration/package/smoke/deploy/docker） | `gh pr checks <n> --watch` |
 
 ## 3. 关键提交（主仓库，近期 P20–P22）
 
 | 提交 | 内容 |
 |------|------|
+| `27a963f6` | 发版 0.1.0-rc.46（PR #133） |
+| `b858bf0b` | 默认任务上下文预算由 48_000 提升至 96_000 字符（PR #132） |
 | `02090662` | 发版 0.1.0-rc.45（PR #129） |
 | `8117959f` | 修复 legacy 入站响应分段拼接吞换行（`/详情` 表格行粘连）（PR #128） |
 | `c09c0c24` | 发版 0.1.0-rc.44（PR #127） |
@@ -210,7 +212,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 >
 > 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节与「实时对话驱动开发闭环（2026-12-19 → 2026-12-24）」小节 → `docs/testing/live-dialog-simulation.md` → `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
 >
-> 现状：`main` 最新 `02090662`（rc.45），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.45`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-24 用实时对话驱动开发灵文项目，完成 PR #94–#129（含 rc.33–rc.45 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判、多处原子 edit、摘要去重、`/详情` 长文分条与拼接换行等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `0209438d`（卷管理定稿进度，343/343 通过），worktree `/tmp/lingwen-wfxm-lab` 已干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。
+> 现状：`main` 最新 `27a963f6`（rc.46），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.46`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-24 用实时对话驱动开发灵文项目，完成 PR #94–#133（含 rc.33–rc.46 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判、多处原子 edit、摘要去重、`/详情` 长文分条与拼接换行、默认上下文预算提升至 96_000 等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `0209438d`（卷管理定稿进度，343/343 通过），worktree `/tmp/lingwen-wfxm-lab` 已干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。
 >
 > 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。外部 `eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。近期次要观察项见 §6 第 8 条。
 >
