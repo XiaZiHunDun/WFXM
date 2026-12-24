@@ -23,7 +23,7 @@
 | Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 22 | 全方位测试验证机制：语料矩阵 / 采样判分与体验 gate / 失败回归闭环 / 自适应模拟器 | ✅ P22-A/B/C/D 已落地；eval-gate 连续 3 轮全绿后已切 `--strict`（blocking），工作流由 `EVAL_GATE_ENABLED` 门控并默认 MiniMax 通道（PR #90–#93） | 2026-12-19 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
-| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#137 / rc.33–rc.47；生产 rc.47 运行中；灵文 lab 分支 `wfxm-lab-20261221`（最新 `2d375d48`，443/443 测试通过）；rc.46 `Eval Gate` PASS | 2026-12-24 |
+| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#137 / rc.33–rc.47；生产 rc.47 运行中；灵文 lab 分支 `wfxm-lab-20261221`（最新 `9ae2cc91`，454/454 测试通过；含上下文注入预算、本书 FTS 召回）；rc.46 `Eval Gate` PASS | 2026-12-24 |
 
 ---
 
@@ -713,7 +713,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | rc.46 | #132 | 默认任务上下文预算 48_000 → 96_000 字符（两处 `DEFAULT_TASK_CONTEXT_MAX_CHARS` + 依据注释：全中文最坏约 104k tokens 含输出预留，仍在 128_000 窗口内；测试锁定同步 + 新增 48k–96k 不压缩回归用例；ENV/手册口径同步；owner 决策放宽默认） | 定向 103/103、静态门禁全绿；隔离复测：4 文件只读任务转录估算 78,021 字符（旧线之上、新线之下）`context:compacted` trace 为 0，只读无改动 |
 | rc.47 | #136 | `pi-task-adapter.ts` 在 `detached: true` 模式下将 `approve(taskId, true)` 改为后台异步续跑（立即返回 `running`，后续暂停/终态由 `onSettled` 主动推送；拒绝保持同步；不改冻结文件 `butler-runtime.ts`），消除跨层长任务在确认后跑 build/test 超过 iLink 180s HTTP 超时导致丢完成通知的问题 | 定向 134/134、CI 7/7；rc.47 隔离复测：确认审批后毫秒级回执「已确认，继续执行」，后台跑完 `typecheck/test/build` 后由 `onSettled` 主动推送下一个审批与最终 `【任务完成】`，0 超时 |
 
-灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown）；2026-12-24 在 rc.46/rc.47 隔离环境连续完成实战并推送 `origin/wfxm-lab-20261221`：`0209438d`（卷定稿进度）、`59b476c3`（卷全书汇总与占比）、`eecd3ea6`（版本历史筛选）、`6471ca7a`（书架搜索筛选）、`0d6c6a78`（章节目录筛选）、`7ed51d50`（卷改名路由级集成测试）、`536ec834`（单章导出 Markdown）、`1bc26197`（设定集/大纲筛选 + 整书 Markdown ZIP 包导出）、`9c30e203`（编辑器 Markdown 预览）、`e9af6e37`（FTS5 全局搜索）、`2d375d48`（上下文设定/章节条目置顶与排除），独立复跑 `pnpm typecheck` 通过、`pnpm test` 443/443、build 通过，lab worktree 干净并与远端同步。同日在 `main`（rc.46）上触发 `Eval Gate #51511027284`（`--strict`）`PASS`（`cases=27 recall=94.4% precision=92.0% exactRate=81.5%`）。
+灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown）；2026-12-24 在 rc.46/rc.47 隔离环境连续完成实战并推送 `origin/wfxm-lab-20261221`：`0209438d`（卷定稿进度）、`59b476c3`（卷全书汇总与占比）、`eecd3ea6`（版本历史筛选）、`6471ca7a`（书架搜索筛选）、`0d6c6a78`（章节目录筛选）、`7ed51d50`（卷改名路由级集成测试）、`536ec834`（单章导出 Markdown）、`1bc26197`（设定集/大纲筛选 + 整书 Markdown ZIP 包导出）、`9c30e203`（编辑器 Markdown 预览）、`e9af6e37`（FTS5 全局搜索）、`2d375d48`（上下文设定/章节条目置顶与排除）、`0961b1c6`（STATUS 补交）、`b73f8dc7`（上下文注入字数预算面板）、`9ae2cc91`（本书 FTS 召回注入写作上下文）；独立复跑 `pnpm typecheck` 通过、`pnpm test` 454/454、build 通过，lab worktree 干净并与远端同步。同日在 `main`（rc.46）上触发 `Eval Gate #51511027284`（`--strict`）`PASS`（`cases=27 recall=94.4% precision=92.0% exactRate=81.5%`）。
 
 ### 生产部署（2026-12-24 核对）
 
@@ -724,4 +724,4 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 - 已修：零碎 edit 多次审批（#121 多处原子替换）、摘要重复「用户：审批已通过，请继续完成任务。」（#123 合并计次）、任务状态「待命」不一致/工具「0 核心」/`maxCallsPerTurn:1` 文案（#124）；`/workspace` 路径提示经核查生产代码已无硬编码，无需改。
 - 已处理：默认任务上下文预算由 `48_000` 提升至 `96_000`（2026-12-24 owner 决策，rc.46 发版）——此前长只读任务最多观察到 9 次 `context:compacted` 且过线后几乎每轮重压缩；新默认在全中文最坏情形约 104k tokens（含输出预留），仍在 128_000 窗口内，超限摘要护栏保留。
-- 已处理：灵文 lab 2026-12-24 rc.46/rc.47 实战改动已全部提交推送至 `origin/wfxm-lab-20261221`（最新 `2d375d48`，443/443 通过）；原仓 `/home/ailearn/projects/LingWen` 始终未改动，`WFXM` 分支仍为 `b87bc549`。
+- 已处理：灵文 lab 2026-12-24 rc.46/rc.47 实战改动及后续本地补齐（注入预算 `b73f8dc7`、本书 FTS 召回 `9ae2cc91`）已全部提交推送至 `origin/wfxm-lab-20261221`（最新 `9ae2cc91`，454/454 通过）；原仓 `/home/ailearn/projects/LingWen` 始终未改动，`WFXM` 分支仍为 `b87bc549`。
