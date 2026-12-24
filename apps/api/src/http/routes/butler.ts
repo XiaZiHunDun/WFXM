@@ -376,7 +376,8 @@ export async function handleButlerInboundHttp(
       responseBody = {
         conversationId: inbound.conversationId,
         ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
-        reply: outcome.presented.parts.join(""),
+        // 与非 legacy 形状一致：行边界分段必须以换行拼回，否则表格行/句子粘连。
+        reply: outcome.presented.parts.join("\n"),
         meta: {
           iterations: meta.iterations,
           toolCalls: meta.toolCalls,
