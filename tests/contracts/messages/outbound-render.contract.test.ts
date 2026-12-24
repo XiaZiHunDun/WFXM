@@ -33,8 +33,10 @@ describe("finalizeReply：最终出口的长度与兜底", () => {
 
   it("超长回复被截断到上限附近并带截断标记", () => {
     const reply = finalizeReply(LONG_TEXT_200K)
-    expect(reply.length).toBeGreaterThan(MAX_REPLY_CHARS)
-    expect(reply.length).toBeLessThanOrEqual(MAX_REPLY_CHARS + 32)
+    // 总长（含截断通知）严格不超过上限；下界保留「上限附近」意图：
+    // 边界感知截断只允许在预算后段回收少量长度，不许腰斩。
+    expect(reply.length).toBeLessThanOrEqual(MAX_REPLY_CHARS)
+    expect(reply.length).toBeGreaterThan(MAX_REPLY_CHARS - 512)
     expect(reply).toContain("已截断")
     // 出口出口的文案不带首尾空白（可直接发送）。
     expect(reply).toBe(reply.trim())

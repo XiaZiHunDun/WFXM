@@ -190,10 +190,11 @@ export function truncateForReply(text: string, maxChars: number = MAX_REPLY_CHAR
   const budget = Math.max(0, maxChars - TRUNCATION_NOTICE.length - 1)
   if (budget === 0) return TRUNCATION_NOTICE.slice(0, maxChars)
   const head = text.slice(0, budget)
-  const half = Math.floor(budget / 2)
+  // 边界偏好只在预算后段生效：避免超长单行场景为迁就行边界而丢弃近半内容。
+  const minBoundary = Math.floor(budget * 0.75)
   let end = -1
   const lineBreak = head.lastIndexOf("\n")
-  if (lineBreak >= half) {
+  if (lineBreak >= minBoundary) {
     end = lineBreak
   } else {
     const sentenceBreaks = [
@@ -202,7 +203,7 @@ export function truncateForReply(text: string, maxChars: number = MAX_REPLY_CHAR
       head.lastIndexOf(" "),
       head.lastIndexOf("！") + 1,
       head.lastIndexOf("？") + 1,
-    ].filter((index) => index > 0 && index >= half)
+    ].filter((index) => index > 0 && index >= minBoundary)
     if (sentenceBreaks.length > 0) end = Math.max(...sentenceBreaks)
   }
   if (end < 0) {
