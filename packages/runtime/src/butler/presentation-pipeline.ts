@@ -19,10 +19,10 @@ import {
   FALLBACK_REPLY,
   MAX_REPLY_CHARS,
   MAX_WECHAT_MESSAGE_CHARS,
-  TRUNCATION_NOTICE,
   sanitizeForDemo,
   sanitizeForWechat,
   splitForWechat,
+  truncateForReply,
 } from "./presentation.js"
 import {
   KIND_BUDGET_CHARS,
@@ -282,9 +282,7 @@ function buildPresented(args: BuildArgs): PresentedMessage {
   }
 
   const hardTruncated = content.length > MAX_REPLY_CHARS
-  const finalized = hardTruncated
-    ? `${content.slice(0, MAX_REPLY_CHARS)}\n${TRUNCATION_NOTICE}`
-    : content
+  const finalized = hardTruncated ? truncateForReply(content) : content
   const parts = splitForWechat(finalized, profile.maxChars)
   const message: PresentedMessage = {
     kind: raw.kind,

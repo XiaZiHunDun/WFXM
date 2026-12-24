@@ -107,7 +107,7 @@ export function formatTaskRunCompletionNotify(input: {
   readonly reply: string
   readonly ok: boolean
 }): string {
-  return present(taskRunRaw(input), { observer: presentationObserver }).parts.join("")
+  return present(taskRunRaw(input), { observer: presentationObserver }).parts.join("\n")
 }
 
 /** P3：发送链版本，通知超预算时可用可选 LLM 摘要。 */
@@ -125,7 +125,7 @@ export async function formatTaskRunCompletionNotifyAsync(
     observer: presentationObserver,
     ...options,
   })
-  return parts.join("")
+  return parts.join("\n")
 }
 
 function subagentRaw(input: {
@@ -161,7 +161,7 @@ export function formatSubagentCompletionNotify(input: {
   /** 子代理 run id；有值时压缩消息会附 `/详情 <runId>`。 */
   readonly runId?: string
 }): string {
-  return present(subagentRaw(input), { observer: presentationObserver }).parts.join("")
+  return present(subagentRaw(input), { observer: presentationObserver }).parts.join("\n")
 }
 
 /** P3：发送链版本，通知超预算时可用可选 LLM 摘要。 */
@@ -179,7 +179,7 @@ export async function formatSubagentCompletionNotifyAsync(
     observer: presentationObserver,
     ...options,
   })
-  return parts.join("")
+  return parts.join("\n")
 }
 
 export async function resolveWechatUserFromConversation(
@@ -279,7 +279,7 @@ export async function sendWechatText(args: {
     kind: "chat",
     body: rawText,
     correlationId: "wechat-text",
-  }).parts.join("")
+  }).parts.join("\n")
   // D2.4 step 1: when Composition Root registers a WeChat ChannelPort, prefer the
   // port path; fall back to direct ilinkSendMessage when not present so tests /
   // existing call sites continue to work without DI changes.

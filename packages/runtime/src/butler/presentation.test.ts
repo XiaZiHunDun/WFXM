@@ -3,11 +3,13 @@ import { buildApprovalNotice } from "./approval-notice.js"
 import {
   MAX_REPLY_CHARS,
   MAX_WECHAT_MESSAGE_CHARS,
+  TRUNCATION_NOTICE,
   finalizeReply,
   sanitizeForWechat,
   splitForWechat,
   taskStatusLabel,
   toolActionLabel,
+  truncateForReply,
 } from "./presentation.js"
 
 describe("toolActionLabel", () => {
@@ -103,6 +105,34 @@ describe("finalizeReply", () => {
     const reply = finalizeReply("字".repeat(MAX_REPLY_CHARS + 50))
     expect(reply.length).toBeLessThan(MAX_REPLY_CHARS + 40)
     expect(reply).toContain("已截断")
+  })
+})
+
+describe("truncateForReply", () => {
+  it("keeps short text unchanged", () => {
+    expect(truncateForReply("收到，正在处理。", 100)).toBe("收到，正在处理。")
+  })
+
+  it("prefers a line boundary so table/code rows stay intact", () => {
+    const lines = Array.from({ length: 30 }, () => "a".repeat(10))
+    const result = truncateForReply(lines.join("\n"), 100)
+    expect(result.length).toBeLessThanOrEqual(100)
+    expect(result.startsWith(lines.slice(0, 7).join("\n"))).toBe(true)
+    expect(result.endsWith(`\n${TRUNCATION_NOTICE}`)).toBe(true)
+  })
+
+  it("never splits a surrogate pair on the hard-cut fallback", () => {
+    const result = truncateForReply("😀".repeat(100), 50)
+    const body = result.slice(0, result.length - TRUNCATION_NOTICE.length - 1)
+    expect(body).toBe("😀".repeat(18))
+    expect(result.endsWith(TRUNCATION_NOTICE)).toBe(true)
+  })
+
+  it("finalizeReply truncates multiline replies at a line boundary", () => {
+    const lines = Array.from({ length: 1000 }, (_, i) => `第 ${i + 1} 行检查完成。`)
+    const reply = finalizeReply(lines.join("\n"))
+    expect(reply.endsWith(`。\n${TRUNCATION_NOTICE}`)).toBe(true)
+    expect(reply.length).toBeLessThanOrEqual(MAX_REPLY_CHARS)
   })
 })
 

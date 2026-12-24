@@ -296,6 +296,53 @@ describe("runIlinkPollCycle", () => {
     expect(sleeps).toEqual([500, 1500])
   })
 
+  it("长回复按微信分条上限顺序分发多条消息", async () => {
+    resetInboundOrdering()
+    const lines = Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行长文本内容测试。`)
+    const longReply = lines.join("\n")
+    const sendCalls: { readonly text?: string; readonly clientId?: string }[] = []
+    const stats = await runIlinkPollCycle(
+      {
+        getUpdates: async () => ({
+          ok: true,
+          value: {
+            ret: 0,
+            get_updates_buf: "b-long",
+            msgs: [
+              {
+                msg_id: "m-long",
+                from_user_id: "u-wx",
+                item_list: [{ type: "text", text_item: { content: "详情" } }],
+              },
+            ],
+          },
+        }),
+        postInbound: async () => ({ ok: true, value: longReply }),
+        sendMessage: async (input) => {
+          sendCalls.push(input)
+          return { ok: true, value: {} }
+        },
+        accountId: "bot-self",
+        dmPolicy: "open",
+        emptyPollDelayMs: 0,
+        sessionExpiredSleepMs: 0,
+        sleep: async () => undefined,
+      },
+      { syncBuf: "", seenIds: new Set() },
+    )
+    expect(stats.sent).toBe(1)
+    expect(sendCalls.length).toBeGreaterThan(1)
+    for (const call of sendCalls) {
+      expect((call.text ?? "").length).toBeLessThanOrEqual(1800)
+    }
+    // 行边界分段：按换行拼回必须与原文完全一致（表格行不粘连）。
+    expect(sendCalls.map((call) => call.text ?? "").join("\n")).toBe(longReply)
+    const clientIds = sendCalls.map((call) => call.clientId ?? "")
+    expect(new Set(clientIds).size).toBe(clientIds.length)
+    expect(clientIds[0]).toMatch(/-p1$/)
+    expect(clientIds[clientIds.length - 1]).toMatch(/-p\d+$/)
+  })
+
   it("持续失败时记录并继续轮询", async () => {
     const logs: string[] = []
     const stats = await runIlinkPollCycle(

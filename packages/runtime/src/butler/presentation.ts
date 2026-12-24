@@ -181,6 +181,40 @@ export function sanitizeForDemo(text: string): string {
 }
 
 /**
+ * 边界感知截断：超长时优先落在行边界（表格行/代码行保持完整），其次句末
+ * 或空白边界，最后才按字符硬切（避开代理对中间）；尾部附截断通知。
+ * 总长不超过 maxChars（含通知）。
+ */
+export function truncateForReply(text: string, maxChars: number = MAX_REPLY_CHARS): string {
+  if (text.length <= maxChars) return text
+  const budget = Math.max(0, maxChars - TRUNCATION_NOTICE.length - 1)
+  if (budget === 0) return TRUNCATION_NOTICE.slice(0, maxChars)
+  const head = text.slice(0, budget)
+  // 边界偏好只在预算后段生效：避免超长单行场景为迁就行边界而丢弃近半内容。
+  const minBoundary = Math.floor(budget * 0.75)
+  let end = -1
+  const lineBreak = head.lastIndexOf("\n")
+  if (lineBreak >= minBoundary) {
+    end = lineBreak
+  } else {
+    const sentenceBreaks = [
+      head.lastIndexOf("。") + 1,
+      head.lastIndexOf(". ") + 1,
+      head.lastIndexOf(" "),
+      head.lastIndexOf("！") + 1,
+      head.lastIndexOf("？") + 1,
+    ].filter((index) => index > 0 && index >= minBoundary)
+    if (sentenceBreaks.length > 0) end = Math.max(...sentenceBreaks)
+  }
+  if (end < 0) {
+    end = budget
+    const last = text.charCodeAt(end - 1)
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  }
+  return `${text.slice(0, end).trimEnd()}\n${TRUNCATION_NOTICE}`
+}
+
+/**
  * Final pass for any reply before it leaves the runtime: sanitize, guarantee a
  * non-empty answer, and cap pathological lengths.
  */
@@ -188,7 +222,7 @@ export function finalizeReply(text: string): string {
   const clean = sanitizeForWechat(text)
   if (clean.length === 0) return FALLBACK_REPLY
   if (clean.length <= MAX_REPLY_CHARS) return clean
-  return `${clean.slice(0, MAX_REPLY_CHARS)}\n${TRUNCATION_NOTICE}`
+  return truncateForReply(clean)
 }
 
 /**
@@ -203,7 +237,7 @@ export function finalizeReplyForChannel(text: string): string {
     .trim()
   if (clean.length === 0) return FALLBACK_REPLY
   if (clean.length <= MAX_REPLY_CHARS) return clean
-  return `${clean.slice(0, MAX_REPLY_CHARS)}\n${TRUNCATION_NOTICE}`
+  return truncateForReply(clean)
 }
 
 /**

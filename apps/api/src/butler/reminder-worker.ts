@@ -242,7 +242,7 @@ export async function runReminderTick(args: {
     )
     // P4：写库若与 tick/close 竞争会拖垮 PGlite，返回前等 audit 落地。
     await audit?.flush()
-    const text = presented.parts.join("")
+    const text = presented.parts.join("\n")
     const result = await send({
       to: reminder.wechatUserId,
       text,

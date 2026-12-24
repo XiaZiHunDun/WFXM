@@ -43,6 +43,7 @@ import {
   toChannelOutboundMessages,
 } from "./channel-outbound-media.js"
 import type { ChannelOutboundMedia } from "@butler/ports/core/channel-message.js"
+import { MAX_WECHAT_MESSAGE_CHARS, splitForWechat } from "@butler/runtime/butler/presentation.js"
 
 export type IlinkPollerLogger = {
   readonly warn: (msg: string, ...args: unknown[]) => void
@@ -300,14 +301,31 @@ export async function runIlinkPollCycle(
     let sentResult: ILinkResult<unknown> = { ok: true, value: {} }
     let delivered = false
     if (planned.text.trim()) {
-      sentResult = await deps.sendMessage({ ...sendOpts, text: planned.text })
+      // 长回复（如 /详情 全文）按微信分条上限顺序发送，避免单条巨长消息在真实
+      // iLink 链路上被上游截断；行边界分段保持表格行/代码行完整。
+      const textParts = splitForWechat(planned.text, MAX_WECHAT_MESSAGE_CHARS)
       const retryDelays = [500, 1500]
-      for (let attempt = 0; !sentResult.ok && attempt < retryDelays.length; attempt += 1) {
-        deps.log?.(
-          `[ilink-poller] send failed (attempt ${attempt + 1}/${retryDelays.length + 1}): ${sentResult.reason}`,
-        )
-        await deps.sleep(retryDelays[attempt] ?? 0)
-        sentResult = await deps.sendMessage({ ...sendOpts, text: planned.text })
+      for (let partIndex = 0; partIndex < textParts.length; partIndex += 1) {
+        const partText = textParts[partIndex] ?? ""
+        const partClientId =
+          textParts.length > 1 ? `${replyClientId}-p${partIndex + 1}` : replyClientId
+        sentResult = await deps.sendMessage({
+          ...sendOpts,
+          clientId: partClientId,
+          text: partText,
+        })
+        for (let attempt = 0; !sentResult.ok && attempt < retryDelays.length; attempt += 1) {
+          deps.log?.(
+            `[ilink-poller] send failed (attempt ${attempt + 1}/${retryDelays.length + 1}): ${sentResult.reason}`,
+          )
+          await deps.sleep(retryDelays[attempt] ?? 0)
+          sentResult = await deps.sendMessage({
+            ...sendOpts,
+            clientId: partClientId,
+            text: partText,
+          })
+        }
+        if (!sentResult.ok) break
       }
       delivered = sentResult.ok
     }
