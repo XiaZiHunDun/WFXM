@@ -98,7 +98,8 @@ function toLlmTools(tools: readonly ButlerToolSpec[]): readonly LLMTool[] {
 
 const DEFAULT_MODEL_CALL_TIMEOUT_MS = 30_000
 const DEFAULT_TASK_TURN_TIMEOUT_MS = 30 * 60_000
-const DEFAULT_TASK_CONTEXT_MAX_CHARS = 48_000
+// 与 task-context.ts 的 DEFAULT_TASK_CONTEXT_MAX_CHARS 保持一致（依据见该处注释）。
+const DEFAULT_TASK_CONTEXT_MAX_CHARS = 96_000
 const DEFAULT_SPILL_RETENTION_MS = 24 * 60 * 60_000
 
 function resolveModelCallTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {

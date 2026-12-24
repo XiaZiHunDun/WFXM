@@ -7,7 +7,9 @@
  */
 import type { AgentMessage } from "@butler/pi-agent"
 
-export const DEFAULT_TASK_CONTEXT_MAX_CHARS = 48_000
+// 默认 96_000（2026-12-24 owner 决策，由 48_000 提升）：全中文最坏约 96k tokens
+// + 输出预留仍在模型 128_000 窗口内；48_000 时长只读任务过线后几乎每轮重压缩。
+export const DEFAULT_TASK_CONTEXT_MAX_CHARS = 96_000
 export const DEFAULT_KEEP_RECENT_MESSAGES = 12
 
 const SUMMARY_PREFIX = "[历史摘要]"

@@ -100,7 +100,7 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 - `lab.mjs` 启动即清空 `--out`；不要把 `--out` 指到生产数据目录。
 - 端口冲突时 lab 启动失败并打印网关尾部日志；先检查 `ss -ltn`。
 - 真实模型偶发只回计划句、误用旧任务或编造未执行内容；先查 traces / outbox / 任务日志再归因。
-- rc.40 前存在「上下文压缩摘要丢失原始用户目标」缺陷：压缩次数多/丢弃 >24 条后摘要只剩工具片段，模型会顺着 `git log` 把任务误认成旧功能并虚报完成（rc.39 隔离环境复现，PR #116 修复）。排查时可用 `compactTaskMessages(snapshot.messages, { maxChars: 48000 })` 复现摘要，确认 `[历史摘要]` 中有「任务目标」。
+- rc.40 前存在「上下文压缩摘要丢失原始用户目标」缺陷：压缩次数多/丢弃 >24 条后摘要只剩工具片段，模型会顺着 `git log` 把任务误认成旧功能并虚报完成（rc.39 隔离环境复现，PR #116 修复）。排查时可用 `compactTaskMessages(snapshot.messages, { maxChars: 96000 })` 复现摘要，确认 `[历史摘要]` 中有「任务目标」。
 - rc.41 前 `DESTRUCTIVE_BASH` 的 `-delete\b` 会误匹配文件名（如 `tests/chapter-revision-delete.test.mjs`），导致只读 `sed -n`、`node --test` 也被要求审批（PR #118 已收窄为独立参数 `(?:^|\s)-delete(?:\s|$)`）。
 - `/v1/wechat/inbound` 的 legacy 响应形状**不是**测试专用：它就是生产 iLink poller 消费的 reply 来源（`apps/api/src/http/routes/inbound.ts` 里 `shape: "legacy"`）。排查「单条消息内部文本粘连」（如表格行 `4 || tests/...`）时，优先检查 poller 上游的 HTTP reply 拼接（`apps/api/src/http/routes/butler.ts` 的 `parts.join(...)`），其次才是分段/发送层。PR #126 先修了 poller 分条、边界截断与 run-notify/reminder 的拼接，复测发现残余粘连正来自此处，PR #128（rc.45）修复。
 - 审批预览/命令确认的「待执行」可能在一次任务里出现多次（零碎 edit / 单条命令）；`say.mjs` 默认 `--approval confirm` 会自动确认，观察审批文案时用 `--approval off` 或人工推进。
