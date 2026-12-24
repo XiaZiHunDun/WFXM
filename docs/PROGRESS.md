@@ -23,7 +23,7 @@
 | Phase 21 | 任务层输入覆盖与边界收口（P12 差距 G1–G4 + 语料/契约基线） | ✅ 完成（P21-A/B/C） | 2026-12-17 |
 | Phase 22 | 全方位测试验证机制：语料矩阵 / 采样判分与体验 gate / 失败回归闭环 / 自适应模拟器 | ✅ P22-A/B/C/D 已落地；eval-gate 连续 3 轮全绿后已切 `--strict`（blocking），工作流由 `EVAL_GATE_ENABLED` 门控并默认 MiniMax 通道（PR #90–#93） | 2026-12-19 |
 | Phase 8 | 接入 agent-rag 公共记忆仓库（与 dsh-wfxm 共享） | 🟡 HTTP 共享 + LingWen AX–BD 七轮实跑已通；子代理 capped 误判与跨仓库 typecheck 断裂已修；待生产配置 | 2026-11-30 |
-| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#129 / rc.33–rc.45；生产 rc.45 运行中；灵文 lab 分支 `wfxm-lab-20261221`（338/338 测试通过，另有 5 个未提交改动待定夺） | 2026-12-24 |
+| 实时对话开发闭环（Phase 7 续） | 用模拟主人对话驱动隔离环境开发灵文，发现并修复 WFXM 体验/任务层问题 | ✅ PR #94–#129 / rc.33–rc.45；生产 rc.45 运行中；灵文 lab 分支 `wfxm-lab-20261221`（最新 `0209438d`，343/343 测试通过） | 2026-12-24 |
 
 ---
 
@@ -711,7 +711,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | rc.44 | #126 | iLink poller 按 1800 字分条顺序发送长回复（多条 `clientId` 加 `-pN`）；`truncateForReply` 边界感知截断（行边界优先、预算后 25% 内生效、避代理对、总长含通知不超上限）并同步 outbound-render 契约断言；`run-notify`/`reminder-worker` 分段改 `join("\n")` | 定向 139/139；CI 首跑因契约长度断言失败，修正后 7/7；隔离复测发现 legacy 拼接残余粘连 |
 | rc.45 | #128 | `/v1/wechat/inbound` legacy 响应 `parts.join("")` 改 `join("\n")`——该响应形状即生产 iLink poller 的消费路径，其拼接在到达 poller 前吞掉行边界换行（实测详情单条内 `4 \|\| tests/...` 粘连） | 定向 136/136、HTTP 全目录 212/212；隔离复测：`/详情` 25 行表格完整、详情与主动推送两路径粘连特征均为 0、尾部完整 |
 
-灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown），已推送 `origin/wfxm-lab-20261221`，`pnpm typecheck` 通过、`pnpm test` 338/338。其后真实开发任务「卷管理定稿进度」（`finalCount`/`formatFinalProgress`，5 个文件）独立复跑 typecheck 通过、`pnpm test` 343/343，尚在 lab worktree 未提交，去向待 owner 定夺。
+灵文 lab 提交：`14d6a7e7`（编辑器状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown），已推送 `origin/wfxm-lab-20261221`，`pnpm typecheck` 通过、`pnpm test` 338/338。其后真实开发任务「卷管理定稿进度」（`finalCount`/`formatFinalProgress`，5 个文件）已于 2026-12-24 提交为 `0209438d` 并推送 `origin/wfxm-lab-20261221`，commit 前独立复跑 typecheck 通过、`pnpm test` 343/343；lab worktree 已干净并与远端同步。
 
 ### 生产部署（2026-12-24 核对）
 
@@ -722,4 +722,4 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 
 - 已修：零碎 edit 多次审批（#121 多处原子替换）、摘要重复「用户：审批已通过，请继续完成任务。」（#123 合并计次）、任务状态「待命」不一致/工具「0 核心」/`maxCallsPerTurn:1` 文案（#124）；`/workspace` 路径提示经核查生产代码已无硬编码，无需改。
 - 仍观察：默认 `48_000` 字符任务上下文预算在长任务/大文件只读分析时触发频繁压缩（最多观察到 9 次）；不放宽默认预算前提下仅观察，是否调整等 owner 决定。
-- 待 owner 定夺：灵文 lab「卷管理定稿进度」5 个未提交改动（提交到 `wfxm-lab-20261221` 或回滚）；原仓 `/home/ailearn/projects/LingWen` 始终未改动。
+- 已处理：灵文 lab「卷管理定稿进度」5 个改动已提交 `0209438d` 并推送 `origin/wfxm-lab-20261221`（2026-12-24，owner 选定提交路径，commit 前复跑 343/343）；原仓 `/home/ailearn/projects/LingWen` 始终未改动，`WFXM` 分支仍为 `b87bc549`。
