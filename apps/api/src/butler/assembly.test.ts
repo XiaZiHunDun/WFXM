@@ -83,15 +83,15 @@ describe("resolveMaxConcurrentTasks", () => {
 })
 
 describe("resolveTaskContextMaxChars", () => {
-  it("defaults to 48k characters and warns on invalid input", () => {
-    expect(resolveTaskContextMaxChars({})).toBe(48_000)
+  it("defaults to 96k characters and warns on invalid input", () => {
+    expect(resolveTaskContextMaxChars({})).toBe(96_000)
     const warnings: string[] = []
     expect(
       resolveTaskContextMaxChars(
         { BUTLER_V5_TASK_CONTEXT_MAX_CHARS: "lots" },
         { warn: (message) => warnings.push(message) },
       ),
-    ).toBe(48_000)
+    ).toBe(96_000)
     expect(warnings).toHaveLength(1)
   })
 

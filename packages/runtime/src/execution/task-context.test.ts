@@ -103,7 +103,18 @@ describe("compactTaskMessages", () => {
     const messages = [system("system"), user("short")]
     const result = compactTaskMessages(messages)
     expect(result.compacted).toBe(false)
-    expect(DEFAULT_TASK_CONTEXT_MAX_CHARS).toBe(48_000)
+    expect(DEFAULT_TASK_CONTEXT_MAX_CHARS).toBe(96_000)
+  })
+
+  it("keeps a 48k–96k transcript uncompacted under the default budget", () => {
+    // 30 条约 2k 字的消息：总量约 62k，旧默认 48k 会压缩，新默认不应。
+    const messages: AgentMessage[] = [system("system")]
+    for (let index = 0; index < 30; index += 1) {
+      messages.push(user(`question ${index} ${"q".repeat(2_000)}`))
+    }
+    const result = compactTaskMessages(messages)
+    expect(result.compacted).toBe(false)
+    expect(result.dropped).toBe(0)
   })
 
   it("can disable compaction with a non-positive budget", () => {
