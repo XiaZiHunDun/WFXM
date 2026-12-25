@@ -1,6 +1,6 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-24** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-25** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）、[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)（实时对话隔离测试手册）。
@@ -19,7 +19,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 **Phase 22（全方位测试验证机制，P22-A/B/C/D 已落地，PR #80–#93）**：P22-A 工具选择判分（`tests/eval/tool-selection.ts`）+ 16 条表面变体 + `pnpm eval:tool-selection`；P22-B 体验指标 + 共享采样 + `tests/eval/gate.ts` + `pnpm eval:gate` + `.github/workflows/eval-gate.yml`；P22-C 失败→回归闭环证据断言草稿（`trace-to-scenario` + `/复盘` → `/转用例`）；P22-D 自适应真人模拟器（`--corpus` 语料驱动、失败变体重试、回归注入）。评测环境保真（PR #85–#87）：每样本独立环境，fixture 工作区（README/package.json）+ MCP 只读 stub（`open_meteo`/`github`）+ 确定性邮件 stub + 固定时钟 `2026-12-17T02:00:00Z`（周四 10:00 Asia/Shanghai）+ 基线日历/待办/提醒/账本；`eval-gate` 多轮体验指标取单轮最大值、耗时用 `performance.now()`。收敛（PR #90–#93）：判分口径 `allowExtra` + duplicate + human-sim 工具轨迹失败触发变体重试；评测环境与 human-sim 网关接回本地记忆（`BUTLER_V5_MEMORY_MODE=local` + 每样本独立 `memory.json`）；模型可见工具面隐藏 `recall_history` 统一用 `session_search`；`eval-gate` 连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`）后切 `pnpm eval:gate -- --strict`（blocking），默认阈值未放宽；工作流改用独立仓库变量 `EVAL_GATE_ENABLED=true` 门控，默认 MiniMax 通道（`MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY`，模型 `deepseek-flash`），每周一 UTC 03:00 定时 + 手动触发；外部 `eval.yml` 保持 `AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`（暂未启用）。
 
-**实时对话驱动开发闭环（2026-12-19 → 2026-12-24，PR #94–#137，rc.33–rc.47）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `368b5f37`，已推 `origin/wfxm-lab-20261221`，468/468 通过；含筛选族、MD 导出包、编辑器预览、FTS5、上下文置顶/排除、注入预算、本书 FTS 召回、超预算自动裁块、全书/卷滚动摘要与全书·本卷 LLM 浓缩缓存），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）、同文件多处修改合并为一次 `edit` 原子替换（#121）、压缩摘要合并重复审批续跑句（#123）、未配白名单工具计数/idle 状态文案/单轮限次提示（#124）、`/详情` 长文分条下发与边界感知截断（#126）、legacy 入站响应分段拼接入行修复表格粘连（#128）、默认任务上下文预算由 48_000 提升至 96_000（#132）、detached 模式下确认审批改为后台异步续跑消除长任务 HTTP 超时丢通知（#136）。已逐项发版部署到 rc.47，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
+**实时对话驱动开发闭环（2026-12-19 → 2026-12-25，PR #94–#137，rc.33–rc.47）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `084f286a`，已推 `origin/wfxm-lab-20261221`，481/481 通过；含筛选族、MD 导出包、编辑器预览、FTS5、上下文置顶/排除、注入预算、本书 FTS 召回、超预算自动裁块、全书/卷滚动摘要与全书·本卷 LLM 浓缩缓存、结构化记忆块、浓缩缓存过期提示、时间线注入、卷实体表与卷简介编辑），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）、同文件多处修改合并为一次 `edit` 原子替换（#121）、压缩摘要合并重复审批续跑句（#123）、未配白名单工具计数/idle 状态文案/单轮限次提示（#124）、`/详情` 长文分条下发与边界感知截断（#126）、legacy 入站响应分段拼接入行修复表格粘连（#128）、默认任务上下文预算由 48_000 提升至 96_000（#132）、detached 模式下确认审批改为后台异步续跑消除长任务 HTTP 超时丢通知（#136）。已逐项发版部署到 rc.47，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
 
 ## 1. 新对话先读顺序
 
@@ -29,14 +29,14 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
    （§10 实施进展与真实基线；需要管家/任务层细节再读 Phase 20/21 spec）；
 4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
-## 2. 运行态（本机开发，2026-12-24 核对）
+## 2. 运行态（本机开发，2026-12-25 核对）
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
 | 仓库 | `/home/ailearn/projects/WFXM`，`main` 干净，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
 | 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.47`；网关运行在 3010/3011，配置 `config.yaml`（hash `fc4d3633…`）与 `credentials.yaml`（hash `eb059e07…`）未变 | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
 | 隔离实时对话环境 | 按需启动 `node scripts/acceptance/live-dialog/lab.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --out .scratch/live-dialog --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md`（3360/3361/9960，测试后停 lab 并清理 `.scratch/live-dialog`） | `curl -s http://127.0.0.1:3360/health` |
-| 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `368b5f37`（`origin/wfxm-lab-20261221`，含筛选族、MD 导出包、编辑器预览、FTS5、上下文置顶/排除、注入预算、FTS 召回、自动裁块、全书/卷滚动摘要与浓缩缓存、多卷上下文烟测等；`pnpm typecheck` 通过、`pnpm test` 468/468），worktree 干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
+| 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `084f286a`（`origin/wfxm-lab-20261221`，含筛选族、MD 导出包、编辑器预览、FTS5、上下文工程全套、结构化记忆、rollup 过期 UX、时间线注入、卷实体表与卷简介等；`pnpm typecheck` 通过、`pnpm test` 481/481），worktree 干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
 | 微信网关 | 生产 3010 已运行 rc.47；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
 | CI | GitHub Actions 7 个 job（static/unit/integration/package/smoke/deploy/docker） | `gh pr checks <n> --watch` |
 
@@ -163,11 +163,11 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 6. 每个插件落地后（若未来解冻）：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
 7. **P22 验证机制（已完成，2026-12-19 起 blocking）**：P22-A/B/C/D 已落地（PR #80–#93），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发；CI 工作流 `.github/workflows/eval-gate.yml` 由仓库变量 `EVAL_GATE_ENABLED=true` 门控、默认 `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` + `deepseek-flash`，周一 UTC 03:00 定时 + 手动触发，已切 `pnpm eval:gate -- --strict`（blocking，违例退出码 2）；连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`），默认阈值未放宽、语料期望未改。外部 `.github/workflows/eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
-8. **实时对话测试观察项（2026-12-24 更新）**：
+8. **实时对话测试观察项（2026-12-25 更新）**：
    - 已修：同文件零碎 `edit` 多次独立审批——`edit` 新增多处原子替换后一次审批（PR #121，隔离复测两处修改仅 1 次审批）；
    - 已修：摘要重复写入「用户：审批已通过，请继续完成任务。」——合并计次并去重（PR #123）；工具列表「0 核心」、idle 状态误显「待命」、`maxCallsPerTurn:1` 误导文案（PR #124；`/workspace` 路径提示经核查生产代码已无硬编码、无需改）；
    - 已处理：默认任务上下文预算由 `48_000` 提升至 `96_000` 字符（2026-12-24 owner 决策，rc.46 发版）——长只读任务单任务最多观察到 9 次 `context:compacted`，过线后几乎每轮重压缩；96_000 对全中文最坏情形约 96k tokens + 输出预留 8_192 ≈ 104k，仍在代码假定的 128_000 窗口内，超限摘要护栏保留；
-   - 灵文 lab 后续功能开发（`wfxm-lab-20261221`，已推远端）已完成：编辑器状态徽标 `14d6a7e7`、删除单条版本快照 `5442c2d9`、导出单条版本快照为 Markdown `361f3fea`；2026-12-24 连续完成 5 轮 rc.46 实战并推送：卷定稿进度 `0209438d`、卷全书汇总与占比 `59b476c3`、版本历史筛选 `eecd3ea6`、书架搜索筛选 `6471ca7a`、章节目录筛选 `0d6c6a78`、卷改名首尾空格路由级集成测试 `7ed51d50`、单章导出 Markdown `536ec834`；2026-12-24 rc.47 隔离实战合并推送 `1bc26197`（设定集/大纲筛选、整书 MD ZIP）、`9c30e203`（编辑器 Markdown 预览）、`e9af6e37`（FTS5 全局搜索）、`2d375d48`（上下文设定/章节条目置顶与排除）、`0961b1c6`（STATUS 补交）、`b73f8dc7`（上下文注入字数预算面板）、`9ae2cc91`（本书 FTS 召回注入写作上下文）；其后本地补齐上下文工程里程碑：`390bb929`（超预算自动裁块）、`39d939ae`（全书/卷滚动摘要 + 全书 LLM 浓缩）、`cbce48cf`（工作台刷新全书浓缩与 rollup 统计）、`30af7679`（本卷 LLM 浓缩缓存，`rollup_meta.volumes`）、`56edf073`（STATUS §6 对齐）、`368b5f37`（多卷上下文烟测 `chapter-context-multivolume-smoke`）；最新功能 HEAD `368b5f37`，`pnpm test` 468/468；2026-12-24 在 `main`（rc.46）上触发 `Eval Gate #51511027284`（`--strict`）`PASS`（`cases=27 recall=94.4% precision=92.0% exactRate=81.5%`）。
+   - 灵文 lab 后续功能开发（`wfxm-lab-20261221`，已推远端）已完成：编辑器状态徽标 `14d6a7e7`、删除单条版本快照 `5442c2d9`、导出单条版本快照为 Markdown `361f3fea`；2026-12-24 连续完成 5 轮 rc.46 实战并推送：卷定稿进度 `0209438d`、卷全书汇总与占比 `59b476c3`、版本历史筛选 `eecd3ea6`、书架搜索筛选 `6471ca7a`、章节目录筛选 `0d6c6a78`、卷改名首尾空格路由级集成测试 `7ed51d50`、单章导出 Markdown `536ec834`；2026-12-24 rc.47 隔离实战合并推送 `1bc26197`（设定集/大纲筛选、整书 MD ZIP）、`9c30e203`（编辑器 Markdown 预览）、`e9af6e37`（FTS5 全局搜索）、`2d375d48`（上下文设定/章节条目置顶与排除）、`0961b1c6`（STATUS 补交）、`b73f8dc7`（上下文注入字数预算面板）、`9ae2cc91`（本书 FTS 召回注入写作上下文）；其后本地补齐上下文工程里程碑：`390bb929`（超预算自动裁块）、`39d939ae`（全书/卷滚动摘要 + 全书 LLM 浓缩）、`cbce48cf`（工作台刷新全书浓缩与 rollup 统计）、`30af7679`（本卷 LLM 浓缩缓存，`rollup_meta.volumes`）、`56edf073`（STATUS §6 对齐）、`368b5f37`（多卷上下文烟测 `chapter-context-multivolume-smoke`）；2026-12-25 本地继续推送：`ab155a3b`（结构化记忆块：人物/关系/伏笔）、`1816cc84`（浓缩缓存过期提示与「刷新全书+本卷」）、`1725117d`（时间线注入、已回收伏笔分类约定）、`31e6d302`（`volumes` 实体表与 API、卷管理页卷简介）、`084f286a`（卷简介编辑区样式）；最新功能 HEAD `084f286a`，`pnpm test` 481/481；2026-12-24 在 `main`（rc.46）上触发 `Eval Gate #51511027284`（`--strict`）`PASS`（`cases=27 recall=94.4% precision=92.0% exactRate=81.5%`）。
 
 ## 7. 验证命令（提交前全跑）
 
@@ -214,7 +214,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 >
 > 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节与「实时对话驱动开发闭环（2026-12-19 → 2026-12-24）」小节 → `docs/testing/live-dialog-simulation.md` → `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
 >
-> 现状：`main` 最新见 `git log -1`（rc.47 基线 `57479538` / PR #139 文档同步后更新），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.47`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-24 用实时对话驱动开发灵文项目，完成 PR #94–#137（含 rc.33–rc.47 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判、多处原子 edit、摘要去重、`/详情` 长文分条与拼接换行、默认上下文预算提升至 96_000、detached 确认审批后台异步续跑等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `368b5f37`（468/468；含注入预算、FTS 召回、自动裁块、全书/卷滚动摘要与浓缩缓存、多卷上下文烟测），worktree `/tmp/lingwen-wfxm-lab` 已干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。2026-12-24 rc.46 `Eval Gate #51511027284`（`--strict`）PASS。
+> 现状：`main` 最新见 `git log -1`（rc.47 基线 `57479538` / PR #139 文档同步后更新），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.47`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-25 用实时对话驱动开发灵文项目，完成 PR #94–#137（含 rc.33–rc.47 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判、多处原子 edit、摘要去重、`/详情` 长文分条与拼接换行、默认上下文预算提升至 96_000、detached 确认审批后台异步续跑等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `084f286a`（481/481；含上下文工程全套、结构化记忆、rollup 过期 UX、时间线注入、卷实体表与卷简介编辑），worktree `/tmp/lingwen-wfxm-lab` 已干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。2026-12-24 rc.46 `Eval Gate #51511027284`（`--strict`）PASS。
 >
 > 下一步：owner 2026-12-17 明确以下均先不做（需 owner 明确解冻）：P20 剩余 22 条 planned（地图/POI/交通、依赖天气/邮件/位置事件流的条件触发）、P2 其余外部副作用（发消息/预订/支付/智能家居等）、Phase 8 共享记忆生产对接、Phase 15 三项（代码插件执行/策略编辑 UI/远程 registry）；真实 LLM 开发任务基准按触发条件延后（见 `TODO_DEFERRED.md` §5.2）。外部 `eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。近期次要观察项见 §6 第 8 条。
 >
