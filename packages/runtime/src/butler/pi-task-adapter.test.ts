@@ -299,7 +299,7 @@ describe("createPiTaskPortAdapter", () => {
   })
 
   it("redacts the workspace path from task results", async () => {
-    const { adapter } = setup(scriptedStream([{ text: `已写入 ${root}/a.txt` }]))
+    const { adapter } = setup(scriptedStream([{ text: `写入位置：${root}/a.txt` }]))
 
     const ref = await adapter.start({ projectId: "p1", goal: "写文件" })
     expect(ref.lastReply).toContain("项目目录")
@@ -580,7 +580,9 @@ describe("createPiTaskPortAdapter", () => {
   })
 
   it("取消任务回 idle 且 outcome=dropped，保留转录可继续（P21 G4）", async () => {
-    const { adapter, runner } = setup(scriptedStream([{ text: "已完成" }, { text: "继续后完成" }]))
+    const { adapter, runner } = setup(
+      scriptedStream([{ text: "第一阶段结束。" }, { text: "继续后收尾" }]),
+    )
     const ref = await adapter.start({ projectId: "p1", goal: "主任务", conversationId: "c1" })
     expect(ref.status).toBe("idle")
 
@@ -596,7 +598,7 @@ describe("createPiTaskPortAdapter", () => {
     const continued = await adapter.continue?.(ref.taskId, "继续")
     expect(continued?.status).toBe("idle")
     expect(continued?.outcome).toBe("ready")
-    expect(continued?.lastReply).toContain("继续后完成")
+    expect(continued?.lastReply).toContain("继续后收尾")
     expect((await runner.load(ref.taskId))?.snapshot.lastTurn).toBe("completed")
   })
 })

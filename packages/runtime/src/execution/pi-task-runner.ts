@@ -27,6 +27,10 @@ import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import type { ButlerProcedureAdvance } from "@butler/ports/core/butler-task.js"
 import { createPiNativeTools, type PiBashSandbox } from "./pi-native-tools.js"
 import { compactTaskMessages } from "./task-context.js"
+import {
+  HOLLOW_DELIVERY_FAILURE_MESSAGE,
+  isHollowDeliveryReply,
+} from "./task-delivery-gate.js"
 import { createPiStreamFn } from "./pi-model.js"
 import { interruptedRunRecord } from "./pi-run-recovery.js"
 import { DEFAULT_PI_TASK_SYSTEM_PROMPT } from "./pi-task-prompt.js"
@@ -383,6 +387,10 @@ function isPlanOnlyReply(text: string): boolean {
   if (PLAN_ONLY_DONE.test(value)) return false
   if (/了/u.test(value.replace(/了解/g, ""))) return false
   return PLAN_ONLY_EN.test(value) || PLAN_ONLY_ZH.test(value)
+}
+
+function taskGoalContext(record: PiTaskSessionRecord, prompt: string): string {
+  return [record.snapshot.summary ?? "", ...(record.snapshot.constraints ?? []), prompt].join("\n")
 }
 
 function lastUserText(messages: readonly AgentMessage[]): string {
@@ -1413,7 +1421,22 @@ export class PiTaskRunner {
       !session.closed &&
       toolCalls.length === 0 &&
       isPlanOnlyReply(draftReply)
-    const failedFinal = failed || planOnly || integrityBlocked
+    const changedSoFar = [
+      ...new Set([...(session.record.snapshot.changedFiles ?? []), ...changedFilesOf(toolCalls)]),
+    ]
+    const hollowDelivery =
+      !paused &&
+      !cancelled &&
+      !failed &&
+      !session.closed &&
+      !planOnly &&
+      isHollowDeliveryReply({
+        reply: draftReply,
+        toolCallsCount: toolCalls.length,
+        changedFilesCount: changedSoFar.length,
+        goalContext: taskGoalContext(session.record, prompt),
+      })
+    const failedFinal = failed || planOnly || integrityBlocked || hollowDelivery
     // close() is final: the record was deleted, so an in-flight turn must not
     // resurrect it with a trailing save.
     const closed = session.closed
@@ -1451,8 +1474,10 @@ export class PiTaskRunner {
           (failedFinal
             ? (failureReason ??
               (planOnly
-                ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体的指令。"
-                : "任务执行失败"))
+                ? "模型只给出了执行计划，没有实际执行任何操作；请重试或补充更具体指令。"
+                : hollowDelivery
+                  ? HOLLOW_DELIVERY_FAILURE_MESSAGE
+                  : "任务执行失败"))
             : "") ||
           (pausedByRequest ? "任务已暂停。" : "") ||
           (terminationReason ?? "") ||

@@ -1,6 +1,6 @@
 # 实时对话模拟测试（live-dialog）操作手册
 
-> 更新：2026-12-21
+> 更新：2026-12-25
 > 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`
 > 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
 
@@ -74,6 +74,7 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 
 ## §5 开发型任务经验（灵文案例）
 
+- **假完成与空心交付**（2026-12-25）：任务层可能在 **零 write/edit/bash、worktree 无 commit** 时仍推 `【任务完成】`（通知里「先查看仓库 / 已确认 HEAD」）。**不要信完成通知**；必须在 project worktree 自验 `git log -1`、`git status -sb`、`pnpm test`。对策：任务拆小、完成条件写死「commit+push+贴 `# pass`」、假完成点名重发；大包任务先发 **`切到 灵文1号`** 再带 `/tmp/lingwen-wfxm-lab` 路径。产品修复见 [`../FEEDBACK.md`](../FEEDBACK.md) §8.1（`task-delivery-gate` 空心交付门禁）。
 - 流程：切项目 → 只读探测结构 → 拆小步任务开发（如重试、自动备份、页面）→ 每步独立测试与构建。
 - 任务层工具预算有限（默认 24，环境常配 40）：大范围全仓扫描会耗尽额度，改成聚焦目录的小任务。
 - 测试不要假设默认目录为空（如启动自动备份已生成文件），用运行前后集合比对。
@@ -100,6 +101,7 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 - `lab.mjs` 启动即清空 `--out`；不要把 `--out` 指到生产数据目录。
 - 端口冲突时 lab 启动失败并打印网关尾部日志；先检查 `ss -ltn`。
 - 真实模型偶发只回计划句、误用旧任务或编造未执行内容；先查 traces / outbox / 任务日志再归因。
+- **空心交付（假完成变体）**：短计划句会落 `failed`（D6）；**多行**回复含「已完成 / 已同步 / 测试通过」但 traces 无工具、快照无 `changedFiles` 时，rc 起应落 `【任务失败】`（空心交付门禁）。合并前在 lab 用「只说话不改库」prompt 回归。
 - rc.40 前存在「上下文压缩摘要丢失原始用户目标」缺陷：压缩次数多/丢弃 >24 条后摘要只剩工具片段，模型会顺着 `git log` 把任务误认成旧功能并虚报完成（rc.39 隔离环境复现，PR #116 修复）。排查时可用 `compactTaskMessages(snapshot.messages, { maxChars: 96000 })` 复现摘要，确认 `[历史摘要]` 中有「任务目标」。
 - rc.41 前 `DESTRUCTIVE_BASH` 的 `-delete\b` 会误匹配文件名（如 `tests/chapter-revision-delete.test.mjs`），导致只读 `sed -n`、`node --test` 也被要求审批（PR #118 已收窄为独立参数 `(?:^|\s)-delete(?:\s|$)`）。
 - `/v1/wechat/inbound` 的 legacy 响应形状**不是**测试专用：它就是生产 iLink poller 消费的 reply 来源（`apps/api/src/http/routes/inbound.ts` 里 `shape: "legacy"`）。排查「单条消息内部文本粘连」（如表格行 `4 || tests/...`）时，优先检查 poller 上游的 HTTP reply 拼接（`apps/api/src/http/routes/butler.ts` 的 `parts.join(...)`），其次才是分段/发送层。PR #126 先修了 poller 分条、边界截断与 run-notify/reminder 的拼接，复测发现残余粘连正来自此处，PR #128（rc.45）修复。
@@ -123,5 +125,6 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 
 ## §9 经验来源
 
+- 2026-12-25 live-dialog 灵文卷实体线（lab `cac6aa75` → `0a22dbc7`）：记录假完成任务 id（`task-3c5c…`、`task-b6fee…`、`task-726c…`）与拆单/证据/独立验收打法；沉淀 [`../FEEDBACK.md`](../FEEDBACK.md) §8.1 与 runtime `task-delivery-gate`。
 - 2026-12-21 与 WFXM 多轮真实对话开发灵文项目（worktree 提交 `1ed42df2` → `3e460537`），发现的问题经 PR #105、#107、#109 修复，并在 rc.35–rc.37 隔离环境复测。
 - 2026-12-21 → 2026-12-22 继续真实对话开发灵文（worktree 提交 `be41a809` → `361f3fea`），发现并修复：大文件 read/edit 与审批预览（PR #114，rc.39）、上下文压缩丢目标（PR #116，rc.40）、文件名 `-delete` 审批误判（PR #118，rc.41）；各版本均在隔离环境复测，生产已部署 rc.41。灵文已完成功能提交 `14d6a7e7`（状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown）。
