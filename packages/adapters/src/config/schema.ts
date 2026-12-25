@@ -238,12 +238,12 @@ function normalizeServer(raw: unknown, issues: ConfigIssue[]): ServerConfig {
   const input = isRecord(raw) ? raw : {}
   const port = num(input["port"])
   const wsPort = num(input["wsPort"])
-  const database = pickEnum<DatabaseKind>(input["database"], ["pglite", "postgres"])
+  const database = pickEnum<DatabaseKind>(input["database"], ["pglite", "postgres", "sqlite"])
   if (input["database"] !== undefined && database === undefined) {
     issues.push({
       level: "warning",
       path: "server.database",
-      message: "database 只支持 pglite / postgres",
+      message: "database 只支持 pglite / postgres / sqlite",
     })
   }
   if (port !== undefined && (!Number.isInteger(port) || port <= 0 || port > 65535)) {
@@ -262,6 +262,7 @@ function normalizeServer(raw: unknown, issues: ConfigIssue[]): ServerConfig {
     wsPort: wsPort ?? 3001,
     dataDir: str(input["dataDir"]) ?? "~/.butler/v5-data",
     database: database ?? "pglite",
+    ...(str(input["sqlitePath"]) === undefined ? {} : { sqlitePath: str(input["sqlitePath"]) }),
     ...(str(input["databaseUrl"]) === undefined ? {} : { databaseUrl: str(input["databaseUrl"]) }),
     ...(str(input["inboundSecret"]) === undefined
       ? {}
@@ -470,6 +471,9 @@ export function normalizeConfig(
       ...(server.databaseUrl === undefined
         ? {}
         : { databaseUrl: expand(server.databaseUrl, "server.databaseUrl") }),
+      ...(server.sqlitePath === undefined
+        ? {}
+        : { sqlitePath: expand(server.sqlitePath, "server.sqlitePath") }),
     },
     providers: Object.fromEntries(
       Object.entries(providers).map(([id, spec]) => [

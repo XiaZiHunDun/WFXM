@@ -1,11 +1,14 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm"
 import type {
+  DurableMemoryKind,
+  DurableMemoryPayload,
   DurableMemoryPromotedBy,
   DurableMemoryProvenance,
   DurableMemoryRecord,
   DurableMemorySourceKind,
   DurableMemoryStatus,
 } from "@butler/domain/knowledge/durable-memory.js"
+import type { CandidateForPromote } from "@butler/domain/knowledge/auto-promote.js"
 import type { ButlerDb } from "./db.js"
 import { durableMemories } from "./schema.js"
 
@@ -45,7 +48,7 @@ export interface DurableMemoryStore {
     readonly now: Date
     readonly windowMs: number
     readonly limit: number
-  }) => Promise<readonly { id: string; subject: string; content: string; createdAt: Date }[]>
+  }) => Promise<readonly CandidateForPromote[]>
   /** G4: batch mark status='confirmed' + promoted_by='sweeper' + promoted_at=now; idempotent (WHERE status='candidate'). */
   readonly markAutoPromoted: (input: {
     readonly ids: readonly string[]
@@ -69,6 +72,13 @@ export interface DurableMemoryStore {
   readonly deleteBySourceMessageId: (messageId: string) => Promise<number>
   /** Cascade when a source document is deleted. */
   readonly deleteBySourceDocumentId: (documentId: string) => Promise<number>
+  /** M7: subjects that still have mergeable confirmed rows. */
+  readonly listConsolidationSubjects: (input: { readonly limit: number }) => Promise<readonly string[]>
+  /** M7: atomically insert consolidation candidate + archive sources. */
+  readonly applyConsolidation: (input: {
+    readonly proposal: DurableMemoryRecord
+    readonly archiveIds: readonly string[]
+  }) => Promise<{ readonly archived: number }>
 }
 
 function toRecord(row: typeof durableMemories.$inferSelect): DurableMemoryRecord {
@@ -89,6 +99,11 @@ function toRecord(row: typeof durableMemories.$inferSelect): DurableMemoryRecord
     rolledBackBy: row.rolledBackBy,
     rolledBackAt: row.rolledBackAt ? row.rolledBackAt.getTime() : null,
     rollbackReason: row.rollbackReason,
+    memoryKind: (row.memoryKind ?? "legacy") as DurableMemoryKind,
+    canonicalKey: row.canonicalKey ?? null,
+    payload: (row.payload ?? null) as DurableMemoryPayload | null,
+    supersedesMemoryId: row.supersedesMemoryId ?? null,
+    consolidatedIntoMemoryId: row.consolidatedIntoMemoryId ?? null,
   }
 }
 
@@ -107,6 +122,11 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
         createdAt: new Date(record.createdAt),
         updatedAt: new Date(record.updatedAt),
         confirmedAt: record.confirmedAt !== null ? new Date(record.confirmedAt) : null,
+        memoryKind: record.memoryKind,
+        canonicalKey: record.canonicalKey,
+        payload: record.payload,
+        supersedesMemoryId: record.supersedesMemoryId,
+        consolidatedIntoMemoryId: record.consolidatedIntoMemoryId,
       })
       return record
     },
@@ -132,6 +152,11 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
           expiresAt: record.expiresAt !== null ? new Date(record.expiresAt) : null,
           updatedAt: new Date(record.updatedAt),
           confirmedAt: record.confirmedAt !== null ? new Date(record.confirmedAt) : null,
+          memoryKind: record.memoryKind,
+          canonicalKey: record.canonicalKey,
+          payload: record.payload,
+          supersedesMemoryId: record.supersedesMemoryId,
+          consolidatedIntoMemoryId: record.consolidatedIntoMemoryId,
         })
         .where(eq(durableMemories.memoryId, record.id))
       return record
@@ -253,12 +278,24 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
           subject: durableMemories.subject,
           content: durableMemories.content,
           createdAt: durableMemories.createdAt,
+          sourceKind: durableMemories.sourceKind,
+          provenance: durableMemories.provenance,
         })
         .from(durableMemories)
         .where(and(eq(durableMemories.status, "candidate"), lt(durableMemories.createdAt, cutoff)))
         .orderBy(asc(durableMemories.createdAt))
         .limit(input.limit)
-      return rows
+      return rows.map((row) => {
+        const prov = (row.provenance ?? {}) as { note?: string }
+        return {
+          id: row.id,
+          subject: row.subject,
+          content: row.content,
+          createdAt: row.createdAt,
+          sourceKind: row.sourceKind as DurableMemorySourceKind,
+          ...(typeof prov.note === "string" ? { provenanceNote: prov.note } : {}),
+        }
+      })
     },
 
     async markAutoPromoted(input) {
@@ -326,6 +363,64 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
         .where(sql`${durableMemories.provenance}->>'documentId' = ${documentId}`)
         .returning()
       return deleted.length
+    },
+
+    async listConsolidationSubjects(input) {
+      const rows = await db
+        .selectDistinct({ subject: durableMemories.subject })
+        .from(durableMemories)
+        .where(
+          and(
+            eq(durableMemories.status, "confirmed"),
+            isNull(durableMemories.consolidatedIntoMemoryId),
+            ne(durableMemories.memoryKind, "profile_slot"),
+          ),
+        )
+        .limit(input.limit)
+      return rows.map((row) => row.subject)
+    },
+
+    async applyConsolidation(input) {
+      const { proposal, archiveIds } = input
+      if (archiveIds.length === 0) return { archived: 0 }
+      let archived = 0
+      await db.transaction(async (tx) => {
+        await tx.insert(durableMemories).values({
+          memoryId: proposal.id,
+          subject: proposal.subject,
+          content: proposal.content,
+          sourceKind: proposal.sourceKind,
+          status: proposal.status,
+          confidence: proposal.confidence,
+          provenance: proposal.provenance,
+          expiresAt: proposal.expiresAt !== null ? new Date(proposal.expiresAt) : null,
+          createdAt: new Date(proposal.createdAt),
+          updatedAt: new Date(proposal.updatedAt),
+          confirmedAt: null,
+          memoryKind: proposal.memoryKind,
+          canonicalKey: proposal.canonicalKey,
+          payload: proposal.payload,
+          supersedesMemoryId: proposal.supersedesMemoryId,
+          consolidatedIntoMemoryId: null,
+        })
+        const updated = await tx
+          .update(durableMemories)
+          .set({
+            status: "consolidated",
+            consolidatedIntoMemoryId: proposal.id,
+            updatedAt: new Date(proposal.updatedAt),
+          })
+          .where(
+            and(
+              inArray(durableMemories.memoryId, [...archiveIds]),
+              eq(durableMemories.status, "confirmed"),
+              isNull(durableMemories.consolidatedIntoMemoryId),
+            ),
+          )
+          .returning()
+        archived = updated.length
+      })
+      return { archived }
     },
   }
 }

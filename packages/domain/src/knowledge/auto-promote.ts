@@ -4,12 +4,25 @@
  * Violates §12 line 599 "默认不建设" + §12 line 589 "模型生成默认 candidate 不是事实".
  * Safety net: 3d promote window + 7d post-promote rollback window + audit log + rollback API.
  */
+import type { DurableMemorySourceKind } from "./durable-memory.js"
 
 export interface CandidateForPromote {
   readonly id: string
   readonly subject: string
   readonly content: string
   readonly createdAt: Date
+  readonly sourceKind: DurableMemorySourceKind
+  readonly provenanceNote?: string
+}
+
+/** M6: personal 发行开启 G4 时，仅 owner 显式记住类候选可升格。 */
+export function isEligibleForG4AutoPromote(candidate: CandidateForPromote): boolean {
+  if (candidate.sourceKind !== "owner") return false
+  const note = (candidate.provenanceNote ?? "").toLowerCase()
+  if (note.includes("session-summary") || note.includes("intake:session")) return false
+  if (note.includes("correction") || note.includes("intake:correction")) return false
+  if (note.includes("task") || note.includes("intake:document")) return false
+  return true
 }
 
 export interface AutoPromoteOldCandidatesInput {
@@ -26,7 +39,9 @@ export function autoPromoteOldCandidates(
   input: AutoPromoteOldCandidatesInput,
 ): AutoPromoteOldCandidatesResult {
   const cutoffMs = input.now.getTime() - input.windowMs
-  const toPromote = input.candidates.filter((c) => c.createdAt.getTime() < cutoffMs)
+  const toPromote = input.candidates.filter(
+    (c) => c.createdAt.getTime() < cutoffMs && isEligibleForG4AutoPromote(c),
+  )
   return { toPromote }
 }
 

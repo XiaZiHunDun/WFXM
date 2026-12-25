@@ -10,7 +10,7 @@ import {
 } from "./durable-memory.js"
 
 describe("durable memory", () => {
-  it("creates owner memory as confirmed by default", () => {
+  it("creates owner memory as candidate by default (M5)", () => {
     const created = createDurableMemoryRecord({
       subject: "owner",
       content: "喜欢简短回复",
@@ -19,7 +19,25 @@ describe("durable memory", () => {
     })
     expect(created.ok).toBe(true)
     if (!created.ok) return
+    expect(created.value.status).toBe("candidate")
+    expect(created.value.memoryKind).toBe("legacy")
+    expect(isDurableMemoryActive(created.value, 2000)).toBe(false)
+  })
+
+  it("allows explicit confirmed owner memory", () => {
+    const created = createDurableMemoryRecord({
+      subject: "owner",
+      content: "已确认事实",
+      sourceKind: "owner",
+      status: "confirmed",
+      memoryKind: "fact",
+      canonicalKey: "pref:reply_style",
+      nowMs: 1000,
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
     expect(created.value.status).toBe("confirmed")
+    expect(created.value.canonicalKey).toBe("pref:reply_style")
     expect(isDurableMemoryActive(created.value, 2000)).toBe(true)
   })
 
@@ -52,6 +70,7 @@ describe("durable memory", () => {
       subject: "owner",
       content: "时区 Asia/Shanghai",
       sourceKind: "owner",
+      status: "confirmed",
       nowMs: 10,
     })
     const b = createDurableMemoryRecord({
@@ -85,6 +104,7 @@ describe("durable memory", () => {
       subject: "owner",
       content: "过时偏好",
       sourceKind: "owner",
+      status: "confirmed",
       nowMs: 10,
     })
     expect(made.ok).toBe(true)
@@ -141,6 +161,7 @@ describe("durable memory", () => {
         subject: "owner",
         content: `c${t}`,
         sourceKind: "owner",
+        status: "confirmed",
         nowMs: t,
       })
     expect(mk("e", 1).ok && mk("f", 2).ok && mk("g", 3).ok).toBe(true)
@@ -160,6 +181,7 @@ describe("durable memory", () => {
       subject: "owner",
       content: "L4 验收标记是蓝鲸七号",
       sourceKind: "owner",
+      status: "confirmed",
       nowMs: 10,
     })
     expect(made.ok).toBe(true)

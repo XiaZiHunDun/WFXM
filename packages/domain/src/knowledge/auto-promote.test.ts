@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest"
-import { autoPromoteOldCandidates, type CandidateForPromote } from "./auto-promote.js"
+import {
+  autoPromoteOldCandidates,
+  isEligibleForG4AutoPromote,
+  type CandidateForPromote,
+} from "./auto-promote.js"
 
 const baseMs = Date.parse("2026-09-01T00:00:00Z")
 
-const makeCandidate = (offsetMs: number): CandidateForPromote => ({
+const makeCandidate = (offsetMs: number, extra?: Partial<CandidateForPromote>): CandidateForPromote => ({
   id: `id-${offsetMs}`,
   subject: "owner",
   content: `content-${offsetMs}`,
   createdAt: new Date(baseMs + offsetMs),
+  sourceKind: "owner",
+  ...extra,
 })
 
 describe("autoPromoteOldCandidates", () => {
@@ -56,9 +62,27 @@ describe("autoPromoteOldCandidates", () => {
 
   it("handles multiple subjects", () => {
     const candidates: CandidateForPromote[] = [
-      { id: "a", subject: "owner-1", content: "x", createdAt: new Date(baseMs + 0) },
-      { id: "b", subject: "owner-2", content: "y", createdAt: new Date(baseMs + 0) },
-      { id: "c", subject: "owner-1", content: "z", createdAt: new Date(baseMs + 5000) },
+      {
+        id: "a",
+        subject: "owner-1",
+        content: "x",
+        createdAt: new Date(baseMs + 0),
+        sourceKind: "owner",
+      },
+      {
+        id: "b",
+        subject: "owner-2",
+        content: "y",
+        createdAt: new Date(baseMs + 0),
+        sourceKind: "owner",
+      },
+      {
+        id: "c",
+        subject: "owner-1",
+        content: "z",
+        createdAt: new Date(baseMs + 5000),
+        sourceKind: "owner",
+      },
     ]
     const result = autoPromoteOldCandidates({
       candidates,
@@ -69,5 +93,22 @@ describe("autoPromoteOldCandidates", () => {
     expect(result.toPromote).toHaveLength(3)
     const subjects = new Set(result.toPromote.map((c) => c.subject))
     expect(subjects.size).toBe(2)
+  })
+
+  it("skips session-summary and task candidates (M6 G4)", () => {
+    const candidates = [
+      makeCandidate(0, { sourceKind: "message", provenanceNote: "intake:session-summary" }),
+      makeCandidate(100, { sourceKind: "owner", provenanceNote: "intake:explicit-remember" }),
+      makeCandidate(200, { sourceKind: "owner", provenanceNote: "task outcome note" }),
+    ]
+    expect(isEligibleForG4AutoPromote(candidates[0]!)).toBe(false)
+    expect(isEligibleForG4AutoPromote(candidates[1]!)).toBe(true)
+    expect(isEligibleForG4AutoPromote(candidates[2]!)).toBe(false)
+    const result = autoPromoteOldCandidates({
+      candidates,
+      now: new Date(baseMs + 10000),
+      windowMs: 3000,
+    })
+    expect(result.toPromote.map((c) => c.id)).toEqual(["id-100"])
   })
 })

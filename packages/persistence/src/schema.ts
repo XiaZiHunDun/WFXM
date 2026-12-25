@@ -268,6 +268,11 @@ export const durableMemories = pgTable(
     rolledBackBy: text("rolled_back_by"),
     rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
     rollbackReason: text("rollback_reason"),
+    memoryKind: text("memory_kind").notNull().default("legacy"),
+    canonicalKey: text("canonical_key"),
+    payload: jsonb("payload"),
+    supersedesMemoryId: uuid("supersedes_memory_id"),
+    consolidatedIntoMemoryId: uuid("consolidated_into_memory_id"),
   },
   (t) => ({
     subjectStatusIdx: index("durable_memories_subject_status_idx").on(

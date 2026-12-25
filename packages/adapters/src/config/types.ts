@@ -42,7 +42,7 @@ export interface ModelConfig {
   readonly planVisionInput: PlanVisionInputMode
 }
 
-export type DatabaseKind = "pglite" | "postgres"
+export type DatabaseKind = "pglite" | "postgres" | "sqlite"
 
 export interface ServerConfig {
   readonly host: string
@@ -52,6 +52,8 @@ export interface ServerConfig {
   /** PGlite 数据目录；`:memory:` 表示内存模式。 */
   readonly dataDir: string
   readonly database: DatabaseKind
+  /** Phase S 嵌入式 SQLite 文件路径（`database: sqlite` 时）。 */
+  readonly sqlitePath?: string
   readonly databaseUrl?: string
   /** 入站/WS 共享 secret；推荐放 credentials.yaml。 */
   readonly inboundSecret?: string
