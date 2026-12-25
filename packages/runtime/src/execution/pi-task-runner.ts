@@ -27,10 +27,7 @@ import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
 import type { ButlerProcedureAdvance } from "@butler/ports/core/butler-task.js"
 import { createPiNativeTools, type PiBashSandbox } from "./pi-native-tools.js"
 import { compactTaskMessages } from "./task-context.js"
-import {
-  HOLLOW_DELIVERY_FAILURE_MESSAGE,
-  isHollowDeliveryReply,
-} from "./task-delivery-gate.js"
+import { HOLLOW_DELIVERY_FAILURE_MESSAGE, isHollowDeliveryReply } from "./task-delivery-gate.js"
 import { createPiStreamFn } from "./pi-model.js"
 import { interruptedRunRecord } from "./pi-run-recovery.js"
 import { DEFAULT_PI_TASK_SYSTEM_PROMPT } from "./pi-task-prompt.js"
