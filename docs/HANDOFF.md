@@ -212,7 +212,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 
 > 你在 WFXM / Butler v5 仓库接手后续开发，工作目录 `/home/ailearn/projects/WFXM`。
 >
-> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节与「实时对话驱动开发闭环（2026-12-19 → 2026-12-24）」小节 → `docs/testing/live-dialog-simulation.md` → `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
+> 第一步：按顺序读 `docs/HANDOFF.md`（本文）→ `docs/PROGRESS.md` 的 Phase 22 小节与「实时对话驱动开发闭环（2026-12-19 → 2026-12-25）」小节 → `docs/testing/live-dialog-simulation.md` → `docs/plans/active/phase22-verification-mechanisms-2026-12-18/spec.md` §10 → `AGENTS.md`。
 >
 > 现状：`main` 最新见 `git log -1`（rc.47 基线 `57479538` / PR #139 文档同步后更新），Phase 20/21/22 已落地，P22 `eval-gate -- --strict` 为 blocking；本机生产部署 `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.47`，3010 网关运行中（不要停）。2026-12-19 → 2026-12-25 用实时对话驱动开发灵文项目，完成 PR #94–#137（含 rc.33–rc.47 发版与隔离复测；审批预览、任务诊断、大文件读写与预算提醒、上下文压缩保留任务目标、`-delete` 审批误判、多处原子 edit、摘要去重、`/详情` 长文分条与拼接换行、默认上下文预算提升至 96_000、detached 确认审批后台异步续跑等修复）。灵文 lab 分支 `origin/wfxm-lab-20261221` 最新 `084f286a`（481/481；含上下文工程全套、结构化记忆、rollup 过期 UX、时间线注入、卷实体表与卷简介编辑），worktree `/tmp/lingwen-wfxm-lab` 已干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支未改。2026-12-24 rc.46 `Eval Gate #51511027284`（`--strict`）PASS。
 >
