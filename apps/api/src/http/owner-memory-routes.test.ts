@@ -58,7 +58,7 @@ describe("owner durable memory routes", () => {
       item: { id: string; status: string }
     }
     expect(created.ok).toBe(true)
-    expect(created.item.status).toBe("confirmed")
+    expect(created.item.status).toBe("candidate")
 
     const listRes = await app.request("/v1/owner/memories?subject=owner")
     const listed = (await listRes.json()) as { items: unknown[] }
@@ -75,6 +75,7 @@ describe("owner durable memory routes", () => {
       subject: "owner",
       content: "时区上海",
       sourceKind: "owner",
+      status: "confirmed",
       nowMs: Date.now(),
     })
     expect(created.ok).toBe(true)
@@ -111,6 +112,7 @@ describe("owner durable memory routes", () => {
         subject: "owner",
         content: `${i}-${"长".repeat(1200)}`,
         sourceKind: "owner",
+        status: "confirmed",
         nowMs: Date.now() + i,
       })
       if (!created.ok) throw new Error(created.reason)

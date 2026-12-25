@@ -316,14 +316,15 @@ describe("HTTP memory bootstrap", () => {
     await expect(boot?.ports.butler.recallUserMemory?.("x")).resolves.toEqual([])
   })
 
-  it("still supports the embedded local mode", async () => {
+  it("still supports legacy-json when no durable store is wired", async () => {
     const root = mkdtempSync(join(tmpdir(), "butler-memory-http-"))
     roots.push(root)
     const boot = await createButlerMemoryFromEnv({
+      BUTLER_V5_MEMORY_MODE: "legacy-json",
       BUTLER_V5_MEMORY_PATH: join(root, "memory.json"),
       BUTLER_V5_OWNER_ID: "user-1",
     })
-    expect(boot?.mode).toBe("local")
+    expect(boot?.mode).toBe("legacy-json")
     expect(boot?.target.endsWith("memory.json")).toBe(true)
   })
 })

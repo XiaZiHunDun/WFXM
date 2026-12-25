@@ -442,6 +442,9 @@ export function createButlerRuntimeProvider(
             ? options.createAssembly(wiring, env)
             : createButlerAssembly({
                 db: wiring.db,
+                ...(wiring.butlerSessionStore === undefined
+                  ? {}
+                  : { sessionStore: wiring.butlerSessionStore }),
                 projects,
                 // M2：pi 任务会话落库，/确认 与重启后恢复才能找回同一任务。
                 taskSessionStore: new DrizzlePiTaskSessionStore(wiring.db),

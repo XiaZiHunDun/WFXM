@@ -9,7 +9,9 @@
     "./bootstrap-wiring.js": "./src/bootstrap/bootstrap-wiring.ts",
     "./cli-run.js": "./src/bootstrap/cli-run.ts",
     "./ws-routes.js": "./src/http/ws-routes.ts",
-    "./workspace-tools.js": "./src/workspace-tools.ts"
+    "./workspace-tools.js": "./src/workspace-tools.ts",
+    "./memory/import-legacy-memory.js": "./src/memory/import-legacy-memory.ts",
+    "./project/knowledge-glob.js": "./src/project/knowledge-glob.ts"
   },
   "bin": {
     "butler": "./src/index.ts"

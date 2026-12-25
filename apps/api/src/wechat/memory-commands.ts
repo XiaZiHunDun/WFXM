@@ -1,11 +1,9 @@
-import {
-  confirmDurableMemory,
-  createDurableMemoryRecord,
-  type DurableMemoryStatus,
-} from "@butler/domain/knowledge/durable-memory.js"
+import { rejectDurableMemory, type DurableMemoryStatus } from "@butler/domain/knowledge/durable-memory.js"
+import { createDurableMemoryFromProposal } from "@butler/domain/knowledge/memory-proposal.js"
 import { findSimilarMemories } from "@butler/domain/knowledge/dedup.js"
 import type { DurableMemoryStore } from "@butler/persistence"
 import { getWechatActiveProjectId } from "./active-project.js"
+import { applyMemoryConfirm } from "../memory/apply-memory-confirm.js"
 import { parseDedupConfig } from "../memory/dedup-config.js"
 import { resolveProjectLabel } from "../http/owner-jargon.js"
 import { safeOwnerError } from "../http/safe-owner-error.js"
@@ -199,17 +197,11 @@ export async function tryWechatMemoryCommand(args: {
     if (!text) {
       return done("用法：直接说「记住：<要记住的内容>」。", ["wechat-memory: remember usage"])
     }
-    const created = createDurableMemoryRecord({
+    const created = createDurableMemoryFromProposal({
+      _tag: "ExplicitRemember",
       subject,
       content: text,
-      sourceKind: "owner",
-      // Phase 6: write a candidate, not a confirmed memory. This is what makes
-      // the memory flywheel actually turn: owner statements enter the review
-      // queue, `/确认记忆` (or the auto-promote sweeper) promotes them, and
-      // `/记忆` only shows memories that survived review. Previously every
-      // `/记住` bypassed the candidate stage entirely.
-      status: "candidate",
-      provenance: { note: `project:${active}` },
+      evidence: { scopeProjectId: active },
     })
     if (!created.ok) {
       return done(`无法保存：${created.reason}`, ["wechat-memory: create failed"])
@@ -259,12 +251,11 @@ export async function tryWechatMemoryCommand(args: {
     if (!text) {
       return done("用法：/纠错 <正确的做法或内容>", ["wechat-memory: correction usage"])
     }
-    const created = createDurableMemoryRecord({
+    const created = createDurableMemoryFromProposal({
+      _tag: "Correction",
       subject,
       content: text,
-      sourceKind: "owner",
-      status: "candidate",
-      provenance: { note: `project:${active};correction` },
+      evidence: { scopeProjectId: active },
     })
     if (!created.ok) {
       return done(`无法保存：${created.reason}`, ["wechat-memory: correction failed"])
@@ -320,6 +311,26 @@ export async function tryWechatMemoryCommand(args: {
     ])
   }
 
+  if (trimmed.startsWith("/忘记")) {
+    if (!store) {
+      return done("记忆存储不可用。", ["wechat-memory: no store"])
+    }
+    const token = trimmed.slice("/忘记".length).trim()
+    if (!token) {
+      return done("用法：/忘记 <记忆短编号或完整 id>", ["wechat-memory: forget usage"])
+    }
+    const rows = await store.listBySubject({ subject, limit: 50 })
+    const record = rows.find((r) => r.id === token || shortId(r.id) === token)
+    if (!record) {
+      return done("未找到对应记忆。", ["wechat-memory: forget miss"])
+    }
+    if (record.status === "rejected" || record.status === "superseded") {
+      return done("该记忆已不可用。", ["wechat-memory: forget noop"])
+    }
+    await store.update(rejectDurableMemory(record, Date.now()))
+    return done(`已忘记记忆 ${shortId(record.id)}。`, [`wechat-memory: forget ${record.id}`])
+  }
+
   if (trimmed === "/记忆" || trimmed === "/memories" || trimmed === "记忆") {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
@@ -363,8 +374,20 @@ export async function tryWechatMemoryCommand(args: {
       if (!record) {
         return done("没有待审的记忆。", ["wechat-memory: confirm none"])
       }
-      const updated = await store.update(confirmDurableMemory(record, Date.now()))
-      return done(`已确认记忆 ${shortId(updated.id)}。`, [`wechat-memory: confirm ${updated.id}`])
+      const result = await applyMemoryConfirm(store, record)
+      if (!result.ok) {
+        return done(`无法确认：${result.reason}`, ["wechat-memory: confirm failed"])
+      }
+      const supersedeHint =
+        result.supersededId !== null
+          ? `（已取代旧记忆 ${shortId(result.supersededId)}）`
+          : result.warnings.length > 0
+            ? "（提示：存在可能冲突的已确认记忆，请核对）"
+            : ""
+      return done(`已确认记忆 ${shortId(result.confirmed.id)}。${supersedeHint}`, [
+        `wechat-memory: confirm ${result.confirmed.id}`,
+        ...(result.supersededId ? [`wechat-memory: superseded ${result.supersededId}`] : []),
+      ])
     }
 
     if (!tokenRaw.includes(",")) {
@@ -408,8 +431,12 @@ export async function tryWechatMemoryCommand(args: {
     //     wechat 是 owner 直连 channel，store.update 失败意味着 channel 全局
     //     异常，没必要 partial-success；abort + 让 caller 重试更直接。
     for (const { record } of targets) {
-      const updated = await store.update(confirmDurableMemory(record, Date.now()))
-      confirmed.push(shortId(updated.id))
+      const result = await applyMemoryConfirm(store, record)
+      if (!result.ok) {
+        failed.push({ token: record.id, reason: result.reason })
+        continue
+      }
+      confirmed.push(shortId(result.confirmed.id))
     }
 
     const okLine = confirmed.length > 0 ? `已确认 ${confirmed.length} 条记忆。` : null

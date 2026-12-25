@@ -4,6 +4,7 @@ import { RunEngine } from "@butler/runtime/run-engine.js"
 import { recoverClaimedApprovalSteps } from "@butler/runtime/approval-runtime.js"
 import {
   openButlerDatabase,
+  openButlerSessionStoreFromEnv,
   createRuntimeStore,
   createDurableMemoryStore,
   createDocumentStore,
@@ -88,6 +89,12 @@ export async function createProductionWiring(
     return { ok: false, reason: openedDb.reason }
   }
   const db = openedDb.value.db
+  const butlerSessionOpened = await openButlerSessionStoreFromEnv(env, db)
+  if (!butlerSessionOpened.ok) {
+    await openedDb.value.close()
+    return { ok: false, reason: butlerSessionOpened.reason }
+  }
+  const closeButlerSessionStore = butlerSessionOpened.value.close
   const traceStore = createTraceStore(db)
   // Phase 1 手机端异常定位：问题编号 + 脱敏结构化记录。
   const incidentStore = createIncidentStore(db)
@@ -334,6 +341,9 @@ export async function createProductionWiring(
     backfillConversation: async (conversationId) => {
       await backfillRuntimeFromEventStore(db, [conversationId])
     },
+    ...(butlerSessionOpened.value.kind === "sqlite"
+      ? { butlerSessionStore: butlerSessionOpened.value.store }
+      : {}),
   })
   return {
     ok: true,
@@ -346,6 +356,7 @@ export async function createProductionWiring(
         await capabilities.dispose()
         await mcpSupervisor.close()
         await mcp.close?.()
+        closeButlerSessionStore?.()
         await openedDb.value.close()
       },
     },

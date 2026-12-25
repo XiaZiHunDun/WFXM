@@ -3,23 +3,16 @@
  * Compaction / rolling summaries never write here.
  */
 import {
-  formatDurableMemoryPrefix,
-  selectDurableMemoriesForWorkingSet,
-} from "@butler/domain/knowledge/durable-memory.js"
+  formatDurableInjectPrefix,
+  planRetrievalBudget,
+  selectDurableForOrchestrator,
+} from "@butler/domain"
+import { recordMemoryRecallSample } from "@butler/runtime/observability/recall-telemetry.js"
 import { envTruthy } from "../bootstrap/env-util.js"
 import type { DurableMemoryStore } from "@butler/persistence"
 
-/** 注入预算：避免长期记忆挤占工作集（条数由 select 控制，字符总量在此兜底）。 */
-const DEFAULT_MAX_INJECT_CHARS = 4000
-
 function isDurableMemoryInjectEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return envTruthy(env["BUTLER_V5_DURABLE_MEMORY"])
-}
-
-function clampPrefix(prefix: string | null, maxChars: number): string | null {
-  if (prefix === null || prefix.length <= maxChars) return prefix
-  if (maxChars <= 0) return null
-  return `${prefix.slice(0, maxChars - 1)}…`
 }
 
 export async function loadDurableMemorySystemPrefix(args: {
@@ -41,16 +34,26 @@ export async function loadDurableMemorySystemPrefix(args: {
       status: "confirmed",
       limit: 40,
     })
-    const selected = selectDurableMemoriesForWorkingSet({
+    const plan = planRetrievalBudget({ ...(args.query === undefined ? {} : { query: args.query }) })
+    const nowMs = args.nowMs ?? Date.now()
+    const selected = selectDurableForOrchestrator({
       records,
-      nowMs: args.nowMs ?? Date.now(),
+      nowMs,
+      plan,
       ...(args.query === undefined ? {} : { query: args.query }),
-      limit: args.limit ?? 8,
+      ...(args.limit === undefined ? {} : { requestedLimit: args.limit }),
     })
-    return clampPrefix(
-      formatDurableMemoryPrefix(selected),
-      args.maxChars ?? DEFAULT_MAX_INJECT_CHARS,
-    )
+    const effectivePlan =
+      args.maxChars === undefined
+        ? plan
+        : { ...plan, durable: { ...plan.durable, maxChars: args.maxChars } }
+    const hadQuery = (args.query ?? "").trim().length > 0
+    recordMemoryRecallSample({
+      channel: "durable",
+      hadQuery,
+      hitCount: selected.length,
+    })
+    return formatDurableInjectPrefix({ selected, plan: effectivePlan })
   } catch (error) {
     // 记忆故障不得阻塞主链：召回失败时本轮不注入，对话照常继续。
     // eslint-disable-next-line no-console -- operator visibility for degraded memory

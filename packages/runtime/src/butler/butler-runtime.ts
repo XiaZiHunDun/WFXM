@@ -61,6 +61,10 @@ import {
   resolveErrorCode,
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
+import {
+  MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
+  parseMemoryIntakeLlmJson,
+} from "@butler/domain/knowledge/memory-llm-intake.js"
 import { logTurnTraces } from "./turn-trace-log.js"
 import {
   createHookRunner,
@@ -217,6 +221,8 @@ export interface ButlerRuntimeOptions {
   readonly recallLimit?: number
   /** Messages accumulated before an automatic memory projection; 0 disables. */
   readonly summaryEveryMessages?: number
+  /** Use structured memory LLM intake prompt (domain MEMORY_LLM_INTAKE_SYSTEM_PROMPT). */
+  readonly memoryLlmIntakeEnabled?: boolean
   /** E3：同一会话两次自动投影的最小间隔（毫秒）；0 表示不节流。 */
   readonly summaryMinIntervalMs?: number
   /** Raw turns kept verbatim; older turns fold into the rolling summary. */
@@ -511,6 +517,9 @@ export class ButlerRuntime {
       summary: parsed.summary,
       ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
       ...(parsed.facts === undefined ? {} : { facts: parsed.facts }),
+      ...(parsed.structuredProposals === undefined
+        ? {}
+        : { structuredProposals: parsed.structuredProposals }),
       occurredAt,
     }
 
@@ -1694,13 +1703,18 @@ export class ButlerRuntime {
     summary: string
     profile?: ButlerSessionSummaryEvent["profile"]
     facts?: readonly ButlerMemoryFact[]
+    structuredProposals?: ButlerSessionSummaryEvent["structuredProposals"]
   }> {
     const fallback = transcriptFallback(transcript)
     let raw = ""
     try {
+      const intakePrompt =
+        this.options.memoryLlmIntakeEnabled === true
+          ? MEMORY_LLM_INTAKE_SYSTEM_PROMPT
+          : SUMMARY_PROMPT
       const completion = await this.options.model.complete({
         messages: [
-          { role: "system", content: SUMMARY_PROMPT },
+          { role: "system", content: intakePrompt },
           { role: "user", content: transcript },
         ],
       })
@@ -1708,6 +1722,35 @@ export class ButlerRuntime {
     } catch (error) {
       this.logger.warn("[butler] summary model call failed", error)
       return { summary: fallback }
+    }
+
+    if (this.options.memoryLlmIntakeEnabled === true) {
+      const intake = parseMemoryIntakeLlmJson(raw)
+      if (intake.ok) {
+        const structuredProposals = intake.value.proposals.map((row) => ({
+          memoryKind: row.memoryKind,
+          content: row.content,
+          ...(row.canonicalKey === undefined ? {} : { canonicalKey: row.canonicalKey }),
+          ...(row.title === undefined ? {} : { title: row.title }),
+          ...(row.payload === undefined
+            ? {}
+            : {
+                payload: Object.fromEntries(
+                  Object.entries(row.payload).filter(
+                    (entry): entry is [string, string] => typeof entry[1] === "string",
+                  ),
+                ),
+              }),
+        }))
+        return {
+          summary: intake.value.summary,
+          ...(intake.value.profile === undefined
+            ? {}
+            : { profile: intake.value.profile }),
+          ...(structuredProposals.length > 0 ? { structuredProposals } : {}),
+        }
+      }
+      this.logger.warn("[butler] memory llm intake parse failed", intake.reason)
     }
 
     const parsed = firstJsonObject(raw)

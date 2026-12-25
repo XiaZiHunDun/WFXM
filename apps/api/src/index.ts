@@ -11,6 +11,10 @@ import { startObservabilityHeartbeatIfEnabled } from "./observability/observabil
 import { startCandidateExpiresSweeperIfEnabled } from "./memory/candidate-expires-sweeper.js"
 import { startAutoPromoteSweeperIfEnabled } from "./memory/auto-promote-sweeper.js"
 import { parseAutoPromoteConfig } from "./memory/auto-promote-config.js"
+import { startMemoryConsolidationSweeperIfEnabled } from "./memory/memory-consolidation-sweeper.js"
+import { parseMemoryConsolidationConfig } from "./memory/memory-consolidation-config.js"
+import { startTranscriptRetentionSweeperIfEnabled } from "./memory/transcript-retention-sweeper.js"
+import { parseTranscriptRetentionConfig } from "./memory/transcript-retention-config.js"
 import { parseTraceRetention } from "@butler/domain/observability/local-trace.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
 import {
@@ -102,7 +106,7 @@ const butlerMemory = await createButlerMemoryFromEnv(process.env, {
 if (butlerMemory) {
   // eslint-disable-next-line no-console -- operator log when no logger injected
   console.error(
-    `[butler-v5] agent-rag memory enabled mode=${butlerMemory.mode} owner=${butlerMemory.ownerId} ` +
+    `[butler-v5] memory ports mode=${butlerMemory.mode} chain=${butlerMemory.chain} owner=${butlerMemory.ownerId} ` +
       `target=${butlerMemory.target}` +
       (butlerMemory.projectId === undefined ? "" : ` project=${butlerMemory.projectId}`),
   )
@@ -218,6 +222,26 @@ if (autoPromoteHandle) {
   console.error("[butler-v5] auto-promote sweeper started")
 }
 
+const memoryConsolidationCfg = parseMemoryConsolidationConfig(process.env)
+const memoryConsolidationHandle = startMemoryConsolidationSweeperIfEnabled({
+  wiring,
+  config: memoryConsolidationCfg,
+})
+if (memoryConsolidationHandle) {
+  // eslint-disable-next-line no-console -- operator log when no logger injected
+  console.error("[butler-v5] memory-consolidation sweeper started")
+}
+
+const transcriptRetentionCfg = parseTranscriptRetentionConfig(process.env)
+const transcriptRetentionHandle = startTranscriptRetentionSweeperIfEnabled({
+  wiring,
+  config: transcriptRetentionCfg,
+})
+if (transcriptRetentionHandle) {
+  // eslint-disable-next-line no-console -- operator log when no logger injected
+  console.error("[butler-v5] transcript-retention sweeper started")
+}
+
 const shutdown = (): void => {
   scheduleHandle?.stop()
   reminderHandle?.stop()
@@ -226,6 +250,8 @@ const shutdown = (): void => {
   observabilityHeartbeatHandle?.stop()
   candidateExpiresHandle?.stop()
   autoPromoteHandle?.stop()
+  memoryConsolidationHandle?.stop()
+  transcriptRetentionHandle?.stop()
   // Phase 5 P0: flush the trace write queue before closing the DB.
   void (async () => {
     await getSharedLocalTracer().close()

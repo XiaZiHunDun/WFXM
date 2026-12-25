@@ -13,6 +13,7 @@ import {
   type EmbeddingProvider,
 } from "@butler/adapters/embeddings/dashscope.js"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
+import { recordMemoryRecallSample } from "@butler/runtime/observability/recall-telemetry.js"
 import { safeOwnerErrorString } from "../http/owner-jargon.js"
 import {
   makeSendWechatFileTool,
@@ -541,21 +542,32 @@ export function makeRecallDurableMemoryTool(ctx: ButlerToolContext): ToolDefinit
     const subject = (ctx.memorySubject ?? "").trim() || "owner"
     const query = typeof args["query"] === "string" ? args["query"] : ""
     const limitRaw = typeof args["limit"] === "number" ? args["limit"] : 5
-    const limit = Math.min(20, Math.max(1, Math.floor(limitRaw)))
-    const { selectDurableMemoriesForWorkingSet } =
-      await import("@butler/domain/knowledge/durable-memory.js")
+    const requestedLimit = Math.min(20, Math.max(1, Math.floor(limitRaw)))
+    const { planRetrievalBudget, selectDurableForOrchestrator, buildDurableRetrievalMeta } =
+      await import("@butler/domain")
+    const plan = planRetrievalBudget({ query })
     const records = await store.listBySubject({ subject, status: "confirmed", limit: 40 })
-    const selected = selectDurableMemoriesForWorkingSet({
+    const nowMs = Date.now()
+    const selected = selectDurableForOrchestrator({
       records,
-      nowMs: Date.now(),
+      nowMs,
+      plan,
       query,
-      limit,
+      requestedLimit,
+    })
+    const limit = selected.length
+    recordMemoryRecallSample({
+      channel: "durable",
+      hadQuery: query.trim().length > 0,
+      hitCount: selected.length,
     })
     if (selected.length === 0) {
       return {
         ok: true,
         output: "（无匹配的已确认 Durable Memory）",
-        meta: { retrieval: { scope: "durable_memory", query, limit, hits: [] } },
+        meta: {
+          retrieval: buildDurableRetrievalMeta({ query, limit: requestedLimit, selected: [] }),
+        },
       }
     }
     const lines = selected.map(
@@ -565,25 +577,7 @@ export function makeRecallDurableMemoryTool(ctx: ButlerToolContext): ToolDefinit
     return {
       ok: true,
       output: lines.join("\n"),
-      meta: {
-        retrieval: {
-          scope: "durable_memory",
-          query,
-          limit,
-          hits: selected.map((r, i) => ({
-            docId: r.id,
-            chunkId: r.id,
-            chunkIndex: 0,
-            rank: i + 1,
-            title: r.sourceKind,
-            score: r.confidence,
-            scoreKind: "confidence",
-            chars: r.content.length,
-            text: r.content.slice(0, 1200),
-            citation: `memo:${r.id.slice(0, 8)}#0`,
-          })),
-        },
-      },
+      meta: { retrieval: buildDurableRetrievalMeta({ query, limit, selected }) },
     }
   })
 }

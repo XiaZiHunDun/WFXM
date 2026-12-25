@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { confirmDurableMemory } from "@butler/domain/knowledge/durable-memory.js"
 import { createDurableMemoryStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { createDurableMemoryAdapter } from "./local-memory.js"
@@ -18,17 +19,21 @@ afterEach(async () => {
 const RECALL_ON = { BUTLER_V5_DURABLE_MEMORY: "1" }
 
 describe("durable memory adapter", () => {
-  it("stores an owner memory and recalls it", async () => {
+  it("stores owner memory as candidate; recall after confirm", async () => {
     const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
     await ports.butler.rememberUserMemory?.({
       userId: "user-1",
       fact: { title: "部署门禁", text: "提交前跑 pnpm typecheck" },
     })
 
+    expect(await ports.butler.recallUserMemory("typecheck")).toEqual([])
+    const [row] = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    expect(row?.content).toContain("pnpm typecheck")
+    await store.update(confirmDurableMemory(row!, Date.now()))
+
     const hits = await ports.butler.recallUserMemory("typecheck")
     expect(hits).toHaveLength(1)
     expect(hits[0]?.title).toBe("部署门禁")
-    expect(hits[0]?.text).toContain("pnpm typecheck")
   })
 
   it("does not duplicate an identical owner memory", async () => {
@@ -53,10 +58,48 @@ describe("durable memory adapter", () => {
 
     const candidates = await store.listBySubject({ subject: "user-1", status: "candidate" })
     expect(candidates).toHaveLength(2)
+    expect(candidates.every((row) => row.status === "candidate")).toBe(true)
+    expect(candidates.some((row) => row.provenance.note?.includes("session-summary"))).toBe(true)
     expect(await ports.butler.recallUserMemory("部署")).toEqual([])
   })
 
-  it("stores a task outcome once per task id and recalls it", async () => {
+  it("stores structured LLM intake proposals with memoryKind", async () => {
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm",
+      summary: "摘要",
+      structuredProposals: [
+        {
+          memoryKind: "preference",
+          content: "偏好邮件用要点列表",
+          title: "邮件格式",
+        },
+      ],
+      occurredAt: "2026-12-25T00:00:00.000Z",
+    })
+    const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    const preferences = rows.filter((row) => row.memoryKind === "preference")
+    expect(preferences).toHaveLength(1)
+    expect(preferences[0]?.content).toContain("要点列表")
+  })
+
+  it("stores session profile as profile_slot candidates with payload", async () => {
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-profile",
+      summary: "简短摘要",
+      profile: { displayName: "测试用户", communicationStyle: "直接" },
+      occurredAt: "2026-12-25T00:00:00.000Z",
+    })
+    const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    const slots = rows.filter((row) => row.memoryKind === "profile_slot")
+    expect(slots.length).toBeGreaterThanOrEqual(2)
+    expect(slots[0]?.payload?.slot).toBeDefined()
+  })
+
+  it("does not store task outcomes by default", async () => {
     const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
     const event = {
       taskId: "task-1",
@@ -69,13 +112,28 @@ describe("durable memory adapter", () => {
       occurredAt: "2026-11-30T10:00:00.000Z",
     }
     await ports.task.recordTaskOutcome(event)
-    await ports.task.recordTaskOutcome(event)
+    expect(await store.listBySubject({ subject: "user-1" })).toHaveLength(0)
+  })
 
-    const rows = await store.listBySubject({ subject: "user-1", status: "confirmed" })
+  it("stores a task outcome as candidate when BUTLER_V5_TASK_MEMORY=1", async () => {
+    const ports = createDurableMemoryAdapter({
+      store,
+      ownerId: "user-1",
+      env: { ...RECALL_ON, BUTLER_V5_TASK_MEMORY: "1" },
+    })
+    const event = {
+      taskId: "task-1",
+      projectId: "prj-1",
+      goal: "给人物卡加编辑面板",
+      summary: "done",
+      status: "completed" as const,
+      occurredAt: "2026-11-30T10:00:00.000Z",
+    }
+    await ports.task.recordTaskOutcome(event)
+    await ports.task.recordTaskOutcome(event)
+    const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
     expect(rows).toHaveLength(1)
-    const hits = await ports.butler.recallUserMemory("编辑面板")
-    expect(hits[0]?.text).toContain("人物卡加编辑面板")
-    expect(hits[0]?.text).toContain("src/app/books/[id]/page.tsx")
+    expect(await ports.butler.recallUserMemory("编辑面板")).toEqual([])
   })
 
   it("stays silent on recall when durable injection is disabled", async () => {

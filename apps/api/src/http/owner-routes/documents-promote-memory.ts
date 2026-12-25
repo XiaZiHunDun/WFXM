@@ -8,7 +8,7 @@
  * Behavior unchanged from original inline handler.
  */
 import type { Context } from "hono"
-import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
+import { createDurableMemoryFromProposal } from "@butler/domain/knowledge/memory-proposal.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
 import type { makeDedupChecker } from "./memory-dedup.js"
@@ -42,15 +42,13 @@ export async function handlePromoteMemory(
       ? body.content.trim()
       : `${doc.title}: ${doc.extractedText}`
   ).slice(0, 4000)
-  const created = createDurableMemoryRecord({
+  const created = createDurableMemoryFromProposal({
+    _tag: "DocumentPromote",
     subject: doc.subject,
     content,
-    sourceKind: "document",
-    status: body.status === "confirmed" || body.status === "candidate" ? body.status : "candidate",
-    provenance: {
+    evidence: {
       documentId: doc.id,
       ...(doc.provenance.conversationId ? { conversationId: doc.provenance.conversationId } : {}),
-      note: `promoted from document ${doc.title}`,
     },
   })
   if (!created.ok) return c.json({ ok: false, reason: safeOwnerErrorString(created.reason) }, 400)

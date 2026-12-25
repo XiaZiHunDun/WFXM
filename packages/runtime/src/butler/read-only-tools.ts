@@ -11,7 +11,13 @@
  */
 import { readFile, readdir, realpath, stat } from "node:fs/promises"
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
+import {
+  clipRetrievalSnippets,
+  planRetrievalBudget,
+  resolveRetrievalChannelLimit,
+} from "@butler/domain"
 import type { RecalledUserMemory } from "@butler/ports/core/butler-memory.js"
+import { recordMemoryRecallSample } from "../observability/recall-telemetry.js"
 import { BUTLER_READ_ONLY_TOOLS } from "./tool-descriptor.js"
 import { shanghaiNowLine } from "./prompt-builder.js"
 
@@ -47,6 +53,7 @@ const DENY_PATH_FRAGMENTS = [".butler/credentials", ".butler/secrets", ".ssh/"]
 export interface ReadOnlyToolDeps {
   readonly workspaceRoot?: string
   readonly userId: string
+  readonly projectId?: string
   readonly now?: () => string
   readonly recallMemory?: (
     query: string,
@@ -196,8 +203,21 @@ export async function runReadOnlyButlerTool(
     case "recall_durable_memory": {
       if (deps.recallMemory === undefined) return "长期记忆未接入。"
       const query = typeof args["query"] === "string" ? args["query"].trim() : ""
-      const limit = normalizeLimit(args["limit"], 4, 10)
+      const plan = planRetrievalBudget({
+        query,
+        ...(deps.projectId === undefined ? {} : { projectId: deps.projectId }),
+      })
+      const limit = resolveRetrievalChannelLimit({
+        plan,
+        channel: "durable",
+        requestedLimit: normalizeLimit(args["limit"], plan.durable.limit, 10),
+      })
       const hits = await deps.recallMemory(query, limit, deps.userId)
+      recordMemoryRecallSample({
+        channel: "durable",
+        hadQuery: query.length > 0,
+        hitCount: hits.length,
+      })
       return hits.length === 0
         ? "没有找到相关的长期记忆。"
         : `长期记忆：\n${hits.map((hit) => `- ${hit.title}：${hit.text}`).join("\n")}`
@@ -211,14 +231,46 @@ export async function runReadOnlyButlerTool(
     case "recall_document": {
       if (deps.recallDocument === undefined) return "项目文档检索未接入。"
       const query = typeof args["query"] === "string" ? args["query"].trim() : ""
-      const hits = await deps.recallDocument(query, normalizeLimit(args["limit"], 5, 10))
-      return hits.length === 0 ? "没有找到相关文档片段。" : hits.join("\n\n")
+      const plan = planRetrievalBudget({
+        query,
+        ...(deps.projectId === undefined ? {} : { projectId: deps.projectId }),
+      })
+      const limit = resolveRetrievalChannelLimit({
+        plan,
+        channel: "document",
+        requestedLimit: normalizeLimit(args["limit"], plan.document.limit, 10),
+      })
+      const hits = await deps.recallDocument(query, limit)
+      recordMemoryRecallSample({
+        channel: "document",
+        hadQuery: query.length > 0,
+        hitCount: hits.length,
+      })
+      return hits.length === 0
+        ? "没有找到相关文档片段。"
+        : clipRetrievalSnippets({ snippets: hits, maxChars: plan.document.maxChars })
     }
     case "recall_project_knowledge": {
       if (deps.recallProjectKnowledge === undefined) return "项目知识检索未接入。"
       const query = typeof args["query"] === "string" ? args["query"].trim() : ""
-      const hits = await deps.recallProjectKnowledge(query, normalizeLimit(args["limit"], 5, 10))
-      return hits.length === 0 ? "没有找到相关项目知识。" : hits.join("\n\n")
+      const plan = planRetrievalBudget({
+        query,
+        ...(deps.projectId === undefined ? {} : { projectId: deps.projectId }),
+      })
+      const limit = resolveRetrievalChannelLimit({
+        plan,
+        channel: "pk",
+        requestedLimit: normalizeLimit(args["limit"], plan.pk.limit, 10),
+      })
+      const hits = await deps.recallProjectKnowledge(query, limit)
+      recordMemoryRecallSample({
+        channel: "pk",
+        hadQuery: query.length > 0,
+        hitCount: hits.length,
+      })
+      return hits.length === 0
+        ? "没有找到相关项目知识。"
+        : clipRetrievalSnippets({ snippets: hits, maxChars: plan.pk.maxChars })
     }
     default:
       return `[error] 未实现工具：${name}`

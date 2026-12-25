@@ -23,6 +23,7 @@ import type { ButlerMessage, ButlerSessionStore } from "@butler/ports/core/butle
 import { DEFAULT_MAX_CONCURRENT_TASKS, type ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { PiTaskSessionStore } from "@butler/ports/core/pi-task-session.js"
 import type { TaskMemoryPort } from "@butler/ports/core/task-memory.js"
+import { isMemoryLlmIntakeEnabled } from "../memory/memory-llm-intake-config.js"
 import { ButlerRuntime, type ButlerRuntimeOptions } from "@butler/runtime/butler/butler-runtime.js"
 import type { ButlerModelPort, ButlerToolSpec } from "@butler/runtime/butler/model-port.js"
 import { getSharedLocalTracer } from "@butler/runtime/observability/local-tracer.js"
@@ -547,6 +548,7 @@ export async function createButlerAssembly(
     ...(options.summaryMinIntervalMs === undefined
       ? {}
       : { summaryMinIntervalMs: options.summaryMinIntervalMs }),
+    memoryLlmIntakeEnabled: isMemoryLlmIntakeEnabled(env),
     // D4：只读文件工具需要知道项目工作区根目录；未知项目返回 undefined。
     resolveWorkspaceRoot:
       options.resolveWorkspaceRoot ??
