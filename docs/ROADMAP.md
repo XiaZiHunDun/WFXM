@@ -119,6 +119,7 @@ PGlite），`pnpm test:e2e:demo` 用 Playwright 覆盖发消息、审批批准/�
 | 文档分层手册 | [`DOCUMENTATION.md`](DOCUMENTATION.md) |
 | 文档索引卡片 | [`README.md`](README.md) |
 | AGENTS 入口 | [`../AGENTS.md`](../AGENTS.md) |
+| Personal agent 记忆 + 嵌入式 SQLite（M1–M8 / Phase S） | [`plans/decisions/v5-personal-agent-memory-storage-2026-12.md`](plans/decisions/v5-personal-agent-memory-storage-2026-12.md) · [`plans/decisions/v5-m4-pk-and-session-search-fts-2026-12.md`](plans/decisions/v5-m4-pk-and-session-search-fts-2026-12.md) |
 
 ---
 

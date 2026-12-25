@@ -53,6 +53,10 @@
 
 | 组 | 变量 | 默认 | 必填条件 | doctor 校验 |
 |---|---|---|---|---|
+| 记忆 | `memory` 检查项 | — | — | `wfxm doctor` 打开嵌入式库后输出 `memory.candidates_pending` 等（M8） |
+| PK 配置 | `project-knowledge` 检查项 | — | — | manifest ↔ `BUTLER_V5_PROJECT_ROOTS` ↔ `INBOUND_MAP`；各 project root 下 glob **0 文件**告警 |
+| 会话 FTS | `butler-session-sqlite` 检查项 | — | `BUTLER_V5_BUTLER_SESSION_STORE=sqlite` | `better-sqlite3` 探测 + `BUTLER_V5_SQLITE_PATH` 父目录可写 |
+| Phase S | `sqlite-migration` 检查项 | — | `pglite` + 混合会话 SQLite | 提示运行 `wfxm migrate-pglite-to-sqlite --write-config` |
 | 运行 | `BUTLER_V5_DB` | `pglite` | 总是 | 枚举 |
 | 运行 | `BUTLER_V5_PGLITE_DATA_DIR` | `~/.butler/v5-data` | 非 postgres | 路径可写 |
 | 运行 | `PORT` / `WS_PORT` | `3000` / `3001` | 总是 | 1-65535 且不相同 |
@@ -82,7 +86,9 @@
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
 | `DATABASE_URL` | string | — | 可选 Postgres DSN；仅 `BUTLER_V5_DB=postgres` 时需要 | [`packages/persistence/src/db-open.ts`](../packages/persistence/src/db-open.ts) | 🟡 |
-| `BUTLER_V5_DB` | enum | `pglite` | `pglite` \| `postgres`；默认轻依赖 PGlite，`postgres` 需 `DATABASE_URL` | [`packages/persistence/src/db-kind.ts`](../packages/persistence/src/db-kind.ts) | ✅ (默认) |
+| `BUTLER_V5_DB` | enum | `pglite` | `pglite` \| `postgres` \| `sqlite`（全库嵌入式，需 `better-sqlite3`）；混合：`pglite` + `BUTLER_V5_BUTLER_SESSION_STORE=sqlite` 仅会话 FTS 分文件 | [`packages/persistence/src/db-kind.ts`](../packages/persistence/src/db-kind.ts) | 🟡 |
+| `BUTLER_V5_SQLITE_PATH` | path | `:memory:`（测试）/ `~/.butler/v5.sqlite` | Phase S 全库 SQLite 文件；`wfxm migrate-pglite-to-sqlite --sqlite-path` 目标 | [`packages/persistence/src/sqlite/resolve-sqlite-path.ts`](../packages/persistence/src/sqlite/resolve-sqlite-path.ts) | 🟡 |
+| `BUTLER_V5_BUTLER_SESSION_STORE` | enum | `drizzle` | `drizzle`（随主库 `butler_sessions`）\| `sqlite`（独立 FTS5 文件，需可用 `better-sqlite3`） | [`packages/persistence/src/resolve-butler-session-store.ts`](../packages/persistence/src/resolve-butler-session-store.ts) | 🟡 |
 | `BUTLER_V5_PGLITE_DATA_DIR` | path | `~/.butler/v5-data` | PGlite 落盘；`memory` / `:memory:` 强制内存 | [`packages/persistence/src/memory/runtime-store.ts`](../packages/persistence/src/memory/runtime-store.ts) | 🟡 |
 | `BUTLER_V5_READ_MODEL` | enum | `relational` | `event_store` \| `hybrid` \| `relational` | `wiring.ts` | 🟡 |
 | `BUTLER_V5_WORKSPACE_ROOT` | path | cwd | `read_file` / `run_command` 工作区根 | [`apps/api/src/project/workspace-tools.ts`](../apps/api/src/project/workspace-tools.ts) | ✅ (D77 T6 harden) |
@@ -229,7 +235,8 @@
 
 ## §9 Memory / Durable
 
-> DESIGN §12 G1-G5 治理链路（已 ship D39-D43）。
+> DESIGN §12 G1-G5 治理链路（已 ship D39-D43）。  
+> **Personal agent 记忆终局（分层、Lifecycle、M1–M8 路线）**：[`plans/decisions/v5-personal-agent-memory-storage-2026-12.md`](plans/decisions/v5-personal-agent-memory-storage-2026-12.md) — 实施前以本节变量表为**当前代码事实**；该决策文档 §10 为**目标默认**（含尚未落地的 `embedded` 模式与新变量）。
 
 | 变量 | 类型 | 默认 | 用途 | Source 指针 | 状态 |
 |------|------|------|------|------------|------|
@@ -247,9 +254,20 @@
 | `BUTLER_V5_MEMORY_DEDUP_THRESHOLD` | float | `0.85` | G2 trigram Jaccard dedup 阈值；设为 `0` 关闭去重 | [`apps/api/src/memory/dedup-config.ts`](../apps/api/src/memory/dedup-config.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_LIMIT` | int | — | G2 dedup 候选上限 | `dedup-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_DEDUP_RECENT_MS` | int | — | G2 dedup 候选时间窗 | `dedup-config.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_MODE` | enum | `local` | 默认只走 WFXM 自带本地 JSON，**不接 agent-rag**；`auto`：HTTP 主 + 本地 durable 兜底（装配了 `durableMemoryStore` 时）；`http`：只走共享、无兜底；`off`：关闭记忆 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION` | bool | `0` | `1` 启用 M7 库级巩固 sweeper（近义 confirmed → 新 **candidate**） | [`apps/api/src/memory/memory-consolidation-sweeper.ts`](../apps/api/src/memory/memory-consolidation-sweeper.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION_THRESHOLD` | float | `0.9` | 巩固 trigram 相似度阈值（高于 G2 dedup） | [`apps/api/src/memory/memory-consolidation-config.ts`](../apps/api/src/memory/memory-consolidation-config.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION_MIN_AGE_DAYS` | int | `7` | 仅巩固早于该天数的 confirmed | `memory-consolidation-config.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION_INTERVAL_HOURS` | int | `24` | 巩固 tick 间隔（小时） | `memory-consolidation-sweeper.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION_SUBJECT_LIMIT` | int | `8` | 单 tick 扫描的 subject 数 | `memory-consolidation-config.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_CONSOLIDATION_PROFILE` | bool | `0` | `1` 时巩固 tick 额外写 `profile_slot` candidate（近义合并 + 已确认 `preference` rollup） | `memory-consolidation-config.ts` · `profile-slot-extraction.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_LLM_INTAKE` | bool | `0` | `1` 时会话摘要走结构化 MemoryProposal JSON（`memory-llm-intake.ts` → `structuredProposals`） | `butler-runtime.ts` · `local-memory.ts` | 🟡 |
+| `BUTLER_V5_TRANSCRIPT_RETENTION_DAYS` | int | `0` | A 层 `butler_sessions` TTL 天数；`0` 不自动删 | [`apps/api/src/memory/transcript-retention-sweeper.ts`](../apps/api/src/memory/transcript-retention-sweeper.ts) | 🟡 |
+| `BUTLER_V5_TRANSCRIPT_RETENTION_INTERVAL_MS` | int | `21600000` (6h) | transcript prune tick | `transcript-retention-sweeper.ts` | 🟡 |
+| `BUTLER_V5_TRANSCRIPT_RETENTION_BATCH_LIMIT` | int | `50` | 单 tick 最多删除会话数 | `transcript-retention-config.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_MODE` | enum | `local` | **`local`/`embedded`**：有 DB 时走 `durable_memories`（embedded），否则 `legacy-json` 文件；**`legacy-json`**：强制 JSON；`auto`：HTTP 主 + embedded 兜底；`http`：仅 agent-rag；`off`：关闭 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
+| `BUTLER_V5_TASK_MEMORY` | bool | `0` | `1` 时任务 `recordTaskOutcome` 写 **candidate**（默认不写 B 层） | [`apps/api/src/memory/local-memory.ts`](../apps/api/src/memory/local-memory.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_URL` | string | — | HTTP 模式：共享 agent-rag `serve` 地址；`auto` 下共享不可用/未安装时回落 WFXM 自带本地记忆 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
-| `BUTLER_V5_MEMORY_PATH` | path | `~/.butler/memory/memory.json` | `local` / `auto` 的本地 JSON 记忆文件；不依赖 agent-rag | [`apps/api/src/memory/local-memory-store.ts`](../apps/api/src/memory/local-memory-store.ts) | 🟡 |
+| `BUTLER_V5_MEMORY_PATH` | path | `~/.butler/memory/memory.json` | **`legacy-json` 或无可 persistent store 时**的 JSON SoR；`embedded` 主路径写 `durable_memories`，本路径仅 export/回退。一次性迁入：`wfxm memory-import-legacy <path>` | [`apps/api/src/memory/local-memory-store.ts`](../apps/api/src/memory/local-memory-store.ts) | 🟡 |
 | `BUTLER_V5_OWNER_ID` | string | `owner` | 记忆 owner；单 owner 部署可省略，多用户部署必须显式设置 | [`apps/api/src/butler/memory-bootstrap.ts`](../apps/api/src/butler/memory-bootstrap.ts) | 🟡 |
 | `BUTLER_V5_MEMORY_TOKEN` | string | — | HTTP 模式 token；回退 `AGENT_RAG_TOKEN` | `butler-memory-bootstrap.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CLIENT` | string | `wfxm` | 写入记录的 `source.client` | `butler-memory-bootstrap.ts` | 🟡 |

@@ -31,6 +31,7 @@
 | 改 v5 目标架构 | [`../DESIGN.md`](../DESIGN.md) |
 | 改 v5 代码 / 查模块 | [`architecture/v5-production-architecture-2026-08.md`](architecture/v5-production-architecture-2026-08.md) + [`../AGENTS.md`](../AGENTS.md) |
 | 查 v5 环境变量 | [`ENV.md`](ENV.md) · [`../.env.example`](../.env.example) |
+| **Personal agent 记忆机制（终局 + M1–M8）** | [`plans/decisions/v5-personal-agent-memory-storage-2026-12.md`](plans/decisions/v5-personal-agent-memory-storage-2026-12.md) · [`ENV.md`](ENV.md) §9 |
 | 配置放哪（env/yaml/secrets） | [`ENV.md`](ENV.md) · [`templates/permissions.yaml.example`](templates/permissions.yaml.example) |
 | 权限门控 / 扩展接缝 | [`../DESIGN.md`](../DESIGN.md) §10 / §7.1 |
 | **v5 功能清单 / 已 ship** | [`FEATURES.md`](FEATURES.md) |
