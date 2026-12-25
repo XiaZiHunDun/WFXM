@@ -237,12 +237,26 @@ describe("PiTaskRunner", () => {
     expect(record?.snapshot.lastError).toContain("只给出了执行计划")
   })
 
-  it("不被误判为计划句的中文完成说明仍正常返回", async () => {
+  it("无工具却声称已修复时判为空心交付失败", async () => {
     const run = runner(scriptedStream([{ text: "已修复 src/a.ts 的边界问题。" }]))
     await openTask(run)
     const result = await run.start("t1", "修复边界")
-    expect(result.status).toBe("idle")
-    expect(result.reply).toContain("已修复")
+    expect(result.status).toBe("failed")
+    expect(result.reply).toContain("未检测到任何工具调用或文件改动")
+  })
+
+  it("长文声称已完成但零工具零改动时判为空心交付（灵文假完成复现）", async () => {
+    const run = runner(
+      scriptedStream([
+        {
+          text: "在灵文 worktree 完成两件事：\n1) 同步 STATUS\n结果：已确认 HEAD，现在我来查看源码。",
+        },
+      ]),
+    )
+    await openTask(run)
+    const result = await run.start("t1", "实现卷状态后端并 commit")
+    expect(result.status).toBe("failed")
+    expect(result.reply).toContain("未检测到任何工具调用或文件改动")
   })
   it("runs a read task and normalizes tool names", async () => {
     writeFileSync(join(root, "a.txt"), "hello runner\n")

@@ -8,7 +8,7 @@
 > - 完整 lessons → `.claude/projects/.../memory/feedback-*.md` + `project-*.md`（user home / project-local；gitignored）
 > - D-series 累計 → [`ROADMAP.md`](ROADMAP.md)
 
-> **范围**: 本表聚合 **18 feedback lessons**（11 user-home + 2 project-local + 5 v8 PRD findings）。每条含 **Context / Problem / Solution / How to apply / Why**，按类别聚类。
+> **范围**: 本表聚合 **live-dialog / 任务层** 等工程反馈（见 §8）及历史 **19 feedback lessons**（11 user-home + 2 project-local + 5 v8 PRD findings）。每条含 **Context / Problem / Solution / How to apply / Why**，按类别聚类。
 
 ---
 
@@ -22,7 +22,8 @@
 | §4 D-series Cycle | 5 | reply-string batch / plan import / raw-findings / archived / hook retire |
 | §5 V8 PRD Real LLM Findings | 5 | fixture / policy / over-clarification / temperature / recordings |
 | §6 Engineering Tooling | 1 | ts-prune false positive |
-| **Total** | **19 lessons** | — |
+| §8 Live-dialog & 任务交付 | 1 | 假完成 / 空心交付 / 验收纪律 |
+| **Total** | **20 entries** | — |
 
 ## §1 Communication & Handoff
 
@@ -288,6 +289,48 @@ git commit -m "fix: foo (commit abc1234)"   # 不带 backtick，直接括号
 
 **Source**: `feedback-ts-prune-cross-package-false-positive.md`（D53b 已 ship `pnpm knip` 替代）
 
+## §8 Live-dialog & 任务交付（灵文 WFXM 对话开发，2026-12-25）
+
+### 8.1 `feedback-live-dialog-hollow-completion` — 不要信无证据的【任务完成】
+
+**Context**: 隔离 live-dialog 驱动 WFXM 开发灵文 lab（`/tmp/lingwen-wfxm-lab`）。多轮在 **lab 独立 `git log` / `pnpm test`** 验收时发现：WFXM 推送 **【任务完成】** 后 worktree **无新 commit**、无预期代码（任务 id 示例：`task-3c5c491b…`、`task-b6fee449…`、`task-726c100553…`）。真完成轮次通常伴随 **多轮 write/edit 审批** 与测试工具调用。
+
+**Problem（产品层）**:
+
+| 现象 | 典型耗时 | 通知文案 | lab 验收 |
+|------|----------|----------|----------|
+| 假完成 | ~60–130s | 「先查看仓库 / HEAD 已确认…」 | HEAD 不变 |
+| 真完成 | 3–6min+ | 列举改动文件 | 新 commit + 测试数上涨 |
+
+**根因（实现层，已对照 `pi-task-runner.ts`）**:
+
+1. **短计划句**已有 D6 门禁（`isPlanOnlyReply`，无工具 → `failed`）。
+2. **长文谎报完成**未门禁：多行回复含「已完成 / 已同步 / 测试通过」等，**零工具、零 `changedFiles`** 仍 `lastTurn: completed` → `【任务完成】`（见原测试「已修复 src/a.ts」被当作成功）。
+3. **大包任务**更易在第一轮 narration 就结束（未进入 edit 链）。
+4. **scope 漂移**（较早 `50a2b9cd`）：为 typecheck 改 bible/rollup 等，与口头范围不一致。
+
+**Solution（已落地的代码向）**:
+
+- 新增 `packages/runtime/src/execution/task-delivery-gate.ts`：`isHollowDeliveryReply` — 非只读目标 + 零工具 + 零改动 + 回复含交付声称 → 回合 **`failed`**，文案要求 git/test 证据。
+- 单测：`task-delivery-gate.test.ts` + `pi-task-runner.test.ts` 灵文假完成样例。
+
+**Solution（流程向，手册已同步）**:
+
+- 任务 **拆小**（先后端 → UI；先纯函数 → 接 API）。
+- 口述 **完成定义**：`commit + push` + 通知贴 `git log -1` / `# pass`。
+- 假完成后 **点名重发**；EPUB 轮 **先 `切到 灵文1号`** 再发带 worktree 路径的任务。
+- **独立验收**：完成通知后必须在 worktree 自跑 `pnpm test` / `typecheck`，不直连改灵文（除非 explicitly 基线维护）。
+
+**How to apply（发版前）**:
+
+1. 合并空心交付门禁后，在隔离 lab 用历史假完成 prompt **复测**应得 `【任务失败】` 而非 `【任务完成】`。
+2. `docs/testing/live-dialog-simulation.md` §5 / §7 作操作清单。
+3. 可选增强（未做或 backlog）：完成通知附带 `changedFiles` 条数 / `snapshot.tests`；对「必须 commit」类目标跑 `git status` 佐证；任务层 scope lint（改动路径 vs 目标目录）。
+
+**Why**: 任务层 prompt 已禁止谎报（`pi-task-prompt.ts`），但缺少 **机械门禁** 时模型仍会 narration-complete；主人侧 live-dialog 验收成本过高。
+
+**Source**: 2026-12-25 live-dialog 灵文卷实体线（lab `bf229c7b` → `0a22dbc7`）；WFXM 仓库会话记录。
+
 ## §7 跨文件指针
 
 | 需求 | 读这里 |
@@ -305,4 +348,4 @@ git commit -m "fix: foo (commit abc1234)"   # 不带 backtick，直接括号
 
 ---
 
-**End of FEEDBACK.md** | D80 cycle 26 inventory batch | **19 feedback lessons / 6 categories**（Communication / Docs / Git / D-series / V8 PRD / Tooling）
+**End of FEEDBACK.md** | D80 + 2026-12-25 live-dialog §8 | **20 entries / 7 categories**（Communication / Docs / Git / D-series / V8 PRD / Tooling / Live-dialog）
