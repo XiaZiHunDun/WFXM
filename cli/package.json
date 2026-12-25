@@ -19,6 +19,7 @@
   "dependencies": {
     "@butler/adapters": "workspace:*",
     "@butler/api": "workspace:*",
+    "@butler/domain": "workspace:*",
     "@butler/persistence": "workspace:*",
     "@butler/ports": "workspace:*",
     "@hono/node-server": "^1.13.0",

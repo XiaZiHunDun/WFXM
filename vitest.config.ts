@@ -100,6 +100,18 @@ export default defineConfig({
         replacement: resolve(__dirname, "packages/domain/src/knowledge/durable-memory.ts"),
       },
       {
+        find: "@butler/domain/knowledge/memory-proposal.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/memory-proposal.ts"),
+      },
+      {
+        find: "@butler/domain/knowledge/durable-memory-profile.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/durable-memory-profile.ts"),
+      },
+      {
+        find: "@butler/domain/knowledge/memory-supersession.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/memory-supersession.ts"),
+      },
+      {
         find: "@butler/domain/knowledge/document-ingest.js",
         replacement: resolve(__dirname, "packages/domain/src/knowledge/document-ingest.ts"),
       },

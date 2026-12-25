@@ -183,8 +183,12 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
 
   const dataDir = trim(env["BUTLER_V5_PGLITE_DATA_DIR"])
   claim("BUTLER_V5_PGLITE_DATA_DIR")
-  const database = trim(env["BUTLER_V5_DB"]).toLowerCase() === "postgres" ? "postgres" : "pglite"
+  const dbKind = trim(env["BUTLER_V5_DB"]).toLowerCase()
+  const database =
+    dbKind === "postgres" ? "postgres" : dbKind === "sqlite" ? "sqlite" : "pglite"
   claim("BUTLER_V5_DB")
+  const sqlitePath = trim(env["BUTLER_V5_SQLITE_PATH"])
+  claim("BUTLER_V5_SQLITE_PATH")
   const databaseUrl = trim(env["DATABASE_URL"])
   claim("DATABASE_URL")
 
@@ -273,6 +277,7 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
       ...(numeric("WS_PORT") === undefined ? {} : { wsPort: numeric("WS_PORT") }),
       ...(dataDir === "" ? {} : { dataDir }),
       database,
+      ...(sqlitePath === "" ? {} : { sqlitePath }),
       ...(databaseUrl === "" ? {} : { databaseUrl }),
     },
     providers,

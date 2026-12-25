@@ -305,7 +305,12 @@ async function main(): Promise<void> {
 
   const toolSelection = summarizeToolSelection(results.map((item) => item.score))
   const experiences = results.map((item) => item.experience)
-  const verdictBase = evaluateEvalGate({ toolSelection, experiences }, thresholds)
+  const { evaluateBuiltinMemoryRecallInvariants } = await import("@butler/domain")
+  const memoryInvariants = evaluateBuiltinMemoryRecallInvariants()
+  const verdictBase = evaluateEvalGate(
+    { toolSelection, experiences, memoryInvariants },
+    thresholds,
+  )
   const violations = [...verdictBase.violations, ...errors.map((e) => `error: ${e}`)]
   const verdict = { pass: violations.length === 0, violations }
 

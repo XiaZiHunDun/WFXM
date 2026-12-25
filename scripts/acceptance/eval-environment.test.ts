@@ -74,7 +74,8 @@ describe("eval environment", () => {
       })
       expect(entries?.map((entry) => entry.category)).toContain("餐饮")
       expect(environment.memoryEnabled).toBe(true)
-      expect(environment.memoryPath).toBe(join(environment.workspaceRoot, "..", "memory.json"))
+      expect(environment.memoryMode).toBe("embedded")
+      expect(environment.memoryPath).toBeNull()
     } finally {
       const root = join(environment.workspaceRoot, "..")
       await environment.close()

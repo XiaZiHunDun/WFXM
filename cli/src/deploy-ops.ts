@@ -30,7 +30,27 @@ import {
   resolveLLMModel,
 } from "@butler/adapters"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
-import { resolveButlerDbKind } from "@butler/persistence"
+import { listWorkspaceFilesForGlob } from "@butler/api/project/knowledge-glob.js"
+import {
+  listManifestProjectIds,
+  listProjectKnowledgeInboundTargets,
+  memoryDoctorWorstSeverity,
+  parseProjectKnowledgeSourcesJson,
+  projectKnowledgeAlignmentWarnings,
+  projectKnowledgeManifestGlobWarnings,
+  summarizeMemoryDoctor,
+  type ProjectKnowledgeSourcesManifest,
+} from "@butler/domain"
+import {
+  collectMemoryDoctorStats,
+  isSqliteNativeAvailable,
+  migratePgliteToSqlite,
+  openButlerDatabase,
+  resolveButlerDbKind,
+  resolveButlerSessionStoreKind,
+  resolveSqlitePath,
+  type MigratePgliteToSqliteResult,
+} from "@butler/persistence"
 import { parseModelRuntime } from "@butler/ports/core/model-runtime.js"
 import {
   CREDENTIALS_FILE_NAME,
@@ -44,7 +64,11 @@ import {
   type Credentials,
   type WfxmConfig,
 } from "./config/index.js"
-import { buildInitConfig, type InitSelection } from "./onboarding/prompt.js"
+import {
+  applyPersonalInitRuntimeDefaults,
+  buildInitConfig,
+  type InitSelection,
+} from "./onboarding/prompt.js"
 import { BUILD_VERSION, detectInstallMethod, effectiveVersion } from "./version-info.js"
 
 const DEFAULT_ENV_RELATIVE = ".env"
@@ -654,6 +678,195 @@ function credentialsCheck(loaded: ReturnType<typeof loadConfig>): DoctorCheck {
     : { id: "credentials", status: "ok", detail: loaded.credentialsFiles.join(", ") }
 }
 
+function safeProjectRootIds(env: NodeJS.ProcessEnv): string[] | { readonly error: string } {
+  const raw = (env["BUTLER_V5_PROJECT_ROOTS"] ?? "").trim()
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { error: "must be a JSON object of projectId -> root path" }
+    }
+    return Object.keys(parsed as Record<string, unknown>)
+  } catch {
+    return { error: "invalid JSON" }
+  }
+}
+
+function projectKnowledgeSourcesPath(env: NodeJS.ProcessEnv): string {
+  const raw = (env["BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH"] ?? "").trim()
+  return raw || "config/project-knowledge-sources.json"
+}
+
+type ManifestDoctorLoad =
+  | { readonly kind: "none" }
+  | { readonly kind: "error"; readonly reason: string }
+  | { readonly kind: "loaded"; readonly manifest: ProjectKnowledgeSourcesManifest }
+
+function loadManifestForDoctor(env: NodeJS.ProcessEnv, cwd: string): ManifestDoctorLoad {
+  const rel = projectKnowledgeSourcesPath(env)
+  const abs = isAbsolute(rel) ? rel : resolve(cwd, rel)
+  if (!existsSync(abs)) return { kind: "none" }
+  try {
+    const parsed = parseProjectKnowledgeSourcesJson(readFileSync(abs, "utf8"))
+    if (!parsed.ok) return { kind: "error", reason: parsed.reason }
+    return { kind: "loaded", manifest: parsed.manifest }
+  } catch (err) {
+    return { kind: "error", reason: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function safeProjectRootsMap(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): Readonly<Record<string, string>> | { readonly error: string } {
+  const raw = (env["BUTLER_V5_PROJECT_ROOTS"] ?? "").trim()
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { error: "must be a JSON object of projectId -> root path" }
+    }
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== "string" || !value.trim()) {
+        return { error: `BUTLER_V5_PROJECT_ROOTS.${key} must be a non-empty path string` }
+      }
+      const path = value.trim()
+      out[key] = isAbsolute(path) ? path : resolve(cwd, path)
+    }
+    return out
+  } catch {
+    return { error: "invalid JSON" }
+  }
+}
+
+function expandHomePath(path: string): string {
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2))
+  return path
+}
+
+function projectKnowledgeConfigCheck(env: NodeJS.ProcessEnv, cwd: string): DoctorCheck {
+  const roots = safeProjectRootIds(env)
+  if ("error" in roots) {
+    return { id: "project-knowledge", status: "warn", detail: `BUTLER_V5_PROJECT_ROOTS: ${roots.error}` }
+  }
+  const rootIds = roots
+  const manifestLoad = loadManifestForDoctor(env, cwd)
+  if (manifestLoad.kind === "error") {
+    return {
+      id: "project-knowledge",
+      status: "warn",
+      detail: `project-knowledge-sources: ${manifestLoad.reason}`,
+    }
+  }
+  const manifestIds =
+    manifestLoad.kind === "loaded" ? listManifestProjectIds(manifestLoad.manifest) : []
+  const warnings = [
+    ...projectKnowledgeAlignmentWarnings({
+      manifestProjectIds: manifestIds,
+      inboundTargets: listProjectKnowledgeInboundTargets(env),
+      projectRootIds: rootIds,
+    }),
+  ]
+  if (manifestLoad.kind === "loaded" && rootIds.length > 0) {
+    const rootMap = safeProjectRootsMap(env, cwd)
+    if (!("error" in rootMap)) {
+      const ws = (env["BUTLER_V5_WORKSPACE_ROOT"] ?? "").trim()
+      const workspaceRoot = ws ? expandHomePath(isAbsolute(ws) ? ws : resolve(cwd, ws)) : cwd
+      warnings.push(
+        ...projectKnowledgeManifestGlobWarnings({
+          manifest: manifestLoad.manifest,
+          listFilesForProject: (projectId, glob) => {
+            const root = rootMap[projectId] ?? workspaceRoot
+            return listWorkspaceFilesForGlob(root, glob, 80)
+          },
+        }),
+      )
+    }
+  }
+  if (warnings.length === 0) {
+    const parts: string[] = []
+    if (rootIds.length > 0) parts.push(`roots=${rootIds.join(",")}`)
+    if (manifestIds.length > 0) parts.push(`manifest=${manifestIds.join(",")}`)
+    return {
+      id: "project-knowledge",
+      status: "ok",
+      detail:
+        parts.length > 0
+          ? parts.join("; ")
+          : "no BUTLER_V5_PROJECT_ROOTS or manifest (inbound map not cross-checked)",
+    }
+  }
+  return {
+    id: "project-knowledge",
+    status: "warn",
+    detail: warnings.join("; "),
+  }
+}
+
+function sqliteMigrationHintCheck(env: NodeJS.ProcessEnv): DoctorCheck | undefined {
+  if (resolveButlerDbKind(env) !== "pglite") return undefined
+  if (resolveButlerSessionStoreKind(env) !== "sqlite") return undefined
+  return {
+    id: "sqlite-migration",
+    status: "warn",
+    detail:
+      "混合模式（pglite + 会话 SQLite）：建议 wfxm migrate-pglite-to-sqlite --write-config 合并为单文件库",
+  }
+}
+
+function sqliteSessionStoreCheck(env: NodeJS.ProcessEnv): DoctorCheck | undefined {
+  if (resolveButlerSessionStoreKind(env) !== "sqlite") return undefined
+  const notes: string[] = []
+  let status: DoctorCheck["status"] = "ok"
+  if (!isSqliteNativeAvailable()) {
+    status = "warn"
+    notes.push("better-sqlite3 不可用（请 pnpm rebuild better-sqlite3）")
+  }
+  const sqlitePath = resolveSqlitePath(env)
+  if (sqlitePath === ":memory:") {
+    notes.push("BUTLER_V5_SQLITE_PATH=:memory:")
+  } else {
+    const parent = dirname(sqlitePath)
+    const parentExists = existsSync(parent)
+    const writable = parentExists
+      ? isWritable(parent)
+      : isWritable(nearestExistingPath(parent))
+    if (!writable) {
+      status = "fail"
+      notes.push(`SQLite 目录不可写: ${parent}`)
+    } else {
+      notes.push(`session sqlite ${sqlitePath}`)
+    }
+  }
+  return { id: "butler-session-sqlite", status, detail: notes.join("; ") }
+}
+
+async function memoryHealthCheck(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
+  const opened = await openButlerDatabase(env)
+  if (!opened.ok) {
+    return {
+      id: "memory",
+      status: "warn",
+      detail: `memory metrics skipped: ${opened.reason}`,
+    }
+  }
+  try {
+    const subject = (env["BUTLER_V5_OWNER_ID"] ?? "owner").trim() || "owner"
+    const stats = await collectMemoryDoctorStats(opened.value.db, subject)
+    return {
+      id: "memory",
+      status: memoryDoctorWorstSeverity(stats),
+      detail: summarizeMemoryDoctor(stats),
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { id: "memory", status: "warn", detail: `memory metrics failed: ${msg}` }
+  } finally {
+    await opened.value.close()
+  }
+}
+
 function providersCheck(loaded: ReturnType<typeof loadConfig>): DoctorCheck {
   const entries = Object.entries(loaded.config.providers)
   if (entries.length === 0) {
@@ -735,6 +948,23 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
       status: url ? "ok" : "fail",
       detail: url ? "BUTLER_V5_DB=postgres, DATABASE_URL is set" : "postgres requires DATABASE_URL",
     })
+  } else if (kind === "sqlite") {
+    const sqlitePath = resolveSqlitePath(env)
+    if (sqlitePath === ":memory:") {
+      checks.push({
+        id: "database",
+        status: "warn",
+        detail: "SQLite memory mode: data is lost on restart",
+      })
+    } else {
+      const parent = dirname(sqlitePath)
+      const writable = isWritable(existsSync(parent) ? parent : nearestExistingPath(parent))
+      checks.push({
+        id: "database",
+        status: writable ? "ok" : "fail",
+        detail: writable ? `SQLite file ${sqlitePath}` : `SQLite parent dir not writable: ${parent}`,
+      })
+    }
   } else {
     const dataDir = resolveDataDir(env)
     if (dataDir === ":memory:") {
@@ -754,6 +984,13 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
       })
     }
   }
+
+  checks.push(await memoryHealthCheck(env))
+  const migrationHint = sqliteMigrationHintCheck(env)
+  if (migrationHint !== undefined) checks.push(migrationHint)
+  const sessionSqlite = sqliteSessionStoreCheck(env)
+  if (sessionSqlite !== undefined) checks.push(sessionSqlite)
+  checks.push(projectKnowledgeConfigCheck(env, cwd))
 
   // 图片能力可以单独配置 MiniMax key；llm 检查只统计模型角色实际使用的
   // provider，避免把仅用于图片的 key 误报成 LLM key。
@@ -1031,12 +1268,31 @@ export function runInit(options: InitOptions = {}): InitResult {
     }
   }
 
+  config = applyPersonalInitRuntimeDefaults(config, env)
   config = withDerivedPaths(config, dataDir)
   writeSecretFile(configPath, renderConfigYaml(config))
   writeSecretFile(credentialsPath, renderCredentialsYaml(credentials))
   if (dataDir !== ":memory:") mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 
   return { configPath, credentialsPath, envPath: configPath, created: true, dataDir }
+}
+
+/** `wfxm init` 成功后向 stdout 输出的 Phase S 迁移提示（默认仍为 PGlite 时）。 */
+export function postInitStorageMigrationHintLines(env: NodeJS.ProcessEnv): readonly string[] {
+  if (resolveButlerDbKind(env) !== "pglite") return []
+  return [
+    "",
+    "提示（Phase S，可选）：单文件 SQLite 为 personal 嵌入式终局存储。",
+    "  停服后试跑：wfxm migrate-pglite-to-sqlite --dry-run",
+    "  确认后：  wfxm migrate-pglite-to-sqlite --write-config",
+    "  详见 docs/ENV.md 与 wfxm doctor",
+  ]
+}
+
+export function printPostInitStorageMigrationHint(env: NodeJS.ProcessEnv): void {
+  for (const line of postInitStorageMigrationHintLines(env)) {
+    console.log(line)
+  }
 }
 
 function timestampFor(date: Date): string {
@@ -1102,6 +1358,93 @@ function runPostgresTool(
     throw new Error(`${tool} exited with status ${result.status ?? "unknown"}`)
 }
 
+export type MigratePgliteToSqliteOptions = {
+  readonly env?: NodeJS.ProcessEnv
+  readonly cwd?: string
+  readonly configPath?: string
+  readonly pgliteDataDir?: string
+  readonly sqlitePath?: string
+  readonly sessionSqlitePath?: string
+  readonly mergeSessionSidecar?: boolean
+  readonly force?: boolean
+  readonly dryRun?: boolean
+  readonly writeConfig?: boolean
+  readonly apiUrl?: string
+}
+
+export type MigratePgliteToSqliteRunResult = MigratePgliteToSqliteResult & {
+  readonly configPath?: string
+}
+
+function shortenHomePath(absPath: string, home: string): string {
+  if (home && absPath.startsWith(home)) return `~${absPath.slice(home.length)}`
+  return absPath
+}
+
+/** 迁移完成后将 config.yaml 切到 `database: sqlite` 并回写侧车与会话 store 设置。 */
+export function wfxmConfigForSqliteDatabase(
+  config: WfxmConfig,
+  sqliteAbsPath: string,
+  home: string = homedir(),
+): WfxmConfig {
+  const sqlitePath = shortenHomePath(sqliteAbsPath, home)
+  const runtimeEnv = { ...config.runtime.env }
+  return {
+    ...config,
+    server: {
+      ...config.server,
+      database: "sqlite",
+      sqlitePath,
+    },
+    runtime: {
+      env: {
+        ...runtimeEnv,
+        BUTLER_V5_BUTLER_SESSION_STORE: "drizzle",
+      },
+    },
+  }
+}
+
+export async function runMigratePgliteToSqlite(
+  options: MigratePgliteToSqliteOptions = {},
+): Promise<MigratePgliteToSqliteRunResult> {
+  const env = options.env ?? process.env
+  const cwd = options.cwd ?? process.cwd()
+  if (options.dryRun !== true) {
+    const apiUrl = options.apiUrl ?? `http://127.0.0.1:${env["PORT"] ?? "3000"}`
+    await ensureStopped(apiUrl, options.force === true)
+  }
+  const result = await migratePgliteToSqlite({
+    env,
+    ...(options.pgliteDataDir === undefined ? {} : { pgliteDataDir: options.pgliteDataDir }),
+    ...(options.sqlitePath === undefined ? {} : { sqlitePath: options.sqlitePath }),
+    ...(options.sessionSqlitePath === undefined ? {} : { sessionSqlitePath: options.sessionSqlitePath }),
+    ...(options.mergeSessionSidecar === undefined
+      ? {}
+      : { mergeSessionSidecar: options.mergeSessionSidecar }),
+    ...(options.force === undefined ? {} : { force: options.force }),
+    ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+  })
+  if (!result.ok || result.dryRun || options.writeConfig !== true) return result
+
+  const loaded = loadConfig({
+    env,
+    cwd,
+    ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
+  })
+  if (!loaded.found) return result
+
+  const location = resolveConfigLocation(env, cwd, options.configPath)
+  const nextConfig = wfxmConfigForSqliteDatabase(loaded.config, result.targetSqlitePath)
+  saveConfig({
+    config: nextConfig,
+    credentials: credentialsFromConfig(loaded.config),
+    configPath: location.primaryConfig,
+    credentialsPath: location.primaryCredentials,
+  })
+  return { ...result, configPath: location.primaryConfig }
+}
+
 export interface BackupOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
@@ -1148,6 +1491,16 @@ export async function runBackup(options: BackupOptions = {}): Promise<BackupResu
     }
     copyIfExists(dataDir, join(backupDir, "pglite"))
     manifest["pgliteSource"] = dataDir
+  } else if (kind === "sqlite") {
+    const sqlitePath = resolveSqlitePath(env)
+    if (sqlitePath === ":memory:")
+      throw new Error("SQLite memory mode has no persistent data to back up")
+    if (!existsSync(sqlitePath)) throw new Error(`SQLite database file does not exist: ${sqlitePath}`)
+    if (isPathInside(sqlitePath, backupDir)) {
+      throw new Error("backup output must not be inside the SQLite database path")
+    }
+    copyFileSync(sqlitePath, join(backupDir, "v5.sqlite"))
+    manifest["sqliteSource"] = sqlitePath
   } else {
     const url = (env["DATABASE_URL"] ?? "").trim()
     if (!url) throw new Error("BUTLER_V5_DB=postgres requires DATABASE_URL")
@@ -1233,6 +1586,55 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     }
     mkdirSync(dirname(target), { recursive: true })
     cpSync(sourceData, target, { recursive: true })
+
+    const memorySource = join(source, "memory.json")
+    if (existsSync(memorySource)) {
+      const memoryTarget = resolveMemoryPath(env, cwd)
+      if (existsSync(memoryTarget)) {
+        renameSync(memoryTarget, `${memoryTarget}.pre-restore-${stamp}`)
+      }
+      mkdirSync(dirname(memoryTarget), { recursive: true })
+      copyFileSync(memorySource, memoryTarget)
+    }
+    const attachmentsSource = join(source, "attachments")
+    if (existsSync(attachmentsSource)) {
+      const attachmentsTarget = resolveAttachmentsDir(env, cwd)
+      if (existsSync(attachmentsTarget)) {
+        renameSync(attachmentsTarget, `${attachmentsTarget}.pre-restore-${stamp}`)
+      }
+      mkdirSync(dirname(attachmentsTarget), { recursive: true })
+      cpSync(attachmentsSource, attachmentsTarget, { recursive: true })
+    }
+    const ilinkSyncSource = join(source, "ilink", "ilink-sync.json")
+    if (existsSync(ilinkSyncSource)) {
+      const ilinkSyncTarget = resolveIlinkSyncPath(env, cwd)
+      if (existsSync(ilinkSyncTarget)) {
+        renameSync(ilinkSyncTarget, `${ilinkSyncTarget}.pre-restore-${stamp}`)
+      }
+      mkdirSync(dirname(ilinkSyncTarget), { recursive: true, mode: 0o700 })
+      copyFileSync(ilinkSyncSource, ilinkSyncTarget)
+      chmodSync(ilinkSyncTarget, 0o600)
+    }
+    return { restoredFrom: source, ...(previousPath ? { previousPath } : {}) }
+  }
+
+  if (manifest.kind === "sqlite") {
+    if (resolveButlerDbKind(env) !== "sqlite") {
+      throw new Error(
+        "backup is SQLite but current BUTLER_V5_DB is not sqlite; switching backends is not automatic",
+      )
+    }
+    const sourceFile = join(source, "v5.sqlite")
+    if (!existsSync(sourceFile)) throw new Error(`backup is missing v5.sqlite: ${source}`)
+    const target = resolveSqlitePath(env)
+    if (target === ":memory:") throw new Error("cannot restore into SQLite memory mode")
+    let previousPath: string | undefined
+    if (existsSync(target)) {
+      previousPath = `${target}.pre-restore-${stamp}`
+      renameSync(target, previousPath)
+    }
+    mkdirSync(dirname(target), { recursive: true })
+    copyFileSync(sourceFile, target)
 
     const memorySource = join(source, "memory.json")
     if (existsSync(memorySource)) {

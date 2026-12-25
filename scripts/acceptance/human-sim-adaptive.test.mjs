@@ -456,7 +456,8 @@ describe("P22-D 隔离网关记忆配置", () => {
       ownerIds: ["owner-1"],
     })
     expect(env.BUTLER_V5_MEMORY_MODE).toBe("local")
-    expect(env.BUTLER_V5_MEMORY_PATH).toBe("/tmp/human-sim-run/memory.json")
+    expect(env.BUTLER_V5_DURABLE_MEMORY).toBe("1")
+    expect(env.BUTLER_V5_MEMORY_PATH).toBeUndefined()
     expect(env.MINIMAX_CN_API_KEY).toBeUndefined()
   })
 })

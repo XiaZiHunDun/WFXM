@@ -71,6 +71,7 @@ export function renderConfigYaml(config: WfxmConfig): string {
       wsPort: config.server.wsPort,
       dataDir: config.server.dataDir,
       database: config.server.database,
+      sqlitePath: config.server.sqlitePath,
       databaseUrl: config.server.databaseUrl,
     },
     providers,
