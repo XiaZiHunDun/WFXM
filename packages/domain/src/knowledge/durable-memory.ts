@@ -8,21 +8,10 @@ export type DurableMemoryId = string
 export type DurableMemorySourceKind = "owner" | "message" | "document"
 
 export type DurableMemoryStatus =
-  | "candidate"
-  | "confirmed"
-  | "rejected"
-  | "expired"
-  | "superseded"
-  | "consolidated"
+  "candidate" | "confirmed" | "rejected" | "expired" | "superseded" | "consolidated"
 
 export type DurableMemoryKind =
-  | "preference"
-  | "fact"
-  | "convention"
-  | "person"
-  | "commitment"
-  | "profile_slot"
-  | "legacy"
+  "preference" | "fact" | "convention" | "person" | "commitment" | "profile_slot" | "legacy"
 
 export const DURABLE_MEMORY_KINDS: readonly DurableMemoryKind[] = [
   "preference",

@@ -29,7 +29,8 @@ describe("durable memory adapter", () => {
     expect(await ports.butler.recallUserMemory("typecheck")).toEqual([])
     const [row] = await store.listBySubject({ subject: "user-1", status: "candidate" })
     expect(row?.content).toContain("pnpm typecheck")
-    await store.update(confirmDurableMemory(row!, Date.now()))
+    if (!row) throw new Error("expected candidate row")
+    await store.update(confirmDurableMemory(row, Date.now()))
 
     const hits = await ports.butler.recallUserMemory("typecheck")
     expect(hits).toHaveLength(1)

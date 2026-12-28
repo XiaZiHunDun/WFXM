@@ -80,10 +80,7 @@ export class ButlerRetrieval {
   ): Promise<string> {
     if (!this.options.memory?.recallUserMemory) return ""
     const plan = planRetrievalBudget({ query })
-    const limit = Math.min(
-      this.options.recallLimit ?? plan.durable.limit,
-      plan.durable.limit,
-    )
+    const limit = Math.min(this.options.recallLimit ?? plan.durable.limit, plan.durable.limit)
     const cacheKey = `${session.userId}|${projectId ?? ""}|${limit}|${query.trim()}`
     const cached = this.readCache(cacheKey)
     if (cached !== undefined) {

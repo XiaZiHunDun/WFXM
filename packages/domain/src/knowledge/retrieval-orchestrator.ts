@@ -135,9 +135,7 @@ export function selectDurableForOrchestrator(input: {
   return selectDurableMemoriesForWorkingSet({
     records: input.records,
     nowMs: input.nowMs,
-    ...(input.query === undefined || input.query.trim().length === 0
-      ? {}
-      : { query: input.query }),
+    ...(input.query === undefined || input.query.trim().length === 0 ? {} : { query: input.query }),
     limit,
   })
 }

@@ -41,7 +41,11 @@ const sqliteProbeIt = isSqliteNativeAvailable() ? it : it.skip
 
 describe("openButlerDatabase", () => {
   sqliteProbeIt("opens sqlite, applies embedded schema, and appends events", async () => {
-    const opened = await openButlerDatabase({ BUTLER_V5_DB: "sqlite", NODE_ENV: "test", VITEST: "true" })
+    const opened = await openButlerDatabase({
+      BUTLER_V5_DB: "sqlite",
+      NODE_ENV: "test",
+      VITEST: "true",
+    })
     expect(opened.ok).toBe(true)
     if (!opened.ok) return
     expect(opened.value.kind).toBe("sqlite")
@@ -66,7 +70,11 @@ describe("openButlerDatabase", () => {
 
   it("reports sqlite unavailable when native probe fails", async () => {
     if (isSqliteNativeAvailable()) return
-    const opened = await openButlerDatabase({ BUTLER_V5_DB: "sqlite", NODE_ENV: "test", VITEST: "true" })
+    const opened = await openButlerDatabase({
+      BUTLER_V5_DB: "sqlite",
+      NODE_ENV: "test",
+      VITEST: "true",
+    })
     expect(opened.ok).toBe(false)
     if (opened.ok) return
     expect(opened.reason).toMatch(/原生模块不可用|better-sqlite3/)

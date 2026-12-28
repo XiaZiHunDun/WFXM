@@ -79,9 +79,9 @@ export class SqliteButlerSessionStore implements ButlerSessionStore {
 
   private syncFts(record: ButlerSessionRecord): void {
     const body = sessionBody(record.messages, record.summary)
-    this.db.prepare(`DELETE FROM butler_sessions_fts WHERE conversation_id = ?`).run(
-      record.conversationId,
-    )
+    this.db
+      .prepare(`DELETE FROM butler_sessions_fts WHERE conversation_id = ?`)
+      .run(record.conversationId)
     this.db
       .prepare(
         `INSERT INTO butler_sessions_fts (conversation_id, user_id, project_id, body)
@@ -154,7 +154,9 @@ export class SqliteButlerSessionStore implements ButlerSessionStore {
   }
 
   /** LIKE-only profile for cross-impl parity tests on SQLite. */
-  async searchLikeOnly(input: ButlerSessionSearchInput): Promise<readonly ButlerSessionSearchHit[]> {
+  async searchLikeOnly(
+    input: ButlerSessionSearchInput,
+  ): Promise<readonly ButlerSessionSearchHit[]> {
     const query = input.query.trim()
     if (query.length === 0) return []
     const limit = clampSessionSearchLimit(input.limit)
@@ -178,7 +180,7 @@ export class SqliteButlerSessionStore implements ButlerSessionStore {
          ORDER BY updated_at DESC
          LIMIT ?`,
       )
-      .all(...sqlParams, like, like, limit) as Array<Record<string, unknown>>
+      .all(...sqlParams, like, like, limit) as Record<string, unknown>[]
     return rows.map((row) => {
       const messagesRaw = row["messages"]
       const messagesText = typeof messagesRaw === "string" ? messagesRaw : "[]"
@@ -207,7 +209,7 @@ export class SqliteButlerSessionStore implements ButlerSessionStore {
          ORDER BY updated_at ASC
          LIMIT ?`,
       )
-      .all(input.cutoffIso, input.limit) as Array<{ conversation_id: string }>
+      .all(input.cutoffIso, input.limit) as { conversation_id: string }[]
     if (rows.length === 0) return 0
     const delFts = this.db.prepare(`DELETE FROM butler_sessions_fts WHERE conversation_id = ?`)
     const delRow = this.db.prepare(`DELETE FROM butler_sessions WHERE conversation_id = ?`)

@@ -6,10 +6,7 @@ import {
   isDurableMemoryActive,
   type DurableMemoryRecord,
 } from "./durable-memory.js"
-import {
-  DEFAULT_RETRIEVAL_PLAN,
-  selectDurableForOrchestrator,
-} from "./retrieval-orchestrator.js"
+import { DEFAULT_RETRIEVAL_PLAN, selectDurableForOrchestrator } from "./retrieval-orchestrator.js"
 
 export function assertRecalledMemoriesAreActiveConfirmed(
   selected: readonly DurableMemoryRecord[],

@@ -163,7 +163,9 @@ describe("createButlerMemoryFromEnv embedded", () => {
     })
     const candidates = await store.listBySubject({ subject: "user-1", status: "candidate" })
     expect(candidates).toHaveLength(1)
-    await store.update(confirmDurableMemory(candidates[0]!, Date.now()))
+    const candidate = candidates[0]
+    if (!candidate) throw new Error("expected candidate")
+    await store.update(confirmDurableMemory(candidate, Date.now()))
 
     const second = await createButlerMemoryFromEnv(env, { durableMemoryStore: store })
     const hits = await second?.ports.butler.recallUserMemory("typecheck")

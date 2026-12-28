@@ -65,8 +65,7 @@ function provenanceFromEvidence(
   noteParts: readonly string[],
 ): DurableMemoryProvenance | { readonly error: string } {
   const e = proposal.evidence
-  const scope =
-    e.scopeProjectId?.trim() ? [`project:${e.scopeProjectId.trim()}`] : ([] as string[])
+  const scope = e.scopeProjectId?.trim() ? [`project:${e.scopeProjectId.trim()}`] : ([] as string[])
   const note = [...noteParts, ...scope].filter((p) => p.trim().length > 0).join(";")
   const base: DurableMemoryProvenance = {
     ...(e.conversationId?.trim() ? { conversationId: e.conversationId.trim() } : {}),

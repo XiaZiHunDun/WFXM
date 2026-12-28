@@ -1,4 +1,7 @@
-import { rejectDurableMemory, type DurableMemoryStatus } from "@butler/domain/knowledge/durable-memory.js"
+import {
+  rejectDurableMemory,
+  type DurableMemoryStatus,
+} from "@butler/domain/knowledge/durable-memory.js"
 import { createDurableMemoryFromProposal } from "@butler/domain/knowledge/memory-proposal.js"
 import { findSimilarMemories } from "@butler/domain/knowledge/dedup.js"
 import type { DurableMemoryStore } from "@butler/persistence"

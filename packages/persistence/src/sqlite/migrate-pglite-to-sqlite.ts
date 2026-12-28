@@ -59,9 +59,7 @@ async function listPublicTables(pg: PGlite): Promise<readonly string[]> {
   const result = await pg.query<{ tablename: string }>(
     `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
   )
-  return result.rows
-    .map((row) => row.tablename)
-    .filter((name) => !SKIP_TABLES.has(name))
+  return result.rows.map((row) => row.tablename).filter((name) => !SKIP_TABLES.has(name))
 }
 
 async function listPgColumns(pg: PGlite, table: string): Promise<readonly string[]> {
@@ -75,9 +73,9 @@ async function listPgColumns(pg: PGlite, table: string): Promise<readonly string
 }
 
 function listSqliteColumns(native: Database.Database, table: string): readonly string[] {
-  const rows = native.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Array<{
+  const rows = native.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as {
     name: string
-  }>
+  }[]
   return rows.map((row) => row.name)
 }
 
@@ -88,7 +86,7 @@ function sqliteUserTables(native: Database.Database): readonly string[] {
        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
        ORDER BY name`,
     )
-    .all() as Array<{ name: string }>
+    .all() as { name: string }[]
   return rows.map((row) => row.name).filter((name) => !SKIP_TABLES.has(name))
 }
 
@@ -115,10 +113,7 @@ function clearSqliteUserData(native: Database.Database): void {
   native.pragma("foreign_keys = ON")
 }
 
-function targetEnvFor(
-  env: NodeJS.ProcessEnv,
-  sqlitePath: string,
-): NodeJS.ProcessEnv {
+function targetEnvFor(env: NodeJS.ProcessEnv, sqlitePath: string): NodeJS.ProcessEnv {
   return {
     ...env,
     BUTLER_V5_DB: "sqlite",
@@ -131,7 +126,9 @@ function targetEnvFor(
 function resolveMigrationPaths(
   env: NodeJS.ProcessEnv,
   options: MigratePgliteToSqliteOptions,
-): { readonly sourceDataDir: string; readonly targetSqlitePath: string } | { readonly error: string } {
+):
+  | { readonly sourceDataDir: string; readonly targetSqlitePath: string }
+  | { readonly error: string } {
   const sourceEnv: NodeJS.ProcessEnv = { ...env, NODE_ENV: "development", VITEST: "" }
   const sourceDataDir = (options.pgliteDataDir ?? "").trim() || resolvePgliteDataDir(sourceEnv)
   if (!sourceDataDir) {
@@ -139,7 +136,8 @@ function resolveMigrationPaths(
   }
   const targetEnv = targetEnvFor(
     env,
-    (options.sqlitePath ?? "").trim() || resolveSqlitePath({ ...env, NODE_ENV: "development", VITEST: "" }),
+    (options.sqlitePath ?? "").trim() ||
+      resolveSqlitePath({ ...env, NODE_ENV: "development", VITEST: "" }),
   )
   const targetSqlitePath = resolveSqlitePath(targetEnv)
   if (targetSqlitePath === ":memory:") {
@@ -276,9 +274,7 @@ export async function migratePgliteToSqlite(
     native.pragma("foreign_keys = ON")
     const mergePlan = sessionRowsToMerge(env, options, paths.targetSqlitePath, bufferedSidecar)
     const sessionsMerged =
-      mergePlan.rows.length > 0
-        ? mergeButlerSessionRowsIntoTarget(native, mergePlan.rows)
-        : 0
+      mergePlan.rows.length > 0 ? mergeButlerSessionRowsIntoTarget(native, mergePlan.rows) : 0
     await opened.value.close()
 
     return {

@@ -178,7 +178,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
 7. **Personal agent 记忆 v1（代码已批次提交，待 PR + Owner 签字）**：合入后跑 `pnpm typecheck && pnpm memory:v1-signoff`；Owner 填 `SIGNOFF_RECORD.md` + 可选 `memory:v1-signoff -- --require-eval`（3 轮 strict `eval:gate`）；勾选决策文档 §13.2。后续可选：生产切 SQLite（`migrate-pglite-to-sqlite`）、默认开启 `BUTLER_V5_MEMORY_LLM_INTAKE`、PK 切项目触发 watch。
 8. **P22 验证机制（已完成，2026-12-19 起 blocking）**：P22-A/B/C/D 已落地（PR #80–#93），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发；CI 工作流 `.github/workflows/eval-gate.yml` 由仓库变量 `EVAL_GATE_ENABLED=true` 门控、默认 `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` + `deepseek-flash`，周一 UTC 03:00 定时 + 手动触发，已切 `pnpm eval:gate -- --strict`（blocking，违例退出码 2）；连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`），默认阈值未放宽、语料期望未改。外部 `.github/workflows/eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
-8. **实时对话测试观察项（2026-12-25 更新）**：
+9. **实时对话测试观察项（2026-12-25 更新）**：
    - 已修：同文件零碎 `edit` 多次独立审批——`edit` 新增多处原子替换后一次审批（PR #121，隔离复测两处修改仅 1 次审批）；
    - 已修：摘要重复写入「用户：审批已通过，请继续完成任务。」——合并计次并去重（PR #123）；工具列表「0 核心」、idle 状态误显「待命」、`maxCallsPerTurn:1` 误导文案（PR #124；`/workspace` 路径提示经核查生产代码已无硬编码、无需改）；
    - 已处理：默认任务上下文预算由 `48_000` 提升至 `96_000` 字符（2026-12-24 owner 决策，rc.46 发版）——长只读任务单任务最多观察到 9 次 `context:compacted`，过线后几乎每轮重压缩；96_000 对全中文最坏情形约 96k tokens + 输出预留 8_192 ≈ 104k，仍在代码假定的 128_000 窗口内，超限摘要护栏保留；

@@ -1508,12 +1508,18 @@ program
   .command("migrate-pglite-to-sqlite")
   .description("Copy PGlite public tables into a single SQLite file (Phase S); stop Butler first")
   .option("--pglite-dir <path>", "source PGlite data directory (default BUTLER_V5_PGLITE_DATA_DIR)")
-  .option("--sqlite-path <path>", "target SQLite file (default BUTLER_V5_SQLITE_PATH / ~/.butler/v5.sqlite)")
+  .option(
+    "--sqlite-path <path>",
+    "target SQLite file (default BUTLER_V5_SQLITE_PATH / ~/.butler/v5.sqlite)",
+  )
   .option(
     "--session-sqlite-path <path>",
     "hybrid session sidecar SQLite（默认 env 解析；与 --sqlite-path 相同时会先缓冲再合并）",
   )
-  .option("--no-merge-session-sidecar", "skip merging BUTLER_V5_BUTLER_SESSION_STORE=sqlite sidecar")
+  .option(
+    "--no-merge-session-sidecar",
+    "skip merging BUTLER_V5_BUTLER_SESSION_STORE=sqlite sidecar",
+  )
   .option("--dry-run", "only list source table row counts")
   .option("--force", "overwrite / clear existing target SQLite data")
   .option("--write-config", "set config.yaml server.database=sqlite and sqlitePath after success")
@@ -1571,7 +1577,9 @@ program
       if (result.configPath) {
         console.log(`config updated: ${result.configPath} (server.database=sqlite)`)
       } else {
-        console.log("next: set BUTLER_V5_DB=sqlite and BUTLER_V5_SQLITE_PATH, or re-run with --write-config")
+        console.log(
+          "next: set BUTLER_V5_DB=sqlite and BUTLER_V5_SQLITE_PATH, or re-run with --write-config",
+        )
       }
     },
   )

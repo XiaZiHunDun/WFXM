@@ -1,5 +1,6 @@
 import { createRequire } from "node:module"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import type Database from "better-sqlite3"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -20,7 +21,7 @@ describe("merge session sidecar", () => {
     const sidecar = join(root, "side.sqlite")
     const target = join(root, "main.sqlite")
     try {
-      type Ctor = new (p: string) => import("better-sqlite3").Database
+      type Ctor = new (p: string) => Database.Database
       const BetterSqlite3 = require("better-sqlite3") as Ctor
       const side = new BetterSqlite3(sidecar)
       applySqliteSessionMigrations(side)

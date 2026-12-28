@@ -751,7 +751,13 @@ describe("wfxmConfigForSqliteDatabase", () => {
       server: { database: "pglite", dataDir: "~/.butler/v5-data" },
       providers: {},
       model: { planVisionInput: "auto" },
-      wechat: { enabled: false, baseUrl: "", dmPolicy: "allowlist", groupPolicy: "disabled", allowedUsers: [] },
+      wechat: {
+        enabled: false,
+        baseUrl: "",
+        dmPolicy: "allowlist",
+        groupPolicy: "disabled",
+        allowedUsers: [],
+      },
       paths: {},
       runtime: { env: { BUTLER_V5_BUTLER_SESSION_STORE: "sqlite" } },
     })

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { openButlerDatabase } from "./db-open.js"
-import { openButlerSessionStoreFromEnv, resolveButlerSessionStoreKind } from "./resolve-butler-session-store.js"
+import {
+  openButlerSessionStoreFromEnv,
+  resolveButlerSessionStoreKind,
+} from "./resolve-butler-session-store.js"
 
 describe("resolveButlerSessionStoreKind", () => {
   it("defaults to drizzle", () => {

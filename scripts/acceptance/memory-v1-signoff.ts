@@ -109,7 +109,9 @@ function renderSignoffRecord(input: {
   ]
   for (const step of input.steps) {
     const notes = step.reportDir ?? step.detail ?? ""
-    lines.push(`| ${step.name} | ${step.ok ? "yes" : "no"} | ${step.status} | ${notes.replace(/\|/g, "\\|")} |`)
+    lines.push(
+      `| ${step.name} | ${step.ok ? "yes" : "no"} | ${step.status} | ${notes.replace(/\|/g, "\\|")} |`,
+    )
   }
   lines.push(
     "",
@@ -218,9 +220,7 @@ async function main(): Promise<void> {
     "utf8",
   )
 
-  process.stdout.write(
-    `[memory-v1-signoff] pass=${allOk} artifacts=${runDir}\n`,
-  )
+  process.stdout.write(`[memory-v1-signoff] pass=${allOk} artifacts=${runDir}\n`)
   if (!allOk) process.exitCode = 1
 }
 

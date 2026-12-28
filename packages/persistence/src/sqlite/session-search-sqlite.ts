@@ -4,11 +4,7 @@ import type {
   ButlerSessionSearchHit,
   ButlerSessionSearchInput,
 } from "@butler/ports/core/butler-session.js"
-import {
-  clampSessionSearchLimit,
-  escapeLike,
-  toSessionSearchHit,
-} from "../session-search-util.js"
+import { clampSessionSearchLimit, escapeLike, toSessionSearchHit } from "../session-search-util.js"
 
 function parseMessages(text: string): readonly ButlerMessage[] {
   try {
@@ -20,7 +16,10 @@ function parseMessages(text: string): readonly ButlerMessage[] {
 }
 
 function ftsMatchQuery(raw: string): string {
-  const tokens = raw.trim().split(/\s+/).filter((t) => t.length > 0)
+  const tokens = raw
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length > 0)
   if (tokens.length === 0) return ""
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(" ")
 }
@@ -63,7 +62,7 @@ export function searchButlerSessionsSqlite(
          ORDER BY s.updated_at DESC
          LIMIT ?`,
     )
-    .all(...sqlParams) as Array<Record<string, unknown>>
+    .all(...sqlParams) as Record<string, unknown>[]
   return rows.map((row) => {
     const messagesRaw = row["messages"]
     const messagesText = typeof messagesRaw === "string" ? messagesRaw : "[]"

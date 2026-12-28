@@ -30,8 +30,7 @@ export async function applyMemoryConfirm(
     input?.supersedesMemoryId?.trim() ||
     inferSupersedesMemoryId(record, confirmedRows, nowMs) ||
     undefined
-  const prior =
-    inferred && inferred.length > 0 ? await store.get(inferred) : null
+  const prior = inferred && inferred.length > 0 ? await store.get(inferred) : null
   const prepared = prepareMemoryConfirm(record, prior, {
     nowMs,
     ...(inferred ? { supersedesMemoryId: inferred } : {}),

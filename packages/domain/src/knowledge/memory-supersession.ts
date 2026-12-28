@@ -36,9 +36,7 @@ export function inferSupersedesMemoryId(
   if (!key) return null
   const matches = activeConfirmed.filter(
     (row) =>
-      row.id !== candidate.id &&
-      row.canonicalKey === key &&
-      isDurableMemoryActive(row, nowMs),
+      row.id !== candidate.id && row.canonicalKey === key && isDurableMemoryActive(row, nowMs),
   )
   if (matches.length !== 1) return null
   return matches[0]?.id ?? null
@@ -110,11 +108,7 @@ export function prepareMemoryConfirm(
     superseded = supersedeDurableMemory(prior, input.nowMs)
   }
 
-  const warnings = memoryConfirmConflictHints(
-    candidate,
-    input.activeConfirmedForHints,
-    input.nowMs,
-  )
+  const warnings = memoryConfirmConflictHints(candidate, input.activeConfirmedForHints, input.nowMs)
 
   const confirmed = confirmDurableMemory(candidate, input.nowMs, {
     supersedesMemoryId: targetId ?? null,

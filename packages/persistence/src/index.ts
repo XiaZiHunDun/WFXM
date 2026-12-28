@@ -87,10 +87,7 @@ export type {
   InboundResponseBody,
 } from "./inbound-receipt-store.js"
 export { DrizzlePiTaskSessionStore } from "./task-session-store.js"
-export {
-  DrizzleButlerSessionStore,
-  createButlerSessionStore,
-} from "./butler-session-store.js"
+export { DrizzleButlerSessionStore, createButlerSessionStore } from "./butler-session-store.js"
 export { pruneButlerSessionsUpdatedBefore } from "./butler-session-prune.js"
 export { collectMemoryDoctorStats } from "./memory-doctor-stats.js"
 export {

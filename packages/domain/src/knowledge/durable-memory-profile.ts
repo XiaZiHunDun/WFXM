@@ -33,9 +33,7 @@ export type OwnerProfileAggregate = {
   }[]
 }
 
-export function profileSlotRowsFromSnapshot(
-  profile: ProfileSnapshotInput,
-): readonly {
+export function profileSlotRowsFromSnapshot(profile: ProfileSnapshotInput): readonly {
   readonly canonicalKey: string
   readonly content: string
   readonly payload: DurableMemoryPayload

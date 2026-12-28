@@ -14,7 +14,14 @@ function wiringWithStore(store: DurableMemoryStore): Wiring {
     runEngine: {} as Wiring["runEngine"],
     db: {} as Wiring["db"],
     backfillConversation: async () => undefined,
-    mcp: { runtimeTools: [], llmTools: [], mode: "off", discovered: [], servers: [], serverIdByCapability: {} },
+    mcp: {
+      runtimeTools: [],
+      llmTools: [],
+      mode: "off",
+      discovered: [],
+      servers: [],
+      serverIdByCapability: {},
+    },
     capabilities: {} as Wiring["capabilities"],
     durableMemoryStore: store,
     documentStore: null,
@@ -40,7 +47,10 @@ function wiringWithStore(store: DurableMemoryStore): Wiring {
 
 describe("memory consolidation sweeper", () => {
   it("merges similar confirmed rows into a new candidate", async () => {
-    const rows = new Map<string, ReturnType<typeof createDurableMemoryRecord> extends { ok: true; value: infer V } ? V : never>()
+    const rows = new Map<
+      string,
+      ReturnType<typeof createDurableMemoryRecord> extends { ok: true; value: infer V } ? V : never
+    >()
     const store: DurableMemoryStore = {
       async create(record) {
         rows.set(record.id, record)
@@ -145,7 +155,10 @@ describe("memory consolidation sweeper", () => {
   })
 
   it("extracts profile_slot from a single confirmed preference when profile flag is on", async () => {
-    const rows = new Map<string, ReturnType<typeof createDurableMemoryRecord> extends { ok: true; value: infer V } ? V : never>()
+    const rows = new Map<
+      string,
+      ReturnType<typeof createDurableMemoryRecord> extends { ok: true; value: infer V } ? V : never
+    >()
     const store: DurableMemoryStore = {
       async create(record) {
         rows.set(record.id, record)

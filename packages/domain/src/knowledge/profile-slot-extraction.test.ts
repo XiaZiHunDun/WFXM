@@ -83,7 +83,9 @@ describe("profile slot extraction (M7 续)", () => {
       minAgeMs: 0,
     })
     expect(plans).toHaveLength(1)
-    const input = buildProfileSlotExtractionCandidate({ plan: plans[0]!, nowMs: 10_000 })
+    const plan = plans[0]
+    if (!plan) throw new Error("expected one plan")
+    const input = buildProfileSlotExtractionCandidate({ plan, nowMs: 10_000 })
     expect(input.memoryKind).toBe("profile_slot")
     expect(input.status).toBe("candidate")
     expect(input.provenance.note).toContain("profile-extract:")

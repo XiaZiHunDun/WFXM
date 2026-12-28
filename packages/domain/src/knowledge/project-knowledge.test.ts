@@ -4,7 +4,6 @@ import {
   expandRecallProjectIds,
   formatCrossProjectRecall,
   projectKnowledgeFromDocument,
-  listProjectKnowledgeInboundTargets,
   resolveProjectKnowledgeInboundProjectId,
   selectProjectKnowledgeForRecall,
   selectProjectKnowledgeForWorkingSet,

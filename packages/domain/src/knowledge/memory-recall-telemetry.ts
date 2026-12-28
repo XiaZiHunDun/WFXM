@@ -62,16 +62,8 @@ export function recordRecallSample(
 }
 
 export function recallMissRate(state: MemoryRecallTelemetryState): number | null {
-  const hits =
-    state.durableHits +
-    state.sessionHits +
-    state.pkHits +
-    state.documentHits
-  const misses =
-    state.durableMisses +
-    state.sessionMisses +
-    state.pkMisses +
-    state.documentMisses
+  const hits = state.durableHits + state.sessionHits + state.pkHits + state.documentHits
+  const misses = state.durableMisses + state.sessionMisses + state.pkMisses + state.documentMisses
   const total = hits + misses
   if (total === 0) return null
   return misses / total

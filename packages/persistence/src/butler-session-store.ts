@@ -13,7 +13,6 @@ import {
   type SessionSearchBackendKind,
 } from "./session-search-backend.js"
 import type { SessionSearchBackend } from "./session-search-backend.js"
-import { escapeLike } from "./session-search-util.js"
 
 export { escapeLike } from "./session-search-util.js"
 

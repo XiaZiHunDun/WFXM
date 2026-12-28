@@ -111,7 +111,9 @@ export function parseProjectKnowledgeSourcesJson(text: string): ProjectKnowledge
   return { ok: true, manifest: { version, projects } }
 }
 
-export function listManifestProjectIds(manifest: ProjectKnowledgeSourcesManifest): readonly string[] {
+export function listManifestProjectIds(
+  manifest: ProjectKnowledgeSourcesManifest,
+): readonly string[] {
   return Object.keys(manifest.projects).sort()
 }
 
@@ -134,16 +136,16 @@ export function projectKnowledgeAlignmentWarnings(input: {
       warnings.push(`INBOUND_MAP target "${target}" missing from BUTLER_V5_PROJECT_ROOTS`)
     }
     if (hasManifest && !manifest.has(target)) {
-      warnings.push(`INBOUND_MAP target "${target}" missing from project-knowledge-sources manifest`)
+      warnings.push(
+        `INBOUND_MAP target "${target}" missing from project-knowledge-sources manifest`,
+      )
     }
   }
 
   if (hasManifest && hasRoots) {
     for (const projectId of input.manifestProjectIds) {
       if (!roots.has(projectId)) {
-        warnings.push(
-          `manifest project "${projectId}" missing from BUTLER_V5_PROJECT_ROOTS`,
-        )
+        warnings.push(`manifest project "${projectId}" missing from BUTLER_V5_PROJECT_ROOTS`)
       }
     }
     for (const rootId of input.projectRootIds) {

@@ -748,7 +748,11 @@ function expandHomePath(path: string): string {
 function projectKnowledgeConfigCheck(env: NodeJS.ProcessEnv, cwd: string): DoctorCheck {
   const roots = safeProjectRootIds(env)
   if ("error" in roots) {
-    return { id: "project-knowledge", status: "warn", detail: `BUTLER_V5_PROJECT_ROOTS: ${roots.error}` }
+    return {
+      id: "project-knowledge",
+      status: "warn",
+      detail: `BUTLER_V5_PROJECT_ROOTS: ${roots.error}`,
+    }
   }
   const rootIds = roots
   const manifestLoad = loadManifestForDoctor(env, cwd)
@@ -829,9 +833,7 @@ function sqliteSessionStoreCheck(env: NodeJS.ProcessEnv): DoctorCheck | undefine
   } else {
     const parent = dirname(sqlitePath)
     const parentExists = existsSync(parent)
-    const writable = parentExists
-      ? isWritable(parent)
-      : isWritable(nearestExistingPath(parent))
+    const writable = parentExists ? isWritable(parent) : isWritable(nearestExistingPath(parent))
     if (!writable) {
       status = "fail"
       notes.push(`SQLite 目录不可写: ${parent}`)
@@ -962,7 +964,9 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
       checks.push({
         id: "database",
         status: writable ? "ok" : "fail",
-        detail: writable ? `SQLite file ${sqlitePath}` : `SQLite parent dir not writable: ${parent}`,
+        detail: writable
+          ? `SQLite file ${sqlitePath}`
+          : `SQLite parent dir not writable: ${parent}`,
       })
     }
   } else {
@@ -1418,7 +1422,9 @@ export async function runMigratePgliteToSqlite(
     env,
     ...(options.pgliteDataDir === undefined ? {} : { pgliteDataDir: options.pgliteDataDir }),
     ...(options.sqlitePath === undefined ? {} : { sqlitePath: options.sqlitePath }),
-    ...(options.sessionSqlitePath === undefined ? {} : { sessionSqlitePath: options.sessionSqlitePath }),
+    ...(options.sessionSqlitePath === undefined
+      ? {}
+      : { sessionSqlitePath: options.sessionSqlitePath }),
     ...(options.mergeSessionSidecar === undefined
       ? {}
       : { mergeSessionSidecar: options.mergeSessionSidecar }),
@@ -1495,7 +1501,8 @@ export async function runBackup(options: BackupOptions = {}): Promise<BackupResu
     const sqlitePath = resolveSqlitePath(env)
     if (sqlitePath === ":memory:")
       throw new Error("SQLite memory mode has no persistent data to back up")
-    if (!existsSync(sqlitePath)) throw new Error(`SQLite database file does not exist: ${sqlitePath}`)
+    if (!existsSync(sqlitePath))
+      throw new Error(`SQLite database file does not exist: ${sqlitePath}`)
     if (isPathInside(sqlitePath, backupDir)) {
       throw new Error("backup output must not be inside the SQLite database path")
     }

@@ -34,7 +34,9 @@ describe("memory llm intake", () => {
       evidence: { sessionId: "sess-1" },
     })
     expect(rows).toHaveLength(1)
-    const created = createDurableMemoryFromProposal(rows[0]!)
+    const firstRow = rows[0]
+    if (!firstRow) throw new Error("expected one row")
+    const created = createDurableMemoryFromProposal(firstRow)
     expect(created.ok).toBe(true)
     if (created.ok) {
       expect(created.value.memoryKind).toBe("profile_slot")

@@ -37,9 +37,7 @@ export function readButlerSessionsSqliteFile(path: string): readonly ButlerSessi
   const db = new BetterSqlite3(path, { readonly: true })
   try {
     const table = db
-      .prepare(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='butler_sessions'`,
-      )
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='butler_sessions'`)
       .get()
     if (!table) return []
     return db

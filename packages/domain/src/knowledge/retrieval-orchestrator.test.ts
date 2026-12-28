@@ -58,6 +58,7 @@ describe("retrieval orchestrator (M8)", () => {
       plan: { ...plan, durable: { limit: 4, maxChars: 80 } },
     })
     expect(prefix).not.toBeNull()
-    expect(prefix!.length).toBeLessThanOrEqual(80)
+    if (prefix === null) throw new Error("expected prefix")
+    expect(prefix.length).toBeLessThanOrEqual(80)
   })
 })

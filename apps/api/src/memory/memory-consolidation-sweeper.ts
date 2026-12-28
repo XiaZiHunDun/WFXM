@@ -28,9 +28,7 @@ export interface MemoryConsolidationTickDeps {
   readonly logger?: MemoryConsolidationLogger
 }
 
-export async function runMemoryConsolidationTick(
-  deps: MemoryConsolidationTickDeps,
-): Promise<{
+export async function runMemoryConsolidationTick(deps: MemoryConsolidationTickDeps): Promise<{
   readonly subjects: number
   readonly merged: number
   readonly candidates: number

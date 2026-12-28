@@ -17,7 +17,12 @@ export function resolveButlerSessionStoreKind(env: NodeJS.ProcessEnv): ButlerSes
     }
     return "sqlite"
   }
-  if (explicit === "drizzle" || explicit === "pg" || explicit === "postgres" || explicit === "pglite") {
+  if (
+    explicit === "drizzle" ||
+    explicit === "pg" ||
+    explicit === "postgres" ||
+    explicit === "pglite"
+  ) {
     return "drizzle"
   }
   return "drizzle"

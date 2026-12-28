@@ -184,8 +184,7 @@ export function migrateLegacyEnv(env: Readonly<Record<string, string | undefined
   const dataDir = trim(env["BUTLER_V5_PGLITE_DATA_DIR"])
   claim("BUTLER_V5_PGLITE_DATA_DIR")
   const dbKind = trim(env["BUTLER_V5_DB"]).toLowerCase()
-  const database =
-    dbKind === "postgres" ? "postgres" : dbKind === "sqlite" ? "sqlite" : "pglite"
+  const database = dbKind === "postgres" ? "postgres" : dbKind === "sqlite" ? "sqlite" : "pglite"
   claim("BUTLER_V5_DB")
   const sqlitePath = trim(env["BUTLER_V5_SQLITE_PATH"])
   claim("BUTLER_V5_SQLITE_PATH")

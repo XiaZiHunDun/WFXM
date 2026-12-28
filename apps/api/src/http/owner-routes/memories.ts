@@ -1,7 +1,5 @@
 import type { Hono } from "hono"
-import {
-  buildOwnerProfileAggregate,
-} from "@butler/domain/knowledge/durable-memory-profile.js"
+import { buildOwnerProfileAggregate } from "@butler/domain/knowledge/durable-memory-profile.js"
 import {
   confirmDurableMemory,
   createDurableMemoryRecord,

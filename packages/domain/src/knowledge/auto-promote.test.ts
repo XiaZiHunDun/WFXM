@@ -7,7 +7,10 @@ import {
 
 const baseMs = Date.parse("2026-09-01T00:00:00Z")
 
-const makeCandidate = (offsetMs: number, extra?: Partial<CandidateForPromote>): CandidateForPromote => ({
+const makeCandidate = (
+  offsetMs: number,
+  extra?: Partial<CandidateForPromote>,
+): CandidateForPromote => ({
   id: `id-${offsetMs}`,
   subject: "owner",
   content: `content-${offsetMs}`,
@@ -101,9 +104,11 @@ describe("autoPromoteOldCandidates", () => {
       makeCandidate(100, { sourceKind: "owner", provenanceNote: "intake:explicit-remember" }),
       makeCandidate(200, { sourceKind: "owner", provenanceNote: "task outcome note" }),
     ]
-    expect(isEligibleForG4AutoPromote(candidates[0]!)).toBe(false)
-    expect(isEligibleForG4AutoPromote(candidates[1]!)).toBe(true)
-    expect(isEligibleForG4AutoPromote(candidates[2]!)).toBe(false)
+    const [first, second, third] = candidates
+    if (!first || !second || !third) throw new Error("expected three candidates")
+    expect(isEligibleForG4AutoPromote(first)).toBe(false)
+    expect(isEligibleForG4AutoPromote(second)).toBe(true)
+    expect(isEligibleForG4AutoPromote(third)).toBe(false)
     const result = autoPromoteOldCandidates({
       candidates,
       now: new Date(baseMs + 10000),

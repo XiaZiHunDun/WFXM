@@ -1,7 +1,11 @@
 /**
  * M7 续 — rollup confirmed preferences → profile_slot candidates (opt-in via consolidation profile flag).
  */
-import type { CreateDurableMemoryInput, DurableMemoryPayload, DurableMemoryRecord } from "./durable-memory.js"
+import type {
+  CreateDurableMemoryInput,
+  DurableMemoryPayload,
+  DurableMemoryRecord,
+} from "./durable-memory.js"
 import { isDurableMemoryActive } from "./durable-memory.js"
 import { isConsolidationExcludedNote } from "./memory-consolidation.js"
 

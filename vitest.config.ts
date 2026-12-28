@@ -100,6 +100,18 @@ export default defineConfig({
         replacement: resolve(__dirname, "packages/domain/src/knowledge/durable-memory.ts"),
       },
       {
+        find: "@butler/domain/knowledge/artifact.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/artifact.ts"),
+      },
+      {
+        find: "@butler/domain/knowledge/attachment.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/attachment.ts"),
+      },
+      {
+        find: "@butler/domain/knowledge/memory-llm-intake.js",
+        replacement: resolve(__dirname, "packages/domain/src/knowledge/memory-llm-intake.ts"),
+      },
+      {
         find: "@butler/domain/knowledge/memory-proposal.js",
         replacement: resolve(__dirname, "packages/domain/src/knowledge/memory-proposal.ts"),
       },

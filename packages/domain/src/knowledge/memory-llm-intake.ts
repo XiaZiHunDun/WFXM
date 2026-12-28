@@ -192,9 +192,7 @@ export function memoryProposalsFromIntakeRows(input: {
 }
 
 /** Map legacy Butler fact kinds to durable memoryKind when LLM intake is off. */
-export function durableMemoryKindFromButlerFactKind(
-  kind: string | undefined,
-): DurableMemoryKind {
+export function durableMemoryKindFromButlerFactKind(kind: string | undefined): DurableMemoryKind {
   switch (kind) {
     case "preference":
       return "preference"

@@ -4,7 +4,12 @@ import { createButlerSessionStore } from "./butler-session-store.js"
 import { isSqliteNativeAvailable } from "./sqlite/probe-sqlite-native.js"
 import { makeTestDb, makeTestSqliteDb } from "./testing.js"
 
-function seed(userId: string, conversationId: string, content: string, projectId = "p1"): ButlerSessionRecord {
+function seed(
+  userId: string,
+  conversationId: string,
+  content: string,
+  projectId = "p1",
+): ButlerSessionRecord {
   return {
     conversationId,
     userId,

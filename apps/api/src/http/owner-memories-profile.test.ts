@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { Hono } from "hono"
 import { EventBridge } from "@butler/persistence/event-bridge.js"
 import { RunEngine } from "@butler/runtime/run-engine.js"
-import { confirmDurableMemory, createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
+import {
+  confirmDurableMemory,
+  createDurableMemoryRecord,
+} from "@butler/domain/knowledge/durable-memory.js"
 import { createDurableMemoryStore, createRuntimeStore } from "@butler/persistence"
 import { makeTestDb } from "@butler/persistence/testing.js"
 import { makeWiring, type Wiring } from "../bootstrap/wiring.js"
@@ -49,7 +52,8 @@ describe("owner memories profile + supersession", () => {
   })
 
   it("GET /v1/owner/memories/profile returns aggregate from profile_slot rows", async () => {
-    const store = wiring.durableMemoryStore!
+    const store = wiring.durableMemoryStore
+    if (!store) throw new Error("durableMemoryStore missing")
     const made = createDurableMemoryRecord({
       subject: "owner",
       content: "称呼：老爷",
@@ -72,7 +76,8 @@ describe("owner memories profile + supersession", () => {
   })
 
   it("confirm with supersedesMemoryId retires the prior confirmed row", async () => {
-    const store = wiring.durableMemoryStore!
+    const store = wiring.durableMemoryStore
+    if (!store) throw new Error("durableMemoryStore missing")
     const prior = createDurableMemoryRecord({
       id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
       subject: "owner",

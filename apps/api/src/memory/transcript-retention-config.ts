@@ -14,7 +14,10 @@ export function parseTranscriptRetentionConfig(env: NodeJS.ProcessEnv): Transcri
   return {
     retentionDays: parsePositiveInt(env["BUTLER_V5_TRANSCRIPT_RETENTION_DAYS"], 0),
     tickMs: parsePositiveInt(env["BUTLER_V5_TRANSCRIPT_RETENTION_INTERVAL_MS"], DEFAULT_TICK_MS),
-    batchLimit: parsePositiveInt(env["BUTLER_V5_TRANSCRIPT_RETENTION_BATCH_LIMIT"], DEFAULT_BATCH_LIMIT),
+    batchLimit: parsePositiveInt(
+      env["BUTLER_V5_TRANSCRIPT_RETENTION_BATCH_LIMIT"],
+      DEFAULT_BATCH_LIMIT,
+    ),
   }
 }
 

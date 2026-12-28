@@ -73,7 +73,9 @@ export interface DurableMemoryStore {
   /** Cascade when a source document is deleted. */
   readonly deleteBySourceDocumentId: (documentId: string) => Promise<number>
   /** M7: subjects that still have mergeable confirmed rows. */
-  readonly listConsolidationSubjects: (input: { readonly limit: number }) => Promise<readonly string[]>
+  readonly listConsolidationSubjects: (input: {
+    readonly limit: number
+  }) => Promise<readonly string[]>
   /** M7: atomically insert consolidation candidate + archive sources. */
   readonly applyConsolidation: (input: {
     readonly proposal: DurableMemoryRecord

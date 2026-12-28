@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { appendEvents } from "../event-store.js"
+import { appendEvents, loadStream } from "../event-store.js"
 import { applyMigrations } from "../migrations/run-migrations.js"
 import { isSqliteNativeAvailable } from "./probe-sqlite-native.js"
 import { migratePgliteToSqlite } from "./migrate-pglite-to-sqlite.js"
@@ -46,7 +46,7 @@ describe("migratePgliteToSqlite", () => {
       expect(existsSync(sqliteFile)).toBe(true)
       expect(result.tables.some((t) => t.table === "event_store" && t.rowsCopied >= 1)).toBe(true)
 
-      const { openButlerDatabase, loadStream } = await import("../db-open.js")
+      const { openButlerDatabase } = await import("../db-open.js")
       const opened = await openButlerDatabase({
         BUTLER_V5_DB: "sqlite",
         BUTLER_V5_SQLITE_PATH: sqliteFile,
