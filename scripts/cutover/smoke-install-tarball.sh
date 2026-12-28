@@ -137,5 +137,16 @@ start_server
 contract health --url "http://127.0.0.1:$PORT/health" --require-version "$VERSION"
 stop_server
 
+# Phase S：在隔离安装中实际执行 PGlite → SQLite 迁移，验证发布包内嵌原生模块与迁移文件可用。
+echo "install-smoke: pglite -> sqlite"
+"$TMP/bin/butler" migrate-pglite-to-sqlite \
+  --config "$CONFIG_FILE" --env "$TMP/env" \
+  --pglite-dir "$TMP/data" --sqlite-path "$TMP/data/v5.sqlite" \
+  --write-config >/dev/null
+[[ -s "$TMP/data/v5.sqlite" ]]
+start_server
+contract health --url "http://127.0.0.1:$PORT/health" --require-version "$VERSION"
+stop_server
+
 [[ "$("$TMP/bin/butler" --version)" == "$VERSION" ]]
 echo "install-smoke: PASS (wfxm@$VERSION)"
