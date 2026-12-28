@@ -135,6 +135,18 @@ function installAsyncTransactionCompat(db: ButlerDb, native: Database.Database):
     run
 }
 
+/**
+ * PGlite drizzle 实例提供 `db.execute(sql)` 返回 `{ rows }`；SQLite drizzle 只有
+ * `all/get/values/run`，补齐 `execute` 以兼容 /health、/diagnostics 与检索兜底路径。
+ */
+function installExecuteCompat(db: ButlerDb, native: Database.Database): void {
+  const queryAll = (db as unknown as { all: (query: unknown) => unknown[] }).all.bind(db)
+  ;(db as unknown as { execute: (query: unknown) => Promise<{ rows: unknown[] }> }).execute =
+    async (query) => ({
+      rows: typeof query === "string" ? native.prepare(query).all() : queryAll(query),
+    })
+}
+
 export function openSqliteButlerDatabase(env: NodeJS.ProcessEnv): OpenButlerResult {
   try {
     const path = resolveSqlitePath(env)
@@ -147,6 +159,7 @@ export function openSqliteButlerDatabase(env: NodeJS.ProcessEnv): OpenButlerResu
     const db = drizzle(native) as unknown as ButlerDb
     attachSqliteNative(db, native)
     installAsyncTransactionCompat(db, native)
+    installExecuteCompat(db, native)
     const opened: OpenedButlerDb = {
       kind: "sqlite",
       db,

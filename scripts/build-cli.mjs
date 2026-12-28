@@ -88,6 +88,14 @@ for (const name of readdirSync(migrationsSrc)) {
 // 邮件 163/IMAP 适配脚本（Python 3 标准库）；与 index.js 同目录的 mail/ 下。
 copyFileSync(mailScriptSrc, mailScriptOut)
 
+// Phase S SQLite 会话/嵌入式专属迁移（001/002）与 PG 迁移同目录加载。
+const sqliteMigrationsDir = join(root, "packages/persistence/src/sqlite/migrations")
+for (const file of readdirSync(sqliteMigrationsDir)) {
+  if (file.endsWith(".sql")) {
+    copyFileSync(join(sqliteMigrationsDir, file), join(outDir, "migrations", file))
+  }
+}
+
 // PGlite 的 Emscripten 运行时按 locateFile 从产物目录加载这两个资源。
 const persistenceRequire = createRequire(join(root, "packages/persistence/package.json"))
 const pgliteDist = dirname(persistenceRequire.resolve("@electric-sql/pglite"))
