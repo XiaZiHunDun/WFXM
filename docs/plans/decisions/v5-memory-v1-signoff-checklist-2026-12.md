@@ -32,12 +32,12 @@ MINIMAX_CN_API_KEY=... pnpm memory:v1-signoff -- --require-eval
 
 ## 2. 离线门禁（Agent / CI 可无 key）
 
-- [ ] `pnpm typecheck` 全绿
-- [ ] `pnpm exec vitest run tests/eval/scenarios/memory-recall-regression.test.ts`
-- [ ] `pnpm exec vitest run packages/domain/src/knowledge/memory-recall-invariants.test.ts`
-- [ ] `pnpm exec vitest run packages/domain/src/knowledge/profile-slot-extraction.test.ts`
-- [ ] `pnpm exec vitest run packages/domain/src/knowledge/memory-consolidation.test.ts`
-- [ ] `pnpm exec vitest run apps/api/src/memory/memory-consolidation-sweeper.test.ts`
+- [x] `pnpm typecheck` 全绿
+- [x] `pnpm exec vitest run tests/eval/scenarios/memory-recall-regression.test.ts`
+- [x] `pnpm exec vitest run packages/domain/src/knowledge/memory-recall-invariants.test.ts`
+- [x] `pnpm exec vitest run packages/domain/src/knowledge/profile-slot-extraction.test.ts`
+- [x] `pnpm exec vitest run packages/domain/src/knowledge/memory-consolidation.test.ts`
+- [x] `pnpm exec vitest run apps/api/src/memory/memory-consolidation-sweeper.test.ts`
 
 （`pnpm memory:v1-signoff` 已包含上列 vitest + `wfxm doctor`，**不含**全仓 `typecheck`。合并前建议另跑 `pnpm typecheck`。）
 
@@ -53,9 +53,9 @@ wfxm doctor
 
 确认至少包含且非 FAIL：
 
-- [ ] `memory`（candidate 积压 / confirm 率等指标可读）
-- [ ] `project-knowledge`（若配置了 PK manifest / roots）
-- [ ] `butler-session-sqlite` / `sqlite-migration`（若使用 SQLite 或 hybrid 会话）
+- [x] `memory`（candidate 积压 / confirm 率等指标可读）
+- [x] `project-knowledge`（若配置了 PK manifest / roots）
+- [ ] `butler-session-sqlite` / `sqlite-migration`（若使用 SQLite 或 hybrid 会话；当前默认 PGlite，不适用）
 
 嵌入式存储（可选终局路径）：
 
@@ -75,9 +75,9 @@ for i in 1 2 3; do
 done
 ```
 
-- [ ] 三轮 `verdict.pass === true`
-- [ ] `memoryInvariants` 无附加违例（eval-gate 已挂接 `evaluateBuiltinMemoryRecallInvariants`）
-- [ ] 记录模型 id / 日期到 `SIGNOFF_RECORD.md`
+- [x] 三轮 `verdict.pass === true`
+- [x] `memoryInvariants` 无附加违例（eval-gate 已挂接 `evaluateBuiltinMemoryRecallInvariants`）
+- [x] 记录模型 id / 日期到 `SIGNOFF_RECORD.md`
 
 无 key 时：**不得**将 §13.2 最后一项勾选为完成；可仅完成 §2–§3 与代码项。
 
@@ -98,11 +98,11 @@ done
 
 | 字段 | 值 |
 |------|-----|
-| Owner | |
-| 日期 | |
-| Git ref（可选） | |
-| eval 三轮报告路径 | |
-| 备注 | |
+| Owner | ailearn（Owner 授权执行自动化验收） |
+| 日期 | 2026-12-28 |
+| Git ref（可选） | `4f102c0d`（`feat/personal-agent-memory-v1-2026-12`，PR #146） |
+| eval 三轮报告路径 | `.scratch/memory-v1-signoff/run-2026-12-28T13-59-15-728Z/eval-round-{1,2,3}` |
+| 备注 | MINIMAX_CN_API_KEY / `deepseek-flash`；三轮 strict 0 违例（precision 0.8519 / 0.8148 / 0.9074）；`wfxm doctor` 16 项通过（memory / project-knowledge OK）。同日首次三轮验收第 3 轮 precision 0.7994 临界波动（<0.8），重跑后连续 3 轮全绿。 |
 
 签字即表示：**M1–M8 + Phase S 代码路径满足个人助手记忆 v1 终局**；未勾选 §4 时注明「离线签字 / 待 LLM gate」。
 

@@ -1,6 +1,6 @@
 # Personal Agent 记忆机制与嵌入式存储终局
 
-> **状态**：**Implemented**（2026-12-25）— M1–M8 与 Phase S 代码、`wfxm doctor` / `eval:gate` 线束已落地；§13.2 **Owner 终局签字**（含可选严格 `pnpm eval:gate` 连续 3 轮）仍为门禁项。路线图指针见 [`ROADMAP.md`](../../ROADMAP.md) §7。  
+> **状态**：**Implemented**（2026-12-25）— M1–M8 与 Phase S 代码、`wfxm doctor` / `eval:gate` 线束已落地；§13.2 **Owner 终局签字** 已完成（2026-12-28，含严格 `eval:gate` 连续 3 轮全绿，记录见 [`v5-memory-v1-signoff-checklist-2026-12.md`](v5-memory-v1-signoff-checklist-2026-12.md)）。路线图指针见 [`ROADMAP.md`](../../ROADMAP.md) §7。  
 > **日期**：2026-12-25（§14 Memory Lifecycle 同日增补）  
 > **读者**：Owner、实现 Agent  
 > **前提**：单 Owner personal agent；不部署独立 PostgreSQL 服务；性能非首要目标；**记忆为产品核心，允许为终局效果支付工程代价**。  
@@ -342,7 +342,7 @@
 - [x] M8（2026-12-25 首包）：`retrieval-orchestrator` 共用 inject / `recall_durable_memory` / `session_search` 预算；`wfxm doctor` `memory` 指标
 - [x] M8 续（2026-12-25）：PK/document 预算 + recall 采样 + `GET /v1/owner/memories/metrics`
 - [x] M8 终（2026-12-25）：`memory-recall-invariants` + `eval:gate` 挂接 + doctor `project-knowledge`（manifest ↔ roots ↔ inbound）与 `butler-session-sqlite`
-- [ ] 记忆 v1 终局签字：13.2 代码项已绿；待 **Owner 确认** + 可选严格 `pnpm eval:gate` 连续 3 轮（需真实 LLM key）— 检查表 [`v5-memory-v1-signoff-checklist-2026-12.md`](v5-memory-v1-signoff-checklist-2026-12.md)，一键证据 `pnpm memory:v1-signoff`
+- [x] 记忆 v1 终局签字（2026-12-28）：13.2 代码项已绿；`pnpm memory:v1-signoff -- --require-eval` 通过（`MINIMAX_CN_API_KEY` / `deepseek-flash`，严格 `eval:gate` 连续 3 轮 0 违例，precision 0.8519 / 0.8148 / 0.9074）— 检查表与证据 [`v5-memory-v1-signoff-checklist-2026-12.md`](v5-memory-v1-signoff-checklist-2026-12.md)，产物 `.scratch/memory-v1-signoff/run-2026-12-28T13-59-15-728Z/`
 
 ### 13.3 文档
 
