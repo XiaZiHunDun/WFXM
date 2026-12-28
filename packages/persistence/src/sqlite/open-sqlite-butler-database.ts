@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import { createRequire } from "node:module"
 import type Database from "better-sqlite3"
 import { drizzle } from "drizzle-orm/better-sqlite3"
 import { getTableColumns } from "drizzle-orm"
@@ -8,9 +7,8 @@ import { attachSqliteNative } from "../db.js"
 import type { OpenButlerResult, OpenedButlerDb } from "../db-open.js" // type-only
 import * as schema from "../schema.js"
 import { applySqliteEmbeddedMigrations } from "./apply-sqlite-embedded-migrations.js"
+import { loadBetterSqlite3 } from "./load-better-sqlite3.js"
 import { resolveSqlitePath } from "./resolve-sqlite-path.js"
-
-const require = createRequire(import.meta.url)
 
 function errorReason(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -140,8 +138,7 @@ function installAsyncTransactionCompat(db: ButlerDb, native: Database.Database):
 export function openSqliteButlerDatabase(env: NodeJS.ProcessEnv): OpenButlerResult {
   try {
     const path = resolveSqlitePath(env)
-    type BetterSqlite3Ctor = new (filename: string) => Database.Database
-    const BetterSqlite3 = require("better-sqlite3") as BetterSqlite3Ctor
+    const BetterSqlite3 = loadBetterSqlite3()
     const native = new BetterSqlite3(path)
     native.pragma("journal_mode = WAL")
     applySqliteEmbeddedMigrations(native)

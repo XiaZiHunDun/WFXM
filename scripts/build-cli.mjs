@@ -7,7 +7,15 @@
  * - 运行：node cli/dist/index.js start
  */
 import { build } from "esbuild"
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -56,6 +64,8 @@ const npmPackage = {
     "mail/",
     "postgres.data",
     "postgres.wasm",
+    "probe-sqlite-native-worker.mjs",
+    "vendor/better-sqlite3/",
     "README.md",
     "LICENSE",
   ],
@@ -83,6 +93,19 @@ const persistenceRequire = createRequire(join(root, "packages/persistence/packag
 const pgliteDist = dirname(persistenceRequire.resolve("@electric-sql/pglite"))
 for (const asset of ["postgres.data", "postgres.wasm"]) {
   copyFileSync(join(pgliteDist, asset), join(outDir, asset))
+}
+
+// 全库 SQLite（Phase S）运行时依赖 better-sqlite3 原生模块：esbuild 无法打包 .node，
+// 这里按 npm 包形态内嵌到 dist/vendor 并随 tarball 分发（含各平台 prebuild）。
+copyFileSync(
+  join(root, "packages/persistence/src/sqlite/probe-sqlite-native-worker.mjs"),
+  join(outDir, "probe-sqlite-native-worker.mjs"),
+)
+const betterSqliteDist = dirname(persistenceRequire.resolve("better-sqlite3/package.json"))
+const betterSqliteTarget = join(outDir, "vendor/better-sqlite3")
+mkdirSync(betterSqliteTarget, { recursive: true })
+for (const entry of ["package.json", "LICENSE", "README.md", "lib", "prebuilds"]) {
+  cpSync(join(betterSqliteDist, entry), join(betterSqliteTarget, entry), { recursive: true })
 }
 
 console.log(`built ${join(outDir, "index.js")}`)
