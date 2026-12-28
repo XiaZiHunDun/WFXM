@@ -11,7 +11,7 @@ export async function collectMemoryDoctorStats(
   const countRows = await db
     .select({
       status: durableMemories.status,
-      count: sql<number>`count(*)::int`,
+      count: sql<number>`cast(count(*) as integer)`,
     })
     .from(durableMemories)
     .where(eq(durableMemories.subject, trimmed))

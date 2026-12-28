@@ -102,7 +102,9 @@ function toEvent(row: typeof traceEvents.$inferSelect): TraceEvent {
 
 export function createTraceStore(db: ButlerDb): TraceStore {
   const countRows = async (): Promise<number> => {
-    const rows = await db.select({ count: sql<number>`count(*)::int` }).from(traceEvents)
+    const rows = await db
+      .select({ count: sql<number>`cast(count(*) as integer)` })
+      .from(traceEvents)
     return rows[0]?.count ?? 0
   }
 

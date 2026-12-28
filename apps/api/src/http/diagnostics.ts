@@ -233,7 +233,7 @@ export async function collectDiagnostics(
   if (dbUp) {
     try {
       const statusRows = await db
-        .select({ status: outbox.status, count: sql<number>`count(*)::int` })
+        .select({ status: outbox.status, count: sql<number>`cast(count(*) as integer)` })
         .from(outbox)
         .groupBy(outbox.status)
       for (const row of statusRows) {
@@ -252,7 +252,7 @@ export async function collectDiagnostics(
       }
 
       const waitingRows = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`cast(count(*) as integer)` })
         .from(steps)
         .where(and(eq(steps.kind, "approval"), eq(steps.status, "waiting")))
       approvalsWaiting = waitingRows[0]?.count ?? 0

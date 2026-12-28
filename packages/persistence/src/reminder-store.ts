@@ -152,7 +152,7 @@ export function createReminderStore(db: ButlerDb): ReminderStore {
 
     async countActiveBySubject(subject) {
       const rows = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`cast(count(*) as integer)` })
         .from(reminders)
         .where(and(eq(reminders.subject, subject), eq(reminders.status, "active")))
       return rows[0]?.count ?? 0

@@ -21,3 +21,7 @@ export function getSqliteNative(db: ButlerDb): Database.Database | undefined {
   const bag = db as unknown as Record<symbol, Database.Database | undefined>
   return bag[SQLITE_NATIVE]
 }
+
+export function isSqliteDb(db: ButlerDb): boolean {
+  return getSqliteNative(db) !== undefined
+}
