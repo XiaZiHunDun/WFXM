@@ -59,7 +59,7 @@ wfxm doctor
 
 嵌入式存储（可选终局路径）：
 
-- [ ] `wfxm migrate-pglite-to-sqlite --dry-run` 输出可理解
+- [x] `wfxm migrate-pglite-to-sqlite --dry-run` 输出可理解（2026-12-28 对生产 PGlite 数据只读验证）
 - [ ] 若已迁移：`BUTLER_V5_DB=sqlite` + backup/restore 烟测
 
 ---
@@ -85,12 +85,12 @@ done
 
 ## 5. 产品确认（Owner 人工）
 
-- [ ] 默认路径为 **embedded** 记忆（有 store 时非 `legacy-json`）
-- [ ] 新装 `wfxm init` 配置含 `runtime.env.BUTLER_V5_DURABLE_MEMORY=1`（可手工改回 `0`）
-- [ ] `/记住`、微信确认、API confirm 均为 **candidate** 闭环
-- [ ] `GET /v1/owner/memories/profile` 能读到结构化 profile_slot（确认后）
-- [ ] `recall_durable_memory` / inject 与 orchestrator 预算一致（无「双轨」召回）
-- [ ] 接受残余：识别仍以摘要+正则为主（非全 LLM intake）
+- [x] 默认路径为 **embedded** 记忆（有 store 时非 `legacy-json`）
+- [x] 新装 `wfxm init` 配置含 `runtime.env.BUTLER_V5_DURABLE_MEMORY=1`（可手工改回 `0`）
+- [x] `/记住`、微信确认、API confirm 均为 **candidate** 闭环
+- [x] `GET /v1/owner/memories/profile` 能读到结构化 profile_slot（确认后）
+- [x] `recall_durable_memory` / inject 与 orchestrator 预算一致（无「双轨」召回）
+- [x] 接受残余：识别仍以摘要+正则为主（非全 LLM intake）
 
 ---
 
