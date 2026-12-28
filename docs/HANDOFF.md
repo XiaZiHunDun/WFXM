@@ -1,6 +1,6 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-25** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-28** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）、[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)（实时对话隔离测试手册）。
@@ -21,6 +21,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 **实时对话驱动开发闭环（2026-12-19 → 2026-12-25，PR #94–#137，rc.33–rc.47）**：用模拟主人的方式在隔离环境（`scripts/acceptance/live-dialog/`）与 WFXM 对话，真实开发灵文项目（LingWen worktree，分支 `wfxm-lab-20261221`，最新 `084f286a`，已推 `origin/wfxm-lab-20261221`，481/481 通过；含筛选族、MD 导出包、编辑器预览、FTS5、上下文置顶/排除、注入预算、本书 FTS 召回、超预算自动裁块、全书/卷滚动摘要与全书·本卷 LLM 浓缩缓存、结构化记忆块、浓缩缓存过期提示、时间线注入、卷实体表与卷简介编辑），发现并修复：审批预览默认开启与只读提示/重复完成通知（#105）、中文计划句与继续任务反馈/审批误判/完成通知格式（#107）、继续/重试任务后台通知与任务诊断（#112）、大文件 read 分页/edit 小片段与 16MB 硬上限/预算提醒/补丁审批预览（#114）、上下文压缩保留原始任务目标与用户补充要求（#116）、文件名含 `-delete` 误触发 bash 审批（#118）、同文件多处修改合并为一次 `edit` 原子替换（#121）、压缩摘要合并重复审批续跑句（#123）、未配白名单工具计数/idle 状态文案/单轮限次提示（#124）、`/详情` 长文分条下发与边界感知截断（#126）、legacy 入站响应分段拼接入行修复表格粘连（#128）、默认任务上下文预算由 48_000 提升至 96_000（#132）、detached 模式下确认审批改为后台异步续跑消除长任务 HTTP 超时丢通知（#136）。已逐项发版部署到 rc.47，并在隔离环境复测通过。实时对话手册与踩坑记录见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
 
+**Personal agent 记忆 v1 + Phase S（2026-12-25，分支 `feat/personal-agent-memory-v1-2026-12`，待 PR 合入）**：M1–M8 与嵌入式 SQLite 地基已本地落地（4 commit，基线 `7379bb7c` rc.48 之后）。决策 SSOT：[`plans/decisions/v5-personal-agent-memory-storage-2026-12.md`](plans/decisions/v5-personal-agent-memory-storage-2026-12.md)（状态 **Implemented**，§13.2 **Owner 终局签字**未勾）。验收：`pnpm memory:v1-signoff`（vitest 记忆包 + `wfxm doctor`）；严格 eval 需 key：`pnpm memory:v1-signoff -- --require-eval`。签名检查表：[`plans/decisions/v5-memory-v1-signoff-checklist-2026-12.md`](plans/decisions/v5-memory-v1-signoff-checklist-2026-12.md)。关键 env：`BUTLER_V5_MEMORY_MODE=embedded`（有 store）、`BUTLER_V5_DURABLE_MEMORY`（`wfxm init` 默认写 `runtime.env=1`）、`BUTLER_V5_MEMORY_LLM_INTAKE`（结构化会话 proposal，默认 0）、`BUTLER_V5_MEMORY_CONSOLIDATION*` / `_PROFILE`、Phase S：`wfxm migrate-pglite-to-sqlite`。提交：`2577dbc5` persistence/domain → `8e96a0bd` api/runtime → `b3f93b8e` cli/eval → `a4d63fb7` docs。
+
 ## 1. 新对话先读顺序
 
 1. 本文；
@@ -33,14 +35,25 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
-| 仓库 | `/home/ailearn/projects/WFXM`，`main` 干净，最新提交见 `git log --oneline -3` | `git log --oneline -3` |
+| 仓库 | `/home/ailearn/projects/WFXM`；记忆 v1 工作在分支 `feat/personal-agent-memory-v1-2026-12`（`main` 本地可能超前于 `origin/main` 直至 PR 合并） | `git log --oneline -5` |
 | 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.47`；网关运行在 3010/3011，配置 `config.yaml`（hash `fc4d3633…`）与 `credentials.yaml`（hash `eb059e07…`）未变 | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
 | 隔离实时对话环境 | 按需启动 `node scripts/acceptance/live-dialog/lab.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --out .scratch/live-dialog --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md`（3360/3361/9960，测试后停 lab 并清理 `.scratch/live-dialog`） | `curl -s http://127.0.0.1:3360/health` |
 | 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `084f286a`（`origin/wfxm-lab-20261221`，含筛选族、MD 导出包、编辑器预览、FTS5、上下文工程全套、结构化记忆、rollup 过期 UX、时间线注入、卷实体表与卷简介等；`pnpm typecheck` 通过、`pnpm test` 481/481），worktree 干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
 | 微信网关 | 生产 3010 已运行 rc.47；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
 | CI | GitHub Actions 7 个 job（static/unit/integration/package/smoke/deploy/docker） | `gh pr checks <n> --watch` |
 
-## 3. 关键提交（主仓库，近期 P20–P22）
+## 3. 关键提交（主仓库）
+
+### 3.1 Personal agent 记忆 v1（2026-12-25，待 PR）
+
+| 提交 | 内容 |
+|------|------|
+| `a4d63fb7` | docs：记忆 v1 决策、签字检查表、ENV/ROADMAP |
+| `b3f93b8e` | cli：PGlite→SQLite、`memory:v1-signoff`、init `DURABLE_MEMORY=1` |
+| `8e96a0bd` | api/runtime：embedded 接线、sweepers、LLM intake、orchestrator |
+| `2577dbc5` | persistence/domain：Phase S SQLite、迁移、M5–M8 domain |
+
+### 3.2 近期 P20–P22（已合入 main）
 
 | 提交 | 内容 |
 |------|------|
@@ -147,6 +160,7 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 | P22 真实 LLM runner | `scripts/acceptance/eval-tool-selection.ts`、`scripts/acceptance/eval-gate.ts`（`pnpm eval:tool-selection` / `pnpm eval:gate`，默认 MiniMax 国内区 `deepseek-flash`；CI 工作流 `.github/workflows/eval-gate.yml` 由 `EVAL_GATE_ENABLED=true` 门控，每周一 UTC 03:00 + 手动触发，`--strict` blocking） |
 | P22 判分/指标/gate 纯函数 | `tests/eval/tool-selection.ts`、`tests/eval/experience-metrics.ts`、`tests/eval/gate.ts`、`tests/eval/sampling.ts` |
 | P22 失败闭环与自适应模拟 | `scripts/acceptance/trace-to-scenario.ts`、`scripts/acceptance/human-sim/lib/{adaptive,generated-scenarios,corpus-loader,tool-score}.mjs` |
+| Personal agent 记忆 v1 | 决策：`docs/plans/decisions/v5-personal-agent-memory-storage-2026-12.md`；签字：`docs/plans/decisions/v5-memory-v1-signoff-checklist-2026-12.md`；domain：`packages/domain/src/knowledge/memory-*.ts`、`profile-slot-extraction.ts`、`retrieval-orchestrator.ts`；persistence：`packages/persistence/src/sqlite/*`、`session-search-*`；api：`apps/api/src/memory/*`、`owner-routes/memories.ts`；cli：`cli/src/deploy-ops.ts`（migrate）；验收：`scripts/acceptance/memory-v1-signoff.ts` |
 
 ## 6. 未完成 / 下一步
 
@@ -162,7 +176,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 5. **Phase 15 三项（先不做）**：代码插件执行 / 策略编辑 UI / 远程 registry，需 owner 单独批准并完成安全评审（见 `TODO_DEFERRED.md` §5.1）。
 6. 每个插件落地后（若未来解冻）：从 `PLUGIN_GAPS` 与 `PLANNED_CAPABILITIES` 移除对应项，摘掉语料 `gaps`，
    补运行时测试，并更新场景 23 的 supported/planned 锚点。
-7. **P22 验证机制（已完成，2026-12-19 起 blocking）**：P22-A/B/C/D 已落地（PR #80–#93），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发；CI 工作流 `.github/workflows/eval-gate.yml` 由仓库变量 `EVAL_GATE_ENABLED=true` 门控、默认 `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` + `deepseek-flash`，周一 UTC 03:00 定时 + 手动触发，已切 `pnpm eval:gate -- --strict`（blocking，违例退出码 2）；连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`），默认阈值未放宽、语料期望未改。外部 `.github/workflows/eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
+7. **Personal agent 记忆 v1（代码已批次提交，待 PR + Owner 签字）**：合入后跑 `pnpm typecheck && pnpm memory:v1-signoff`；Owner 填 `SIGNOFF_RECORD.md` + 可选 `memory:v1-signoff -- --require-eval`（3 轮 strict `eval:gate`）；勾选决策文档 §13.2。后续可选：生产切 SQLite（`migrate-pglite-to-sqlite`）、默认开启 `BUTLER_V5_MEMORY_LLM_INTAKE`、PK 切项目触发 watch。
+8. **P22 验证机制（已完成，2026-12-19 起 blocking）**：P22-A/B/C/D 已落地（PR #80–#93），`pnpm eval:tool-selection` / `pnpm eval:gate` 为 owner 显式触发；CI 工作流 `.github/workflows/eval-gate.yml` 由仓库变量 `EVAL_GATE_ENABLED=true` 门控、默认 `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` + `deepseek-flash`，周一 UTC 03:00 定时 + 手动触发，已切 `pnpm eval:gate -- --strict`（blocking，违例退出码 2）；连续 3 轮 MiniMax + 3 轮 DeepSeek 全绿（0 违例、`maxRepeatedToolCalls=0`），默认阈值未放宽、语料期望未改。外部 `.github/workflows/eval.yml`（`AGENT_EVAL_ENABLED` + `DEEPSEEK_API_KEY`）暂未启用。详见 `TODO_DEFERRED.md` §5.4 与 P22 spec §10。
 8. **实时对话测试观察项（2026-12-25 更新）**：
    - 已修：同文件零碎 `edit` 多次独立审批——`edit` 新增多处原子替换后一次审批（PR #121，隔离复测两处修改仅 1 次审批）；
    - 已修：摘要重复写入「用户：审批已通过，请继续完成任务。」——合并计次并去重（PR #123）；工具列表「0 核心」、idle 状态误显「待命」、`maxCallsPerTurn:1` 误导文案（PR #124；`/workspace` 路径提示经核查生产代码已无硬编码、无需改）；
