@@ -1,10 +1,8 @@
-import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import type Database from "better-sqlite3"
 import { resolveButlerSessionStoreKind } from "../resolve-butler-session-store.js"
+import { loadBetterSqlite3 } from "./load-better-sqlite3.js"
 import { resolveSqlitePath } from "./resolve-sqlite-path.js"
-
-const require = createRequire(import.meta.url)
 
 export type ButlerSessionSqliteRow = {
   readonly conversation_id: string
@@ -29,11 +27,7 @@ export function resolveHybridSessionSidecarPath(
 
 export function readButlerSessionsSqliteFile(path: string): readonly ButlerSessionSqliteRow[] {
   if (!existsSync(path)) return []
-  type BetterSqlite3Ctor = new (
-    filename: string,
-    options?: { readonly readonly?: boolean },
-  ) => Database.Database
-  const BetterSqlite3 = require("better-sqlite3") as BetterSqlite3Ctor
+  const BetterSqlite3 = loadBetterSqlite3()
   const db = new BetterSqlite3(path, { readonly: true })
   try {
     const table = db

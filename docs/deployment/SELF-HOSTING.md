@@ -187,6 +187,7 @@ docker compose restart butler
 
 **PGlite → SQLite（Phase S，可选）**：personal 嵌入式终局为单文件 SQLite。停服后：
 `wfxm migrate-pglite-to-sqlite --dry-run`，确认后 `wfxm migrate-pglite-to-sqlite --write-config`。
+发布包已内嵌 `better-sqlite3` 原生模块；请使用 Node 22 最新 LTS（实测 22.23.x 正常，22.13 下原生模块会崩溃）。
 变量与路径见 [`../ENV.md`](../ENV.md)；`wfxm init` 完成后也会打印相同提示。
 
 ---

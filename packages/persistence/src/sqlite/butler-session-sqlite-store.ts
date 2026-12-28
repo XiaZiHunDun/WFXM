@@ -1,7 +1,4 @@
-import { createRequire } from "node:module"
 import type Database from "better-sqlite3"
-
-const require = createRequire(import.meta.url)
 import type {
   ButlerMessage,
   ButlerSessionRecord,
@@ -10,6 +7,7 @@ import type {
   ButlerSessionStore,
 } from "@butler/ports/core/butler-session.js"
 import { applySqliteSessionMigrations } from "./apply-sqlite-migrations.js"
+import { loadBetterSqlite3 } from "./load-better-sqlite3.js"
 import { isSqliteNativeAvailable } from "./probe-sqlite-native.js"
 import { resolveSqlitePath } from "./resolve-sqlite-path.js"
 import { clampSessionSearchLimit, escapeLike, toSessionSearchHit } from "../session-search-util.js"
@@ -54,8 +52,7 @@ export function openSqliteSessionStore(
   }
   try {
     const path = resolveSqlitePath(env)
-    type BetterSqlite3Ctor = new (filename: string) => Database.Database
-    const BetterSqlite3 = require("better-sqlite3") as BetterSqlite3Ctor
+    const BetterSqlite3 = loadBetterSqlite3()
     const native = new BetterSqlite3(path)
     applySqliteSessionMigrations(native)
     const store = new SqliteButlerSessionStore(native)

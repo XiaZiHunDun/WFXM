@@ -119,6 +119,11 @@ contract layout --app-dir "$TMP/app" --config "$CONFIG_FILE" --credentials "$CRE
 echo "install-smoke: doctor --require-llm"
 "$TMP/bin/butler" doctor --env "$TMP/env" --config "$CONFIG_FILE" --require-llm >/dev/null
 
+# Phase S 全库 SQLite：发布包需内嵌 better-sqlite3 原生模块。
+echo "install-smoke: sqlite native probe"
+[[ -f "$TMP/app/current/probe-sqlite-native-worker.mjs" ]]
+node "$TMP/app/current/probe-sqlite-native-worker.mjs"
+
 echo "install-smoke: inbound request"
 curl -fsS -X POST "http://127.0.0.1:$PORT/v1/wechat/inbound" \
   -H 'content-type: application/json' \
