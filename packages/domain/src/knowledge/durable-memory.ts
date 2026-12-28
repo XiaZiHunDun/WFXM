@@ -7,7 +7,24 @@ export type DurableMemoryId = string
 
 export type DurableMemorySourceKind = "owner" | "message" | "document"
 
-export type DurableMemoryStatus = "candidate" | "confirmed" | "rejected" | "expired"
+export type DurableMemoryStatus =
+  "candidate" | "confirmed" | "rejected" | "expired" | "superseded" | "consolidated"
+
+export type DurableMemoryKind =
+  "preference" | "fact" | "convention" | "person" | "commitment" | "profile_slot" | "legacy"
+
+export const DURABLE_MEMORY_KINDS: readonly DurableMemoryKind[] = [
+  "preference",
+  "fact",
+  "convention",
+  "person",
+  "commitment",
+  "profile_slot",
+  "legacy",
+]
+
+/** Structured fields for inject / API (M5); not a substitute for Owner-readable `content`. */
+export type DurableMemoryPayload = Readonly<Record<string, string | number | boolean | null>>
 
 export type DurableMemoryPromotedBy = "owner" | "sweeper"
 
@@ -42,6 +59,13 @@ export interface DurableMemoryRecord {
   readonly rolledBackAt: number | null
   /** Owner-provided reason for rollback. NULL if no reason provided. */
   readonly rollbackReason: string | null
+  readonly memoryKind: DurableMemoryKind
+  readonly canonicalKey: string | null
+  readonly payload: DurableMemoryPayload | null
+  /** When confirming replaces another memory (M6). */
+  readonly supersedesMemoryId: string | null
+  /** M7: prior confirmed row archived into a consolidation candidate. */
+  readonly consolidatedIntoMemoryId: string | null
 }
 
 export interface CreateDurableMemoryInput {
@@ -49,8 +73,12 @@ export interface CreateDurableMemoryInput {
   readonly subject: string
   readonly content: string
   readonly sourceKind: DurableMemorySourceKind
-  /** Owner-authored defaults to confirmed; model-proposed must be candidate. */
+  /** Defaults to candidate (M5); pass `confirmed` only for explicit owner/API promotion. */
   readonly status?: DurableMemoryStatus
+  readonly memoryKind?: DurableMemoryKind
+  readonly canonicalKey?: string | null
+  readonly payload?: DurableMemoryPayload | null
+  readonly supersedesMemoryId?: string | null
   readonly confidence?: number
   readonly provenance?: DurableMemoryProvenance
   readonly expiresAt?: number | null
@@ -75,8 +103,14 @@ export function createDurableMemoryRecord(
     return { ok: false, reason: "invalid sourceKind" }
   }
 
-  const status = input.status ?? (sourceKind === "owner" ? "confirmed" : "candidate")
-  if (status !== "candidate" && status !== "confirmed" && status !== "rejected") {
+  const status = input.status ?? "candidate"
+  if (
+    status !== "candidate" &&
+    status !== "confirmed" &&
+    status !== "rejected" &&
+    status !== "superseded" &&
+    status !== "consolidated"
+  ) {
     return { ok: false, reason: "invalid status" }
   }
 
@@ -100,6 +134,29 @@ export function createDurableMemoryRecord(
     return { ok: false, reason: "document provenance requires documentId" }
   }
 
+  const memoryKind = input.memoryKind ?? "legacy"
+  if (!DURABLE_MEMORY_KINDS.includes(memoryKind)) {
+    return { ok: false, reason: "invalid memoryKind" }
+  }
+
+  const canonicalKey =
+    input.canonicalKey === undefined || input.canonicalKey === null
+      ? null
+      : input.canonicalKey.trim()
+  if (canonicalKey !== null && canonicalKey.length === 0) {
+    return { ok: false, reason: "canonicalKey cannot be empty when set" }
+  }
+
+  const payload = input.payload === undefined ? null : input.payload
+
+  const supersedesRaw =
+    input.supersedesMemoryId === undefined || input.supersedesMemoryId === null
+      ? null
+      : input.supersedesMemoryId.trim()
+  if (supersedesRaw !== null && supersedesRaw.length === 0) {
+    return { ok: false, reason: "supersedesMemoryId cannot be empty when set" }
+  }
+
   return {
     ok: true,
     value: {
@@ -119,6 +176,11 @@ export function createDurableMemoryRecord(
       rolledBackBy: null,
       rolledBackAt: null,
       rollbackReason: null,
+      memoryKind,
+      canonicalKey,
+      payload,
+      supersedesMemoryId: supersedesRaw,
+      consolidatedIntoMemoryId: null,
     },
   }
 }
@@ -219,6 +281,7 @@ export function formatDurableMemoryPrefix(records: readonly DurableMemoryRecord[
 export function confirmDurableMemory(
   record: DurableMemoryRecord,
   nowMs: number,
+  options?: { readonly supersedesMemoryId?: string | null },
 ): DurableMemoryRecord {
   return {
     ...record,
@@ -229,6 +292,9 @@ export function confirmDurableMemory(
     // D42 §12 G4 follow-up: owner 显式 confirm 必须标 promotedBy='owner'，
     // 否则与 sweeper 自动 promote 无法区分（rollback-auto-promote 依赖此判别字段）。
     promotedBy: "owner",
+    ...(options?.supersedesMemoryId !== undefined
+      ? { supersedesMemoryId: options.supersedesMemoryId }
+      : {}),
   }
 }
 

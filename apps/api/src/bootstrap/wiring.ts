@@ -2,6 +2,7 @@ import type { EventBridge } from "@butler/persistence/event-bridge.js"
 import type { RunEngine } from "@butler/runtime/run-engine.js"
 import type { RuntimeStore } from "@butler/domain/runtime.js"
 import type { ChannelKind, ChannelPort } from "@butler/ports/core/channel.js"
+import type { ButlerSessionStore } from "@butler/ports/core/butler-session.js"
 import {
   createInboundReceiptStore,
   type AttachmentStore,
@@ -76,6 +77,8 @@ export interface WiringConfig {
   readonly incidentService?: IncidentService
   /** ChannelPort registry, keyed by ChannelKind. Populated by Composition Root. */
   readonly channels?: ReadonlyMap<ChannelKind, ChannelPort>
+  /** Phase S：可选 SQLite FTS 管家会话；未设时 assembly 用 Drizzle `butler_sessions`。 */
+  readonly butlerSessionStore?: ButlerSessionStore
 }
 
 export interface Wiring {
@@ -120,6 +123,8 @@ export interface Wiring {
   readonly incidentService: IncidentService | null
   /** ChannelPort registry — empty when Composition Root provides no env. */
   readonly channels: ReadonlyMap<ChannelKind, ChannelPort>
+  /** Phase S：SQLite 管家会话；未注入时 createButlerAssembly 回落 Drizzle。 */
+  readonly butlerSessionStore?: ButlerSessionStore
 }
 
 /**
@@ -174,5 +179,8 @@ export function makeWiring(config: WiringConfig): Wiring {
     inboundReceiptStore: config.inboundReceiptStore ?? createInboundReceiptStore(config.db),
     incidentService: config.incidentService ?? null,
     channels: config.channels ?? new Map(),
+    ...(config.butlerSessionStore === undefined
+      ? {}
+      : { butlerSessionStore: config.butlerSessionStore }),
   }
 }

@@ -111,6 +111,78 @@ export function parseProjectKnowledgeSourcesJson(text: string): ProjectKnowledge
   return { ok: true, manifest: { version, projects } }
 }
 
+export function listManifestProjectIds(
+  manifest: ProjectKnowledgeSourcesManifest,
+): readonly string[] {
+  return Object.keys(manifest.projects).sort()
+}
+
+/**
+ * M8 doctor — cross-check manifest project ids, PROJECT_ROOTS, and inbound map targets.
+ */
+export function projectKnowledgeAlignmentWarnings(input: {
+  readonly manifestProjectIds: readonly string[]
+  readonly projectRootIds: readonly string[]
+  readonly inboundTargets: readonly string[]
+}): readonly string[] {
+  const warnings: string[] = []
+  const manifest = new Set(input.manifestProjectIds)
+  const roots = new Set(input.projectRootIds)
+  const hasManifest = input.manifestProjectIds.length > 0
+  const hasRoots = input.projectRootIds.length > 0
+
+  for (const target of input.inboundTargets) {
+    if (hasRoots && !roots.has(target)) {
+      warnings.push(`INBOUND_MAP target "${target}" missing from BUTLER_V5_PROJECT_ROOTS`)
+    }
+    if (hasManifest && !manifest.has(target)) {
+      warnings.push(
+        `INBOUND_MAP target "${target}" missing from project-knowledge-sources manifest`,
+      )
+    }
+  }
+
+  if (hasManifest && hasRoots) {
+    for (const projectId of input.manifestProjectIds) {
+      if (!roots.has(projectId)) {
+        warnings.push(`manifest project "${projectId}" missing from BUTLER_V5_PROJECT_ROOTS`)
+      }
+    }
+    for (const rootId of input.projectRootIds) {
+      if (!manifest.has(rootId)) {
+        warnings.push(
+          `BUTLER_V5_PROJECT_ROOTS key "${rootId}" missing from project-knowledge-sources manifest`,
+        )
+      }
+    }
+  }
+
+  return warnings
+}
+
+/**
+ * M8 doctor — warn when a manifest glob matches zero files on disk (per project root).
+ */
+export function projectKnowledgeManifestGlobWarnings(input: {
+  readonly manifest: ProjectKnowledgeSourcesManifest
+  readonly listFilesForProject: (projectId: string, glob: string) => readonly string[]
+}): readonly string[] {
+  const warnings: string[] = []
+  for (const [projectId, project] of Object.entries(input.manifest.projects)) {
+    for (const glob of project.globs) {
+      if (input.listFilesForProject(projectId, glob).length === 0) {
+        warnings.push(`manifest ${projectId}.globs: "${glob}" matched 0 files`)
+      }
+    }
+    for (const glob of project.markitdownGlobs ?? []) {
+      if (input.listFilesForProject(projectId, glob).length === 0) {
+        warnings.push(`manifest ${projectId}.markitdownGlobs: "${glob}" matched 0 files`)
+      }
+    }
+  }
+  return warnings
+}
+
 /** Convert a simple glob (`*`, `**`, `?`) to a RegExp for POSIX-style paths. */
 export function globPatternToRegExp(pattern: string): RegExp {
   const normalized = pattern.replace(/\\/g, "/")

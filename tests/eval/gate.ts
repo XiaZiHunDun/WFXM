@@ -51,9 +51,16 @@ export function detectEvalModelKeyName(env: Readonly<NodeJS.ProcessEnv>): string
   return null
 }
 
+export interface MemoryRecallInvariantVerdict {
+  readonly pass: boolean
+  readonly violations: readonly string[]
+}
+
 export interface EvalGateInput {
   readonly toolSelection: ToolSelectionReport
   readonly experiences: readonly ExperienceMetrics[]
+  /** M8：离线记忆召回不变量（可选；失败时 gate 不通过）。 */
+  readonly memoryInvariants?: MemoryRecallInvariantVerdict
 }
 
 export interface EvalGateVerdict {
@@ -112,5 +119,10 @@ export function evaluateEvalGate(
       violations.push(`#${index + 1}: ${violation}`)
     }
   })
+  if (input.memoryInvariants !== undefined && !input.memoryInvariants.pass) {
+    for (const violation of input.memoryInvariants.violations) {
+      violations.push(`memory: ${violation}`)
+    }
+  }
   return { pass: violations.length === 0, violations }
 }

@@ -39,6 +39,9 @@ const MIGRATION_FILES = [
   "0034_reminder_interval.sql",
   "0035_budget_alert.sql",
   "0036_reminder_busy_delay.sql",
+  "0037_durable_memory_structured.sql",
+  "0038_durable_memory_supersedes.sql",
+  "0039_durable_memory_consolidated.sql",
 ] as const
 
 export type MigrationFileName = (typeof MIGRATION_FILES)[number]
@@ -48,7 +51,7 @@ export function listMigrationFiles(): readonly MigrationFileName[] {
   return MIGRATION_FILES
 }
 
-function readMigration(name: MigrationFileName): string {
+export function readMigrationSql(name: MigrationFileName): string {
   // 源码运行：SQL 与本文件同目录；打包运行：构建脚本把 SQL 复制到 dist/migrations。
   const here = dirname(fileURLToPath(import.meta.url))
   const candidates = [join(here, name), join(here, "migrations", name)]
@@ -60,11 +63,11 @@ function readMigration(name: MigrationFileName): string {
 
 /** Ordered SQL migrations applied to fresh and existing databases. */
 export function migrationSql(): string {
-  return MIGRATION_FILES.map(readMigration).join("\n")
+  return MIGRATION_FILES.map(readMigrationSql).join("\n")
 }
 
 export async function applyMigrations(exec: (sql: string) => Promise<unknown>): Promise<void> {
   for (const name of MIGRATION_FILES) {
-    await exec(readMigration(name))
+    await exec(readMigrationSql(name))
   }
 }

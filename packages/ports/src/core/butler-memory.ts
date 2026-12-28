@@ -28,12 +28,22 @@ export interface ButlerProfileSnapshot {
   }[]
 }
 
+export interface ButlerStructuredMemoryProposal {
+  readonly memoryKind: string
+  readonly content: string
+  readonly canonicalKey?: string
+  readonly title?: string
+  readonly payload?: Readonly<Record<string, string>>
+}
+
 export interface ButlerSessionSummaryEvent {
   readonly userId: string
   readonly sessionId: string
   readonly summary: string
   readonly profile?: ButlerProfileSnapshot
   readonly facts?: readonly ButlerMemoryFact[]
+  /** Opt-in LLM intake (`BUTLER_V5_MEMORY_LLM_INTAKE`): typed proposals before legacy facts. */
+  readonly structuredProposals?: readonly ButlerStructuredMemoryProposal[]
   readonly occurredAt: string
 }
 

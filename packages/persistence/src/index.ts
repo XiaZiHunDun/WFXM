@@ -87,7 +87,33 @@ export type {
   InboundResponseBody,
 } from "./inbound-receipt-store.js"
 export { DrizzlePiTaskSessionStore } from "./task-session-store.js"
-export { DrizzleButlerSessionStore } from "./butler-session-store.js"
+export { DrizzleButlerSessionStore, createButlerSessionStore } from "./butler-session-store.js"
+export { pruneButlerSessionsUpdatedBefore } from "./butler-session-prune.js"
+export { collectMemoryDoctorStats } from "./memory-doctor-stats.js"
+export {
+  createSessionSearchBackend,
+  type SessionSearchBackend,
+  type SessionSearchBackendKind,
+} from "./session-search-backend.js"
+export {
+  openSqliteSessionStore,
+  SqliteButlerSessionStore,
+  type OpenSqliteSessionStoreResult,
+} from "./sqlite/butler-session-sqlite-store.js"
+export { resolveSqlitePath } from "./sqlite/resolve-sqlite-path.js"
+export { isSqliteNativeAvailable } from "./sqlite/probe-sqlite-native.js"
+export {
+  migratePgliteToSqlite,
+  type MigratePgliteToSqliteOptions,
+  type MigratePgliteToSqliteResult,
+  type MigratePgliteToSqliteTableStat,
+} from "./sqlite/migrate-pglite-to-sqlite.js"
+export {
+  openButlerSessionStoreFromEnv,
+  resolveButlerSessionStoreKind,
+  type ButlerSessionStoreKind,
+  type OpenButlerSessionStoreResult,
+} from "./resolve-butler-session-store.js"
 export {
   backfillRuntimeFromEventStore,
   loadConversationMessages,

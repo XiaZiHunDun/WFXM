@@ -66,6 +66,7 @@
     "./sandbox.js": "./src/sandbox/index.ts",
     "./sandbox/index.js": "./src/sandbox/index.ts",
     "./observability/local-tracer.js": "./src/observability/local-tracer.ts",
+    "./observability/recall-telemetry.js": "./src/observability/recall-telemetry.ts",
     "./scoped-grant-service.js": "./src/scoped-grant-service.ts",
     "./secret-redact.js": "./src/secret-redact.ts"
   },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { projectConfig } from "@butler/adapters/config.js"
 import { buildInitConfig, collectInitSelection, type InitBase, type WizardIo } from "./prompt.js"
 
 const base: InitBase = {
@@ -53,6 +54,8 @@ describe("buildInitConfig", () => {
     expect(credentials.providers["anthropic"]?.apiKey).toBe("sk-an")
     expect(credentials.providers["minimax"]?.apiKey).toBe("sk-mm")
     expect(credentials.server?.inboundSecret).toBe("secret")
+    expect(config.runtime.env["BUTLER_V5_DURABLE_MEMORY"]).toBe("1")
+    expect(projectConfig(config, { env: {} }).values["BUTLER_V5_DURABLE_MEMORY"]).toBe("1")
   })
 
   it("supports a custom OpenAI-compatible gateway and records used models", () => {

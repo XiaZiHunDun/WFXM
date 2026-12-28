@@ -10,7 +10,6 @@
  * `ButlerMemoryPort` instead of being written to a memory store directly.
  */
 import type {
-  ButlerMemoryFact,
   ButlerMemoryPort,
   ButlerSessionSummaryEvent,
 } from "@butler/ports/core/butler-memory.js"
@@ -61,6 +60,12 @@ import {
   resolveErrorCode,
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
+import {
+  parseSummaryCompletion,
+  resolveSummaryPrompt,
+  transcriptFallback,
+  type SummaryExtraction,
+} from "./summary-extraction.js"
 import { logTurnTraces } from "./turn-trace-log.js"
 import {
   createHookRunner,
@@ -108,22 +113,6 @@ interface ButlerToolOutcome {
 /** `/undo` boundary: the task layer owns file edits and has no undo stack. */
 const UNDO_BOUNDARY_TEXT =
   "管家的文件改动由任务层执行，暂不支持自动撤销。可以先用「状态」查看任务结果；需要回滚时，在项目目录用 git diff 确认改动后手工处理。"
-
-const SUMMARY_PROMPT = [
-  "你是管家会话复盘助手。阅读会话记录，只输出 JSON（不要 markdown 代码块）：",
-  '{"summary":"一句话概括本次会话","profile":{"displayName":"","communicationStyle":"","preferences":[],"commitments":[]},',
-  '"facts":[{"kind":"preference|relationship|commitment|convention|note","title":"","text":""}]}',
-  "只保留长期有效、以后仍会用到的信息；一次性任务细节不要写进 facts。",
-  "没有把握的字段可以省略或用空字符串。",
-].join("\n")
-
-const MEMORY_FACT_KINDS = new Set([
-  "preference",
-  "relationship",
-  "commitment",
-  "convention",
-  "note",
-])
 
 /** Phase 1：失败事件交给频道层记录问题编号（运行时不能直接写库）。 */
 export interface ButlerIncident {
@@ -217,6 +206,8 @@ export interface ButlerRuntimeOptions {
   readonly recallLimit?: number
   /** Messages accumulated before an automatic memory projection; 0 disables. */
   readonly summaryEveryMessages?: number
+  /** Use structured memory LLM intake prompt (domain MEMORY_LLM_INTAKE_SYSTEM_PROMPT). */
+  readonly memoryLlmIntakeEnabled?: boolean
   /** E3：同一会话两次自动投影的最小间隔（毫秒）；0 表示不节流。 */
   readonly summaryMinIntervalMs?: number
   /** Raw turns kept verbatim; older turns fold into the rolling summary. */
@@ -511,6 +502,9 @@ export class ButlerRuntime {
       summary: parsed.summary,
       ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
       ...(parsed.facts === undefined ? {} : { facts: parsed.facts }),
+      ...(parsed.structuredProposals === undefined
+        ? {}
+        : { structuredProposals: parsed.structuredProposals }),
       occurredAt,
     }
 
@@ -1690,17 +1684,14 @@ export class ButlerRuntime {
     return toWindowOptions(this.options)
   }
 
-  private async extractSummary(transcript: string): Promise<{
-    summary: string
-    profile?: ButlerSessionSummaryEvent["profile"]
-    facts?: readonly ButlerMemoryFact[]
-  }> {
+  private async extractSummary(transcript: string): Promise<SummaryExtraction> {
+    const intakeEnabled = this.options.memoryLlmIntakeEnabled === true
     const fallback = transcriptFallback(transcript)
     let raw = ""
     try {
       const completion = await this.options.model.complete({
         messages: [
-          { role: "system", content: SUMMARY_PROMPT },
+          { role: "system", content: resolveSummaryPrompt(intakeEnabled) },
           { role: "user", content: transcript },
         ],
       })
@@ -1709,17 +1700,9 @@ export class ButlerRuntime {
       this.logger.warn("[butler] summary model call failed", error)
       return { summary: fallback }
     }
-
-    const parsed = firstJsonObject(raw)
-    if (!parsed) return { summary: fallback }
-    const summary = asNonEmptyString(parsed["summary"]) ?? fallback
-    const profile = normalizeProfile(parsed["profile"])
-    const facts = normalizeFacts(parsed["facts"])
-    return {
-      summary,
-      ...(profile === undefined ? {} : { profile }),
-      ...(facts === undefined ? {} : { facts }),
-    }
+    return parseSummaryCompletion(raw, transcript, intakeEnabled, (reason) =>
+      this.logger.warn("[butler] memory llm intake parse failed", reason),
+    )
   }
 }
 
@@ -1727,95 +1710,6 @@ export class ButlerRuntime {
 function clipText(text: string, max: number): string {
   const trimmed = text.trim()
   return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`
-}
-
-/** Keeps the newest part of a rolling summary. */
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined
-  const trimmed = value.trim()
-  return trimmed ? trimmed : undefined
-}
-
-function asStringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const items = value
-    .map((item) => asNonEmptyString(item))
-    .filter((item): item is string => item !== undefined)
-  return items.length > 0 ? items : undefined
-}
-
-function normalizeProfile(value: unknown): ButlerSessionSummaryEvent["profile"] | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
-  const raw = value as Record<string, unknown>
-  const displayName = asNonEmptyString(raw["displayName"])
-  const communicationStyle = asNonEmptyString(raw["communicationStyle"])
-  const preferences = asStringList(raw["preferences"])
-  const commitments = asStringList(raw["commitments"])
-  const profile: NonNullable<ButlerSessionSummaryEvent["profile"]> = {
-    ...(displayName === undefined ? {} : { displayName }),
-    ...(communicationStyle === undefined ? {} : { communicationStyle }),
-    ...(preferences === undefined ? {} : { preferences }),
-    ...(commitments === undefined ? {} : { commitments }),
-  }
-  return Object.keys(profile).length > 0 ? profile : undefined
-}
-
-function normalizeFacts(value: unknown): readonly ButlerMemoryFact[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const facts: ButlerMemoryFact[] = []
-  for (const item of value) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue
-    const raw = item as Record<string, unknown>
-    const title = asNonEmptyString(raw["title"])
-    const text = asNonEmptyString(raw["text"])
-    if (!title || !text) continue
-    const kind = asNonEmptyString(raw["kind"])
-    const tags = asStringList(raw["tags"])
-    facts.push({
-      title,
-      text,
-      ...(kind && MEMORY_FACT_KINDS.has(kind) ? { kind: kind as ButlerMemoryFact["kind"] } : {}),
-      ...(tags === undefined ? {} : { tags }),
-    })
-  }
-  return facts.length > 0 ? facts : undefined
-}
-
-/** Extract the first balanced `{...}` block so prose around JSON is tolerated. */
-function firstJsonObject(raw: string): Record<string, unknown> | null {
-  const start = raw.indexOf("{")
-  if (start < 0) return null
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let index = start; index < raw.length; index += 1) {
-    const char = raw[index]
-    if (inString) {
-      if (escaped) escaped = false
-      else if (char === "\\") escaped = true
-      else if (char === '"') inString = false
-      continue
-    }
-    if (char === '"') {
-      inString = true
-      continue
-    }
-    if (char === "{") depth += 1
-    else if (char === "}") {
-      depth -= 1
-      if (depth === 0) {
-        try {
-          const parsed = JSON.parse(raw.slice(start, index + 1)) as unknown
-          return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-            ? (parsed as Record<string, unknown>)
-            : null
-        } catch {
-          return null
-        }
-      }
-    }
-  }
-  return null
 }
 
 function transcriptOf(session: ButlerSessionRecord): string {
@@ -1830,12 +1724,6 @@ function transcriptOf(session: ButlerSessionRecord): string {
   return transcript.length > MAX_TRANSCRIPT_CHARS
     ? transcript.slice(transcript.length - MAX_TRANSCRIPT_CHARS)
     : transcript
-}
-
-function transcriptFallback(transcript: string): string {
-  const last = transcript.split("\n").filter(Boolean).pop()
-  const fallback = last ? last.replace(/^(?:用户|管家)：/, "") : "本次会话没有形成有效结论。"
-  return fallback.length > 200 ? `${fallback.slice(0, 200)}…` : fallback
 }
 
 function taskVisibleToProject(task: ButlerTaskRef, projectId: string | undefined): boolean {

@@ -1135,7 +1135,7 @@ export class PiTaskRunner {
     goal: string,
   ): Promise<void> {
     const memory = this.options.memory
-    if (!memory) return
+    if (!memory || status === "failed") return
     const changedFiles = changedFilesOf(toolCalls)
     const tests = testResultOf(toolCalls)
     try {
@@ -1144,7 +1144,7 @@ export class PiTaskRunner {
         projectId: record.projectId,
         goal,
         summary: reply,
-        status: status === "failed" ? "failed" : "completed",
+        status: "completed",
         ...(changedFiles.length > 0 ? { changedFiles } : {}),
         ...(tests === undefined ? {} : { tests }),
         occurredAt: record.updatedAt,

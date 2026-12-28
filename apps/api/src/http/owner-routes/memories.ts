@@ -1,12 +1,18 @@
 import type { Hono } from "hono"
+import { buildOwnerProfileAggregate } from "@butler/domain/knowledge/durable-memory-profile.js"
 import {
   confirmDurableMemory,
   createDurableMemoryRecord,
   rejectDurableMemory,
+  type DurableMemoryKind,
   type DurableMemoryRecord,
   type DurableMemoryStatus,
 } from "@butler/domain/knowledge/durable-memory.js"
+import { applyMemoryConfirm } from "../../memory/apply-memory-confirm.js"
+import { recallMissRate } from "@butler/domain"
+import { collectMemoryDoctorStats } from "@butler/persistence"
 import type { DurableMemoryStore } from "@butler/persistence"
+import { getMemoryRecallTelemetryState } from "@butler/runtime/observability/recall-telemetry.js"
 import { parseAutoPromoteConfig } from "../../memory/auto-promote-config.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
@@ -30,15 +36,20 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
       statusRaw === "candidate" ||
       statusRaw === "confirmed" ||
       statusRaw === "rejected" ||
-      statusRaw === "expired"
+      statusRaw === "expired" ||
+      statusRaw === "superseded"
         ? statusRaw
         : undefined
     if (statusRaw && !status) {
       return c.json(
-        { ok: false, reason: "状态参数无效（必须是 candidate/confirmed/rejected/expired）" },
+        {
+          ok: false,
+          reason: "状态参数无效（必须是 candidate/confirmed/rejected/expired/superseded）",
+        },
         400,
       )
     }
+    const memoryKindRaw = (c.req.query("memoryKind") ?? "").trim()
     const limitRaw = c.req.query("limit")
     const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 20
     if (!Number.isFinite(limit) || limit < 1 || limit > 100) {
@@ -50,21 +61,53 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
       return c.json({ ok: false, reason: "offset 参数无效（>=0，默认 0）" }, 400)
     }
 
-    const items = await store.listBySubject({
+    let items = await store.listBySubject({
       subject,
       ...(status ? { status } : {}),
-      limit,
-      offset,
+      limit: memoryKindRaw ? 100 : limit,
+      offset: memoryKindRaw ? 0 : offset,
     })
+    if (memoryKindRaw) {
+      items = items.filter((row) => row.memoryKind === memoryKindRaw).slice(0, limit)
+    }
     const total = await store.countBySubject({
       subject,
       ...(status ? { status } : {}),
     })
     return c.json({
       items,
-      total,
-      hasMore: offset + items.length < total,
+      total: memoryKindRaw ? items.length : total,
+      hasMore: memoryKindRaw ? false : offset + items.length < total,
     })
+  })
+
+  app.get("/v1/owner/memories/metrics", async (c) => {
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    if (!wiring.durableMemoryStore) {
+      return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
+    }
+    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const stats = await collectMemoryDoctorStats(wiring.db, subject)
+    const telemetry = getMemoryRecallTelemetryState()
+    const miss = recallMissRate(telemetry)
+    return c.json({
+      ok: true,
+      subject,
+      stats,
+      telemetry,
+      recallMissRate: miss,
+    })
+  })
+
+  app.get("/v1/owner/memories/profile", async (c) => {
+    if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
+    const store = wiring.durableMemoryStore
+    if (!store) return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
+    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const rows = await store.listBySubject({ subject, limit: 200 })
+    const slots = rows.filter((row) => row.memoryKind === "profile_slot")
+    const aggregate = buildOwnerProfileAggregate(rows, Date.now())
+    return c.json({ subject, slots, aggregate })
   })
 
   app.post("/v1/owner/memories", async (c) => {
@@ -80,6 +123,9 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
       readonly provenance?: Record<string, unknown>
       readonly expiresAt?: number | null
       readonly force?: boolean
+      readonly memoryKind?: string
+      readonly canonicalKey?: string | null
+      readonly payload?: Record<string, string | number | boolean | null>
     }
     const sourceKind =
       body.sourceKind === "message" || body.sourceKind === "document" ? body.sourceKind : "owner"
@@ -110,6 +156,11 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
           }
         : {}),
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
+      ...(typeof body.memoryKind === "string" && body.memoryKind.trim()
+        ? { memoryKind: body.memoryKind.trim() as DurableMemoryKind }
+        : {}),
+      ...(body.canonicalKey !== undefined ? { canonicalKey: body.canonicalKey } : {}),
+      ...(body.payload !== undefined ? { payload: body.payload } : {}),
     })
     if (!created.ok) return c.json({ ok: false, reason: safeOwnerErrorString(created.reason) }, 400)
     // G2 dedup guard (D41 T4): block duplicates above threshold unless force=true.
@@ -175,15 +226,21 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     const store = wiring.durableMemoryStore
     if (!store) return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
     const memoryId = c.req.param("memoryId")
+    const body = (await c.req.json().catch(() => ({}))) as {
+      readonly supersedesMemoryId?: string
+    }
     const existing = await store.get(memoryId)
     if (!existing) return c.json({ ok: false, reason: "未找到对应记录" }, 404)
-    if (existing.status === "confirmed") {
-      return c.json({ ok: false, reason: "已是已确认状态" }, 409)
+    const supersedesMemoryId =
+      typeof body.supersedesMemoryId === "string" ? body.supersedesMemoryId.trim() : undefined
+    const applied = await applyMemoryConfirm(store, existing, {
+      ...(supersedesMemoryId ? { supersedesMemoryId } : {}),
+    })
+    if (!applied.ok) {
+      const code = applied.reason.includes("已是") ? 409 : 400
+      return c.json({ ok: false, reason: applied.reason }, code)
     }
-    if (existing.status === "expired") {
-      return c.json({ ok: false, reason: "已是已过期状态" }, 409)
-    }
-    const updated = await store.update(confirmDurableMemory(existing, Date.now()))
+    const updated = applied.confirmed
     // D58 T4 (audit #3 F-03): §13 audit completeness — owner state
     // transitions must leave an audit_event row. Mirror mcp.ts revoke-grants.
     await wiring.runtimeStore.appendAuditEvent({
@@ -200,7 +257,12 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
       detail: { memoryId },
       createdAt: new Date(),
     })
-    return c.json({ ok: true, item: updated })
+    return c.json({
+      ok: true,
+      item: updated,
+      ...(applied.warnings.length > 0 ? { warnings: applied.warnings } : {}),
+      ...(applied.supersededId ? { supersededId: applied.supersededId } : {}),
+    })
   })
 
   app.post("/v1/owner/memories/:memoryId/reject", async (c) => {

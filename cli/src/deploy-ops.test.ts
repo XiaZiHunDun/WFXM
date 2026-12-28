@@ -19,7 +19,9 @@ import {
   runBackup,
   runDoctor,
   runInit,
+  postInitStorageMigrationHintLines,
   runRestore,
+  wfxmConfigForSqliteDatabase,
 } from "./deploy-ops.js"
 import { normalizeConfig } from "./config/index.js"
 
@@ -118,6 +120,7 @@ describe("runInit", () => {
 
       const config = readFileSync(configPath, "utf8")
       expect(config).toContain("database: pglite")
+      expect(config).toMatch(/BUTLER_V5_DURABLE_MEMORY:\s*["']?1["']?/)
       expect(config).toContain("provider: deepseek")
       expect(config).toContain("model: deepseek-flash")
       expect(config).toContain(`dataDir: ${data}`)
@@ -207,6 +210,20 @@ describe("runInit", () => {
   })
 })
 
+describe("postInitStorageMigrationHintLines", () => {
+  it("suggests migrate-pglite-to-sqlite when default pglite", () => {
+    const lines = postInitStorageMigrationHintLines(fileEnv({}))
+    expect(lines.join("\n")).toContain("migrate-pglite-to-sqlite --dry-run")
+  })
+
+  it("is empty when database is already sqlite", () => {
+    const lines = postInitStorageMigrationHintLines(
+      fileEnv({ BUTLER_V5_DB: "sqlite", BUTLER_V5_SQLITE_PATH: "/tmp/v5.sqlite" }),
+    )
+    expect(lines).toEqual([])
+  })
+})
+
 describe("runDoctor", () => {
   it("passes when pglite path is writable and key is configured", async () => {
     const root = tempDir()
@@ -221,6 +238,30 @@ describe("runDoctor", () => {
       expect(result.ok).toBe(true)
       expect(result.checks.map((check) => check.id)).toContain("database")
       expect(result.checks.find((check) => check.id === "llm")?.status).toBe("ok")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("warns when manifest project ids diverge from PROJECT_ROOTS", async () => {
+    const root = tempDir()
+    try {
+      mkdirSync(join(root, "config"), { recursive: true })
+      writeFileSync(
+        join(root, "config/project-knowledge-sources.json"),
+        JSON.stringify({ version: 1, projects: { WFXM: { globs: ["DESIGN.md"] } } }),
+      )
+      const result = await runDoctor({
+        cwd: root,
+        env: fileEnv({
+          BUTLER_V5_PGLITE_DATA_DIR: join(root, "data"),
+          DEEPSEEK_API_KEY: "sk-test",
+          BUTLER_V5_PROJECT_ROOTS: JSON.stringify({ OTHER: "/tmp/other" }),
+        }),
+      })
+      const pk = result.checks.find((check) => check.id === "project-knowledge")
+      expect(pk?.status).toBe("warn")
+      expect(pk?.detail ?? "").toMatch(/WFXM|OTHER/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -639,6 +680,34 @@ describe("backup/restore", () => {
     }
   })
 
+  it("copies SQLite file and restores with previous snapshot", async () => {
+    const root = tempDir()
+    const sqlite = join(root, "v5.sqlite")
+    const backupRoot = join(root, "backups")
+    writeFileSync(sqlite, "sqlite-db-bytes")
+    const env = fileEnv({
+      BUTLER_V5_DB: "sqlite",
+      BUTLER_V5_SQLITE_PATH: sqlite,
+      NODE_ENV: "production",
+    })
+    try {
+      const backup = await runBackup({ cwd: root, env, force: true, output: backupRoot })
+      expect(readFileSync(join(backup.backupDir, "v5.sqlite"), "utf8")).toBe("sqlite-db-bytes")
+      writeFileSync(sqlite, "mutated")
+      const restored = await runRestore({
+        backupDir: backup.backupDir,
+        cwd: root,
+        env,
+        force: true,
+        now: new Date("2026-12-25T00:00:00.000Z"),
+      })
+      expect(readFileSync(sqlite, "utf8")).toBe("sqlite-db-bytes")
+      expect(restored.previousPath).toContain("pre-restore-20261225T000000Z")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("rejects restoring a postgres dump into pglite mode", async () => {
     const root = tempDir()
     const backup = join(root, "pg-backup")
@@ -672,6 +741,30 @@ describe("backup/restore", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe("wfxmConfigForSqliteDatabase", () => {
+  it("sets server.database sqlite and session store to drizzle", () => {
+    const { config } = normalizeConfig({
+      version: 1,
+      server: { database: "pglite", dataDir: "~/.butler/v5-data" },
+      providers: {},
+      model: { planVisionInput: "auto" },
+      wechat: {
+        enabled: false,
+        baseUrl: "",
+        dmPolicy: "allowlist",
+        groupPolicy: "disabled",
+        allowedUsers: [],
+      },
+      paths: {},
+      runtime: { env: { BUTLER_V5_BUTLER_SESSION_STORE: "sqlite" } },
+    })
+    const next = wfxmConfigForSqliteDatabase(config, "/home/user/.butler/v5.sqlite", "/home/user")
+    expect(next.server.database).toBe("sqlite")
+    expect(next.server.sqlitePath).toBe("~/.butler/v5.sqlite")
+    expect(next.runtime.env["BUTLER_V5_BUTLER_SESSION_STORE"]).toBe("drizzle")
   })
 })
 

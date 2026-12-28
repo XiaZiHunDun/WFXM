@@ -136,6 +136,9 @@ export function projectConfig(config: WfxmConfig, options: ProjectOptions = {}):
   if (config.server.database === "pglite") {
     set("BUTLER_V5_PGLITE_DATA_DIR", expand(config.server.dataDir))
   }
+  if (config.server.database === "sqlite") {
+    set("BUTLER_V5_SQLITE_PATH", expand(config.server.sqlitePath ?? "~/.butler/v5.sqlite"))
+  }
   set("DATABASE_URL", config.server.databaseUrl)
   set("HOST", config.server.host)
   set("PORT", String(config.server.port))

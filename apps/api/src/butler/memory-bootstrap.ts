@@ -1,19 +1,14 @@
 /**
  * agent-rag memory bootstrap for the Butler Runtime.
  *
- * agent-rag 是可选共享服务：这里通过动态 import 加载它的 client，并把适配器
- * 注入成普通端口，运行时永远不依赖 agent-rag。没有 agent-rag（未部署或未安装）
- * 时自动使用 WFXM 自带的本地 JSON 记忆，项目仍可正常运行。
- *
- * Modes (`BUTLER_V5_MEMORY_MODE`, default `local` — agent-rag 不默认接入):
- *   - local: bundled local JSON store (`BUTLER_V5_MEMORY_PATH`), ignores the URL.
- *   - auto: HTTP adapter first, local durable memory as fallback (Phase 8 §9);
- *           no URL or agent-rag unavailable → bundled local JSON memory.
+ * Modes (`BUTLER_V5_MEMORY_MODE`, default `local` → embedded when DB store is wired):
+ *   - embedded / local: `durable_memories` via DurableMemoryStore when the host injects it.
+ *   - legacy-json: bundled JSON (`BUTLER_V5_MEMORY_PATH`); opt-in only.
+ *   - auto: HTTP adapter first, embedded durable fallback when store + URL/agent-rag path applies.
  *   - http: agent-rag only; no local fallback.
  *   - off: memory disabled.
  *
- * Default owner is `owner`; multi-user deployments should set
- * `BUTLER_V5_OWNER_ID`. Every port swallows failures: memory never breaks a turn.
+ * Default owner is `owner`. Every port swallows failures: memory never breaks a turn.
  */
 import { homedir } from "node:os"
 import type { DurableMemoryStore } from "@butler/persistence"
@@ -28,16 +23,16 @@ import {
   type SharedMemoryPorts,
 } from "./memory-http.js"
 
-export type ButlerMemoryMode = "local" | "http" | "http+durable"
+export type ButlerMemoryMode = "embedded" | "legacy-json" | "http" | "http+durable"
 
 export interface ButlerMemoryBootstrap {
   readonly ports: SharedMemoryPorts
   readonly ownerId: string
   readonly mode: ButlerMemoryMode
-  /** File path (local) or base URL (http); never contains a token. */
+  /** embedded target sentinel or JSON path / HTTP base URL */
   readonly target: string
   readonly projectId?: string
-  /** Human-readable adapter chain, e.g. "http>durable". */
+  /** Human-readable adapter chain, e.g. "http>embedded". */
   readonly chain: string
   readonly fallback?: "durable"
 }
@@ -45,7 +40,7 @@ export interface ButlerMemoryBootstrap {
 export interface ButlerMemoryBootstrapDeps {
   /** Test seam; defaults to global fetch. */
   readonly fetchImpl?: typeof fetch
-  /** Enables the durable fallback adapter in `auto` mode. */
+  /** Embedded / auto fallback adapter (`durable_memories`). */
   readonly durableMemoryStore?: DurableMemoryStore
   /** 测试/宿主注入的 agent-rag client；显式 null 表示强制不使用共享记忆。 */
   readonly agentRagClient?: AgentRagClientLike | null
@@ -56,6 +51,8 @@ export interface ButlerMemoryBootstrapDeps {
    */
   readonly project?: ProjectLocator
 }
+
+const EMBEDDED_TARGET = "embedded:durable_memories"
 
 function envValue(env: NodeJS.ProcessEnv, key: string): string {
   return (env[key] ?? "").trim()
@@ -85,11 +82,6 @@ function projectLocatorFromEnv(env: NodeJS.ProcessEnv): ProjectLocator | undefin
   return workspace.length === 0 ? undefined : { localPath: workspace }
 }
 
-/**
- * 每个 WFXM projectId 的 agent-rag 定位。`task`/`wechat`/`schedule` 都映射到
- * 工作区根目录，与 runtime-provider 的项目表保持一致；未知 projectId 回落默认项目。
- * 显式提供 project（如 demo harness 钉住临时工作区）时用它兜底，避免解析到临时目录。
- */
 function projectLocatorsFromEnv(
   env: NodeJS.ProcessEnv,
   project?: ProjectLocator,
@@ -110,14 +102,16 @@ function projectLocatorsFromEnv(
   return Object.keys(map).length === 0 ? undefined : map
 }
 
-function parseMode(env: NodeJS.ProcessEnv): "auto" | "http" | "local" | "off" {
+type ParsedMemoryMode = "auto" | "http" | "embedded" | "legacy-json" | "off"
+
+function parseMode(env: NodeJS.ProcessEnv): ParsedMemoryMode {
   const raw = envValue(env, "BUTLER_V5_MEMORY_MODE").toLowerCase()
-  // 默认只有 WFXM 自带本地记忆；agent-rag 必须显式配置 auto/http 才接入。
-  if (raw.length === 0) return "local"
-  if (raw === "auto" || raw === "http" || raw === "local" || raw === "off") return raw
+  if (raw.length === 0 || raw === "local" || raw === "embedded") return "embedded"
+  if (raw === "legacy-json") return "legacy-json"
+  if (raw === "auto" || raw === "http" || raw === "off") return raw
   // eslint-disable-next-line no-console -- invalid operator config must be visible
-  console.error(`[butler-memory] unknown BUTLER_V5_MEMORY_MODE="${raw}", falling back to local`)
-  return "local"
+  console.error(`[butler-memory] unknown BUTLER_V5_MEMORY_MODE="${raw}", falling back to embedded`)
+  return "embedded"
 }
 
 function memoryTrace(event: string, detail?: Record<string, unknown>): void {
@@ -126,14 +120,51 @@ function memoryTrace(event: string, detail?: Record<string, unknown>): void {
   console.error(`[butler-memory] ${event}${suffix}`)
 }
 
-function createEmbeddedMemory(ownerId: string, path: string): ButlerMemoryBootstrap {
+function createLegacyJsonMemory(ownerId: string, path: string): ButlerMemoryBootstrap {
   return {
     ports: createLocalMemoryPorts({ path, ownerId }),
     ownerId,
-    mode: "local",
+    mode: "legacy-json",
     target: path,
-    chain: "local",
+    chain: "legacy-json",
   }
+}
+
+function createEmbeddedDurableMemory(
+  ownerId: string,
+  store: DurableMemoryStore,
+  env: NodeJS.ProcessEnv,
+): ButlerMemoryBootstrap {
+  return {
+    ports: createDurableMemoryAdapter({ store, ownerId, env }),
+    ownerId,
+    mode: "embedded",
+    target: EMBEDDED_TARGET,
+    chain: "embedded",
+  }
+}
+
+/** `local` / `embedded` / unset: durable table when store present, else legacy JSON. */
+function resolveBundledMemory(
+  env: NodeJS.ProcessEnv,
+  ownerId: string,
+  localPath: string,
+  store: DurableMemoryStore | undefined,
+  forced: ParsedMemoryMode,
+): ButlerMemoryBootstrap | null {
+  if (forced === "legacy-json") {
+    return createLegacyJsonMemory(ownerId, localPath)
+  }
+  if (store !== undefined) {
+    return createEmbeddedDurableMemory(ownerId, store, env)
+  }
+  const rawMode = envValue(env, "BUTLER_V5_MEMORY_MODE").toLowerCase()
+  if (rawMode === "embedded") {
+    memoryTrace("embedded mode requires durableMemoryStore; memory stays off")
+    return null
+  }
+  memoryTrace("no durableMemoryStore; falling back to legacy-json memory file")
+  return createLegacyJsonMemory(ownerId, localPath)
 }
 
 export async function createButlerMemoryFromEnv(
@@ -143,14 +174,13 @@ export async function createButlerMemoryFromEnv(
   const mode = parseMode(env)
   if (mode === "off") return null
 
-  // 单 owner 部署可以零配置启动；多用户部署应显式设置 owner。
   const ownerId = envValue(env, "BUTLER_V5_OWNER_ID") || "owner"
-
   const baseUrl = envValue(env, "BUTLER_V5_MEMORY_URL")
   const localPath = resolveLocalMemoryPath(env, homedir())
+  const store = deps.durableMemoryStore
 
-  if (mode === "local") {
-    return createEmbeddedMemory(ownerId, localPath)
+  if (mode === "embedded" || mode === "legacy-json") {
+    return resolveBundledMemory(env, ownerId, localPath, store, mode)
   }
 
   if (baseUrl.length === 0) {
@@ -158,8 +188,7 @@ export async function createButlerMemoryFromEnv(
       memoryTrace("http mode requires BUTLER_V5_MEMORY_URL; memory stays off")
       return null
     }
-    // auto 且没有共享服务：使用 WFXM 自带本地存储，保证零依赖可用。
-    return createEmbeddedMemory(ownerId, localPath)
+    return resolveBundledMemory(env, ownerId, localPath, store, "embedded")
   }
 
   if (deps.agentRagClient === null) {
@@ -167,8 +196,8 @@ export async function createButlerMemoryFromEnv(
       memoryTrace("http mode: agent-rag disabled by host; memory stays off")
       return null
     }
-    memoryTrace("agent-rag disabled by host; using local memory")
-    return createEmbeddedMemory(ownerId, localPath)
+    memoryTrace("agent-rag disabled by host; using bundled memory")
+    return resolveBundledMemory(env, ownerId, localPath, store, "embedded")
   }
 
   const token =
@@ -178,8 +207,6 @@ export async function createButlerMemoryFromEnv(
   const projectRetryMs = parseRetryMs(envValue(env, "BUTLER_V5_MEMORY_PROJECT_RETRY_MS"))
   const project = deps.project ?? projectLocatorFromEnv(env)
   const projectLocators = projectLocatorsFromEnv(env, project)
-  // HTTP ports swallow errors by design; relay them to the chain so it can
-  // fall back instead of silently dropping the write.
   const failureListeners: ((operation: string, error: unknown) => void)[] = []
   const http = await createHttpMemory({
     baseUrl,
@@ -201,18 +228,17 @@ export async function createButlerMemoryFromEnv(
       memoryTrace("http mode: agent-rag unavailable; memory stays off")
       return null
     }
-    memoryTrace("agent-rag adapter unavailable; using local memory")
-    return createEmbeddedMemory(ownerId, localPath)
+    memoryTrace("agent-rag adapter unavailable; using bundled memory")
+    return resolveBundledMemory(env, ownerId, localPath, store, "embedded")
   }
 
-  const durableStore = mode === "auto" ? deps.durableMemoryStore : undefined
   const fallback =
-    durableStore === undefined
-      ? undefined
-      : {
+    mode === "auto" && store !== undefined
+      ? {
           id: "durable" as const,
-          ports: createDurableMemoryAdapter({ store: durableStore, ownerId, env }),
+          ports: createDurableMemoryAdapter({ store, ownerId, env }),
         }
+      : undefined
   const chain = createMemoryChain({
     primary: {
       id: "http",
@@ -224,15 +250,15 @@ export async function createButlerMemoryFromEnv(
     ...(fallback === undefined ? {} : { fallback }),
     trace: memoryTrace,
   })
-  const withDurable = fallback !== undefined
+  const withEmbedded = fallback !== undefined
 
   return {
     ports: chain.ports,
     ownerId,
-    mode: withDurable ? "http+durable" : "http",
+    mode: withEmbedded ? "http+durable" : "http",
     target: baseUrl,
     chain: chain.state().chain,
     ...(http.projectId === undefined ? {} : { projectId: http.projectId }),
-    ...(withDurable ? { fallback: "durable" as const } : {}),
+    ...(withEmbedded ? { fallback: "durable" as const } : {}),
   }
 }

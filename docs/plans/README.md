@@ -28,6 +28,9 @@ v4 时期的 archive / comparisons / corpus / roadmaps / templates / pilot-repor
 | [`decisions/v5-wechat-product-test-harness-2026-08.md`](decisions/v5-wechat-product-test-harness-2026-08.md) | 微信产品测试 harness |
 | [`decisions/v4-butler-home-retention-2026-08-20.md`](decisions/v4-butler-home-retention-2026-08-20.md) | `~/.butler` 保留口径 |
 | [`decisions/v5-real-llm-over-trigger-decision-2026-09.md`](decisions/v5-real-llm-over-trigger-decision-2026-09.md) | 真实 LLM 触发决策 |
+| [`decisions/v5-personal-agent-memory-storage-2026-12.md`](decisions/v5-personal-agent-memory-storage-2026-12.md) | Personal agent 记忆：**Implemented**（M1–M8 + Phase S）；§13.2 Owner 签字仍为门禁 |
+| [`decisions/v5-memory-v1-signoff-checklist-2026-12.md`](decisions/v5-memory-v1-signoff-checklist-2026-12.md) | 记忆 v1 终局签字检查表 + `pnpm memory:v1-signoff` |
+| [`decisions/v5-m4-pk-and-session-search-fts-2026-12.md`](decisions/v5-m4-pk-and-session-search-fts-2026-12.md) | M4：PK 一致性与 `session_search` SQLite FTS5 设计（实施在 Phase S） |
 
 ---
 

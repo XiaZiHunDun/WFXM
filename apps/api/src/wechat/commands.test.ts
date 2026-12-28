@@ -280,6 +280,62 @@ describe("memory candidate review", () => {
     expect(result?.reply).toContain("暂无待审记忆")
   })
 
+  it("/确认记忆 supersedes prior confirmed row with same canonicalKey", async () => {
+    const prior = createDurableMemoryRecord({
+      subject: "owner-super",
+      content: "喜欢长文",
+      sourceKind: "owner",
+      status: "confirmed",
+      canonicalKey: "pref:len",
+      provenance: { note: "project:WFXM" },
+    })
+    const cand = createDurableMemoryRecord({
+      subject: "owner-super",
+      content: "喜欢短文",
+      sourceKind: "owner",
+      status: "candidate",
+      canonicalKey: "pref:len",
+      provenance: { note: "project:WFXM intake:explicit-remember" },
+    })
+    if (!prior.ok || !cand.ok) throw new Error("seed")
+    await store().create(prior.value)
+    const saved = await store().create(cand.value)
+
+    const result = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-super",
+      content: `/确认记忆 ${saved.id}`,
+      env: h.env,
+    })
+    expect(result?.reply).toContain("已确认")
+    expect(result?.reply).toContain("取代旧记忆")
+    const old = await store().get(prior.value.id)
+    expect(old?.status).toBe("superseded")
+  })
+
+  it("/忘记 rejects a confirmed memory from recall", async () => {
+    const made = createDurableMemoryRecord({
+      subject: "owner-forget",
+      content: "临时口令",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:WFXM" },
+    })
+    if (!made.ok) throw new Error("seed")
+    const saved = await store().create(made.value)
+    setWechatActiveProjectId("owner-forget", "WFXM", h.env)
+
+    const forget = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-forget",
+      content: `/忘记 ${saved.id.slice(0, 8)}`,
+      env: h.env,
+    })
+    expect(forget?.reply).toContain("已忘记")
+    const row = await store().get(saved.id)
+    expect(row?.status).toBe("rejected")
+  })
+
   it("/确认记忆 id1,id2 confirms both", async () => {
     const a = createDurableMemoryRecord({
       subject: "owner-A",

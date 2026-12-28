@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendEvents, loadStream } from "./event-store.js"
 import { openButlerDatabase } from "./db-open.js"
+import { isSqliteNativeAvailable } from "./sqlite/probe-sqlite-native.js"
 
 function testPostgresUrl(env: NodeJS.ProcessEnv): string {
   const override = (env["BUTLER_V5_TEST_DATABASE_URL"] ?? "").trim()
@@ -36,7 +37,49 @@ async function probePostgres(env: NodeJS.ProcessEnv): Promise<boolean> {
 
 const postgresRoundTrip = (await probePostgres(process.env)) ? it : it.skip
 
+const sqliteProbeIt = isSqliteNativeAvailable() ? it : it.skip
+
 describe("openButlerDatabase", () => {
+  sqliteProbeIt("opens sqlite, applies embedded schema, and appends events", async () => {
+    const opened = await openButlerDatabase({
+      BUTLER_V5_DB: "sqlite",
+      NODE_ENV: "test",
+      VITEST: "true",
+    })
+    expect(opened.ok).toBe(true)
+    if (!opened.ok) return
+    expect(opened.value.kind).toBe("sqlite")
+    const streamId = `sqlite-${crypto.randomUUID()}`
+    await appendEvents(
+      opened.value.db,
+      streamId,
+      { t: 1 },
+      {
+        eventId: crypto.randomUUID(),
+        eventType: "SqliteProbe",
+        eventVersion: 1,
+        correlationId: "sqlite",
+        occurredAt: new Date(),
+        actor: { kind: "system", id: "test" },
+      },
+    )
+    const rows = await loadStream(opened.value.db, streamId)
+    expect(rows).toHaveLength(1)
+    await opened.value.close()
+  })
+
+  it("reports sqlite unavailable when native probe fails", async () => {
+    if (isSqliteNativeAvailable()) return
+    const opened = await openButlerDatabase({
+      BUTLER_V5_DB: "sqlite",
+      NODE_ENV: "test",
+      VITEST: "true",
+    })
+    expect(opened.ok).toBe(false)
+    if (opened.ok) return
+    expect(opened.reason).toMatch(/原生模块不可用|better-sqlite3/)
+  })
+
   it("opens pglite and applies schema", async () => {
     const opened = await openButlerDatabase({
       BUTLER_V5_DB: "pglite",

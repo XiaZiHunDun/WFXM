@@ -16,6 +16,12 @@ import {
   selectDurableMemoriesForWorkingSet,
   type DurableMemoryRecord,
 } from "@butler/domain/knowledge/durable-memory.js"
+import { profileSlotRowsFromSnapshot } from "@butler/domain/knowledge/durable-memory-profile.js"
+import {
+  createDurableMemoryFromProposal,
+  durableMemoryKindFromButlerFactKind,
+  type DurableMemoryKind,
+} from "@butler/domain"
 import type { DurableMemoryStore } from "@butler/persistence"
 import type {
   ButlerSessionSummaryEvent,
@@ -23,6 +29,10 @@ import type {
 } from "@butler/ports/core/butler-memory.js"
 import type { TaskMemoryEvent } from "@butler/ports/core/task-memory.js"
 import { envTruthy } from "../bootstrap/env-util.js"
+
+function isTaskMemoryEnabled(env: NodeJS.ProcessEnv): boolean {
+  return envTruthy(env["BUTLER_V5_TASK_MEMORY"])
+}
 import type { SharedMemoryPorts } from "../butler/memory-http.js"
 
 /** Must match `createDurableMemoryRecord`'s content limit. */
@@ -136,25 +146,71 @@ export function createDurableMemoryAdapter(
     butler: {
       async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
         try {
+          for (const proposal of event.structuredProposals ?? []) {
+            const content = truncateContent(
+              proposal.title && proposal.title.trim().length > 0
+                ? `${proposal.title.trim()}\n${proposal.content.trim()}`
+                : proposal.content.trim(),
+            )
+            if (content.length === 0 || (await hasContent(content))) continue
+            const kind = proposal.memoryKind as DurableMemoryKind
+            const made = createDurableMemoryFromProposal({
+              _tag: "SessionSummaryFact",
+              subject,
+              content,
+              memoryKind: kind,
+              ...(proposal.canonicalKey === undefined
+                ? {}
+                : { canonicalKey: proposal.canonicalKey }),
+              ...(proposal.payload === undefined ? {} : { payload: proposal.payload }),
+              evidence: { sessionId: event.sessionId },
+            })
+            if (made.ok) await options.store.create(made.value)
+            else logMemoryIssue(`durable structured intake rejected: ${made.reason}`)
+          }
           const summary = truncateContent(event.summary)
           if (summary.length > 0 && !(await hasContent(summary))) {
-            await create({
+            const made = createDurableMemoryFromProposal({
+              _tag: "SessionSummaryFact",
+              subject,
               content: summary,
-              sourceKind: "message",
-              status: "candidate",
-              provenance: { messageId: event.sessionId, note: "session-summary" },
+              evidence: { sessionId: event.sessionId },
             })
+            if (made.ok) await options.store.create(made.value)
+            else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
+          }
+          if (event.profile) {
+            for (const slot of profileSlotRowsFromSnapshot(event.profile)) {
+              if (await hasContent(slot.content)) continue
+              const made = createDurableMemoryFromProposal({
+                _tag: "SessionSummaryFact",
+                subject,
+                content: slot.content,
+                memoryKind: "profile_slot",
+                canonicalKey: slot.canonicalKey,
+                payload: slot.payload,
+                evidence: { sessionId: event.sessionId },
+              })
+              if (made.ok) await options.store.create(made.value)
+              else logMemoryIssue(`durable profile slot rejected: ${made.reason}`)
+            }
           }
           for (const fact of event.facts ?? []) {
             const content = truncateContent(`${fact.title}\n${fact.text}`)
             if (content.length === 0 || (await hasContent(content))) continue
-            const note = [fact.kind ?? "note", ...(fact.tags ?? [])].join(" ")
-            await create({
+            const made = createDurableMemoryFromProposal({
+              _tag: "SessionSummaryFact",
+              subject,
               content,
-              sourceKind: "message",
-              status: "candidate",
-              provenance: { messageId: event.sessionId, note },
+              evidence: { sessionId: event.sessionId },
+              memoryKind: durableMemoryKindFromButlerFactKind(fact.kind),
+              payload: {
+                factKind: fact.kind ?? "note",
+                tags: (fact.tags ?? []).join(","),
+              },
             })
+            if (made.ok) await options.store.create(made.value)
+            else logMemoryIssue(`durable session fact rejected: ${made.reason}`)
           }
         } catch (error) {
           logMemoryIssue(`durable session write failed: ${errorMessage(error)}`)
@@ -165,13 +221,14 @@ export function createDurableMemoryAdapter(
         try {
           const content = truncateContent(`${input.fact.title}\n${input.fact.text}`)
           if (content.length === 0 || (await hasContent(content))) return
-          const note = [input.fact.kind ?? "note", ...(input.fact.tags ?? [])].join(" ")
-          await create({
+          const made = createDurableMemoryFromProposal({
+            _tag: "ExplicitRemember",
+            subject,
             content,
-            sourceKind: "owner",
-            status: "confirmed",
-            provenance: { note },
+            evidence: {},
           })
+          if (made.ok) await options.store.create(made.value)
+          else logMemoryIssue(`durable remember rejected: ${made.reason}`)
         } catch (error) {
           logMemoryIssue(`durable remember failed: ${errorMessage(error)}`)
         }
@@ -208,12 +265,13 @@ export function createDurableMemoryAdapter(
 
     task: {
       async recordTaskOutcome(event: TaskMemoryEvent): Promise<void> {
+        if (!isTaskMemoryEnabled(env)) return
         try {
           if (await hasMessageId(event.taskId)) return
           await create({
             content: taskContent(event),
             sourceKind: "message",
-            status: "confirmed",
+            status: "candidate",
             provenance: { messageId: event.taskId, note: `task ${event.status}` },
           })
         } catch (error) {

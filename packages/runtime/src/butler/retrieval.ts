@@ -14,13 +14,11 @@ import type {
 } from "@butler/ports/core/butler-session.js"
 import type { ButlerTaskPort, ButlerTaskRef } from "@butler/ports/core/butler-task.js"
 import type { ButlerModelReply } from "./model-port.js"
+import { planRetrievalBudget } from "@butler/domain"
+import { recordMemoryRecallSample } from "../observability/recall-telemetry.js"
 import { isReadOnlyButlerTool, runReadOnlyButlerTool } from "./read-only-tools.js"
 
-const DEFAULT_RECALL_LIMIT = 4
-const DEFAULT_SESSION_SEARCH_LIMIT = 5
 const MAX_SESSION_SEARCH_LIMIT = 10
-/** 检索片段注入总量上限，避免历史检索把上下文预算吃回去。 */
-const SESSION_SEARCH_SNIPPET_BUDGET = 1_500
 const DEFAULT_RECALL_CACHE_TTL_MS = 300_000
 const MAX_RECALL_CACHE_ENTRIES = 100
 /** 指代不明的追问单独检索不到东西，需要先改写。 */
@@ -81,7 +79,8 @@ export class ButlerRetrieval {
     projectId: string | undefined,
   ): Promise<string> {
     if (!this.options.memory?.recallUserMemory) return ""
-    const limit = this.options.recallLimit ?? DEFAULT_RECALL_LIMIT
+    const plan = planRetrievalBudget({ query })
+    const limit = Math.min(this.options.recallLimit ?? plan.durable.limit, plan.durable.limit)
     const cacheKey = `${session.userId}|${projectId ?? ""}|${limit}|${query.trim()}`
     const cached = this.readCache(cacheKey)
     if (cached !== undefined) {
@@ -126,10 +125,12 @@ export class ButlerRetrieval {
     const query = typeof args.input["query"] === "string" ? args.input["query"].trim() : ""
     if (query.length === 0) return "请提供检索关键词。"
     const rawLimit = args.input["limit"]
+    const plan = planRetrievalBudget({ query })
+    const planDefault = plan.sessionSearch.limit
     const limit =
       typeof rawLimit === "number" && Number.isFinite(rawLimit)
         ? Math.min(Math.max(Math.floor(rawLimit), 1), MAX_SESSION_SEARCH_LIMIT)
-        : DEFAULT_SESSION_SEARCH_LIMIT
+        : Math.min(planDefault, MAX_SESSION_SEARCH_LIMIT)
 
     let hits: readonly ButlerSessionSearchHit[]
     try {
@@ -143,10 +144,15 @@ export class ButlerRetrieval {
       this.options.logger.warn(`[butler] ${args.conversationId} session search failed`, error)
       return "会话历史检索暂时不可用，先按当前上下文处理。"
     }
+    recordMemoryRecallSample({
+      channel: "session_search",
+      hadQuery: query.length > 0,
+      hitCount: hits.length,
+    })
     if (hits.length === 0) return "没有找到相关的历史会话。"
 
     const lines: string[] = ["历史会话检索结果（只读，仅供参考）："]
-    let budget = SESSION_SEARCH_SNIPPET_BUDGET
+    let budget = plan.sessionSearch.maxChars
     for (const hit of hits) {
       if (budget <= 0) break
       const snippet = hit.snippet.slice(0, budget)
@@ -177,6 +183,7 @@ export class ButlerRetrieval {
     return runReadOnlyButlerTool(name, args, {
       ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
       userId: input.userId,
+      ...(projectId === undefined ? {} : { projectId }),
       now: () => this.options.clock(),
       ...(memory === undefined
         ? {}

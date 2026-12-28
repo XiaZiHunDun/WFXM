@@ -16,6 +16,27 @@ import {
 } from "@butler/ports/core/model-presets.js"
 import type { ProviderModelSpec } from "@butler/ports/core/model-runtime.js"
 import { normalizeConfig, type Credentials, type WfxmConfig } from "../config/index.js"
+
+/** `wfxm init` 写入 config.runtime.env；裸进程未加载配置时仍为代码默认 0。 */
+export const PERSONAL_INIT_DURABLE_MEMORY = "1"
+
+export function applyPersonalInitRuntimeDefaults(
+  config: WfxmConfig,
+  env: NodeJS.ProcessEnv,
+): WfxmConfig {
+  const fromEnv = (env["BUTLER_V5_DURABLE_MEMORY"] ?? "").trim()
+  const fromConfig = (config.runtime.env["BUTLER_V5_DURABLE_MEMORY"] ?? "").trim()
+  if (fromEnv !== "" || fromConfig !== "") return config
+  return {
+    ...config,
+    runtime: {
+      env: {
+        ...config.runtime.env,
+        BUTLER_V5_DURABLE_MEMORY: PERSONAL_INIT_DURABLE_MEMORY,
+      },
+    },
+  }
+}
 import { ask, askHidden } from "./prompt-io.js"
 import { scanWechatQr } from "./wechat-qr.js"
 
@@ -510,6 +531,11 @@ export function buildInitConfig(
       allowedUsers: [],
     },
     paths: {},
+    runtime: {
+      env: {
+        BUTLER_V5_DURABLE_MEMORY: PERSONAL_INIT_DURABLE_MEMORY,
+      },
+    },
   }
   const normalized = normalizeConfig(raw)
 

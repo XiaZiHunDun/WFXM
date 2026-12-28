@@ -37,7 +37,6 @@ export function buildIsolatedGatewayEnv({
     BUTLER_V5_PID_FILE: join(runDir, "butler.pid"),
     BUTLER_V5_LOG_FILE: join(runDir, "butler.log"),
     BUTLER_V5_PGLITE_DATA_DIR: join(runDir, "pglite"),
-    BUTLER_V5_MEMORY_PATH: join(runDir, "memory.json"),
     BUTLER_V5_ATTACHMENTS_DIR: join(runDir, "attachments"),
     BUTLER_V5_ILINK_SYNC_BUF_PATH: join(runDir, "ilink-sync.txt"),
     BUTLER_V5_WECHAT_ACTIVE_PROJECT_STORE: join(runDir, "active-project.json"),
@@ -53,9 +52,10 @@ export function buildIsolatedGatewayEnv({
     BUTLER_V5_PROJECT_KNOWLEDGE: "1",
     BUTLER_V5_MCP_ENABLED: "0",
     BUTLER_V5_INTAKE_LLM: "0",
-    // 与生产默认一致启用本地记忆（路径已隔离到 runDir/memory.json）；
-    // 关闭会让 recall_durable_memory 从工具面消失，导致记忆类用例失真。
+    // 与生产一致：local → embedded durable（PGlite 在 runDir/pglite）；
+    // 关闭记忆会让 recall_durable_memory 从工具面消失，导致记忆类用例失真。
     BUTLER_V5_MEMORY_MODE: "local",
+    BUTLER_V5_DURABLE_MEMORY: "1",
     BUTLER_V5_ILINK_ENABLED: "1",
     WECHAT_TOKEN: "mock-token",
     ILINK_BASE_URL: mockBaseUrl,

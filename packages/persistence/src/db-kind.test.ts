@@ -29,5 +29,6 @@ describe("resolveButlerDbKind", () => {
       }),
     ).toBe("pglite")
     expect(resolveButlerDbKind({ BUTLER_V5_DB: "postgres" })).toBe("postgres")
+    expect(resolveButlerDbKind({ BUTLER_V5_DB: "sqlite" })).toBe("sqlite")
   })
 })

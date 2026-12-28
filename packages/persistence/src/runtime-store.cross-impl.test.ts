@@ -25,6 +25,8 @@ import { describe, expect, it } from "vitest"
 import type { RuntimeStore, StoredRun } from "@butler/domain/runtime.js"
 import { createRuntimeStore } from "./runtime-store.js"
 import { createInMemoryRuntimeStore } from "./memory/runtime-store.js"
+import { isSqliteNativeAvailable } from "./sqlite/probe-sqlite-native.js"
+import { openSqliteButlerDatabase } from "./sqlite/open-sqlite-butler-database.js"
 import { makeTestDb } from "./testing.js"
 
 interface StoreHandle {
@@ -616,6 +618,24 @@ function paritySuite(name: string, make: StoreFactory): void {
 
 paritySuite("production (Drizzle + PGlite)", productionFactory)
 paritySuite("in-memory (D46 second implementation)", memoryFactory)
+
+const sqliteEmbeddedFactory: StoreFactory = async () => {
+  const opened = openSqliteButlerDatabase({
+    BUTLER_V5_DB: "sqlite",
+    NODE_ENV: "test",
+    VITEST: "true",
+    BUTLER_V5_SQLITE_PATH: ":memory:",
+  })
+  if (!opened.ok) throw new Error(opened.reason)
+  return {
+    store: createRuntimeStore(opened.value.db),
+    close: opened.value.close,
+  }
+}
+
+if (isSqliteNativeAvailable()) {
+  paritySuite("SQLite embedded (Phase S)", sqliteEmbeddedFactory)
+}
 
 /**
  * 已知 in-memory 简化点。契约以生产实现为准：这些断言只 pin 生产行为，

@@ -61,12 +61,15 @@ export { scoreImportance, pickDreamPhase, pruneLowImportance } from "./memory/pu
 // ─── Durable Memory（知识层 2，按需）────────────────────
 export {
   type DurableMemoryId,
+  type DurableMemoryKind,
+  type DurableMemoryPayload,
   type DurableMemorySourceKind,
   type DurableMemoryStatus,
   type DurableMemoryProvenance,
   type DurableMemoryRecord,
   type CreateDurableMemoryInput,
   type DurableMemoryValidation,
+  DURABLE_MEMORY_KINDS,
   createDurableMemoryRecord,
   isDurableMemoryActive,
   matchDurableMemoryQuery,
@@ -75,6 +78,73 @@ export {
   confirmDurableMemory,
   rejectDurableMemory,
 } from "./knowledge/durable-memory.js"
+export {
+  type MemoryProposal,
+  type MemoryProposalEvidence,
+  createDurableMemoryFromProposal,
+} from "./knowledge/memory-proposal.js"
+export {
+  type ConsolidationClusterPlan,
+  buildConsolidationCandidateInput,
+  isEligibleForConsolidation,
+  markMemoryConsolidated,
+  mergeConsolidationContent,
+  planConsolidationClusters,
+  validateConsolidationCandidate,
+  buildConsolidationProfileSlotCandidate,
+} from "./knowledge/memory-consolidation.js"
+export {
+  type ProfileSlotExtractionPlan,
+  type ProfileSlotTarget,
+  buildProfileSlotExtractionCandidate,
+  isEligibleForProfileSlotExtraction,
+  planProfileSlotExtractions,
+  resolveProfileSlotTarget,
+} from "./knowledge/profile-slot-extraction.js"
+export {
+  MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
+  type MemoryIntakeLlmPayload,
+  type MemoryIntakeLlmRow,
+  durableMemoryKindFromButlerFactKind,
+  memoryProposalsFromIntakeRows,
+  parseMemoryIntakeLlmJson,
+  type MemoryIntakeLlmParseResult,
+} from "./knowledge/memory-llm-intake.js"
+export {
+  type RetrievalChannel,
+  type RetrievalChannelBudget,
+  type RetrievalOrchestratorPlan,
+  type DurableRetrievalHitMeta,
+  DEFAULT_RETRIEVAL_PLAN,
+  planRetrievalBudget,
+  selectDurableForOrchestrator,
+  formatDurableInjectPrefix,
+  buildDurableRetrievalMeta,
+  resolveRetrievalChannelLimit,
+  clipRetrievalSnippets,
+} from "./knowledge/retrieval-orchestrator.js"
+export {
+  type MemoryRecallInvariantVerdict,
+  type MemoryRecallInvariantCase,
+  assertRecalledMemoriesAreActiveConfirmed,
+  runBuiltinMemoryRecallInvariantFixtures,
+  evaluateBuiltinMemoryRecallInvariants,
+} from "./knowledge/memory-recall-invariants.js"
+export {
+  type MemoryRecallTelemetryState,
+  type RecallTelemetryChannel,
+  EMPTY_MEMORY_RECALL_TELEMETRY,
+  recordRecallSample,
+  recallMissRate,
+  formatRecallTelemetrySummary,
+} from "./knowledge/memory-recall-telemetry.js"
+export {
+  type MemoryDoctorStats,
+  type MemoryDoctorLine,
+  formatMemoryDoctorLines,
+  summarizeMemoryDoctor,
+  memoryDoctorWorstSeverity,
+} from "./knowledge/memory-doctor-metrics.js"
 export {
   type DocumentId,
   type DocumentFormat,
@@ -126,6 +196,7 @@ export {
   PROJECT_KNOWLEDGE_KINDS,
   normalizeProjectId,
   resolveProjectKnowledgeInboundProjectId,
+  listProjectKnowledgeInboundTargets,
   createProjectKnowledgeRecord,
   projectKnowledgeFromDocument,
   matchProjectKnowledgeQuery,
@@ -140,6 +211,9 @@ export {
   type ProjectKnowledgeSourcesParseResult,
   type ResolvedSourceFile,
   parseProjectKnowledgeSourcesJson,
+  listManifestProjectIds,
+  projectKnowledgeAlignmentWarnings,
+  projectKnowledgeManifestGlobWarnings,
   globPatternToRegExp,
   matchGlobPath,
   extensionOf,

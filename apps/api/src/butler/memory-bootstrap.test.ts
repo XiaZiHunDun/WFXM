@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { confirmDurableMemory } from "@butler/domain/knowledge/durable-memory.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createDurableMemoryStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
@@ -41,42 +42,51 @@ afterEach(() => {
 })
 
 describe("createButlerMemoryFromEnv", () => {
-  it("defaults to bundled local memory without agent-rag config", async () => {
-    const boot = await createButlerMemoryFromEnv({ BUTLER_V5_MEMORY_PATH: file })
-    expect(boot?.mode).toBe("local")
-    expect(boot?.chain).toBe("local")
+  it("defaults to legacy-json without a durable store", async () => {
+    const boot = await createButlerMemoryFromEnv({
+      BUTLER_V5_MEMORY_MODE: "legacy-json",
+      BUTLER_V5_MEMORY_PATH: file,
+    })
+    expect(boot?.mode).toBe("legacy-json")
+    expect(boot?.chain).toBe("legacy-json")
     expect(boot?.ownerId).toBe("owner")
     expect(boot?.target).toBe(file)
-    // 只有真正写入时才创建文件。
     expect(existsSync(file)).toBe(false)
     expect(await createButlerMemoryFromEnv({ BUTLER_V5_MEMORY_MODE: "off" })).toBeNull()
   })
 
-  it("defaults to local memory even when a shared URL is present", async () => {
+  it("legacy-json ignores a shared URL when mode is explicit", async () => {
     const boot = await createButlerMemoryFromEnv({
+      BUTLER_V5_MEMORY_MODE: "legacy-json",
       BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
       BUTLER_V5_OWNER_ID: "user-1",
       BUTLER_V5_MEMORY_PATH: file,
     })
-    expect(boot?.mode).toBe("local")
-    expect(boot?.chain).toBe("local")
+    expect(boot?.mode).toBe("legacy-json")
     expect(boot?.target).toBe(file)
   })
 
-  it("falls back to bundled local memory when agent-rag is unavailable", async () => {
+  it("implicit local without store falls back to legacy-json", async () => {
+    const boot = await createButlerMemoryFromEnv({ BUTLER_V5_MEMORY_PATH: file })
+    expect(boot?.mode).toBe("legacy-json")
+    expect(boot?.target).toBe(file)
+  })
+
+  it("falls back to embedded durable when auto cannot reach agent-rag", async () => {
+    const db = await makeTestDb()
+    const store = createDurableMemoryStore(db)
     const boot = await createButlerMemoryFromEnv(
       {
         BUTLER_V5_MEMORY_MODE: "auto",
         BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
         BUTLER_V5_OWNER_ID: "user-1",
-        BUTLER_V5_MEMORY_PATH: file,
       },
-      { agentRagClient: null },
+      { agentRagClient: null, durableMemoryStore: store },
     )
-    expect(boot?.mode).toBe("local")
-    expect(boot?.chain).toBe("local")
+    expect(boot?.mode).toBe("embedded")
+    expect(boot?.chain).toBe("embedded")
     expect(boot?.ownerId).toBe("user-1")
-    expect(boot?.target).toBe(file)
+    await db.close()
   })
 
   it("strict http mode stays off when agent-rag is unavailable", async () => {
@@ -92,8 +102,12 @@ describe("createButlerMemoryFromEnv", () => {
     ).toBeNull()
   })
 
-  it("persists user memory across restarts", async () => {
-    const env = { BUTLER_V5_MEMORY_PATH: file, BUTLER_V5_OWNER_ID: "user-1" }
+  it("persists user memory across restarts (legacy-json)", async () => {
+    const env = {
+      BUTLER_V5_MEMORY_MODE: "legacy-json",
+      BUTLER_V5_MEMORY_PATH: file,
+      BUTLER_V5_OWNER_ID: "user-1",
+    }
     const first = await createButlerMemoryFromEnv(env)
     expect(first?.ownerId).toBe("user-1")
 
@@ -111,6 +125,60 @@ describe("createButlerMemoryFromEnv", () => {
     const second = await createButlerMemoryFromEnv(env)
     const afterRestart = await second?.ports.butler.recallUserMemory("部署")
     expect(afterRestart && afterRestart.length > 0).toBe(true)
+  })
+})
+
+describe("createButlerMemoryFromEnv embedded", () => {
+  let db: TestDb
+  let store: ReturnType<typeof createDurableMemoryStore>
+
+  beforeEach(async () => {
+    db = await makeTestDb()
+    store = createDurableMemoryStore(db)
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  it("uses durable_memories when store is injected (default local mode)", async () => {
+    const boot = await createButlerMemoryFromEnv(
+      { BUTLER_V5_OWNER_ID: "user-1" },
+      { durableMemoryStore: store },
+    )
+    expect(boot?.mode).toBe("embedded")
+    expect(boot?.target).toBe("embedded:durable_memories")
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it("persists confirmed memory across embedded restarts", async () => {
+    const env = {
+      BUTLER_V5_OWNER_ID: "user-1",
+      BUTLER_V5_DURABLE_MEMORY: "1",
+    }
+    const first = await createButlerMemoryFromEnv(env, { durableMemoryStore: store })
+    await first?.ports.butler.rememberUserMemory?.({
+      userId: "user-1",
+      fact: { title: "门禁", text: "部署前跑 typecheck" },
+    })
+    const candidates = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    expect(candidates).toHaveLength(1)
+    const candidate = candidates[0]
+    if (!candidate) throw new Error("expected candidate")
+    await store.update(confirmDurableMemory(candidate, Date.now()))
+
+    const second = await createButlerMemoryFromEnv(env, { durableMemoryStore: store })
+    const hits = await second?.ports.butler.recallUserMemory("typecheck")
+    expect(hits?.length).toBe(1)
+  })
+
+  it("embedded mode without store stays off", async () => {
+    expect(
+      await createButlerMemoryFromEnv({
+        BUTLER_V5_MEMORY_MODE: "embedded",
+        BUTLER_V5_OWNER_ID: "user-1",
+      }),
+    ).toBeNull()
   })
 })
 
@@ -146,16 +214,27 @@ describe("createButlerMemoryFromEnv modes", () => {
     ).toBeNull()
   })
 
-  it("local mode ignores the shared URL", async () => {
-    const boot = await createButlerMemoryFromEnv({
-      BUTLER_V5_MEMORY_MODE: "local",
-      BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
-      BUTLER_V5_MEMORY_PATH: file,
-      BUTLER_V5_OWNER_ID: "user-1",
+  it("local mode with store uses embedded and ignores JSON path for writes", async () => {
+    const boot = await createButlerMemoryFromEnv(
+      {
+        BUTLER_V5_MEMORY_MODE: "local",
+        BUTLER_V5_MEMORY_URL: "http://127.0.0.1:8791",
+        BUTLER_V5_MEMORY_PATH: file,
+        BUTLER_V5_OWNER_ID: "user-1",
+      },
+      { durableMemoryStore: store },
+    )
+    expect(boot?.mode).toBe("embedded")
+    expect(boot?.chain).toBe("embedded")
+    await boot?.ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s1",
+      summary: "摘要",
+      occurredAt: "2026-11-17T10:00:00.000Z",
     })
-    expect(boot?.mode).toBe("local")
-    expect(boot?.chain).toBe("local")
-    expect(boot?.target).toBe(file)
+    expect(existsSync(file)).toBe(false)
+    const rows = await store.listBySubject({ subject: "user-1" })
+    expect(rows.length).toBeGreaterThan(0)
   })
 
   it("auto without a store keeps http-only", async () => {
@@ -226,7 +305,6 @@ describe("createButlerMemoryFromEnv modes", () => {
       status: "completed",
       occurredAt: "2026-12-16T00:00:00.000Z",
     })
-    // task/wechat/schedule 都应回落到显式 project，而不是钉住的临时工作区。
     expect(resolveInputs).toEqual([{ localPath: "/home/ailearn/projects/LingWen" }])
   })
 

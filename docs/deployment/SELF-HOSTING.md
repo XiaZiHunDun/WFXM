@@ -163,7 +163,7 @@ docker compose exec postgres pg_isready -U butler -d butler_v5
 |---------|------|------|------|
 | `POSTGRES_PASSWORD` | 仅 Postgres | `butler_dev` | Postgres 用户密码（生产请改强密码） |
 | `POSTGRES_USER` | — | `butler` | Postgres 用户名 |
-| `BUTLER_V5_DB` | — | `pglite` | 数据库类型：`pglite` / `postgres` |
+| `BUTLER_V5_DB` | — | `pglite` | 数据库类型：`pglite` / `sqlite` / `postgres` |
 | `DATABASE_URL` | 仅 Postgres | — | `postgres://butler:<密码>@postgres:5432/butler_v5` |
 | 模型 API key（如 `DEEPSEEK_API_KEY`） | ✅ | — | LLM 调用 |
 | `LOG_LEVEL` | — | `info` | `debug` / `info` / `warn` / `error` |
@@ -184,6 +184,10 @@ docker compose restart butler
 
 **数据库连接**：默认 PGlite 无需数据库连接配置；启用 Postgres 时在 `.env` 设置
 `BUTLER_V5_DB=postgres` 与 `DATABASE_URL`。
+
+**PGlite → SQLite（Phase S，可选）**：personal 嵌入式终局为单文件 SQLite。停服后：
+`wfxm migrate-pglite-to-sqlite --dry-run`，确认后 `wfxm migrate-pglite-to-sqlite --write-config`。
+变量与路径见 [`../ENV.md`](../ENV.md)；`wfxm init` 完成后也会打印相同提示。
 
 ---
 

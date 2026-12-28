@@ -60,6 +60,8 @@ import {
   runBackup,
   runDoctor,
   runInit,
+  printPostInitStorageMigrationHint,
+  runMigratePgliteToSqlite,
   runRestore,
   saveConfig,
 } from "./deploy-ops.js"
@@ -705,6 +707,7 @@ program
       console.log(`created ${result.configPath}`)
       console.log(`credentials ${result.credentialsPath}`)
       console.log(`data dir ${result.dataDir}`)
+      printPostInitStorageMigrationHint(process.env)
       if (opts.doctor === false) return
       const doctor = await runDoctor({
         cwd: process.cwd(),
@@ -1502,6 +1505,86 @@ program
   )
 
 program
+  .command("migrate-pglite-to-sqlite")
+  .description("Copy PGlite public tables into a single SQLite file (Phase S); stop Butler first")
+  .option("--pglite-dir <path>", "source PGlite data directory (default BUTLER_V5_PGLITE_DATA_DIR)")
+  .option(
+    "--sqlite-path <path>",
+    "target SQLite file (default BUTLER_V5_SQLITE_PATH / ~/.butler/v5.sqlite)",
+  )
+  .option(
+    "--session-sqlite-path <path>",
+    "hybrid session sidecar SQLite（默认 env 解析；与 --sqlite-path 相同时会先缓冲再合并）",
+  )
+  .option(
+    "--no-merge-session-sidecar",
+    "skip merging BUTLER_V5_BUTLER_SESSION_STORE=sqlite sidecar",
+  )
+  .option("--dry-run", "only list source table row counts")
+  .option("--force", "overwrite / clear existing target SQLite data")
+  .option("--write-config", "set config.yaml server.database=sqlite and sqlitePath after success")
+  .option("--api <url>", "API base URL used for running-state check")
+  .option("--env <path>", "env file to load")
+  .option("--config <path>", "config.yaml 路径")
+  .action(
+    async (opts: {
+      pgliteDir?: string
+      sqlitePath?: string
+      sessionSqlitePath?: string
+      mergeSessionSidecar?: boolean
+      dryRun?: boolean
+      force?: boolean
+      writeConfig?: boolean
+      api?: string
+      env?: string
+      config?: string
+    }) => {
+      prepareEnv(opts.env, opts.config)
+      const result = await runMigratePgliteToSqlite({
+        env: process.env,
+        cwd: process.cwd(),
+        ...(opts.config ? { configPath: opts.config } : {}),
+        ...(opts.api ? { apiUrl: opts.api } : {}),
+        ...(opts.pgliteDir ? { pgliteDataDir: opts.pgliteDir } : {}),
+        ...(opts.sqlitePath ? { sqlitePath: opts.sqlitePath } : {}),
+        ...(opts.sessionSqlitePath ? { sessionSqlitePath: opts.sessionSqlitePath } : {}),
+        ...(opts.mergeSessionSidecar === false ? { mergeSessionSidecar: false } : {}),
+        ...(opts.dryRun ? { dryRun: true } : {}),
+        ...(opts.force ? { force: true } : {}),
+        ...(opts.writeConfig ? { writeConfig: true } : {}),
+      })
+      if (!result.ok) {
+        console.error(result.reason)
+        process.exit(1)
+      }
+      if (result.dryRun) {
+        console.log(`dry-run source: ${result.sourceDataDir}`)
+        for (const row of result.tables) {
+          console.log(`  ${row.table}: ${row.rowsCopied}`)
+        }
+        return
+      }
+      const copied = result.tables.reduce((n, t) => n + t.rowsCopied, 0)
+      console.log(`migrated ${copied} rows -> ${result.targetSqlitePath}`)
+      for (const row of result.tables.filter((t) => t.rowsCopied > 0)) {
+        console.log(`  ${row.table}: ${row.rowsCopied}`)
+      }
+      if (result.sessionsMerged > 0) {
+        console.log(
+          `merged ${result.sessionsMerged} butler_sessions from sidecar${result.sessionSidecarPath ? `: ${result.sessionSidecarPath}` : ""}`,
+        )
+      }
+      if (result.configPath) {
+        console.log(`config updated: ${result.configPath} (server.database=sqlite)`)
+      } else {
+        console.log(
+          "next: set BUTLER_V5_DB=sqlite and BUTLER_V5_SQLITE_PATH, or re-run with --write-config",
+        )
+      }
+    },
+  )
+
+program
   .command("restore")
   .description("Restore a backup; stop Butler first")
   .argument("<dir>", "backup directory containing manifest.json")
@@ -1984,6 +2067,37 @@ program
       process.exit(1)
     },
   )
+
+program
+  .command("memory-import-legacy")
+  .description("Import legacy memory.json into durable_memories (M3); use after embedded cutover")
+  .argument("<path>", "path to legacy memory.json")
+  .option("--subject <id>", "default subject when a row omits ownerId", "owner")
+  .option("--dry-run", "parse and count only; do not write", false)
+  .action(async (path: string, opts: { subject: string; dryRun?: boolean }) => {
+    const { createProductionWiring } = await import("@butler/api/bootstrap-wiring.js")
+    const { importLegacyMemoryFile } = await import("@butler/api/memory/import-legacy-memory.js")
+    const boot = await createProductionWiring(process.env)
+    if (!boot.ok) {
+      console.error(boot.reason)
+      process.exit(1)
+    }
+    const store = boot.value.wiring.durableMemoryStore
+    if (store === null) {
+      console.error("durable memory store unavailable")
+      process.exit(1)
+    }
+    try {
+      const result = await importLegacyMemoryFile(store, {
+        path: resolve(path),
+        defaultSubject: opts.subject,
+        dryRun: Boolean(opts.dryRun),
+      })
+      console.log(JSON.stringify(result, null, 2))
+    } finally {
+      await boot.value.close()
+    }
+  })
 
 program
   .command("project-knowledge")

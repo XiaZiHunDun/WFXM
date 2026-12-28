@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   matchGlobPath,
   parseProjectKnowledgeSourcesJson,
+  projectKnowledgeAlignmentWarnings,
+  projectKnowledgeManifestGlobWarnings,
   resolveManifestSourceFiles,
 } from "./project-knowledge-sources.js"
 import {
@@ -108,5 +110,33 @@ describe("project knowledge source helper functions", () => {
     expect(globPatternToRegExp("?.md").test("a.md")).toBe(true)
     expect(globPatternToRegExp("?.md").test("ab.md")).toBe(false)
     expect(globPatternToRegExp("docs\\*.txt").test("docs/readme.txt")).toBe(true)
+  })
+
+  it("warns when manifest globs match zero files", () => {
+    const parsed = parseProjectKnowledgeSourcesJson(
+      JSON.stringify({
+        version: 1,
+        projects: { WFXM: { globs: ["missing.md", "hit.md"], markitdownGlobs: ["nope.pdf"] } },
+      }),
+    )
+    if (!parsed.ok) throw new Error(parsed.reason)
+    const warnings = projectKnowledgeManifestGlobWarnings({
+      manifest: parsed.manifest,
+      listFilesForProject: (_projectId, glob) => (glob === "hit.md" ? ["hit.md"] : []),
+    })
+    expect(warnings.some((w) => w.includes("missing.md"))).toBe(true)
+    expect(warnings.some((w) => w.includes("nope.pdf"))).toBe(true)
+    expect(warnings.some((w) => w.includes("hit.md"))).toBe(false)
+  })
+
+  it("alignment warnings cover inbound, roots, and manifest", () => {
+    const warnings = projectKnowledgeAlignmentWarnings({
+      manifestProjectIds: ["WFXM", "OTHER"],
+      inboundTargets: ["WFXM", "Ghost"],
+      projectRootIds: ["WFXM"],
+    })
+    expect(warnings.some((w) => w.includes("Ghost") && w.includes("PROJECT_ROOTS"))).toBe(true)
+    expect(warnings.some((w) => w.includes("Ghost") && w.includes("manifest"))).toBe(true)
+    expect(warnings.some((w) => w.includes("OTHER") && w.includes("PROJECT_ROOTS"))).toBe(true)
   })
 })
