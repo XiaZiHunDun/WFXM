@@ -90,7 +90,7 @@ done
 - [x] `/记住`、微信确认、API confirm 均为 **candidate** 闭环
 - [x] `GET /v1/owner/memories/profile` 能读到结构化 profile_slot（确认后）
 - [x] `recall_durable_memory` / inject 与 orchestrator 预算一致（无「双轨」召回）
-- [x] 接受残余：识别仍以摘要+正则为主（非全 LLM intake）
+- [x] 接受残余：裸进程默认仍保留摘要+正则回退，但 `wfxm init` 已默认写 `BUTLER_V5_MEMORY_LLM_INTAKE=1`（2026-12-28）
 
 ---
 

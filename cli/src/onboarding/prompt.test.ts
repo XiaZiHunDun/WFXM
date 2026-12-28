@@ -55,7 +55,9 @@ describe("buildInitConfig", () => {
     expect(credentials.providers["minimax"]?.apiKey).toBe("sk-mm")
     expect(credentials.server?.inboundSecret).toBe("secret")
     expect(config.runtime.env["BUTLER_V5_DURABLE_MEMORY"]).toBe("1")
+    expect(config.runtime.env["BUTLER_V5_MEMORY_LLM_INTAKE"]).toBe("1")
     expect(projectConfig(config, { env: {} }).values["BUTLER_V5_DURABLE_MEMORY"]).toBe("1")
+    expect(projectConfig(config, { env: {} }).values["BUTLER_V5_MEMORY_LLM_INTAKE"]).toBe("1")
   })
 
   it("supports a custom OpenAI-compatible gateway and records used models", () => {

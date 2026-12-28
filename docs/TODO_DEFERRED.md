@@ -138,7 +138,7 @@
 |----|----------|-------------|-------------|
 | **P20 剩余 22 条 planned** | ⏸ 暂缓（owner 2026-12-17 先不做） | 地图/POI/交通不引入需 key 配置；条件触发仅剩依赖天气/邮件/位置事件流的用例 30/34/36/68 | `docs/plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`；`docs/HANDOFF.md` §6 |
 | **P2 其余外部副作用** | ⏸ 暂缓（owner 2026-12-17 先不做） | `im_send` / `booking` / `payments` / `smart_home` 等；部分超出当前授权范围，解冻后仍须「草稿 + 参数回显 + 显式确认」，不自动外发 | `docs/HANDOFF.md` §6；`docs/PROGRESS.md` Phase 21 |
-| **Phase 8 共享记忆生产对接** | ⏸ 后置（owner 2026-12-17 先不做） | 单仓库功能验证已完成；agent-rag 生产对接（`http → durable → off` 降级链）等 owner 明确启动后再做 | `docs/plans/active/phase8-agent-rag-2026-11-30/spec.md` |
+| **Phase 8 共享记忆生产对接** | ⏸ 后置（owner 2026-12-17 先不做；2026-12-28 明确暂不接入 agent-rag） | 单仓库功能验证已完成；agent-rag 生产对接（`http → durable → off` 降级链）继续搁置，记忆 v1 采用 embedded 模式 A 为唯一语义主脑；如需重新评估再单独立项 | `docs/plans/active/phase8-agent-rag-2026-11-30/spec.md` |
 | **Phase 15 三项** | 📅 deferred（owner 2026-12-17 先不做） | 代码插件执行 / 策略编辑 UI / 远程 registry；见 §5.1，需 owner 单独批准 | 本文件 §5.1 |
 
 ## §5.4 P22 真实 LLM gate 升级 blocking（✅ 已升级，2026-12-19）

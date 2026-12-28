@@ -18,7 +18,7 @@
 | 过渡期存储 | 现有 **PGlite** 与 SQLite **同一关系模型**；先统一记忆语义，再迁引擎 |
 | 记忆真相 | **禁止** `memory.json` 与 `durable_memories` 并行主路径；Loop 与工具同源 |
 | 托管开发项目 | **Project Knowledge（C 层）** + 工作区路径；**不**合并被管应用内部业务库 |
-| agent-rag | **可选** HTTP 叠加层（`auto`/`http`）；默认 embedded，非第四套 SoR；终局须二选一语义主脑（§14.6） |
+| agent-rag | **可选** HTTP 叠加层（`auto`/`http`）；默认 embedded，非第四套 SoR；终局须二选一语义主脑（§14.6）。**2026-12-28 Owner 决策：本项目暂不接入 agent-rag，采用模式 A（embedded 为唯一语义主脑）** |
 | 记忆产品终局 | **§14 Memory Lifecycle**（M5–M8）：识别、结构化、归并、更新、压缩、版本、遗忘、冲突、统一召回 |
 
 ---
@@ -371,7 +371,7 @@
 | **召回** | Orchestrator 统一 tool + inject | application | M8 |
 | **审计** | provenance + supersession + audit_events | 已有 + M6 | M6 |
 
-**残余缺口（2026-12-25）**：`BUTLER_V5_MEMORY_LLM_INTAKE=1` 时会话投影走结构化 proposal；默认仍为旧版摘要 JSON + 规则通道。Owner 终局签字待 §13.2。Phase S 下 `session_search` 已对齐 SQLite FTS5；PGlite 仍用 tsvector。
+**残余缺口（2026-12-28 更新）**：`BUTLER_V5_MEMORY_LLM_INTAKE=1` 时会话投影走结构化 proposal；`wfxm init` 自 2026-12-28 起默认写入 `1`（裸进程代码默认仍为 `0`，旧版摘要 JSON + 规则通道保留为回退）。Owner 终局签字已完成（§13.2）。Phase S 下 `session_search` 已对齐 SQLite FTS5；PGlite 仍用 tsvector。
 
 ### 14.2 Memory Intake（识别与入口）
 
@@ -426,6 +426,8 @@ SQLite 迁移时：**session_search** 须在 **`butler_sessions` 等价行**上�
 | **B（可选）** | agent-rag HTTP | embedded 仅 evidence + candidate 降级副本 |
 
 `auto` 链路的降级写入 **不得**产生与主脑独立的 confirmed 集；契约测试：同一 owner 在 A 模式下 HTTP 宕机后 recall 结果仅来自 embedded 表。
+
+**Owner 决策（2026-12-28）**：本项目暂不接入 agent-rag（Phase 8 生产对接继续后置）；按 **模式 A** 以 embedded `durable_memories` 作为唯一语义主脑，后续如需重新评估再单独立项。
 
 ### 14.7 召回编排（M8）
 

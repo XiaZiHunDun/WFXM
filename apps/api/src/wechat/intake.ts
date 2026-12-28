@@ -19,6 +19,7 @@ import { normalizeWechatSwitchCommand } from "./project-switch.js"
 import { summarizeWechatToolProfile } from "./project-surface.js"
 import { resolveWechatAllowedToolNames } from "./tool-allowlist.js"
 import { resolveToolNamesForIntake, isDevWorkIntent } from "./tool-profile.js"
+import { triggerProjectKnowledgeWatchOnSwitch } from "../project/knowledge-watch-worker.js"
 import { classifyWechatIntentWithLlm } from "./intake-llm.js"
 import { formatTaskDigestReply } from "./task-digest-reply.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
@@ -166,6 +167,7 @@ export async function resolveWechatShortcut(args: {
       )
     }
     setWechatActiveProjectId(args.fromUserId, projectId, env)
+    triggerProjectKnowledgeWatchOnSwitch({ wiring: args.wiring, projectId, env })
     return doneResult(
       switchProjectReply({
         projectId,

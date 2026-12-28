@@ -28,6 +28,7 @@ import { syncProjectKnowledgeFromManifest } from "./knowledge-sync.js"
 import {
   runProjectKnowledgeWatchTick,
   startProjectKnowledgeWatchWorkerIfEnabled,
+  triggerProjectKnowledgeWatchOnSwitch,
   type ProjectKnowledgeWatchLogger,
 } from "./knowledge-watch-worker.js"
 
@@ -162,6 +163,138 @@ describe("runProjectKnowledgeWatchTick", () => {
     expect(result.ok).toBe(true)
     expect(result.stats?.errors).toHaveLength(2)
     expect(logger.warns.some((m) => m.includes("sync errors=2"))).toBe(true)
+  })
+
+  it("syncs only the selected project when projectId is provided", async () => {
+    const manifestPath = join(workDir, "multi-sources.json")
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        projects: {
+          WFXM: { globs: ["a.md"] },
+          LingWen: { globs: ["b.md"] },
+        },
+      }),
+    )
+    const result = await runProjectKnowledgeWatchTick({
+      wiring,
+      cwd: workDir,
+      env: { BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH: manifestPath },
+      projectId: "LingWen",
+    })
+    expect(result.ok).toBe(true)
+    expect(mockedSync).toHaveBeenCalledTimes(1)
+    const call = mockedSync.mock.calls[0]?.[0]
+    expect(Object.keys(call?.manifest.projects ?? {})).toEqual(["LingWen"])
+  })
+
+  it("returns ok:false when projectId is not in manifest", async () => {
+    const manifestPath = join(workDir, "multi-sources.json")
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ version: 1, projects: { WFXM: { globs: ["a.md"] } } }),
+    )
+    const result = await runProjectKnowledgeWatchTick({
+      wiring,
+      cwd: workDir,
+      env: { BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH: manifestPath },
+      projectId: "Missing",
+    })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain("Missing")
+    expect(mockedSync).not.toHaveBeenCalled()
+  })
+})
+
+describe("triggerProjectKnowledgeWatchOnSwitch", () => {
+  let db: Awaited<ReturnType<typeof makeTestDb>>
+  let wiring: Wiring
+  let workDir = ""
+
+  beforeEach(async () => {
+    db = await makeTestDb()
+    const bridge = new EventBridge({ db: db.db, workerId: "pk-switch-trigger-test" })
+    wiring = makeWiring({
+      bridge,
+      workerId: "pk-switch-trigger-test",
+      runtimeStore: createRuntimeStore(db.db),
+      runEngine: new RunEngine(createRuntimeStore(db.db)),
+      db: db.db,
+      backfillConversation: async () => undefined,
+      projectKnowledgeStore: createProjectKnowledgeStore(db.db),
+    })
+    workDir = mkdtempSync(join(tmpdir(), "butler-pk-switch-trigger-"))
+    mockedSync.mockClear()
+    mockedSync.mockResolvedValue({
+      scanned: 0,
+      created: 0,
+      updated: 0,
+      skipped: 0,
+      errors: [],
+    })
+  })
+
+  afterEach(async () => {
+    await db.close()
+    if (workDir) rmSync(workDir, { recursive: true, force: true })
+  })
+
+  it("honors watch toggle and maps inbound project id via INBOUND_MAP", async () => {
+    const manifestPath = join(workDir, "sources.json")
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        projects: { WFXM: { globs: ["a.md"] }, LingWen: { globs: ["b.md"] } },
+      }),
+    )
+    triggerProjectKnowledgeWatchOnSwitch({
+      wiring,
+      projectId: "wechat",
+      cwd: workDir,
+      env: { BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH: manifestPath },
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(mockedSync).not.toHaveBeenCalled()
+
+    triggerProjectKnowledgeWatchOnSwitch({
+      wiring,
+      projectId: "wechat",
+      cwd: workDir,
+      logger: quietLogger(),
+      env: {
+        BUTLER_V5_PROJECT_KNOWLEDGE_WATCH: "1",
+        BUTLER_V5_PROJECT_KNOWLEDGE_INBOUND_MAP: "wechat:WFXM,LingWen1:LingWen",
+        BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH: manifestPath,
+      },
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(mockedSync).toHaveBeenCalledTimes(1)
+    const call = mockedSync.mock.calls[0]?.[0]
+    expect(Object.keys(call?.manifest.projects ?? {})).toEqual(["WFXM"])
+  })
+
+  it("logs error instead of throwing when sync rejects", async () => {
+    mockedSync.mockRejectedValueOnce(new Error("switch sync boom"))
+    const manifestPath = join(workDir, "sources.json")
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ version: 1, projects: { WFXM: { globs: ["a.md"] } } }),
+    )
+    const logger = quietLogger()
+    triggerProjectKnowledgeWatchOnSwitch({
+      wiring,
+      projectId: "wechat",
+      cwd: workDir,
+      logger,
+      env: {
+        BUTLER_V5_PROJECT_KNOWLEDGE_WATCH: "1",
+        BUTLER_V5_PROJECT_KNOWLEDGE_SOURCES_PATH: manifestPath,
+      },
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(logger.errors.some((m) => m.includes("switch trigger failed"))).toBe(true)
   })
 })
 

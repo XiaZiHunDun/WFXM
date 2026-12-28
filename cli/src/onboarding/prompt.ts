@@ -19,21 +19,28 @@ import { normalizeConfig, type Credentials, type WfxmConfig } from "../config/in
 
 /** `wfxm init` 写入 config.runtime.env；裸进程未加载配置时仍为代码默认 0。 */
 export const PERSONAL_INIT_DURABLE_MEMORY = "1"
+export const PERSONAL_INIT_MEMORY_LLM_INTAKE = "1"
 
 export function applyPersonalInitRuntimeDefaults(
   config: WfxmConfig,
   env: NodeJS.ProcessEnv,
 ): WfxmConfig {
-  const fromEnv = (env["BUTLER_V5_DURABLE_MEMORY"] ?? "").trim()
-  const fromConfig = (config.runtime.env["BUTLER_V5_DURABLE_MEMORY"] ?? "").trim()
-  if (fromEnv !== "" || fromConfig !== "") return config
+  const nextEnv = { ...config.runtime.env }
+  let changed = false
+  const ensureDefault = (key: string, value: string): void => {
+    const fromEnv = (env[key] ?? "").trim()
+    const fromConfig = (nextEnv[key] ?? "").trim()
+    if (fromEnv !== "" || fromConfig !== "") return
+    nextEnv[key] = value
+    changed = true
+  }
+  ensureDefault("BUTLER_V5_DURABLE_MEMORY", PERSONAL_INIT_DURABLE_MEMORY)
+  ensureDefault("BUTLER_V5_MEMORY_LLM_INTAKE", PERSONAL_INIT_MEMORY_LLM_INTAKE)
+  if (!changed) return config
   return {
     ...config,
     runtime: {
-      env: {
-        ...config.runtime.env,
-        BUTLER_V5_DURABLE_MEMORY: PERSONAL_INIT_DURABLE_MEMORY,
-      },
+      env: nextEnv,
     },
   }
 }
@@ -534,6 +541,7 @@ export function buildInitConfig(
     runtime: {
       env: {
         BUTLER_V5_DURABLE_MEMORY: PERSONAL_INIT_DURABLE_MEMORY,
+        BUTLER_V5_MEMORY_LLM_INTAKE: PERSONAL_INIT_MEMORY_LLM_INTAKE,
       },
     },
   }

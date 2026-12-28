@@ -7,6 +7,8 @@ import {
   parseProjectKnowledgeWatchConfig,
   type ProjectKnowledgeWatchConfig,
 } from "./knowledge-sources-config.js"
+import type { ProjectKnowledgeSourcesManifest } from "@butler/domain/knowledge/project-knowledge-sources.js"
+import { resolveProjectKnowledgeInboundProjectId } from "@butler/domain/knowledge/project-knowledge.js"
 import { syncProjectKnowledgeFromManifest } from "./knowledge-sync.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
@@ -42,6 +44,8 @@ export async function runProjectKnowledgeWatchTick(args: {
   readonly env?: NodeJS.ProcessEnv
   readonly cwd?: string
   readonly logger?: ProjectKnowledgeWatchLogger
+  /** 仅同步该 PK 项目（manifest.projects 的 key）；省略时同步整个 manifest。 */
+  readonly projectId?: string
 }): Promise<{
   readonly ok: boolean
   readonly reason?: string
@@ -57,9 +61,17 @@ export async function runProjectKnowledgeWatchTick(args: {
   if (loaded.kind === "error") {
     return { ok: false, reason: loaded.reason }
   }
+  let manifest: ProjectKnowledgeSourcesManifest = loaded.manifest
+  if (args.projectId !== undefined) {
+    const entry = loaded.manifest.projects[args.projectId]
+    if (entry === undefined) {
+      return { ok: false, reason: `项目不在项目知识库源清单：${args.projectId}` }
+    }
+    manifest = { ...loaded.manifest, projects: { [args.projectId]: entry } }
+  }
   const stats = await syncProjectKnowledgeFromManifest({
     wiring: args.wiring,
-    manifest: loaded.manifest,
+    manifest,
     env,
   })
   if (stats.errors.length > 0) {
@@ -72,6 +84,35 @@ export async function runProjectKnowledgeWatchTick(args: {
     `[project-knowledge-watch] scanned=${stats.scanned} created=${stats.created} updated=${stats.updated} skipped=${stats.skipped}`,
   )
   return { ok: true, stats }
+}
+
+/**
+ * PK 切项目时立即触发一次该项目范围的 watch tick（不阻塞切换回复）。
+ * 仅在显式开启 watch 时生效；项目 ID 经 INBOUND_MAP 映射到 PK 项目键。
+ */
+export function triggerProjectKnowledgeWatchOnSwitch(args: {
+  readonly wiring: Wiring
+  readonly projectId: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly cwd?: string
+  readonly logger?: ProjectKnowledgeWatchLogger
+}): void {
+  const env = args.env ?? process.env
+  if (!isProjectKnowledgeWatchEnabled(env)) return
+  const logger = args.logger ?? defaultLogger
+  const pkProjectId = resolveProjectKnowledgeInboundProjectId(args.projectId, env)
+  void runProjectKnowledgeWatchTick({
+    wiring: args.wiring,
+    projectId: pkProjectId,
+    env,
+    ...(args.cwd === undefined ? {} : { cwd: args.cwd }),
+    logger,
+  }).catch((err: unknown) => {
+    logger.error(
+      "[project-knowledge-watch] switch trigger failed:",
+      err instanceof Error ? err.message : String(err),
+    )
+  })
 }
 
 export function startProjectKnowledgeWatchWorkerIfEnabled(args: {

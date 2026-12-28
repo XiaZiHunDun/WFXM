@@ -260,7 +260,7 @@
 | `BUTLER_V5_MEMORY_CONSOLIDATION_INTERVAL_HOURS` | int | `24` | 巩固 tick 间隔（小时） | `memory-consolidation-sweeper.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CONSOLIDATION_SUBJECT_LIMIT` | int | `8` | 单 tick 扫描的 subject 数 | `memory-consolidation-config.ts` | 🟡 |
 | `BUTLER_V5_MEMORY_CONSOLIDATION_PROFILE` | bool | `0` | `1` 时巩固 tick 额外写 `profile_slot` candidate（近义合并 + 已确认 `preference` rollup） | `memory-consolidation-config.ts` · `profile-slot-extraction.ts` | 🟡 |
-| `BUTLER_V5_MEMORY_LLM_INTAKE` | bool | `0` | `1` 时会话摘要走结构化 MemoryProposal JSON（`memory-llm-intake.ts` → `structuredProposals`） | `butler-runtime.ts` · `local-memory.ts` | 🟡 |
+| `BUTLER_V5_MEMORY_LLM_INTAKE` | bool | `0`（代码默认；`wfxm init` 写入 `1`） | `1` 时会话摘要走结构化 MemoryProposal JSON（`memory-llm-intake.ts` → `structuredProposals`） | `butler-runtime.ts` · `local-memory.ts` | 🟡 |
 | `BUTLER_V5_TRANSCRIPT_RETENTION_DAYS` | int | `0` | A 层 `butler_sessions` TTL 天数；`0` 不自动删 | [`apps/api/src/memory/transcript-retention-sweeper.ts`](../apps/api/src/memory/transcript-retention-sweeper.ts) | 🟡 |
 | `BUTLER_V5_TRANSCRIPT_RETENTION_INTERVAL_MS` | int | `21600000` (6h) | transcript prune tick | `transcript-retention-sweeper.ts` | 🟡 |
 | `BUTLER_V5_TRANSCRIPT_RETENTION_BATCH_LIMIT` | int | `50` | 单 tick 最多删除会话数 | `transcript-retention-config.ts` | 🟡 |
