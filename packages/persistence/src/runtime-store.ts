@@ -16,7 +16,7 @@ import {
   type StoredStep,
   type TriggerSource,
 } from "@butler/domain/runtime.js"
-import type { ButlerDb } from "./db.js"
+import { isSqliteDb, type ButlerDb } from "./db.js"
 import { auditEvents, conversations, messages, runs, scopedGrants, steps } from "./schema.js"
 import { redactTraceValue } from "@butler/domain/observability/local-trace.js"
 
@@ -143,6 +143,7 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
   // parameter. Used at all `*InTx` adapter sites below; previously
   // duplicated as a bespoke conditional type at 2 sites.
   type DbTx = Parameters<typeof db.transaction>[0] extends (tx: infer T) => unknown ? T : never
+  const sqlite = isSqliteDb(db)
   return {
     async createConversationWithUserMessage(input) {
       const existing = await db
@@ -357,11 +358,12 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
       const claimed = await db
         .update(steps)
         .set({
-          output:
-            sql`coalesce(${steps.output}, '{}'::jsonb) || ${claim}::jsonb` as unknown as Record<
-              string,
-              unknown
-            >,
+          output: (sqlite
+            ? sql`json_patch(coalesce(${steps.output}, '{}'), ${claim})`
+            : sql`coalesce(${steps.output}, '{}'::jsonb) || ${claim}::jsonb`) as unknown as Record<
+            string,
+            unknown
+          >,
           updatedAt: now,
         })
         .where(
@@ -369,7 +371,9 @@ export function createRuntimeStore(db: ButlerDb): RuntimeStore {
             eq(steps.stepId, stepId),
             eq(steps.kind, "approval"),
             eq(steps.status, "waiting"),
-            sql`(${steps.output}->>'claimedAt') IS NULL`,
+            sqlite
+              ? sql`json_extract(${steps.output}, '$.claimedAt') IS NULL`
+              : sql`(${steps.output}->>'claimedAt') IS NULL`,
           ),
         )
         .returning()

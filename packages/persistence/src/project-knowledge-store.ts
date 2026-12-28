@@ -4,7 +4,7 @@ import type {
   ProjectKnowledgeProvenance,
   ProjectKnowledgeRecord,
 } from "@butler/domain/knowledge/project-knowledge.js"
-import type { ButlerDb } from "./db.js"
+import { isSqliteDb, type ButlerDb } from "./db.js"
 import { projectKnowledgeItems } from "./schema.js"
 
 export interface ProjectKnowledgeStore {
@@ -44,6 +44,7 @@ function toRecord(row: typeof projectKnowledgeItems.$inferSelect): ProjectKnowle
 }
 
 export function createProjectKnowledgeStore(db: ButlerDb): ProjectKnowledgeStore {
+  const sqlite = isSqliteDb(db)
   return {
     async create(record) {
       await db.insert(projectKnowledgeItems).values({
@@ -137,7 +138,9 @@ export function createProjectKnowledgeStore(db: ButlerDb): ProjectKnowledgeStore
         .select()
         .from(projectKnowledgeItems)
         .where(
-          sql`${projectKnowledgeItems.projectId} = ${projectId} AND ${projectKnowledgeItems.provenance}->>'sourcePath' = ${sourcePath}`,
+          sqlite
+            ? sql`${projectKnowledgeItems.projectId} = ${projectId} AND json_extract(${projectKnowledgeItems.provenance}, '$.sourcePath') = ${sourcePath}`
+            : sql`${projectKnowledgeItems.projectId} = ${projectId} AND ${projectKnowledgeItems.provenance}->>'sourcePath' = ${sourcePath}`,
         )
         .orderBy(desc(projectKnowledgeItems.updatedAt))
         .limit(1)
@@ -148,7 +151,11 @@ export function createProjectKnowledgeStore(db: ButlerDb): ProjectKnowledgeStore
     async deleteBySourceDocumentId(documentId) {
       const deleted = await db
         .delete(projectKnowledgeItems)
-        .where(sql`${projectKnowledgeItems.provenance}->>'documentId' = ${documentId}`)
+        .where(
+          sqlite
+            ? sql`json_extract(${projectKnowledgeItems.provenance}, '$.documentId') = ${documentId}`
+            : sql`${projectKnowledgeItems.provenance}->>'documentId' = ${documentId}`,
+        )
         .returning()
       return deleted.length
     },

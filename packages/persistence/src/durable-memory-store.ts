@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm"
 import type {
   DurableMemoryKind,
   DurableMemoryPayload,
@@ -9,7 +9,7 @@ import type {
   DurableMemoryStatus,
 } from "@butler/domain/knowledge/durable-memory.js"
 import type { CandidateForPromote } from "@butler/domain/knowledge/auto-promote.js"
-import type { ButlerDb } from "./db.js"
+import { isSqliteDb, type ButlerDb } from "./db.js"
 import { durableMemories } from "./schema.js"
 
 export interface DurableMemoryStore {
@@ -110,6 +110,7 @@ function toRecord(row: typeof durableMemories.$inferSelect): DurableMemoryRecord
 }
 
 export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
+  const sqlite = isSqliteDb(db)
   return {
     async create(record) {
       await db.insert(durableMemories).values({
@@ -201,7 +202,7 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
     async countBySubject(input) {
       const rows = input.status
         ? await db
-            .select({ count: sql<number>`count(*)::int` })
+            .select({ count: sql<number>`cast(count(*) as integer)` })
             .from(durableMemories)
             .where(
               and(
@@ -210,7 +211,7 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
               ),
             )
         : await db
-            .select({ count: sql<number>`count(*)::int` })
+            .select({ count: sql<number>`cast(count(*) as integer)` })
             .from(durableMemories)
             .where(eq(durableMemories.subject, input.subject))
       return rows[0]?.count ?? 0
@@ -227,7 +228,7 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
         .where(
           and(
             eq(durableMemories.status, "candidate"),
-            sql`${durableMemories.createdAt} < to_timestamp(${input.olderThanMs} / 1000.0)`,
+            lt(durableMemories.createdAt, new Date(input.olderThanMs)),
           ),
         )
         .orderBy(durableMemories.createdAt)
@@ -240,7 +241,7 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
       for (const id of ids) {
         const updated = await db
           .update(durableMemories)
-          .set({ status: "expired", updatedAt: sql`NOW()` })
+          .set({ status: "expired", updatedAt: new Date() })
           .where(and(eq(durableMemories.memoryId, id), eq(durableMemories.status, "candidate")))
           .returning()
         results.push({ id, updated: updated.length > 0 })
@@ -260,7 +261,7 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
           and(
             eq(durableMemories.subject, input.subject),
             inArray(durableMemories.status, [...input.statuses]),
-            sql`${durableMemories.createdAt} > NOW() - (${input.recentMs} * INTERVAL '1 millisecond')`,
+            gte(durableMemories.createdAt, new Date(Date.now() - input.recentMs)),
           ),
         )
         .orderBy(desc(durableMemories.createdAt))
@@ -354,7 +355,11 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
     async deleteBySourceMessageId(messageId) {
       const deleted = await db
         .delete(durableMemories)
-        .where(sql`${durableMemories.provenance}->>'messageId' = ${messageId}`)
+        .where(
+          sqlite
+            ? sql`json_extract(${durableMemories.provenance}, '$.messageId') = ${messageId}`
+            : sql`${durableMemories.provenance}->>'messageId' = ${messageId}`,
+        )
         .returning()
       return deleted.length
     },
@@ -362,7 +367,11 @@ export function createDurableMemoryStore(db: ButlerDb): DurableMemoryStore {
     async deleteBySourceDocumentId(documentId) {
       const deleted = await db
         .delete(durableMemories)
-        .where(sql`${durableMemories.provenance}->>'documentId' = ${documentId}`)
+        .where(
+          sqlite
+            ? sql`json_extract(${durableMemories.provenance}, '$.documentId') = ${documentId}`
+            : sql`${durableMemories.provenance}->>'documentId' = ${documentId}`,
+        )
         .returning()
       return deleted.length
     },

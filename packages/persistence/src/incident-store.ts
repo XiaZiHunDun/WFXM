@@ -269,7 +269,7 @@ export function createIncidentStore(db: ButlerDb): IncidentStore {
         filter.errorCode ? eq(incidents.errorCode, filter.errorCode) : undefined,
       ].filter((value): value is NonNullable<typeof value> => value !== undefined)
       const where = conditions.length === 0 ? undefined : and(...conditions)
-      const occurrences = sql<number>`coalesce(sum(${incidents.occurrenceCount}), 0)::int`
+      const occurrences = sql<number>`cast(coalesce(sum(${incidents.occurrenceCount}), 0) as integer)`
 
       const totalRows = await db.select({ count: occurrences }).from(incidents).where(where)
       const byErrorCode = await db

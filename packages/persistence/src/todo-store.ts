@@ -158,7 +158,7 @@ export function createTodoStore(db: ButlerDb): TodoStore {
 
     async countOpenBySubject(subject) {
       const rows = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`cast(count(*) as integer)` })
         .from(todos)
         .where(and(eq(todos.subject, subject), eq(todos.status, "open")))
       return rows[0]?.count ?? 0

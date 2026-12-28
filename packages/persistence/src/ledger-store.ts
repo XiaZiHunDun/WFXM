@@ -248,7 +248,9 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
         filters.push(eq(ledgerEntries.category, input.category))
       }
       const rows = await db
-        .select({ total: sql<number>`coalesce(sum(${ledgerEntries.amountCents}), 0)::int` })
+        .select({
+          total: sql<number>`cast(coalesce(sum(${ledgerEntries.amountCents}), 0) as integer)`,
+        })
         .from(ledgerEntries)
         .where(and(...filters))
       return rows[0]?.total ?? 0
@@ -258,8 +260,8 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
       const rows = await db
         .select({
           category: ledgerEntries.category,
-          total: sql<number>`coalesce(sum(${ledgerEntries.amountCents}), 0)::int`,
-          count: sql<number>`count(*)::int`,
+          total: sql<number>`cast(coalesce(sum(${ledgerEntries.amountCents}), 0) as integer)`,
+          count: sql<number>`cast(count(*) as integer)`,
         })
         .from(ledgerEntries)
         .where(and(...entryFilters(input)))
@@ -275,9 +277,9 @@ export function createLedgerStore(db: ButlerDb): LedgerStore {
     async summarizeEntries(input) {
       const rows = await db
         .select({
-          count: sql<number>`count(*)::int`,
-          expenseCents: sql<number>`coalesce(sum(case when ${ledgerEntries.direction} = 'expense' then ${ledgerEntries.amountCents} else 0 end), 0)::int`,
-          incomeCents: sql<number>`coalesce(sum(case when ${ledgerEntries.direction} = 'income' then ${ledgerEntries.amountCents} else 0 end), 0)::int`,
+          count: sql<number>`cast(count(*) as integer)`,
+          expenseCents: sql<number>`cast(coalesce(sum(case when ${ledgerEntries.direction} = 'expense' then ${ledgerEntries.amountCents} else 0 end), 0) as integer)`,
+          incomeCents: sql<number>`cast(coalesce(sum(case when ${ledgerEntries.direction} = 'income' then ${ledgerEntries.amountCents} else 0 end), 0) as integer)`,
         })
         .from(ledgerEntries)
         .where(and(...entryFilters(input)))
