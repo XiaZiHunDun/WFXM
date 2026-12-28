@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { resolveProjectKnowledgeInboundProjectId } from "@butler/domain/knowledge/project-knowledge.js"
+import { triggerProjectKnowledgeWatchOnSwitch } from "../project/knowledge-watch-worker.js"
 import { WECHAT_CORE_TOOL_NAMES } from "@butler/domain/runtime.js"
 import {
   getWechatActiveProjectId,
@@ -420,6 +421,7 @@ export async function tryWechatProjectCommand(args: {
       )
     }
     setWechatActiveProjectId(args.fromUserId, projectId, env)
+    triggerProjectKnowledgeWatchOnSwitch({ wiring: args.wiring, projectId, env })
     return switchReply(projectId, env, args.mcpBundle)
   }
 
