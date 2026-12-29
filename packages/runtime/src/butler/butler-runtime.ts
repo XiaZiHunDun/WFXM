@@ -599,7 +599,7 @@ export class ButlerRuntime {
       if (fullId.length >= 8 && text.includes(fullId)) return true
       if (shortId.length >= 8 && text.includes(shortId)) return true
       if (needle.length < 4) return false
-      return normalizeSessionMatchText(text).includes(needle)
+      return sharesDistinctiveSessionSegment(normalizeSessionMatchText(text), needle)
     }
     const kept = splitTurns(session.messages)
       .filter((turn) => !turn.some(matches))
@@ -1777,6 +1777,19 @@ const BARE_CONTROL =
 
 function normalizeSessionMatchText(text: string): string {
   return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
+}
+
+const SESSION_MATCH_SEGMENT_CHARS = 6
+
+/** 消息与记忆内容共享足够长的连续片段即可判定为同一事实（覆盖复述/改写）。 */
+function sharesDistinctiveSessionSegment(message: string, content: string): boolean {
+  if (message.length < 4 || content.length < 4) return false
+  const width = Math.min(SESSION_MATCH_SEGMENT_CHARS, content.length)
+  if (message.length < width) return false
+  for (let index = 0; index + width <= content.length; index += 1) {
+    if (message.includes(content.slice(index, index + width))) return true
+  }
+  return false
 }
 
 /** 系统控制命令/回执不是用户长期信息，不能进入 session intake 转录。 */

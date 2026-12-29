@@ -459,6 +459,23 @@ async function runProjectIsolationScenario(info, stamp) {
   }
 }
 
+function assertSessionHistoryRedacted(deployDir, dbPath, stamp, token) {
+  const Database = loadBetterSqlite3(deployDir)
+  const db = new Database(dbPath, { readonly: true })
+  try {
+    const rows = db.prepare("SELECT messages, summary FROM butler_sessions").all()
+    const blob = JSON.stringify(rows)
+    assert(
+      blob.includes(`记忆验收 ${stamp} 的首选饮料是什么`),
+      "forget-session",
+      "未找到隔离会话记录，无法确认会话历史脱敏",
+    )
+    assert(!blob.includes(token), "forget-session", `当前会话历史/摘要仍包含已忘记口令 ${token}`)
+  } finally {
+    db.close()
+  }
+}
+
 async function assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp) {
   const step = "intake-noise"
   await sleep(1800)
@@ -669,6 +686,7 @@ async function main() {
     )
 
     await runCoreScenario(info, stamp)
+    assertSessionHistoryRedacted(deployDir, successDb, stamp, `青柠-${stamp}`)
     const markers = await runProjectIsolationScenario(info, stamp)
     await assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp)
 
