@@ -1,6 +1,7 @@
 import type {
   ButlerMemoryFact,
   ButlerSessionSummaryEvent,
+  ExistingUserMemory,
 } from "@butler/ports/core/butler-memory.js"
 import {
   MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
@@ -30,9 +31,35 @@ const MEMORY_FACT_KINDS = new Set([
   "note",
 ])
 
+const EXISTING_MEMORY_STATUS_LABELS: Record<string, string> = {
+  confirmed: "已确认",
+  candidate: "待确认",
+  rejected: "已拒绝",
+  superseded: "已取代",
+}
+
+/** 已有长期记忆摘要：注入 intake 提示词，避免同义改写重复 proposal。 */
+export function formatExistingMemoryDigest(rows: readonly ExistingUserMemory[]): string {
+  return rows
+    .map((row) => {
+      const status = EXISTING_MEMORY_STATUS_LABELS[row.status ?? ""] ?? row.status ?? "已有"
+      const kind = row.memoryKind ?? "fact"
+      const content = row.content.replace(/\s+/gu, " ").trim()
+      return `- [${status}/${kind}] ${content.length > 160 ? `${content.slice(0, 160)}…` : content}`
+    })
+    .join("\n")
+}
+
 /** 结构化 intake 开启时使用 domain 提示词，否则沿用摘要提示词。 */
-export function resolveSummaryPrompt(intakeEnabled: boolean): string {
-  return intakeEnabled ? MEMORY_LLM_INTAKE_SYSTEM_PROMPT : SUMMARY_PROMPT
+export function resolveSummaryPrompt(intakeEnabled: boolean, existingMemories?: string): string {
+  if (!intakeEnabled) return SUMMARY_PROMPT
+  const digest = existingMemories?.trim()
+  if (!digest) return MEMORY_LLM_INTAKE_SYSTEM_PROMPT
+  return [
+    MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
+    "已有长期记忆（不要重复或同义改写为 proposal；如会话只是重复/总结它们，proposals 返回 []）：\n" +
+      digest,
+  ].join("\n\n")
 }
 
 /**

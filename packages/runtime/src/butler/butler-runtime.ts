@@ -61,11 +61,13 @@ import {
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
 import {
+  formatExistingMemoryDigest,
   parseSummaryCompletion,
   resolveSummaryPrompt,
   transcriptFallback,
   type SummaryExtraction,
 } from "./summary-extraction.js"
+import { normalizeSessionMatchText, sharesDistinctiveSessionSegment } from "./session-redaction.js"
 import { logTurnTraces } from "./turn-trace-log.js"
 import {
   createHookRunner,
@@ -503,7 +505,7 @@ export class ButlerRuntime {
     if (!transcript) return null
 
     const occurredAt = options.now ?? this.clock()
-    const parsed = await this.extractSummary(transcript)
+    const parsed = await this.extractSummary(transcript, session)
     // 摘要模型调用期间用户可能继续发消息；必须合并最新会话，避免旧快照覆盖新消息。
     const latest = this.sessions.get(conversationId) ?? (await this.store.load(conversationId))
     if (!latest) {
@@ -1741,14 +1743,35 @@ export class ButlerRuntime {
     return toWindowOptions(this.options)
   }
 
-  private async extractSummary(transcript: string): Promise<SummaryExtraction> {
+  private async existingMemoryDigest(session: ButlerSessionRecord): Promise<string> {
+    if (this.options.memoryLlmIntakeEnabled !== true) return ""
+    const list = this.options.memory?.listExistingMemories
+    if (!list) return ""
+    try {
+      const rows = await list.call(this.options.memory, {
+        userId: session.userId,
+        limit: 40,
+        ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
+      })
+      return rows.length === 0 ? "" : formatExistingMemoryDigest(rows)
+    } catch (error) {
+      this.logger.warn("[butler] load existing memories for intake failed", error)
+      return ""
+    }
+  }
+
+  private async extractSummary(
+    transcript: string,
+    session: ButlerSessionRecord,
+  ): Promise<SummaryExtraction> {
     const intakeEnabled = this.options.memoryLlmIntakeEnabled === true
     const fallback = transcriptFallback(transcript)
+    const existing = await this.existingMemoryDigest(session)
     let raw = ""
     try {
       const completion = await this.options.model.complete({
         messages: [
-          { role: "system", content: resolveSummaryPrompt(intakeEnabled) },
+          { role: "system", content: resolveSummaryPrompt(intakeEnabled, existing) },
           { role: "user", content: transcript },
         ],
       })
@@ -1774,23 +1797,6 @@ const NATURAL_MEMORY_COMMAND =
   /^(?:(?:请?帮我记住|记住)(?:\s|[:：,，]|$)|确认(?:这条|该条|刚才那条)?(?:候选)?记忆|拒绝(?:这条|该条|刚才那条)?(?:候选)?记忆|(?:删掉|删除|不要|拒绝|不用)(?:这条|该条|刚才那条)?(?:候选)?记忆)/u
 const BARE_CONTROL =
   /^(?:确认|拒绝|取消|确认吧|拒绝吧|删除吧?|删掉吧?|不用了(?:[，,\s]*删掉吧?)?)[。！!？?]?$/u
-
-function normalizeSessionMatchText(text: string): string {
-  return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
-}
-
-const SESSION_MATCH_SEGMENT_CHARS = 6
-
-/** 消息与记忆内容共享足够长的连续片段即可判定为同一事实（覆盖复述/改写）。 */
-function sharesDistinctiveSessionSegment(message: string, content: string): boolean {
-  if (message.length < 4 || content.length < 4) return false
-  const width = Math.min(SESSION_MATCH_SEGMENT_CHARS, content.length)
-  if (message.length < width) return false
-  for (let index = 0; index + width <= content.length; index += 1) {
-    if (message.includes(content.slice(index, index + width))) return true
-  }
-  return false
-}
 
 /** 系统控制命令/回执不是用户长期信息，不能进入 session intake 转录。 */
 function isControlTurn(content: string): boolean {

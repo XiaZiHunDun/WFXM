@@ -182,6 +182,27 @@ export function createMemoryChain(options: MemoryChainOptions): MemoryChain {
 
   const ports: SharedMemoryPorts = {
     butler: {
+      async listExistingMemories(input) {
+        const targets: MemoryAdapter[] = []
+        if (primary !== undefined && !breakerOpen()) targets.push(primary)
+        if (fallback !== undefined) targets.push(fallback)
+        for (const target of targets) {
+          const method = target.ports.butler.listExistingMemories
+          if (!method) continue
+          try {
+            return await withTimeout(
+              method.call(target.ports.butler, input),
+              readTimeoutMs,
+              "listExistingMemories",
+            )
+          } catch (error) {
+            if (target === primary) noteFailure("listExistingMemories", error)
+            else lastError = `listExistingMemories:fallback: ${errorMessage(error)}`
+          }
+        }
+        return []
+      },
+
       async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
         await writeWithFallback(
           "recordSessionSummary",

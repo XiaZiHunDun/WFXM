@@ -244,6 +244,27 @@ export function createDurableMemoryAdapter(
 
   return {
     butler: {
+      async listExistingMemories(input) {
+        if (subject.length === 0) return []
+        try {
+          const rows = await options.store.listBySubject({
+            subject,
+            limit: DEDUPE_SCAN_LIMIT,
+          })
+          return rows
+            .filter((row) => rowInProjectScope(row, input.projectId))
+            .slice(0, input.limit ?? 40)
+            .map((row) => ({
+              content: row.content,
+              memoryKind: row.memoryKind,
+              status: row.status,
+            }))
+        } catch (error) {
+          logMemoryIssue(`durable existing memory list failed: ${errorMessage(error)}`)
+          return []
+        }
+      },
+
       async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
         try {
           const evidence = {

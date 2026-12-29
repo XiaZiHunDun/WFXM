@@ -56,8 +56,20 @@ export interface RecalledUserMemory {
   readonly text: string
 }
 
+export interface ExistingUserMemory {
+  readonly content: string
+  readonly memoryKind?: string
+  readonly status?: string
+}
+
 export interface ButlerMemoryPort {
   recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void>
+  /** Optional: existing long-term memory digest to keep session intake from re-proposing known facts. */
+  listExistingMemories?(input: {
+    readonly userId: string
+    readonly projectId?: string
+    readonly limit?: number
+  }): Promise<readonly ExistingUserMemory[]>
   /** Optional: explicit owner instruction ("记住：…") outside a session summary. */
   rememberUserMemory?(input: {
     readonly userId: string
