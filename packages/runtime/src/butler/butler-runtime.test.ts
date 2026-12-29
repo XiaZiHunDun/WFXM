@@ -1287,6 +1287,78 @@ describe("ButlerRuntime", () => {
     expect(memory.events).toHaveLength(0)
   })
 
+  it("redacts matching conversation turns and summary when preTurn forgets a memory", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-forget",
+      userId: "u1",
+      projectId: "wechat",
+      summary: "用户之前说真实微信验收口令是星云-R59，还聊了别的事。",
+      messages: [
+        { role: "user", content: "记住：真实微信验收口令是星云-R59。" },
+        {
+          role: "assistant",
+          content:
+            "已记录候选记忆（0a26d0b6）：真实微信验收口令是星云-R59。\n回复「/确认记忆」后生效。",
+        },
+        { role: "user", content: "确认这条记忆 0a26d0b6" },
+        { role: "assistant", content: "已确认记忆 0a26d0b6。" },
+        { role: "user", content: "今天天气怎么样？" },
+        { role: "assistant", content: "今天晴。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([{ content: "晴天。" }])
+    const runtime = new ButlerRuntime({
+      model,
+      store,
+      clock,
+      preTurn: async (input) =>
+        input.content.startsWith("/忘记")
+          ? {
+              reply: "已忘记记忆 0a26d0b6。",
+              route: "rule",
+              rule: "command",
+              traces: ["wechat-memory: forget 0a26d0b6-0000-0000-0000-000000000000"],
+              usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+              memoryRedaction: {
+                memoryId: "0a26d0b6-0000-0000-0000-000000000000",
+                content: "真实微信验收口令是星云-R59",
+              },
+            }
+          : null,
+    })
+
+    const result = await runtime.handle({
+      conversationId: "c-forget",
+      userId: "u1",
+      content: "/忘记 0a26d0b6",
+    })
+    expect(result.reply).toBe("已忘记记忆 0a26d0b6。")
+    expect(result.traces).toContain("session:forget-redact:4")
+    const saved = await store.load("c-forget")
+    expect(saved?.summary).toBeUndefined()
+    const joined = saved?.messages.map((message) => message.content).join("\n") ?? ""
+    expect(joined).not.toContain("星云-R59")
+    expect(joined).not.toContain("已记录候选记忆")
+    expect(joined).not.toContain("确认这条记忆")
+    expect(joined).toContain("今天天气怎么样？")
+    expect(saved?.messages.at(-2)?.content).toBe("/忘记 0a26d0b6")
+
+    await runtime.handle({
+      conversationId: "c-forget",
+      userId: "u1",
+      content: "口令是什么？",
+    })
+    const prompt =
+      model.requests
+        .at(-1)
+        ?.messages.map((message) => message.content)
+        .join("\n") ?? ""
+    expect(prompt).not.toContain("星云-R59")
+  })
+
   it("keeps messages that arrive while a summary model call is in flight", async () => {
     const store = new MemoryButlerSessionStore()
     let releaseSummary: (() => void) | undefined

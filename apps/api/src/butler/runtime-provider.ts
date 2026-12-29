@@ -153,7 +153,11 @@ async function defaultProactivePush(
 }
 
 function loopToTurn(
-  loop: { readonly reply: string; readonly traces: readonly string[] },
+  loop: {
+    readonly reply: string
+    readonly traces: readonly string[]
+    readonly memoryRedaction?: ButlerTurnResult["memoryRedaction"]
+  },
   rule: string,
 ): ButlerTurnResult {
   return {
@@ -162,6 +166,7 @@ function loopToTurn(
     rule,
     traces: loop.traces,
     usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    ...(loop.memoryRedaction === undefined ? {} : { memoryRedaction: loop.memoryRedaction }),
   }
 }
 

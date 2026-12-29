@@ -72,6 +72,7 @@ import {
   createPreTurnHook,
   type ButlerHook,
   type ButlerHookContext,
+  type ButlerSessionMemoryRedaction,
   type ButlerToolCallView,
   type HookRunner,
   type PreTurnFn,
@@ -89,6 +90,7 @@ import { ButlerRetrieval } from "./retrieval.js"
 import {
   compactSession,
   foldTurnsForBudget,
+  splitTurns,
   toWindowOptions,
   type ContextWindowOptions,
 } from "./context-window.js"
@@ -165,6 +167,8 @@ export interface ButlerTurnResult {
   readonly decision?: ButlerDecision
   readonly traces: readonly string[]
   readonly usage: ButlerTokenUsage
+  /** `/忘记` 等命令要求从当前会话历史中清除已忘记记忆的痕迹。 */
+  readonly memoryRedaction?: ButlerSessionMemoryRedaction
 }
 
 /**
@@ -417,6 +421,9 @@ export class ButlerRuntime {
       const reply = finalizeReplyForChannel(veto.reply)
       traces.push(...(veto.traces ?? []))
       if (veto.rule !== undefined) traces.push(`hook:${veto.rule}`)
+      if (veto.memoryRedaction !== undefined) {
+        session = this.redactForgottenMemory(session, veto.memoryRedaction, traces)
+      }
       await this.safePersist(
         session,
         [userMessage, { role: "assistant", content: reply }],
@@ -570,6 +577,41 @@ export class ButlerRuntime {
     this.sessions.delete(conversationId)
     this.retrieval.clearCache()
     await this.store.delete(conversationId)
+  }
+
+  /**
+   * `/忘记` 的会话侧彻底忘记：删除包含目标记忆内容/编号的整轮对话，并清空
+   * 可能复述该事实的滚动摘要。返回结果由随后 safePersist 一并落库（含 FTS 更新）。
+   */
+  private redactForgottenMemory(
+    session: ButlerSessionRecord,
+    redaction: ButlerSessionMemoryRedaction,
+    traces: string[],
+  ): ButlerSessionRecord {
+    const fullId = redaction.memoryId.trim()
+    const shortId = fullId.slice(0, 8)
+    const needle = normalizeSessionMatchText(redaction.content)
+    const matches = (message: ButlerMessage): boolean => {
+      if (message.role !== "user" && message.role !== "assistant" && message.role !== "tool") {
+        return false
+      }
+      const text = message.content ?? ""
+      if (fullId.length >= 8 && text.includes(fullId)) return true
+      if (shortId.length >= 8 && text.includes(shortId)) return true
+      if (needle.length < 4) return false
+      return normalizeSessionMatchText(text).includes(needle)
+    }
+    const kept = splitTurns(session.messages)
+      .filter((turn) => !turn.some(matches))
+      .flat()
+    const removed = session.messages.length - kept.length
+    if (removed === 0 && session.summary === undefined) return session
+    const { summary: _removedSummary, ...rest } = session
+    traces.push(`session:forget-redact:${removed}`)
+    this.summaryMarks.delete(session.conversationId)
+    this.lastSummaryAt.delete(session.conversationId)
+    this.retrieval.clearCache()
+    return { ...rest, messages: kept }
   }
 
   /** Notice a transport renders when a task is waiting for approval. */
@@ -1732,6 +1774,10 @@ const NATURAL_MEMORY_COMMAND =
   /^(?:(?:请?帮我记住|记住)(?:\s|[:：,，]|$)|确认(?:这条|该条|刚才那条)?(?:候选)?记忆|拒绝(?:这条|该条|刚才那条)?(?:候选)?记忆|(?:删掉|删除|不要|拒绝|不用)(?:这条|该条|刚才那条)?(?:候选)?记忆)/u
 const BARE_CONTROL =
   /^(?:确认|拒绝|取消|确认吧|拒绝吧|删除吧?|删掉吧?|不用了(?:[，,\s]*删掉吧?)?)[。！!？?]?$/u
+
+function normalizeSessionMatchText(text: string): string {
+  return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
+}
 
 /** 系统控制命令/回执不是用户长期信息，不能进入 session intake 转录。 */
 function isControlTurn(content: string): boolean {

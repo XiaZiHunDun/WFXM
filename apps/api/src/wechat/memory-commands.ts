@@ -90,13 +90,18 @@ async function checkDedup(opts: {
   }
 }
 
-function done(reply: string, traces: readonly string[]): ButlerLoopResult {
+function done(
+  reply: string,
+  traces: readonly string[],
+  extra?: Pick<ButlerLoopResult, "memoryRedaction">,
+): ButlerLoopResult {
   return {
     reply,
     iterations: 0,
     toolCalls: 0,
     finalDecision: "Respond",
     traces: [...traces],
+    ...extra,
   }
 }
 
@@ -357,10 +362,14 @@ export async function tryWechatMemoryCommand(args: {
       return done("未找到对应记忆。", ["wechat-memory: forget miss"])
     }
     if (record.status === "rejected" || record.status === "superseded") {
-      return done("该记忆已不可用。", ["wechat-memory: forget noop"])
+      return done("该记忆已不可用，已清理相关会话历史。", ["wechat-memory: forget noop"], {
+        memoryRedaction: { memoryId: record.id, content: record.content },
+      })
     }
     await store.update(rejectDurableMemory(record, Date.now()))
-    return done(`已忘记记忆 ${shortId(record.id)}。`, [`wechat-memory: forget ${record.id}`])
+    return done(`已忘记记忆 ${shortId(record.id)}。`, [`wechat-memory: forget ${record.id}`], {
+      memoryRedaction: { memoryId: record.id, content: record.content },
+    })
   }
 
   if (trimmed === "/记忆" || trimmed === "/memories" || trimmed === "记忆") {

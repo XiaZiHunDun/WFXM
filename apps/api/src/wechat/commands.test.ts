@@ -332,8 +332,36 @@ describe("memory candidate review", () => {
       env: h.env,
     })
     expect(forget?.reply).toContain("已忘记")
+    expect(forget?.memoryRedaction).toEqual({ memoryId: saved.id, content: "临时口令" })
     const row = await store().get(saved.id)
     expect(row?.status).toBe("rejected")
+  })
+
+  it("/忘记 on already-rejected memory still requests session history redaction", async () => {
+    const made = createDurableMemoryRecord({
+      subject: "owner-forget-again",
+      content: "旧口令",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:WFXM" },
+    })
+    if (!made.ok) throw new Error("seed")
+    const saved = await store().create(made.value)
+    const first = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-forget-again",
+      content: `/忘记 ${saved.id.slice(0, 8)}`,
+      env: h.env,
+    })
+    expect(first?.reply).toContain("已忘记")
+    const second = await tryWechatInboundCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-forget-again",
+      content: `/忘记 ${saved.id.slice(0, 8)}`,
+      env: h.env,
+    })
+    expect(second?.reply).toContain("已清理相关会话历史")
+    expect(second?.memoryRedaction).toEqual({ memoryId: saved.id, content: "旧口令" })
   })
 
   it("/确认记忆 id1,id2 confirms both", async () => {

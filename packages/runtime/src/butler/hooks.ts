@@ -50,12 +50,19 @@ export interface ButlerRouteView {
   readonly rule?: string
 }
 
+export interface ButlerSessionMemoryRedaction {
+  readonly memoryId: string
+  readonly content: string
+}
+
 /** `beforeTurn` 的短路结果：直接出站，不再进 rule / agent。 */
 export interface ButlerTurnVeto {
   readonly reply: string
   readonly traces?: readonly string[]
   /** 命中的 hook 名，写进 `result.rule` 便于归因。 */
   readonly rule?: string
+  /** `/忘记` 等命令要求从当前会话历史中清除已忘记记忆的痕迹。 */
+  readonly memoryRedaction?: ButlerSessionMemoryRedaction
 }
 
 /** `beforeTool` 的拒绝结果：模型会收到原因，工具不执行。 */
@@ -277,6 +284,7 @@ export interface PreTurnOutcomeView {
   readonly reply: string
   readonly traces: readonly string[]
   readonly rule?: string
+  readonly memoryRedaction?: ButlerSessionMemoryRedaction
 }
 
 export type PreTurnFn = (input: unknown) => Promise<PreTurnOutcomeView | null>
@@ -299,6 +307,9 @@ export function createPreTurnHook(preTurn: PreTurnFn | undefined): ButlerHook | 
         reply: result.reply,
         traces: [...result.traces],
         rule: result.rule ?? "pre-turn",
+        ...(result.memoryRedaction === undefined
+          ? {}
+          : { memoryRedaction: result.memoryRedaction }),
       }
     },
   }
