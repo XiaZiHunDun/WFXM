@@ -516,7 +516,13 @@ export class ButlerRuntime {
       occurredAt,
     }
 
-    if (this.options.memory) {
+    const hasMemoryMaterial =
+      parsed.structuredProposals !== undefined
+        ? parsed.structuredProposals.length > 0 ||
+          parsed.profile !== undefined ||
+          parsed.facts !== undefined
+        : true
+    if (this.options.memory && hasMemoryMaterial) {
       try {
         await this.options.memory.recordSessionSummary(event)
       } catch (error) {
@@ -1707,7 +1713,7 @@ export class ButlerRuntime {
       raw = completion.content
     } catch (error) {
       this.logger.warn("[butler] summary model call failed", error)
-      return { summary: fallback }
+      return intakeEnabled ? { summary: fallback, structuredProposals: [] } : { summary: fallback }
     }
     return parseSummaryCompletion(raw, transcript, intakeEnabled, (reason) =>
       this.logger.warn("[butler] memory llm intake parse failed", reason),
@@ -1721,12 +1727,36 @@ function clipText(text: string, max: number): string {
   return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`
 }
 
+const SLASH_COMMAND = /^\/[^\s]/u
+const NATURAL_MEMORY_COMMAND =
+  /^(?:(?:请?帮我记住|记住)(?:\s|[:：,，]|$)|确认(?:这条|该条|刚才那条)?(?:候选)?记忆|拒绝(?:这条|该条|刚才那条)?(?:候选)?记忆|(?:删掉|删除|不要|拒绝|不用)(?:这条|该条|刚才那条)?(?:候选)?记忆)/u
+const BARE_CONTROL =
+  /^(?:确认|拒绝|取消|确认吧|拒绝吧|删除吧?|删掉吧?|不用了(?:[，,\s]*删掉吧?)?)[。！!？?]?$/u
+
+/** 系统控制命令/回执不是用户长期信息，不能进入 session intake 转录。 */
+function isControlTurn(content: string): boolean {
+  const trimmed = content.trim()
+  return (
+    SLASH_COMMAND.test(trimmed) ||
+    NATURAL_MEMORY_COMMAND.test(trimmed) ||
+    BARE_CONTROL.test(trimmed)
+  )
+}
+
 function transcriptOf(session: ButlerSessionRecord): string {
   const lines: string[] = []
+  let skipAssistantReply = false
   for (const message of session.messages) {
     if (message.role !== "user" && message.role !== "assistant") continue
     const content = message.content.trim()
     if (!content) continue
+    if (message.role === "user") {
+      skipAssistantReply = isControlTurn(content)
+      if (skipAssistantReply) continue
+    } else if (skipAssistantReply) {
+      skipAssistantReply = false
+      continue
+    }
     lines.push(`${message.role === "user" ? "用户" : "管家"}：${content}`)
   }
   const transcript = lines.join("\n")

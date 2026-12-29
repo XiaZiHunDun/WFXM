@@ -80,6 +80,7 @@ node scripts/acceptance/live-dialog/memory-dialog.mjs --deploy-dir /home/ailearn
 2. 多项目隔离：WFXM / LingWen1 间候选列表、已确认列表、自然召回互不泄漏。
 3. 停止并重启隔离网关后，确认/拒绝状态与项目隔离保持（同一 SQLite 快照，仅换隔离进程）。
 4. 模型超时/故障降级：模糊「确认吧」「不用了，删掉吧。」返回可读失败/问题编号，候选保持 `candidate`，不误确认/误删。
+5. LLM intake 无噪音：全程命令轮次不会被 session intake 写成候选，不产生命令回执/已确认事实复述/已 `/忘记` 事实复活候选。
 
 隔离与安全：脚本先用 SQLite 在线 backup 复制 `server.sqlitePath` 到 `--out`（默认 `.scratch/memory-dialog`），用独立 config 指向快照，端口默认 3360/3361/9960，绝不向生产 3010 发入站消息；成功后自动清理隔离目录（失败或 `--keep` 时保留）。降级场景会临时启动本地挂起 HTTP 服务并设置 `BUTLER_V5_LLM_TIMEOUT_MS=1500`，仅作用于隔离进程。
 

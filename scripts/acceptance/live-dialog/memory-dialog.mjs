@@ -459,6 +459,39 @@ async function runProjectIsolationScenario(info, stamp) {
   }
 }
 
+async function assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp) {
+  const step = "intake-noise"
+  await sleep(1800)
+  const candidates = await listMemories(info, "candidate")
+  const fresh = candidates.filter((item) => !baselineCandidateIds.has(item.id))
+  const contentOf = (item) => String(item.content ?? "")
+  const unexpected = fresh.filter(
+    (item) =>
+      !contentOf(item).includes(markers.wechatPendingToken) &&
+      !contentOf(item).includes(markers.lingwenPendingToken),
+  )
+  assert(
+    unexpected.length === 0,
+    step,
+    `LLM intake 产生了额外候选：\n${unexpected.map((item) => contentOf(item)).join("\n---\n")}`,
+  )
+  const receipts = fresh.filter((item) =>
+    /回复[「"']?\/确认记忆|已记录候选记忆|已确认记忆|已丢弃候选记忆/u.test(contentOf(item)),
+  )
+  assert(
+    receipts.length === 0,
+    step,
+    `LLM intake 把命令回执写成了候选：\n${receipts.map((item) => contentOf(item)).join("\n---\n")}`,
+  )
+  const resurrected = fresh.filter((item) => contentOf(item).includes(`青柠-${stamp}`))
+  assert(
+    resurrected.length === 0,
+    step,
+    `/忘记 的事实被 intake 复活：\n${resurrected.map((item) => contentOf(item)).join("\n---\n")}`,
+  )
+  console.log("PASS [5] LLM intake 无命令回执/已确认复述/已忘记复活噪音")
+}
+
 async function runRestartScenario(info, stamp, markers) {
   const step = "restart"
   const wfxmMemory = await say(info, "/记忆")
@@ -631,9 +664,13 @@ async function main() {
     console.log(
       `[memory-dialog] ready api=${info.apiBaseUrl} version=${health.body?.version ?? "?"}`,
     )
+    const baselineCandidateIds = new Set(
+      (await listMemories(info, "candidate")).map((item) => item.id),
+    )
 
     await runCoreScenario(info, stamp)
     const markers = await runProjectIsolationScenario(info, stamp)
+    await assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp)
 
     await stopLab(lab)
     lab = null

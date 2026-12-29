@@ -17,7 +17,7 @@ import {
   type DurableMemoryRecord,
 } from "@butler/domain/knowledge/durable-memory.js"
 import { profileSlotRowsFromSnapshot } from "@butler/domain/knowledge/durable-memory-profile.js"
-import { findSimilarMemories, trigramJaccard } from "@butler/domain/knowledge/dedup.js"
+import { trigramJaccard } from "@butler/domain/knowledge/dedup.js"
 import { parseDedupConfig } from "./dedup-config.js"
 import {
   createDurableMemoryFromProposal,
@@ -68,6 +68,58 @@ function projectScopeFromNote(note: string | undefined): string | undefined {
   if (!note) return undefined
   const match = /project:([^\s;,]+)/.exec(note)
   return match?.[1]
+}
+
+function rowInProjectScope(row: DurableMemoryRecord, scope: string | undefined): boolean {
+  if (scope === undefined) return true
+  const existing = projectScopeFromNote(row.provenance.note)
+  return existing === undefined || existing === scope
+}
+
+const COMMAND_RECEIPT_LINE =
+  /^(?:(?:已记录候选记忆|已确认记忆|已丢弃候选记忆|已拒绝记忆|已忘记记忆)(?:[（(\s]*[0-9a-f]{6,}.*)?|回复[「"']?\/确认记忆[」"']?后生效)[。.!！]?$/u
+
+/** 去掉 intake 从命令回执里抄来的状态括号与提示行，避免噪音入库。 */
+function sanitizeSessionText(text: string): string {
+  return text
+    .replace(
+      /[（(][^（）()\n]*(?:候选记忆|已确认记忆|已丢弃|已忘记|记忆编号)[^（）()\n]*[）)]/gu,
+      "",
+    )
+    .split(/\r?\n/u)
+    .filter((line) => !COMMAND_RECEIPT_LINE.test(line.trim()))
+    .join("\n")
+    .replace(/[ \t]+\n/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim()
+}
+
+function charNgrams(text: string, size: number): Set<string> {
+  const grams = new Set<string>()
+  for (let index = 0; index + size <= text.length; index += 1) {
+    grams.add(text.slice(index, index + size))
+  }
+  return grams
+}
+
+function ngramCoverage(a: string, b: string, size: number): number {
+  const source = charNgrams(a, size)
+  if (source.size === 0) return 0
+  const target = charNgrams(b, size)
+  let hit = 0
+  for (const gram of source) if (target.has(gram)) hit += 1
+  return hit / source.size
+}
+
+/** 同项目内「同一事实换措辞/多一个标题」的词面近似重复（双向 bigram 覆盖）。 */
+function isNearDuplicateNormalized(a: string, b: string, threshold: number): boolean {
+  if (a === b) return true
+  const shorter = Math.min(a.length, b.length)
+  if (shorter === 0) return false
+  const ratio = Math.max(a.length, b.length) / shorter
+  if (ratio > 1.35) return false
+  const required = Math.max(0.72, Math.min(threshold, 0.85) - 0.1)
+  return Math.min(ngramCoverage(a, b, 2), ngramCoverage(b, a, 2)) >= required
 }
 
 function truncateContent(text: string): string {
@@ -143,11 +195,11 @@ export function createDurableMemoryAdapter(
     await options.store.create(made.value)
   }
 
-  async function hasContent(content: string): Promise<boolean> {
+  async function hasContent(content: string, scope?: string): Promise<boolean> {
     const wanted = content.trim()
     if (wanted.length === 0) return true
     const rows = await listRecent()
-    return rows.some((row) => row.content.trim() === wanted)
+    return rows.some((row) => rowInProjectScope(row, scope) && row.content.trim() === wanted)
   }
 
   async function hasMessageId(messageId: string): Promise<boolean> {
@@ -155,27 +207,21 @@ export function createDurableMemoryAdapter(
     return rows.some((row) => row.provenance.messageId === messageId)
   }
 
-  async function isDuplicateContent(content: string): Promise<boolean> {
-    if (await hasContent(content)) return true
+  async function isDuplicateContent(content: string, scope?: string): Promise<boolean> {
+    if (await hasContent(content, scope)) return true
     if (!dedupCfg.enabled) return false
     try {
-      const similar = await findSimilarMemories({
-        store: options.store,
-        subject,
-        content,
-        threshold: dedupCfg.threshold,
-        statuses: ["candidate", "confirmed"],
-        recentMs: dedupCfg.recentMs,
-        limit: dedupCfg.limit,
-      })
-      if (similar.best !== null) return true
       const normalized = normalizeForDedup(content)
       if (normalized.length === 0) return false
       const rows = await listRecent()
-      return rows.some((row) => {
-        if (row.status !== "candidate" && row.status !== "confirmed") return false
+      // rejected/superseded 也参与去重：用户拒绝/忘记过的事实不能被会话 intake 复活。
+      const active = rows.filter((row) => rowInProjectScope(row, scope)).slice(0, dedupCfg.limit)
+      return active.some((row) => {
         const other = normalizeForDedup(row.content)
-        return other.length > 0 && trigramJaccard(normalized, other) >= dedupCfg.threshold
+        if (other.length === 0) return false
+        if (other === normalized) return true
+        if (trigramJaccard(normalized, other) >= dedupCfg.threshold) return true
+        return isNearDuplicateNormalized(normalized, other, dedupCfg.threshold)
       })
     } catch (error) {
       logMemoryIssue(`durable intake dedup failed: ${errorMessage(error)}`)
@@ -191,15 +237,24 @@ export function createDurableMemoryAdapter(
             sessionId: event.sessionId,
             ...(event.projectId?.trim() ? { scopeProjectId: event.projectId.trim() } : {}),
           }
+          const projectScope = event.projectId?.trim() || undefined
           const proposals = event.structuredProposals ?? []
+          const intakeMode = event.structuredProposals !== undefined
           const hasStructured = proposals.length > 0
           for (const proposal of proposals) {
-            const content = truncateContent(
-              proposal.title && proposal.title.trim().length > 0
-                ? `${proposal.title.trim()}\n${proposal.content.trim()}`
-                : proposal.content.trim(),
-            )
-            if (content.length === 0 || (await isDuplicateContent(content))) continue
+            const body = sanitizeSessionText(proposal.content)
+            if (body.length === 0) continue
+            const title = proposal.title?.trim()
+            const content = truncateContent(title ? `${title}\n${body}` : body)
+            if (
+              content.length === 0 ||
+              (await isDuplicateContent(content, projectScope)) ||
+              (title !== undefined &&
+                title.length > 0 &&
+                (await isDuplicateContent(body, projectScope)))
+            ) {
+              continue
+            }
             const kind = proposal.memoryKind as DurableMemoryKind
             const made = createDurableMemoryFromProposal({
               _tag: "SessionSummaryFact",
@@ -217,21 +272,24 @@ export function createDurableMemoryAdapter(
           }
           // 结构化 intake 已产出 proposals 时，summary/profile/facts 只是同内容的
           // 另一种表述，不再各自生成候选（避免一次摘要刷出多条相似候选）。
+          // intake 模式即使 proposals 为空，summary 也只是会话概括，不是候选记忆。
           if (!hasStructured) {
-            const summary = truncateContent(event.summary)
-            if (summary.length > 0 && !(await isDuplicateContent(summary))) {
-              const made = createDurableMemoryFromProposal({
-                _tag: "SessionSummaryFact",
-                subject,
-                content: summary,
-                evidence,
-              })
-              if (made.ok) await options.store.create(made.value)
-              else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
+            if (!intakeMode) {
+              const summary = truncateContent(event.summary)
+              if (summary.length > 0 && !(await isDuplicateContent(summary, projectScope))) {
+                const made = createDurableMemoryFromProposal({
+                  _tag: "SessionSummaryFact",
+                  subject,
+                  content: summary,
+                  evidence,
+                })
+                if (made.ok) await options.store.create(made.value)
+                else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
+              }
             }
             if (event.profile) {
               for (const slot of profileSlotRowsFromSnapshot(event.profile)) {
-                if (await isDuplicateContent(slot.content)) continue
+                if (await isDuplicateContent(slot.content, projectScope)) continue
                 const made = createDurableMemoryFromProposal({
                   _tag: "SessionSummaryFact",
                   subject,
@@ -247,7 +305,9 @@ export function createDurableMemoryAdapter(
             }
             for (const fact of event.facts ?? []) {
               const content = truncateContent(`${fact.title}\n${fact.text}`)
-              if (content.length === 0 || (await isDuplicateContent(content))) continue
+              if (content.length === 0 || (await isDuplicateContent(content, projectScope))) {
+                continue
+              }
               const made = createDurableMemoryFromProposal({
                 _tag: "SessionSummaryFact",
                 subject,
