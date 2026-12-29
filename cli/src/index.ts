@@ -2084,11 +2084,12 @@ program
   .option("--subject <id>", "default subject when a row omits ownerId", "owner")
   .option("--config <path>", "config.yaml 路径")
   .option("--env <path>", "env 文件路径")
+  .option("--project <id>", "project token appended to provenance note (e.g. wechat)")
   .option("--dry-run", "parse and count only; do not write", false)
   .action(
     async (
       path: string,
-      opts: { subject: string; config?: string; env?: string; dryRun?: boolean },
+      opts: { subject: string; config?: string; env?: string; project?: string; dryRun?: boolean },
     ) => {
       prepareEnv(opts.env, opts.config)
       const ownerSubject = resolveMemoryOwnerSubject(process.env, opts.subject)
@@ -2111,6 +2112,7 @@ program
           path: resolve(path),
           defaultSubject: ownerSubject,
           ...(Object.keys(subjectOverrides).length > 0 ? { subjectOverrides } : {}),
+          ...(opts.project !== undefined ? { projectId: opts.project } : {}),
           dryRun: Boolean(opts.dryRun),
         })
         console.log(JSON.stringify(result, null, 2))

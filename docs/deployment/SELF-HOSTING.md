@@ -393,7 +393,7 @@ bin/butler start --daemon
 - 运行中备份会被 `ensureStopped` 拒绝（不建议 `--force`，避免 SQLite 文件与 WAL 不一致）。
 - 恢复前现有数据会改名为 `*.pre-restore-<时间戳>`；恢复后校验 `PRAGMA integrity_check` 与核心表行数再启动。
 - 观察期内保留切换前 PGlite 备份与旧版本目录；确认真实微信消息、任务、提醒、记忆录入稳定后再清理旧 PGlite 数据。
-- 旧 `memory.json` 迁入 SQLite：先停服并备份，执行 `bin/butler memory-import-legacy <memory.json> --config <安装根>/config.yaml --env <安装根>/env --dry-run`，确认后去掉 `--dry-run`；旧记录的 `owner` 会自动映射到配置的 owner subject（`BUTLER_V5_OWNER_ID` > `wechat.ownerId` > `owner`）。
+- 旧 `memory.json` 迁入 SQLite：先停服并备份，执行 `bin/butler memory-import-legacy <memory.json> --config <安装根>/config.yaml --env <安装根>/env --project wechat --dry-run`，确认后去掉 `--dry-run`；旧记录的 `owner` 会自动映射到配置的 owner subject（`BUTLER_V5_OWNER_ID` > `wechat.ownerId` > `owner`），`--project` 让旧候选在微信 `/记忆候选` 与 `/记忆` 的项目作用域内可见。
 - 生产记忆 v1 开关（`runtime.env`）：`BUTLER_V5_DURABLE_MEMORY=1`、`BUTLER_V5_MEMORY_LLM_INTAKE=1`、`BUTLER_V5_BUTLER_SESSION_STORE=drizzle`。
 
 ---
