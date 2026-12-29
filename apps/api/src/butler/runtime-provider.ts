@@ -40,7 +40,7 @@ import {
   slackBotToken,
   telegramBotToken,
 } from "../wechat/channel-outbound.js"
-import { parseBooleanFlag } from "../bootstrap/env-util.js"
+import { parseBooleanFlag, resolveOwnerMemorySubject } from "../bootstrap/env-util.js"
 import { resolveWechatProjectAlias } from "../wechat/active-project.js"
 import { tryWechatInboundCommand } from "../wechat/inbound-commands.js"
 import { composeButlerHelp } from "../wechat/command-help.js"
@@ -277,7 +277,7 @@ export function createButlerRuntimeProvider(
     const store = wiring.durableMemoryStore
     if (!store) return null
     const created = createDurableMemoryRecord({
-      subject: input.userId,
+      subject: resolveOwnerMemorySubject(env, input.userId),
       content: input.text,
       sourceKind: "owner",
       status: "candidate",
