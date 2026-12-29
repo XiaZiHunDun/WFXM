@@ -169,6 +169,33 @@ describe("durable memory adapter", () => {
     expect(await store.listBySubject({ subject: "user-1", status: "candidate" })).toHaveLength(0)
   })
 
+  it("dedupes paraphrased intake summary against confirmed human preference", async () => {
+    const existing = createDurableMemoryRecord({
+      subject: "user-1",
+      content: "讲方案时的表达偏好：先给一句话结论，再列两点说明，不要超过两点。",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+    })
+    if (!existing.ok) throw new Error(existing.reason)
+    await store.create(existing.value)
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-paraphrase",
+      projectId: "wechat",
+      summary: "用户确认了讲方案时的表达偏好。",
+      structuredProposals: [
+        {
+          memoryKind: "preference",
+          content: "沟通风格：偏好先给一句话结论、再列两点（不超过两点）的简洁表达",
+        },
+      ],
+      occurredAt: "2026-12-29T00:00:00.000Z",
+    })
+    expect(await store.listBySubject({ subject: "user-1", status: "candidate" })).toHaveLength(0)
+  })
+
   it("does not resurrect rejected or forgotten memory via intake", async () => {
     const rejected = createDurableMemoryRecord({
       subject: "user-1",

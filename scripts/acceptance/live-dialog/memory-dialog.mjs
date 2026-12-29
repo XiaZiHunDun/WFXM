@@ -343,6 +343,39 @@ async function findMemory(info, status, contentPart) {
   return items.find((item) => String(item.content ?? "").includes(contentPart)) ?? null
 }
 
+async function waitNewMemory(info, status, beforeIds, pattern, label, timeoutMs = 20000) {
+  const hit = await waitFor(
+    async () => {
+      const items = await listMemories(info, status)
+      return (
+        items.find((item) => !beforeIds.has(item.id) && pattern.test(String(item.content ?? ""))) ??
+        null
+      )
+    },
+    timeoutMs,
+    500,
+  )
+  assert(hit !== null, "human", `未产生预期记忆（${label}，status=${status}）`)
+  return hit
+}
+
+async function waitMemoryByIdStatus(info, status, id, label, timeoutMs = 15000) {
+  const hit = await waitFor(
+    async () => {
+      const items = await listMemories(info, status)
+      return items.find((item) => item.id === id) ?? null
+    },
+    timeoutMs,
+    500,
+  )
+  assert(
+    hit !== null,
+    "human",
+    `记忆状态未达预期（${label}，id=${id.slice(0, 8)}，status=${status}）`,
+  )
+  return hit
+}
+
 async function waitMemoryStatus(info, status, contentPart, expectPresent, timeoutMs = 12000) {
   const ok = await waitFor(
     async () => {
@@ -387,6 +420,79 @@ async function runCoreScenario(info, stamp) {
   const recalledAfter = await say(info, `记忆验收 ${stamp} 的首选饮料是什么？`)
   assertNotIncludes(recalledAfter.text, token, step)
   console.log("PASS [1] 记住/确认/召回/忘记/停止召回")
+}
+
+async function runHumanScenario(info, stamp) {
+  const step = "human"
+  const beforePrefIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+
+  await say(info, "以后给我讲方案的时候，先给结论再用三点说明，别写长篇大论。")
+  const pref = await waitNewMemory(
+    info,
+    "candidate",
+    beforePrefIds,
+    /三点说明|先给结论|长篇/u,
+    "自然偏好候选",
+  )
+
+  await say(info, "好，照这个来，确认吧。")
+  await waitMemoryByIdStatus(info, "confirmed", pref.id, "自然确认偏好")
+
+  const beforeCorrectionIds = new Set(
+    (await listMemories(info, "candidate")).map((item) => item.id),
+  )
+  const correctedReply = await say(
+    info,
+    "刚才那条偏好不对，改成：先给一句话结论，再列两点，不要超过两点。",
+  )
+  assert(correctedReply.text.length > 0, step, "自然纠错没有回复")
+  const corrected = await waitNewMemory(
+    info,
+    "candidate",
+    beforeCorrectionIds,
+    /一句话结论|两点/u,
+    "自然纠错候选",
+  )
+  await say(info, "确认吧。")
+  await waitMemoryByIdStatus(info, "confirmed", corrected.id, "自然确认纠错")
+  await waitMemoryByIdStatus(info, "superseded", pref.id, "旧偏好被取代")
+  const recalledCorrection = await say(info, "以后给我讲方案时，你想让我怎么讲？")
+  assert(
+    recalledCorrection.text.includes("一句话结论") || recalledCorrection.text.includes("两点"),
+    step,
+    `纠错后召回未体现新偏好：\n${recalledCorrection.text}`,
+  )
+
+  const beforeRejectIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+  await say(info, "另外，以后周报直接发聊天文字就行，不用做成文件。")
+  const weekly = await waitNewMemory(info, "candidate", beforeRejectIds, /周报/u, "周报偏好候选")
+  await say(info, "算了，刚才那条周报的偏好不用了，删掉吧。")
+  await waitMemoryByIdStatus(info, "rejected", weekly.id, "自然删除周报候选")
+  const listedAfterReject = await say(info, "/记忆")
+  assertNotIncludes(listedAfterReject.text, "周报", step)
+
+  const beforeDupIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+  await say(info, "对了，以后讲方案记得先给一句话结论，再列两点。")
+  await sleep(2500)
+  const duplicateCandidates = (await listMemories(info, "candidate")).filter(
+    (item) => !beforeDupIds.has(item.id),
+  )
+  assert(
+    duplicateCandidates.length === 0,
+    step,
+    `重复自然表达产生了新候选：\n${duplicateCandidates
+      .map((item) => String(item.content ?? ""))
+      .join("\n---\n")}`,
+  )
+
+  const switched = await say(info, "切换到 灵文1号")
+  assert(/灵文|LingWen/u.test(switched.text), step, `自然切换灵文失败：\n${switched.text}`)
+  const switchedBack = await say(info, "切回 WFXM")
+  assert(/WFXM/u.test(switchedBack.text), step, `自然切回 WFXM 失败：\n${switchedBack.text}`)
+
+  console.log(
+    `PASS [6] 人类对话：自然偏好/模糊确认/自然纠错取代/自然删除/重复去重/自然切换（stamp=${stamp}）`,
+  )
 }
 
 async function runProjectIsolationScenario(info, stamp) {
@@ -474,6 +580,29 @@ function assertSessionHistoryRedacted(deployDir, dbPath, stamp, token) {
   } finally {
     db.close()
   }
+}
+
+function readSessionSummaries(deployDir, dbPath) {
+  const Database = loadBetterSqlite3(deployDir)
+  const db = new Database(dbPath, { readonly: true })
+  try {
+    return JSON.stringify(db.prepare("SELECT conversation_id, summary FROM butler_sessions").all())
+  } finally {
+    db.close()
+  }
+}
+
+async function waitSessionSummariesChanged(deployDir, dbPath, before, timeoutMs = 30000) {
+  const changed = await waitFor(
+    () => {
+      const current = readSessionSummaries(deployDir, dbPath)
+      return current !== before ? current : null
+    },
+    timeoutMs,
+    1000,
+  )
+  assert(changed !== null, "intake-noise", "等待会话摘要投影超时，无法确认 intake 噪音")
+  await sleep(1500)
 }
 
 async function assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp) {
@@ -684,10 +813,13 @@ async function main() {
     const baselineCandidateIds = new Set(
       (await listMemories(info, "candidate")).map((item) => item.id),
     )
+    const summaryBefore = readSessionSummaries(deployDir, successDb)
 
     await runCoreScenario(info, stamp)
     assertSessionHistoryRedacted(deployDir, successDb, stamp, `青柠-${stamp}`)
+    await runHumanScenario(info, stamp)
     const markers = await runProjectIsolationScenario(info, stamp)
+    await waitSessionSummariesChanged(deployDir, successDb, summaryBefore)
     await assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp)
 
     await stopLab(lab)
@@ -710,6 +842,7 @@ async function main() {
     const restartedHealth = await getJson(`${restartedInfo.apiBaseUrl}/health`)
     assert(restartedHealth.ok, "restart-health", `重启后 health 失败：${restartedHealth.status}`)
     await runRestartScenario(restartedInfo, stamp, markers)
+    await assertNoIntakeNoise(restartedInfo, baselineCandidateIds, markers, stamp)
     await stopLab(lab)
     lab = null
     await waitPortsFree(apiPort, mockPort)
