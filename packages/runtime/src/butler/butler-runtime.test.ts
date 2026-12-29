@@ -1303,6 +1303,8 @@ describe("ButlerRuntime", () => {
         },
         { role: "user", content: "确认这条记忆 0a26d0b6" },
         { role: "assistant", content: "已确认记忆 0a26d0b6。" },
+        { role: "user", content: "口令是什么？" },
+        { role: "assistant", content: "你的口令是星云-R59。" },
         { role: "user", content: "今天天气怎么样？" },
         { role: "assistant", content: "今天晴。" },
       ],
@@ -1336,7 +1338,7 @@ describe("ButlerRuntime", () => {
       content: "/忘记 0a26d0b6",
     })
     expect(result.reply).toBe("已忘记记忆 0a26d0b6。")
-    expect(result.traces).toContain("session:forget-redact:4")
+    expect(result.traces).toContain("session:forget-redact:6")
     const saved = await store.load("c-forget")
     expect(saved?.summary).toBeUndefined()
     const joined = saved?.messages.map((message) => message.content).join("\n") ?? ""
