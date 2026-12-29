@@ -146,6 +146,10 @@ export function createDurableMemoryAdapter(
     butler: {
       async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
         try {
+          const evidence = {
+            sessionId: event.sessionId,
+            ...(event.projectId?.trim() ? { scopeProjectId: event.projectId.trim() } : {}),
+          }
           for (const proposal of event.structuredProposals ?? []) {
             const content = truncateContent(
               proposal.title && proposal.title.trim().length > 0
@@ -163,7 +167,7 @@ export function createDurableMemoryAdapter(
                 ? {}
                 : { canonicalKey: proposal.canonicalKey }),
               ...(proposal.payload === undefined ? {} : { payload: proposal.payload }),
-              evidence: { sessionId: event.sessionId },
+              evidence,
             })
             if (made.ok) await options.store.create(made.value)
             else logMemoryIssue(`durable structured intake rejected: ${made.reason}`)
@@ -174,7 +178,7 @@ export function createDurableMemoryAdapter(
               _tag: "SessionSummaryFact",
               subject,
               content: summary,
-              evidence: { sessionId: event.sessionId },
+              evidence,
             })
             if (made.ok) await options.store.create(made.value)
             else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
@@ -189,7 +193,7 @@ export function createDurableMemoryAdapter(
                 memoryKind: "profile_slot",
                 canonicalKey: slot.canonicalKey,
                 payload: slot.payload,
-                evidence: { sessionId: event.sessionId },
+                evidence,
               })
               if (made.ok) await options.store.create(made.value)
               else logMemoryIssue(`durable profile slot rejected: ${made.reason}`)
@@ -202,7 +206,7 @@ export function createDurableMemoryAdapter(
               _tag: "SessionSummaryFact",
               subject,
               content,
-              evidence: { sessionId: event.sessionId },
+              evidence,
               memoryKind: durableMemoryKindFromButlerFactKind(fact.kind),
               payload: {
                 factKind: fact.kind ?? "note",

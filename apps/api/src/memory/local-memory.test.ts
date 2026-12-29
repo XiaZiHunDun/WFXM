@@ -69,6 +69,7 @@ describe("durable memory adapter", () => {
     await ports.butler.recordSessionSummary({
       userId: "user-1",
       sessionId: "s-llm",
+      projectId: "wechat",
       summary: "摘要",
       structuredProposals: [
         {
@@ -83,6 +84,7 @@ describe("durable memory adapter", () => {
     const preferences = rows.filter((row) => row.memoryKind === "preference")
     expect(preferences).toHaveLength(1)
     expect(preferences[0]?.content).toContain("要点列表")
+    expect(preferences[0]?.provenance.note).toContain("project:wechat")
   })
 
   it("stores session profile as profile_slot candidates with payload", async () => {

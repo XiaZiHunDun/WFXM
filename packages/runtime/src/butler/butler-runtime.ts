@@ -499,6 +499,7 @@ export class ButlerRuntime {
     const event: ButlerSessionSummaryEvent = {
       userId: latest.userId,
       sessionId: latest.conversationId,
+      ...(latest.projectId === undefined ? {} : { projectId: latest.projectId }),
       summary: parsed.summary,
       ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
       ...(parsed.facts === undefined ? {} : { facts: parsed.facts }),
