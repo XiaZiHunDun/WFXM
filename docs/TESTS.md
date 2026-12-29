@@ -303,6 +303,7 @@ pnpm vitest run tests/_meta
 - **定期/手动工作流**：`.github/workflows/human-sim.yml`（独立非阻塞，不进 CI/release 依赖链；仓库变量 `HUMAN_SIM_ENABLED=true` 门控，月度运行；默认只跑子集 `h6,h9,h13`，手动触发可指定场景或 `corpus_sample`；临时生成 config + 空 credentials，密钥只经 `WFXM_PROVIDER_MINIMAX_API_KEY` / `WFXM_HUMAN_SIM_JUDGE_API_KEY` 进程环境注入，不落盘；上传 `.scratch/human-sim/runs` 产物）。同一工作流的 `real-llm-e2e` job 月度运行 `pnpm test:e2e:real`（真实 LLM 开发闭环，advisory，不进入 PR 门禁），复用 `MINIMAX_CN_API_KEY` 与 `minimax/deepseek-flash` 模型配置。
 - **离线单测**：`pnpm exec vitest run scripts/acceptance/human-simulation.test.mjs` 覆盖文本断言、日期工具（Asia/Shanghai 相对日期/跨月跨年/日期冲突）、judge JSON 解析、场景注册表与过滤、场景源码不写死绝对日期约束（不联网，随 `pnpm test` 执行）。
 - **探索式实时对话（live-dialog，2026-12-21）**：与 human-sim 互补，用 `scripts/acceptance/live-dialog/lab.mjs` 启动隔离网关 + iLink Mock，`say.mjs` 以主人口吻多轮对话驱动真实仓库开发/复测；操作手册与经验见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)。
+- **记忆 v1 隔离自动验收（2026-12-29）**：`node scripts/acceptance/live-dialog/memory-dialog.mjs --deploy-dir <部署目录>`（`pnpm test:memory-dialog`）用生产 SQLite 在线快照 + mock iLink 自动验证 记住→确认→召回→/忘记、多项目列表/召回隔离、网关重启持久化、模型超时降级不误确认/误删；需真实模型凭据，非 CI gate，详见 [`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md) §3.1。
 - **扩展场景**：在 `scenarios/` 新增 `hNN-*.mjs`（导出 `{ id, title, run(ctx) }`），在 `scenarios/index.mjs` 注册即可；`run(ctx)` 可使用 `ctx.chat/say/recordSemantic/record/runCmd/manifestOf` 等能力。P22-D 起也可不手写：`--corpus` 从语料/变体生成场景，`<out>/regressions/` 与 `tests/acceptance/scenarios/drafts/` 的回归描述符自动注入（见 §7.6）。
 
 常用命令：

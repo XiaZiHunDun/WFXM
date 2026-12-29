@@ -1,7 +1,7 @@
 # 实时对话模拟测试（live-dialog）操作手册
 
-> 更新：2026-12-25
-> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`
+> 更新：2026-12-29
+> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）
 > 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
 
 ## §1 定位
@@ -62,6 +62,26 @@ node scripts/acceptance/live-dialog/say.mjs "运行需要审批的命令" --appr
 - Mock 时间线：`curl -s http://127.0.0.1:9960/admin/timeline`（含 role/to/text/id）。
 - 网关状态接口：`GET /v1/owner/incidents`、`/v1/owner/traces`、`/health`。
 - 人工触发审批预览/拒绝时，用 `--approval off` 或独立脚本推「确认」/「拒绝」，避免 `say.mjs` 默认自动确认掩盖文案问题。
+
+### §3.1 记忆 v1 自动验收（2026-12-29）
+
+`memory-dialog.mjs` 把记忆 v1 的核心/边界流程固化为可重复脚本（真实模型 + 隔离网关 + mock iLink + 生产 SQLite 在线快照）：
+
+```bash
+# Node 建议 22.23.2+；--deploy-dir 指向当前生产部署，config/credentials 默认取部署目录内文件
+pnpm test:memory-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15
+# 保留隔离产物排查
+node scripts/acceptance/live-dialog/memory-dialog.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --keep
+```
+
+覆盖断言：
+
+1. 记住 → 确认 → `/记忆` → 自然追问召回 → `/忘记` → 不再召回（状态落库校验）。
+2. 多项目隔离：WFXM / LingWen1 间候选列表、已确认列表、自然召回互不泄漏。
+3. 停止并重启隔离网关后，确认/拒绝状态与项目隔离保持（同一 SQLite 快照，仅换隔离进程）。
+4. 模型超时/故障降级：模糊「确认吧」「不用了，删掉吧。」返回可读失败/问题编号，候选保持 `candidate`，不误确认/误删。
+
+隔离与安全：脚本先用 SQLite 在线 backup 复制 `server.sqlitePath` 到 `--out`（默认 `.scratch/memory-dialog`），用独立 config 指向快照，端口默认 3360/3361/9960，绝不向生产 3010 发入站消息；成功后自动清理隔离目录（失败或 `--keep` 时保留）。降级场景会临时启动本地挂起 HTTP 服务并设置 `BUTLER_V5_LLM_TIMEOUT_MS=1500`，仅作用于隔离进程。
 
 ## §4 模拟真人对话技巧
 
