@@ -126,6 +126,104 @@ describe("durable memory adapter", () => {
     expect(rows[0]?.content).toContain("周报")
   })
 
+  it("does not turn an empty intake summary into a candidate", async () => {
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-empty",
+      projectId: "wechat",
+      summary: "用户查看了记忆候选并结束会话。",
+      structuredProposals: [],
+      occurredAt: "2026-12-29T00:00:00.000Z",
+    })
+    expect(await store.listBySubject({ subject: "user-1" })).toHaveLength(0)
+  })
+
+  it("filters command receipts and near-duplicates against same-project confirmed memory", async () => {
+    const existing = createDurableMemoryRecord({
+      subject: "user-1",
+      content: "验收记忆猫薄荷项目代号是青柠-Z9。",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+    })
+    if (!existing.ok) throw new Error(existing.reason)
+    await store.create(existing.value)
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-noise",
+      projectId: "wechat",
+      summary: "用户确认了验收记忆并查看了候选。",
+      structuredProposals: [
+        {
+          memoryKind: "fact",
+          title: "验收记忆猫薄荷项目代号",
+          content: "验收记忆猫薄荷项目的代号是青柠-Z9（候选记忆 28ae7989，尚未确认）。",
+        },
+        { memoryKind: "fact", content: "回复「/确认记忆」后生效。" },
+        { memoryKind: "fact", content: "已记录候选记忆（12345678）：验收记忆猫薄荷项目代号" },
+      ],
+      occurredAt: "2026-12-29T00:00:00.000Z",
+    })
+    expect(await store.listBySubject({ subject: "user-1", status: "candidate" })).toHaveLength(0)
+  })
+
+  it("does not resurrect rejected or forgotten memory via intake", async () => {
+    const rejected = createDurableMemoryRecord({
+      subject: "user-1",
+      content: "验收记忆猫薄荷项目代号是青柠-Z9。",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+    })
+    if (!rejected.ok) throw new Error(rejected.reason)
+    const marked = rejected.value
+    await store.create(marked)
+    await store.update({ ...marked, status: "rejected", updatedAt: Date.now() })
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-resurrect",
+      projectId: "wechat",
+      summary: "用户询问了猫薄荷项目代号。",
+      structuredProposals: [
+        {
+          memoryKind: "fact",
+          content: "验收记忆猫薄荷项目的代号是青柠-Z9。",
+        },
+      ],
+      occurredAt: "2026-12-29T00:00:00.000Z",
+    })
+    expect(await store.listBySubject({ subject: "user-1", status: "candidate" })).toHaveLength(0)
+  })
+
+  it("scopes intake dedup to the current project", async () => {
+    const existing = createDurableMemoryRecord({
+      subject: "user-1",
+      content: "项目专属口令是琥珀-W1。",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+    })
+    if (!existing.ok) throw new Error(existing.reason)
+    await store.create(existing.value)
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-scope",
+      projectId: "LingWen1",
+      summary: "用户记录了灵文项目口令。",
+      structuredProposals: [
+        { memoryKind: "fact", title: "项目口令", content: "项目专属口令是琥珀-W1。" },
+      ],
+      occurredAt: "2026-12-29T00:00:00.000Z",
+    })
+    const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.provenance.note).toContain("project:LingWen1")
+  })
+
   it("stores session profile as profile_slot candidates with payload", async () => {
     const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
     await ports.butler.recordSessionSummary({

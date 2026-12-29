@@ -66,10 +66,13 @@ export function parseSummaryCompletion(
       return {
         summary: intake.value.summary,
         ...(intake.value.profile === undefined ? {} : { profile: intake.value.profile }),
-        ...(structuredProposals.length > 0 ? { structuredProposals } : {}),
+        // 始终标记 intake 模式（包括空数组），让投影层知道 summary 不是候选记忆。
+        structuredProposals,
       }
     }
     onIntakeParseFailed?.(intake.reason)
+    // intake 开启时解析失败/模型异常都不得把 transcript fallback 当候选记忆。
+    return { summary: fallback, structuredProposals: [] }
   }
 
   const parsed = firstJsonObject(raw)

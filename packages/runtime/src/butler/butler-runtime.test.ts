@@ -1126,6 +1126,167 @@ describe("ButlerRuntime", () => {
     expect(memory.events).toHaveLength(1)
   })
 
+  it("skips session intake for memory-command-only sessions", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-cmd",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "/记住：橘猫验证口令是 ZX-2026。" },
+        { role: "assistant", content: "已记录候选记忆（12345678）：\n回复「/确认记忆」后生效。" },
+        { role: "user", content: "/确认记忆 12345678" },
+        { role: "assistant", content: "已确认记忆 12345678。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([{ content: '{"summary":"记忆命令","proposals":[]}' }])
+    const memory = fakeMemory()
+    const runtime = new ButlerRuntime({
+      model,
+      memory,
+      store,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+
+    expect(await runtime.summarize("c-cmd")).toBeNull()
+    expect(memory.events).toHaveLength(0)
+    expect(model.requests).toHaveLength(0)
+  })
+
+  it("filters command turns from intake transcript but keeps substantive turns", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-mix",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "/记住：橘猫验证口令是 ZX-2026。" },
+        { role: "assistant", content: "已记录候选记忆（12345678）：\n回复「/确认记忆」后生效。" },
+        { role: "user", content: "以后周报都用表格发，别写长篇。" },
+        { role: "assistant", content: "好的，以后周报用表格。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([
+      {
+        content:
+          '{"summary":"用户偏好周报用表格","proposals":[{"memoryKind":"preference","title":"周报格式","content":"周报用表格发，别写长篇"}]}',
+      },
+    ])
+    const memory = fakeMemory()
+    const runtime = new ButlerRuntime({
+      model,
+      memory,
+      store,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+
+    const event = await runtime.summarize("c-mix")
+    const promptTranscript = model.requests[0]?.messages[1]?.content ?? ""
+    expect(promptTranscript).toContain("以后周报都用表格发")
+    expect(promptTranscript).not.toContain("ZX-2026")
+    expect(promptTranscript).not.toContain("已记录候选记忆")
+    expect(promptTranscript).not.toContain("回复「/确认记忆」后生效")
+    expect(event?.structuredProposals).toHaveLength(1)
+    expect(memory.events).toHaveLength(1)
+  })
+
+  it("does not project fallback summary when LLM intake fails", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-fail",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "今天先聊到这里。" },
+        { role: "assistant", content: "好的，有需要再叫我。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model: ButlerModelPort = {
+      async complete() {
+        throw new Error("model timeout")
+      },
+    }
+    const memory = fakeMemory()
+    const runtime = new ButlerRuntime({
+      model,
+      memory,
+      store,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+
+    const event = await runtime.summarize("c-fail")
+    expect(event?.summary).toBe("好的，有需要再叫我。")
+    expect(event?.structuredProposals).toEqual([])
+    expect(memory.events).toHaveLength(0)
+  })
+
+  it("does not project fallback summary when intake JSON parse fails", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-badjson",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "今天先聊到这里。" },
+        { role: "assistant", content: "好的，有需要再叫我。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([{ content: "抱歉，我无法总结。" }])
+    const memory = fakeMemory()
+    const runtime = new ButlerRuntime({
+      model,
+      memory,
+      store,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+
+    const event = await runtime.summarize("c-badjson")
+    expect(event?.summary).toBe("好的，有需要再叫我。")
+    expect(event?.structuredProposals).toEqual([])
+    expect(memory.events).toHaveLength(0)
+  })
+
+  it("skips memory projection when intake returns no proposals or profile", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-empty",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "今天先这样。" },
+        { role: "assistant", content: "好的。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([{ content: '{"summary":"用户结束会话","proposals":[]}' }])
+    const memory = fakeMemory()
+    const runtime = new ButlerRuntime({
+      model,
+      memory,
+      store,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+
+    const event = await runtime.summarize("c-empty")
+    expect(event?.summary).toBe("用户结束会话")
+    expect(event?.structuredProposals).toEqual([])
+    expect(memory.events).toHaveLength(0)
+  })
+
   it("keeps messages that arrive while a summary model call is in flight", async () => {
     const store = new MemoryButlerSessionStore()
     let releaseSummary: (() => void) | undefined
