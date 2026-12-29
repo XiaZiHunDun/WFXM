@@ -92,6 +92,8 @@ export function createButlerExtraTools(args: {
     readonly userId: string
     readonly text: string
     readonly projectId?: string
+    readonly corrects?: boolean
+    readonly supersedesId?: string
   }) => Promise<StageMemoryResult>
   /** 候选记忆确认/丢弃工具；未注入时不提供 `confirm_memory` / `reject_memory`。 */
   readonly reviewMemory?: MemoryReviewToolContext["reviewMemory"]

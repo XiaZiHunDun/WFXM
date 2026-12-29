@@ -28,6 +28,7 @@ export async function applyMemoryConfirm(
   })
   const inferred =
     input?.supersedesMemoryId?.trim() ||
+    record.supersedesMemoryId?.trim() ||
     inferSupersedesMemoryId(record, confirmedRows, nowMs) ||
     undefined
   const prior = inferred && inferred.length > 0 ? await store.get(inferred) : null

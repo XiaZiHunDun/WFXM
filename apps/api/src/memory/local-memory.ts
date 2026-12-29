@@ -313,6 +313,7 @@ export function createDurableMemoryAdapter(
             limit: limit ?? 8,
           })
           return selected.map((record) => ({
+            id: record.id,
             title: titleOf(record.content),
             text: record.content,
           }))

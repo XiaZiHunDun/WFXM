@@ -26,6 +26,66 @@ export function supersedeDurableMemory(
   }
 }
 
+const SEMANTIC_SUPERSEDE_THRESHOLD = 0.35
+
+function projectScopeOf(note: string | undefined): string | undefined {
+  if (!note) return undefined
+  const match = /project:([^\s;,]+)/.exec(note)
+  return match?.[1]
+}
+
+function isCorrectionCandidate(record: DurableMemoryRecord): boolean {
+  const note = record.provenance.note ?? ""
+  return note.split(";").some((part) => part.trim() === "intake:correction")
+}
+
+function lexicalShape(text: string): { bigrams: Set<string>; chars: Set<string> } {
+  const normalized = text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
+  const bigrams = new Set<string>()
+  for (let i = 0; i < normalized.length - 1; i += 1) {
+    bigrams.add(normalized.slice(i, i + 2))
+  }
+  return { bigrams, chars: new Set(Array.from(normalized)) }
+}
+
+function coverage(small: Set<string>, large: Set<string>): number {
+  if (small.size === 0) return 0
+  let hits = 0
+  for (const token of small) if (large.has(token)) hits += 1
+  return hits / small.size
+}
+
+/** 纠错候选没有 canonicalKey 时的语义兜底：性格相近的同一话题取唯一最高分。 */
+function inferSemanticSupersedesMemoryId(
+  candidate: DurableMemoryRecord,
+  activeConfirmed: readonly DurableMemoryRecord[],
+  nowMs: number,
+): string | null {
+  if (!isCorrectionCandidate(candidate)) return null
+  const candidateScope = projectScopeOf(candidate.provenance.note)
+  const candidateShape = lexicalShape(candidate.content)
+  const scored = activeConfirmed
+    .filter((row) => {
+      if (row.id === candidate.id || !isDurableMemoryActive(row, nowMs)) return false
+      return projectScopeOf(row.provenance.note) === candidateScope
+    })
+    .map((row) => {
+      const existing = lexicalShape(row.content)
+      const score =
+        0.6 * coverage(candidateShape.bigrams, existing.bigrams) +
+        0.4 * coverage(candidateShape.chars, existing.chars)
+      return { id: row.id, score }
+    })
+    .filter((entry) => entry.score >= SEMANTIC_SUPERSEDE_THRESHOLD)
+    .sort((a, b) => b.score - a.score)
+  if (scored.length === 0) return null
+  if (scored.length === 1) return scored[0]?.id ?? null
+  const first = scored[0]
+  const second = scored[1]
+  if (first && second && first.score - second.score >= 0.05) return first.id
+  return null
+}
+
 /** Auto-link confirm to a single active confirmed row with the same canonicalKey (M6). */
 export function inferSupersedesMemoryId(
   candidate: DurableMemoryRecord,
@@ -33,13 +93,14 @@ export function inferSupersedesMemoryId(
   nowMs: number,
 ): string | null {
   const key = candidate.canonicalKey?.trim()
-  if (!key) return null
-  const matches = activeConfirmed.filter(
-    (row) =>
-      row.id !== candidate.id && row.canonicalKey === key && isDurableMemoryActive(row, nowMs),
-  )
-  if (matches.length !== 1) return null
-  return matches[0]?.id ?? null
+  if (key) {
+    const matches = activeConfirmed.filter(
+      (row) =>
+        row.id !== candidate.id && row.canonicalKey === key && isDurableMemoryActive(row, nowMs),
+    )
+    if (matches.length === 1) return matches[0]?.id ?? null
+  }
+  return inferSemanticSupersedesMemoryId(candidate, activeConfirmed, nowMs)
 }
 
 export function memoryConfirmConflictHints(

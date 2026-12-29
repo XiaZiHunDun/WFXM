@@ -239,7 +239,11 @@ const LIST_REMINDERS_TOOL = spec(
 const REMEMBER_TOOL = spec(
   "remember",
   "把用户明确要求长期记住的信息写入候选记忆。",
-  { text: { type: "string", description: "要长期记住的内容" } },
+  {
+    text: { type: "string", description: "要长期记住的内容" },
+    corrects: { type: "boolean", description: "是否在纠正旧记忆" },
+    supersedesId: { type: "string", description: "要取代的旧记忆编号" },
+  },
   ["text"],
 )
 
