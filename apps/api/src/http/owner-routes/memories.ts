@@ -16,6 +16,7 @@ import { getMemoryRecallTelemetryState } from "@butler/runtime/observability/rec
 import { parseAutoPromoteConfig } from "../../memory/auto-promote-config.js"
 import type { Wiring } from "../../bootstrap/wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
+import { resolveOwnerMemorySubject } from "../../bootstrap/env-util.js"
 import { makeDedupChecker } from "./memory-dedup.js"
 import { handleRollbackAutoPromote } from "./memories-rollback.js"
 import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
@@ -26,11 +27,16 @@ import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "..
  * Split from owner-routes.ts (file-size gate) — behavior unchanged.
  */
 export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
+  const requestedOrOwner = (raw: string | undefined): string => {
+    const requested = (raw ?? "").trim()
+    return requested.length > 0 ? requested : resolveOwnerMemorySubject(process.env)
+  }
+
   app.get("/v1/owner/memories", async (c) => {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const store = wiring.durableMemoryStore
     if (!store) return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
-    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const subject = requestedOrOwner(c.req.query("subject"))
     const statusRaw = (c.req.query("status") ?? "").trim()
     const status: DurableMemoryStatus | undefined =
       statusRaw === "candidate" ||
@@ -86,7 +92,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     if (!wiring.durableMemoryStore) {
       return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
     }
-    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const subject = requestedOrOwner(c.req.query("subject"))
     const stats = await collectMemoryDoctorStats(wiring.db, subject)
     const telemetry = getMemoryRecallTelemetryState()
     const miss = recallMissRate(telemetry)
@@ -103,7 +109,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     if (!ownerAuthorized(c)) return unauthorizedForOwner(c)
     const store = wiring.durableMemoryStore
     if (!store) return c.json({ ok: false, reason: "持久化记忆库暂不可用" }, 503)
-    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const subject = requestedOrOwner(c.req.query("subject"))
     const rows = await store.listBySubject({ subject, limit: 200 })
     const slots = rows.filter((row) => row.memoryKind === "profile_slot")
     const aggregate = buildOwnerProfileAggregate(rows, Date.now())
@@ -130,7 +136,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     const sourceKind =
       body.sourceKind === "message" || body.sourceKind === "document" ? body.sourceKind : "owner"
     const created = createDurableMemoryRecord({
-      subject: body.subject ?? "owner",
+      subject: body.subject ?? resolveOwnerMemorySubject(process.env),
       content: body.content ?? "",
       sourceKind,
       ...(body.status === "candidate" || body.status === "confirmed" || body.status === "rejected"
@@ -421,7 +427,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     if (!parsed.ok) {
       return c.json({ ok: false, reason: safeOwnerErrorString(parsed.reason) }, 400)
     }
-    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const subject = requestedOrOwner(c.req.query("subject"))
     const result = await handleBatch({
       store,
       subject,
@@ -460,7 +466,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
     if (!parsed.ok) {
       return c.json({ ok: false, reason: safeOwnerErrorString(parsed.reason) }, 400)
     }
-    const subject = (c.req.query("subject") ?? "owner").trim() || "owner"
+    const subject = requestedOrOwner(c.req.query("subject"))
     const result = await handleBatch({
       store,
       subject,
