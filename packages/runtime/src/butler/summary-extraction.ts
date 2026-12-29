@@ -31,8 +31,15 @@ const MEMORY_FACT_KINDS = new Set([
 ])
 
 /** 结构化 intake 开启时使用 domain 提示词，否则沿用摘要提示词。 */
-export function resolveSummaryPrompt(intakeEnabled: boolean): string {
-  return intakeEnabled ? MEMORY_LLM_INTAKE_SYSTEM_PROMPT : SUMMARY_PROMPT
+export function resolveSummaryPrompt(intakeEnabled: boolean, existingMemories?: string): string {
+  if (!intakeEnabled) return SUMMARY_PROMPT
+  const digest = existingMemories?.trim()
+  if (!digest) return MEMORY_LLM_INTAKE_SYSTEM_PROMPT
+  return [
+    MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
+    "已有长期记忆（不要重复或同义改写为 proposal；如会话只是重复/总结它们，proposals 返回 []）：\n" +
+      digest,
+  ].join("\n\n")
 }
 
 /**

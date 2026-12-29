@@ -1111,6 +1111,49 @@ describe("ButlerRuntime", () => {
     expect(memory.events).toHaveLength(1)
   })
 
+  it("feeds existing memories into the intake prompt to suppress paraphrase proposals", async () => {
+    const store = new MemoryButlerSessionStore()
+    await store.save({
+      conversationId: "c-existing",
+      userId: "u1",
+      projectId: "wechat",
+      messages: [
+        { role: "user", content: "以后讲方案先给一句话结论，再列两点。" },
+        { role: "assistant", content: "好的，记住了。" },
+      ],
+      createdAt: "2026-11-17T10:00:00.000Z",
+      updatedAt: "2026-11-17T10:00:00.000Z",
+    })
+    const model = fakeModel([{ content: '{"summary":"用户确认了沟通偏好","proposals":[]}' }])
+    const calls: unknown[] = []
+    const memory: ButlerMemoryPort = {
+      async recordSessionSummary() {},
+      async listExistingMemories(input) {
+        calls.push(input)
+        return [
+          {
+            content: "讲方案时的表达偏好：先给一句话结论，再列两点。",
+            memoryKind: "preference",
+            status: "confirmed",
+          },
+        ]
+      },
+    }
+    const runtime = new ButlerRuntime({
+      model,
+      store,
+      memory,
+      clock,
+      memoryLlmIntakeEnabled: true,
+    })
+    const event = await runtime.summarize("c-existing")
+    expect(calls).toEqual([{ userId: "u1", projectId: "wechat", limit: 40 }])
+    const system = model.requests[0]?.messages[0]?.content ?? ""
+    expect(system).toContain("已有长期记忆")
+    expect(system).toContain("讲方案时的表达偏好")
+    expect(event?.structuredProposals).toEqual([])
+  })
+
   it("falls back to a deterministic summary when the model output is not JSON", async () => {
     const model = fakeModel([
       { content: "这个问题需要看日志。" },

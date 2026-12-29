@@ -169,6 +169,32 @@ describe("durable memory adapter", () => {
     expect(await store.listBySubject({ subject: "user-1", status: "candidate" })).toHaveLength(0)
   })
 
+  it("lists existing memories for intake digest scoped to the project", async () => {
+    for (const input of [
+      { content: "WFXM 偏好结论先行", status: "confirmed" as const, note: "project:WFXM" },
+      { content: "灵文旧偏好", status: "rejected" as const, note: "project:LingWen1" },
+    ]) {
+      const made = createDurableMemoryRecord({
+        subject: "user-1",
+        content: input.content,
+        memoryKind: "preference",
+        sourceKind: "owner",
+        status: input.status,
+        provenance: { note: input.note },
+      })
+      if (!made.ok) throw new Error(made.reason)
+      await store.create(made.value)
+    }
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    const rows = await ports.butler.listExistingMemories({
+      userId: "user-1",
+      projectId: "WFXM",
+    })
+    expect(rows).toEqual([
+      { content: "WFXM 偏好结论先行", memoryKind: "preference", status: "confirmed" },
+    ])
+  })
+
   it("dedupes paraphrased intake summary against confirmed human preference", async () => {
     const existing = createDurableMemoryRecord({
       subject: "user-1",

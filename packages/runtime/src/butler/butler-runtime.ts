@@ -503,7 +503,7 @@ export class ButlerRuntime {
     if (!transcript) return null
 
     const occurredAt = options.now ?? this.clock()
-    const parsed = await this.extractSummary(transcript)
+    const parsed = await this.extractSummary(transcript, session)
     // 摘要模型调用期间用户可能继续发消息；必须合并最新会话，避免旧快照覆盖新消息。
     const latest = this.sessions.get(conversationId) ?? (await this.store.load(conversationId))
     if (!latest) {
@@ -1741,14 +1741,48 @@ export class ButlerRuntime {
     return toWindowOptions(this.options)
   }
 
-  private async extractSummary(transcript: string): Promise<SummaryExtraction> {
+  private async existingMemoryDigest(session: ButlerSessionRecord): Promise<string> {
+    if (this.options.memoryLlmIntakeEnabled !== true) return ""
+    const list = this.options.memory?.listExistingMemories
+    if (!list) return ""
+    try {
+      const rows = await list.call(this.options.memory, {
+        userId: session.userId,
+        limit: 40,
+        ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
+      })
+      if (rows.length === 0) return ""
+      const statusLabel: Record<string, string> = {
+        confirmed: "已确认",
+        candidate: "待确认",
+        rejected: "已拒绝",
+        superseded: "已取代",
+      }
+      return rows
+        .map((row) => {
+          const status = statusLabel[row.status ?? ""] ?? row.status ?? "已有"
+          const kind = row.memoryKind ?? "fact"
+          return `- [${status}/${kind}] ${clipText(row.content.replace(/\s+/gu, " "), 160)}`
+        })
+        .join("\n")
+    } catch (error) {
+      this.logger.warn("[butler] load existing memories for intake failed", error)
+      return ""
+    }
+  }
+
+  private async extractSummary(
+    transcript: string,
+    session: ButlerSessionRecord,
+  ): Promise<SummaryExtraction> {
     const intakeEnabled = this.options.memoryLlmIntakeEnabled === true
     const fallback = transcriptFallback(transcript)
+    const existing = await this.existingMemoryDigest(session)
     let raw = ""
     try {
       const completion = await this.options.model.complete({
         messages: [
-          { role: "system", content: resolveSummaryPrompt(intakeEnabled) },
+          { role: "system", content: resolveSummaryPrompt(intakeEnabled, existing) },
           { role: "user", content: transcript },
         ],
       })
