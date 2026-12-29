@@ -26,6 +26,7 @@ export interface SharedButlerMemory extends ButlerMemoryPort {
     query: string,
     limit?: number,
     userId?: string,
+    projectId?: string,
   ): Promise<readonly RecalledUserMemory[]>
 }
 
@@ -284,6 +285,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
       query: string,
       limit?: number,
       _userId?: string,
+      projectIdArg?: string,
     ): Promise<readonly RecalledUserMemory[]> {
       const owner = sharedOwnerId
       try {
@@ -292,7 +294,7 @@ export function createHttpMemoryPorts(options: HttpMemoryPortsOptions): SharedMe
           text: query,
           limit: limit ?? userLimit,
         })
-        const projectId = await currentProjectId()
+        const projectId = projectIdArg ?? (await currentProjectId())
         const projectHits =
           projectId === undefined
             ? []

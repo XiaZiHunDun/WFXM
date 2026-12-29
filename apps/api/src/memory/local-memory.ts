@@ -64,6 +64,12 @@ function normalizeForDedup(text: string): string {
   return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
 }
 
+function projectScopeFromNote(note: string | undefined): string | undefined {
+  if (!note) return undefined
+  const match = /project:([^\s;,]+)/.exec(note)
+  return match?.[1]
+}
+
 function truncateContent(text: string): string {
   const trimmed = text.trim()
   if (trimmed.length <= MAX_CONTENT_CHARS) return trimmed
@@ -282,15 +288,24 @@ export function createDurableMemoryAdapter(
       async recallUserMemory(
         query: string,
         limit?: number,
+        _userId?: string,
+        projectId?: string,
       ): Promise<readonly RecalledUserMemory[]> {
         if (!envTruthy(env["BUTLER_V5_DURABLE_MEMORY"])) return []
         if (subject.length === 0) return []
         try {
-          const records = await options.store.listBySubject({
+          const all = await options.store.listBySubject({
             subject,
             status: "confirmed",
             limit: 40,
           })
+          const records =
+            projectId === undefined
+              ? all
+              : all.filter((row) => {
+                  const scope = projectScopeFromNote(row.provenance.note)
+                  return scope === undefined || scope === projectId
+                })
           const selected = selectDurableMemoriesForWorkingSet({
             records,
             nowMs: now(),

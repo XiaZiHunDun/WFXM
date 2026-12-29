@@ -3,6 +3,7 @@ import { confirmDurableMemory } from "@butler/domain/knowledge/durable-memory.js
 import { createDurableMemoryStore } from "@butler/persistence"
 import { makeTestDb, type TestDb } from "@butler/persistence/testing.js"
 import { createDurableMemoryAdapter } from "./local-memory.js"
+import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
 
 let db: TestDb
 let store: ReturnType<typeof createDurableMemoryStore>
@@ -86,6 +87,24 @@ describe("durable memory adapter", () => {
     expect(preferences).toHaveLength(1)
     expect(preferences[0]?.content).toContain("要点列表")
     expect(preferences[0]?.provenance.note).toContain("project:wechat")
+  })
+
+  it("filters durable recall by active project scope", async () => {
+    const created = createDurableMemoryRecord({
+      subject: "user-scope",
+      content: "WFXM 项目部署路径在 /home/ailearn/wfxm-zero-rc15",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+    })
+    if (!created.ok) throw new Error(created.reason)
+    await store.create(created.value)
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-scope", env: RECALL_ON })
+
+    const inWechat = await ports.butler.recallUserMemory("WFXM 部署路径", 8, "u", "wechat")
+    expect(inWechat).toHaveLength(1)
+    const inLingWen = await ports.butler.recallUserMemory("WFXM 部署路径", 8, "u", "LingWen1")
+    expect(inLingWen).toHaveLength(0)
   })
 
   it("skips redundant summary/profile and near-duplicate intake proposals", async () => {
