@@ -7,7 +7,13 @@
 import type { ConversationLoopResult } from "@butler/runtime/execution/index.js"
 
 /** 单轮管家执行结果，等价于执行层会话循环结果。 */
-export type ButlerLoopResult = ConversationLoopResult
+export type ButlerLoopResult = ConversationLoopResult & {
+  /** `/忘记` 时要求 runtime 清除当前会话历史中的对应记忆痕迹。 */
+  readonly memoryRedaction?: {
+    readonly memoryId: string
+    readonly content: string
+  }
+}
 
 /** 供运维排查的执行日志接口。 */
 export interface ButlerLoopLogger {
