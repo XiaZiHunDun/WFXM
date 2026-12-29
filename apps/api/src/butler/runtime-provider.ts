@@ -53,7 +53,11 @@ import {
   createMailSendCoordinator,
   type MailSendAuditEvent,
 } from "./mail-send.js"
-import { createDurableMemoryRecord } from "@butler/domain/knowledge/durable-memory.js"
+import {
+  createDurableMemoryRecord,
+  rejectDurableMemory,
+} from "@butler/domain/knowledge/durable-memory.js"
+import { applyMemoryConfirm } from "../memory/apply-memory-confirm.js"
 import { makeDedupChecker } from "../http/owner-routes/memory-dedup.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
@@ -300,6 +304,58 @@ export function createButlerRuntimeProvider(
     const saved = await store.create(created.value)
     return { id: saved.id }
   }
+  const reviewMemory = async (input: {
+    readonly userId: string
+    readonly id: string
+    readonly projectId?: string
+    readonly action: "confirm" | "reject"
+  }) => {
+    const store = wiring.durableMemoryStore
+    if (!store) return null
+    try {
+      const subject = resolveOwnerMemorySubject(env, input.userId)
+      const token = input.id.trim()
+      if (token.length === 0)
+        return { ok: false as const, reason: "请提供候选记忆的短编号或完整 id。" }
+      const rows = await store.listBySubject({ subject, limit: 1000 })
+      const record = rows.find((row) => {
+        if (row.id !== token && row.id.slice(0, 8) !== token) return false
+        if (input.projectId !== undefined) {
+          const note = row.provenance.note ?? ""
+          if (note.length > 0 && !note.includes(input.projectId)) return false
+        }
+        return true
+      })
+      if (!record) return { ok: false as const, reason: "没有找到对应的待审记忆。" }
+      if (input.action === "reject") {
+        if (record.status === "rejected" || record.status === "superseded") {
+          return { ok: true as const, id: record.id, content: record.content }
+        }
+        if (record.status !== "candidate") {
+          return {
+            ok: false as const,
+            reason: "已确认记忆不能按候选丢弃，请使用「/忘记 <编号>」。",
+          }
+        }
+        await store.update(rejectDurableMemory(record, Date.now()))
+        return { ok: true as const, id: record.id, content: record.content }
+      }
+      if (record.status !== "candidate") {
+        return { ok: false as const, reason: "该记忆不是待确认候选。" }
+      }
+      const confirmed = await applyMemoryConfirm(store, record)
+      if (!confirmed.ok) return { ok: false as const, reason: confirmed.reason }
+      return {
+        ok: true as const,
+        id: confirmed.confirmed.id,
+        supersededId: confirmed.supersededId,
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console -- memory failures must reach operators
+      console.error("[butler-memory] review memory failed:", error)
+      return null
+    }
+  }
   const extraTools =
     options.extraTools ??
     createButlerExtraTools({
@@ -309,6 +365,7 @@ export function createButlerRuntimeProvider(
       imageTools: imageTools.butlerTools,
       speechTools: speechTools.butlerTools,
       stageMemory,
+      reviewMemory,
       mailSendCoordinator,
       ...(options.keylessWebSearch === undefined
         ? {}

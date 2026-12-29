@@ -243,6 +243,20 @@ const REMEMBER_TOOL = spec(
   ["text"],
 )
 
+const REJECT_MEMORY_TOOL = spec(
+  "reject_memory",
+  "丢弃一条尚未确认的候选记忆；需要用户上一轮候选回执中的编号。",
+  { id: { type: "string", description: "候选记忆的短编号或完整 id" } },
+  ["id"],
+)
+
+const CONFIRM_MEMORY_TOOL = spec(
+  "confirm_memory",
+  "确认一条待审候选记忆；需要用户上一轮候选回执中的编号。",
+  { id: { type: "string", description: "候选记忆的短编号或完整 id" } },
+  ["id"],
+)
+
 const TODO_CREATE_TOOL = spec(
   "todo_create",
   "把一件或多件事加入个人待办。",
@@ -774,6 +788,24 @@ export const BUTLER_TOOL_DESCRIPTORS: Readonly<Record<string, ButlerToolDescript
     timeoutMs: 15_000,
     scopes: ["owner", "session", "project"],
     summary: "写候选记忆（需确认后生效）",
+  },
+  reject_memory: {
+    ...REJECT_MEMORY_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 2,
+    timeoutMs: 15_000,
+    scopes: ["owner", "session", "project"],
+    summary: "丢弃候选记忆",
+  },
+  confirm_memory: {
+    ...CONFIRM_MEMORY_TOOL,
+    layer: "butler",
+    sideEffect: "write",
+    maxCallsPerTurn: 2,
+    timeoutMs: 15_000,
+    scopes: ["owner", "session", "project"],
+    summary: "确认候选记忆",
   },
   todo_create: {
     ...TODO_CREATE_TOOL,

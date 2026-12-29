@@ -17,6 +17,8 @@ import {
   type DurableMemoryRecord,
 } from "@butler/domain/knowledge/durable-memory.js"
 import { profileSlotRowsFromSnapshot } from "@butler/domain/knowledge/durable-memory-profile.js"
+import { findSimilarMemories, trigramJaccard } from "@butler/domain/knowledge/dedup.js"
+import { parseDedupConfig } from "./dedup-config.js"
 import {
   createDurableMemoryFromProposal,
   durableMemoryKindFromButlerFactKind,
@@ -56,6 +58,10 @@ function logMemoryIssue(message: string): void {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function normalizeForDedup(text: string): string {
+  return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
 }
 
 function truncateContent(text: string): string {
@@ -98,6 +104,7 @@ export function createDurableMemoryAdapter(
   const env = options.env ?? process.env
   const now = options.now ?? Date.now
   const subject = options.ownerId.trim()
+  const dedupCfg = parseDedupConfig(env)
 
   async function listRecent(): Promise<readonly DurableMemoryRecord[]> {
     return options.store.listBySubject({ subject, limit: DEDUPE_SCAN_LIMIT })
@@ -142,6 +149,34 @@ export function createDurableMemoryAdapter(
     return rows.some((row) => row.provenance.messageId === messageId)
   }
 
+  async function isDuplicateContent(content: string): Promise<boolean> {
+    if (await hasContent(content)) return true
+    if (!dedupCfg.enabled) return false
+    try {
+      const similar = await findSimilarMemories({
+        store: options.store,
+        subject,
+        content,
+        threshold: dedupCfg.threshold,
+        statuses: ["candidate", "confirmed"],
+        recentMs: dedupCfg.recentMs,
+        limit: dedupCfg.limit,
+      })
+      if (similar.best !== null) return true
+      const normalized = normalizeForDedup(content)
+      if (normalized.length === 0) return false
+      const rows = await listRecent()
+      return rows.some((row) => {
+        if (row.status !== "candidate" && row.status !== "confirmed") return false
+        const other = normalizeForDedup(row.content)
+        return other.length > 0 && trigramJaccard(normalized, other) >= dedupCfg.threshold
+      })
+    } catch (error) {
+      logMemoryIssue(`durable intake dedup failed: ${errorMessage(error)}`)
+      return false
+    }
+  }
+
   return {
     butler: {
       async recordSessionSummary(event: ButlerSessionSummaryEvent): Promise<void> {
@@ -150,13 +185,15 @@ export function createDurableMemoryAdapter(
             sessionId: event.sessionId,
             ...(event.projectId?.trim() ? { scopeProjectId: event.projectId.trim() } : {}),
           }
-          for (const proposal of event.structuredProposals ?? []) {
+          const proposals = event.structuredProposals ?? []
+          const hasStructured = proposals.length > 0
+          for (const proposal of proposals) {
             const content = truncateContent(
               proposal.title && proposal.title.trim().length > 0
                 ? `${proposal.title.trim()}\n${proposal.content.trim()}`
                 : proposal.content.trim(),
             )
-            if (content.length === 0 || (await hasContent(content))) continue
+            if (content.length === 0 || (await isDuplicateContent(content))) continue
             const kind = proposal.memoryKind as DurableMemoryKind
             const made = createDurableMemoryFromProposal({
               _tag: "SessionSummaryFact",
@@ -172,49 +209,53 @@ export function createDurableMemoryAdapter(
             if (made.ok) await options.store.create(made.value)
             else logMemoryIssue(`durable structured intake rejected: ${made.reason}`)
           }
-          const summary = truncateContent(event.summary)
-          if (summary.length > 0 && !(await hasContent(summary))) {
-            const made = createDurableMemoryFromProposal({
-              _tag: "SessionSummaryFact",
-              subject,
-              content: summary,
-              evidence,
-            })
-            if (made.ok) await options.store.create(made.value)
-            else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
-          }
-          if (event.profile) {
-            for (const slot of profileSlotRowsFromSnapshot(event.profile)) {
-              if (await hasContent(slot.content)) continue
+          // 结构化 intake 已产出 proposals 时，summary/profile/facts 只是同内容的
+          // 另一种表述，不再各自生成候选（避免一次摘要刷出多条相似候选）。
+          if (!hasStructured) {
+            const summary = truncateContent(event.summary)
+            if (summary.length > 0 && !(await isDuplicateContent(summary))) {
               const made = createDurableMemoryFromProposal({
                 _tag: "SessionSummaryFact",
                 subject,
-                content: slot.content,
-                memoryKind: "profile_slot",
-                canonicalKey: slot.canonicalKey,
-                payload: slot.payload,
+                content: summary,
                 evidence,
               })
               if (made.ok) await options.store.create(made.value)
-              else logMemoryIssue(`durable profile slot rejected: ${made.reason}`)
+              else logMemoryIssue(`durable session summary rejected: ${made.reason}`)
             }
-          }
-          for (const fact of event.facts ?? []) {
-            const content = truncateContent(`${fact.title}\n${fact.text}`)
-            if (content.length === 0 || (await hasContent(content))) continue
-            const made = createDurableMemoryFromProposal({
-              _tag: "SessionSummaryFact",
-              subject,
-              content,
-              evidence,
-              memoryKind: durableMemoryKindFromButlerFactKind(fact.kind),
-              payload: {
-                factKind: fact.kind ?? "note",
-                tags: (fact.tags ?? []).join(","),
-              },
-            })
-            if (made.ok) await options.store.create(made.value)
-            else logMemoryIssue(`durable session fact rejected: ${made.reason}`)
+            if (event.profile) {
+              for (const slot of profileSlotRowsFromSnapshot(event.profile)) {
+                if (await isDuplicateContent(slot.content)) continue
+                const made = createDurableMemoryFromProposal({
+                  _tag: "SessionSummaryFact",
+                  subject,
+                  content: slot.content,
+                  memoryKind: "profile_slot",
+                  canonicalKey: slot.canonicalKey,
+                  payload: slot.payload,
+                  evidence,
+                })
+                if (made.ok) await options.store.create(made.value)
+                else logMemoryIssue(`durable profile slot rejected: ${made.reason}`)
+              }
+            }
+            for (const fact of event.facts ?? []) {
+              const content = truncateContent(`${fact.title}\n${fact.text}`)
+              if (content.length === 0 || (await isDuplicateContent(content))) continue
+              const made = createDurableMemoryFromProposal({
+                _tag: "SessionSummaryFact",
+                subject,
+                content,
+                evidence,
+                memoryKind: durableMemoryKindFromButlerFactKind(fact.kind),
+                payload: {
+                  factKind: fact.kind ?? "note",
+                  tags: (fact.tags ?? []).join(","),
+                },
+              })
+              if (made.ok) await options.store.create(made.value)
+              else logMemoryIssue(`durable session fact rejected: ${made.reason}`)
+            }
           }
         } catch (error) {
           logMemoryIssue(`durable session write failed: ${errorMessage(error)}`)
