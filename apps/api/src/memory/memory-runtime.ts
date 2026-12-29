@@ -202,12 +202,15 @@ export function createMemoryChain(options: MemoryChainOptions): MemoryChain {
         query: string,
         limit?: number,
         userId?: string,
+        projectId?: string,
       ): Promise<readonly RecalledUserMemory[]> {
         if (primary !== undefined && !breakerOpen()) {
           const failuresBefore = consecutiveFailures
           try {
             const hits = await withTimeout(
-              primary.ports.butler.recallUserMemory(query, limit, userId),
+              projectId === undefined
+                ? primary.ports.butler.recallUserMemory(query, limit, userId)
+                : primary.ports.butler.recallUserMemory(query, limit, userId, projectId),
               readTimeoutMs,
               "recallUserMemory",
             )
@@ -225,7 +228,9 @@ export function createMemoryChain(options: MemoryChainOptions): MemoryChain {
         if (fallback === undefined) return []
         try {
           const hits = await withTimeout(
-            fallback.ports.butler.recallUserMemory(query, limit, userId),
+            projectId === undefined
+              ? fallback.ports.butler.recallUserMemory(query, limit, userId)
+              : fallback.ports.butler.recallUserMemory(query, limit, userId, projectId),
             readTimeoutMs,
             "recallUserMemory:fallback",
           )
