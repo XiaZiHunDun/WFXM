@@ -368,6 +368,34 @@ docker compose start postgres
 
 ---
 
+### 6.5 SQLite 切换后生产检查清单（Phase S）
+
+适用：`config.yaml` 中 `server.database: sqlite`、单文件 `data/v5.sqlite`。
+
+**运行中检查**
+
+- 健康与版本：`curl -fsS http://127.0.0.1:3010/health` 返回 `status: ok`、`checks.db.status: up`，版本为当前线上版本。
+- 进程与端口：`bin/butler status` 正常；`readlink /proc/<pid>/exe` 使用 Node 22.23.x（better-sqlite3 在 22.13 下会崩溃）。
+- 自检：`bin/butler doctor --no-api --config <安装根>/config.yaml` 无 FAIL/WARN；`data/butler.log` 无 `unrecognized token` / `no such function` 等 SQL 报错，`observability-heartbeat` 为 healthy。
+- 数据文件：`data/v5.sqlite` 存在且权限合理；观察 WAL 文件 `v5.sqlite-wal` 无持续异常增长。
+- 配置：`config.yaml` 为 `database: sqlite` 且 `sqlitePath` 指向数据文件；`runtime.env` 保留 `BUTLER_V5_BUTLER_SESSION_STORE=drizzle`。
+
+**备份与恢复（先停服）**
+
+```bash
+bin/butler stop
+bin/butler backup --output backups/manual-$(date +%Y%m%d-%H%M%S)
+# 检查 manifest.json: kind=sqlite，且包含 v5.sqlite / memory.json / attachments/ / ilink/ilink-sync.json
+bin/butler restore backups/<目录名>
+bin/butler start --daemon
+```
+
+- 运行中备份会被 `ensureStopped` 拒绝（不建议 `--force`，避免 SQLite 文件与 WAL 不一致）。
+- 恢复前现有数据会改名为 `*.pre-restore-<时间戳>`；恢复后校验 `PRAGMA integrity_check` 与核心表行数再启动。
+- 观察期内保留切换前 PGlite 备份与旧版本目录；确认真实微信消息、任务、提醒、记忆录入稳定后再清理旧 PGlite 数据。
+
+---
+
 ## §7 Upgrade
 
 ```bash
