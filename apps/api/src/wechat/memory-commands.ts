@@ -374,11 +374,18 @@ export async function tryWechatMemoryCommand(args: {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
     }
     const tokenRaw = (naturalConfirm[1] ?? "").trim()
-    const candidates = await store.listBySubject({ subject, status: "candidate", limit: 20 })
+    // 指定编号时扫描更多候选，避免 /记忆候选 展示的编号被期间新增的候选挤出前 20。
+    const candidates = await store.listBySubject({
+      subject,
+      status: "candidate",
+      limit: tokenRaw.length > 0 ? 1000 : 20,
+    })
 
     const legacyConfirm = async (record: (typeof candidates)[number] | undefined) => {
       if (!record) {
-        return done("没有待审的记忆。", ["wechat-memory: confirm none"])
+        return done(tokenRaw.length > 0 ? "没有找到对应的待审记忆。" : "没有待审的记忆。", [
+          "wechat-memory: confirm none",
+        ])
       }
       const result = await applyMemoryConfirm(store, record)
       if (!result.ok) {

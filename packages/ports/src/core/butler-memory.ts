@@ -39,6 +39,8 @@ export interface ButlerStructuredMemoryProposal {
 export interface ButlerSessionSummaryEvent {
   readonly userId: string
   readonly sessionId: string
+  /** Session project scope; keeps LLM-intake candidates visible under `/记忆候选`. */
+  readonly projectId?: string
   readonly summary: string
   readonly profile?: ButlerProfileSnapshot
   readonly facts?: readonly ButlerMemoryFact[]
