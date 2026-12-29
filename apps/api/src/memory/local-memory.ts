@@ -111,11 +111,24 @@ function ngramCoverage(a: string, b: string, size: number): number {
   return hit / source.size
 }
 
-/** 同项目内「同一事实换措辞/多一个标题」的词面近似重复（双向 bigram 覆盖）。 */
+const DEDUP_SHARED_SEGMENT_CHARS = 8
+
+function sharesDistinctiveSegment(a: string, b: string): boolean {
+  const shorter = a.length <= b.length ? a : b
+  const longer = a.length <= b.length ? b : a
+  if (shorter.length < DEDUP_SHARED_SEGMENT_CHARS) return false
+  for (let index = 0; index + DEDUP_SHARED_SEGMENT_CHARS <= shorter.length; index += 1) {
+    if (longer.includes(shorter.slice(index, index + DEDUP_SHARED_SEGMENT_CHARS))) return true
+  }
+  return false
+}
+
+/** 同项目内「同一事实换措辞/多一个标题」的词面近似重复（双向 bigram 覆盖/共享长片段）。 */
 function isNearDuplicateNormalized(a: string, b: string, threshold: number): boolean {
   if (a === b) return true
   const shorter = Math.min(a.length, b.length)
   if (shorter === 0) return false
+  if (sharesDistinctiveSegment(a, b)) return true
   const ratio = Math.max(a.length, b.length) / shorter
   if (ratio > 1.35) return false
   const required = Math.max(0.72, Math.min(threshold, 0.85) - 0.1)
