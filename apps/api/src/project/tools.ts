@@ -612,8 +612,7 @@ function makeRecallDocumentTool(ctx: ButlerToolContext): ToolDefinition {
     if (!store) {
       return { ok: false, reason: "文档库暂不可用" }
     }
-    const subject =
-      (ctx.memorySubject ?? "").trim() || resolveOwnerMemorySubject(ctx.env ?? process.env)
+    const subject = (ctx.memorySubject ?? "").trim() || "owner"
     const query = typeof args["query"] === "string" ? args["query"] : ""
     const limitRaw = typeof args["limit"] === "number" ? args["limit"] : 3
     const limit = Math.min(10, Math.max(1, Math.floor(limitRaw)))

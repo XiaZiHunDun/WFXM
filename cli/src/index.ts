@@ -2013,15 +2013,23 @@ program
   .argument("<action>", "list | add | confirm | reject | delete")
   .argument("[arg]", "content for add, or memoryId for confirm/reject/delete")
   .option("--api <url>", "API base URL", "http://127.0.0.1:3000")
-  .option("--subject <id>", "memory subject", "owner")
+  .option("--subject <id>", "memory subject")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--env <path>", "env 文件路径")
   .action(
-    async (action: string, arg: string | undefined, opts: { api: string; subject: string }) => {
+    async (
+      action: string,
+      arg: string | undefined,
+      opts: { api: string; subject?: string; config?: string; env?: string },
+    ) => {
+      prepareEnv(opts.env, opts.config)
+      const subject = (opts.subject ?? "").trim() || resolveMemoryOwnerSubject(process.env, "owner")
       const headers = {
         "content-type": "application/json",
       }
       if (action === "list") {
         const res = await fetch(
-          `${opts.api}/v1/owner/memories?subject=${encodeURIComponent(opts.subject)}`,
+          `${opts.api}/v1/owner/memories?subject=${encodeURIComponent(subject)}`,
           { headers },
         )
         console.log(await res.text())
@@ -2037,7 +2045,7 @@ program
           method: "POST",
           headers,
           body: JSON.stringify({
-            subject: opts.subject,
+            subject,
             content: arg,
             sourceKind: "owner",
           }),
