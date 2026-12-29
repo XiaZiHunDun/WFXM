@@ -10,6 +10,7 @@ export const MEMORY_LLM_INTAKE_SYSTEM_PROMPT = [
   '"proposals":[{"memoryKind":"preference|fact|convention|commitment|profile_slot","content":"完整陈述",',
   '"canonicalKey":"可选，如 profile:preferences","title":"可选短标题","payload":{"slot":"","value":""}}]}',
   "规则：每条 proposal 必须是长期有效信息；仅写 candidate 级事实，不要写一次性任务步骤。",
+  "同一事实只写一条 proposal；不要用不同表述重复描述同一偏好或约定；summary 只做一句话概括，不复述 proposals 内容。",
   "preference/习惯/称呼/沟通风格优先标 memoryKind；结构化 profile 用 profile_slot + canonicalKey。",
   "没有信息则 proposals 为 []。",
 ].join("\n")

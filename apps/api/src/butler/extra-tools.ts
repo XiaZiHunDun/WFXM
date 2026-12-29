@@ -24,7 +24,14 @@ import { WEB_SEARCH_LLM_TOOLS, makeWebSearchTool } from "./web-search-tools.js"
 import { createKeylessWebSearcher, resolveWebToolsConfig } from "@butler/runtime/web/index.js"
 import type { KeylessWebSearcher } from "@butler/runtime/web/index.js"
 import { isRemindersEnabled } from "./reminder-config.js"
-import { makeRememberTool, REMEMBER_LLM_TOOLS, type StageMemoryResult } from "./memory-tools.js"
+import {
+  makeMemoryReviewTool,
+  makeRememberTool,
+  MEMORY_REVIEW_LLM_TOOLS,
+  REMEMBER_LLM_TOOLS,
+  type MemoryReviewToolContext,
+  type StageMemoryResult,
+} from "./memory-tools.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "./reminder-tools.js"
 import { makeTodoTools, TODO_LLM_TOOLS } from "./todo-tools.js"
 import { makeSendWechatFileTool } from "../wechat/send-wechat-file.js"
@@ -86,6 +93,8 @@ export function createButlerExtraTools(args: {
     readonly text: string
     readonly projectId?: string
   }) => Promise<StageMemoryResult>
+  /** 候选记忆确认/丢弃工具；未注入时不提供 `confirm_memory` / `reject_memory`。 */
+  readonly reviewMemory?: MemoryReviewToolContext["reviewMemory"]
   /** 测试注入：替换默认的无 key 浏览器检索。 */
   readonly keylessWebSearch?: KeylessWebSearcher
   /** 测试注入：替换默认的邮件 Python 查询桥。 */
@@ -149,6 +158,29 @@ export function createButlerExtraTools(args: {
           return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
         },
       })
+    }
+    const reviewMemory = args.reviewMemory
+    if (reviewMemory !== undefined) {
+      const specs = new Map(MEMORY_REVIEW_LLM_TOOLS.map((spec) => [spec.name, spec]))
+      for (const action of ["confirm", "reject"] as const) {
+        const spec = specs.get(action === "confirm" ? "confirm_memory" : "reject_memory")
+        if (spec === undefined) continue
+        const reviewTool = makeMemoryReviewTool(
+          {
+            userId: input.userId,
+            ...(projectId === undefined ? {} : { projectId }),
+            reviewMemory,
+          },
+          action,
+        )
+        tools.push({
+          spec,
+          async execute(raw) {
+            const result = await reviewTool.run({ ...raw })
+            return result.ok ? stringifyOutput(result.output) : `[error] ${result.reason}`
+          },
+        })
+      }
     }
     // P20 P0：个人待办，纯本地状态，不依赖工作区。
     const todoStore = args.wiring.todoStore

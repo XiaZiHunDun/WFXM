@@ -317,6 +317,32 @@ export async function tryWechatMemoryCommand(args: {
     ])
   }
 
+  const naturalReject =
+    /^(?:\/拒绝记忆|拒绝记忆|(?:删掉|删除|不要|拒绝|不用)(?:这条|该条|刚才那条)?(?:候选)?记忆)(?:\s+([\s\S]*?))?\s*[。！!]?\s*$/u.exec(
+      trimmed,
+    )
+  if (naturalReject) {
+    if (!store) {
+      return done("记忆存储不可用。", ["wechat-memory: no store"])
+    }
+    const tokenRaw = (naturalReject[1] ?? "").trim()
+    const candidates = await store.listBySubject({
+      subject,
+      status: "candidate",
+      limit: tokenRaw.length > 0 ? 1000 : 20,
+    })
+    const target = tokenRaw
+      ? candidates.find((c) => c.id === tokenRaw || shortId(c.id) === tokenRaw)
+      : candidates[0]
+    if (!target) {
+      return done(tokenRaw.length > 0 ? "没有找到对应的待审记忆。" : "没有待审的记忆。", [
+        "wechat-memory: reject none",
+      ])
+    }
+    await store.update(rejectDurableMemory(target, Date.now()))
+    return done(`已丢弃候选记忆 ${shortId(target.id)}。`, [`wechat-memory: reject ${target.id}`])
+  }
+
   if (trimmed.startsWith("/忘记")) {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])
@@ -368,7 +394,10 @@ export async function tryWechatMemoryCommand(args: {
 
   // 候选提示文案是“回复「/确认记忆」”，但用户经常直接回“确认记忆”。
   // 两种写法都必须落到命令处理器，否则 LLM 会回“已生效”造成假成功。
-  const naturalConfirm = /^(?:\/确认记忆|确认记忆)(?:\s+([\s\S]*?))?\s*[。！!]?\s*$/u.exec(trimmed)
+  const naturalConfirm =
+    /^(?:\/确认记忆|确认记忆|确认(?:这条|该条|刚才那条)?(?:候选)?记忆)(?:\s+([\s\S]*?))?\s*[。！!]?\s*$/u.exec(
+      trimmed,
+    )
   if (naturalConfirm) {
     if (!store) {
       return done("记忆存储不可用。", ["wechat-memory: no store"])

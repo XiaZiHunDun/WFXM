@@ -8,8 +8,18 @@ import type { LLMTool } from "@butler/adapters"
 import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runtime/tool-runtime.js"
 
 export const REMEMBER_TOOL_NAMES = ["remember"] as const
+export const MEMORY_REVIEW_TOOL_NAMES = ["reject_memory", "confirm_memory"] as const
 
 export type StageMemoryResult = { readonly id: string } | { readonly duplicate: string } | null
+export type ReviewMemoryResult =
+  | {
+      readonly ok: true
+      readonly id: string
+      readonly content?: string
+      readonly supersededId?: string | null
+    }
+  | { readonly ok: false; readonly reason: string }
+  | null
 
 export const REMEMBER_LLM_TOOLS: readonly LLMTool[] = [
   {
@@ -29,6 +39,33 @@ export const REMEMBER_LLM_TOOLS: readonly LLMTool[] = [
   },
 ]
 
+export const MEMORY_REVIEW_LLM_TOOLS: readonly LLMTool[] = [
+  {
+    name: "reject_memory",
+    description:
+      "丢弃/删除一条尚未确认的候选记忆。当用户针对上一轮提出的候选记忆说「不用了/算了/删掉/不要了」时调用；必须从上一条候选回执中传入 id（短编号或完整 id），不要猜测，也不要用它删除提醒、任务或其他对象。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "候选记忆的短编号或完整 id（来自上一轮回执）。" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "confirm_memory",
+    description:
+      "确认一条待审候选记忆使其生效。当用户针对上一轮提出的候选记忆说「确认/可以/就这样」时调用；必须从上一条候选回执中传入 id（短编号或完整 id），不要猜测，也不要用它确认任务、审批或其他操作。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "候选记忆的短编号或完整 id（来自上一轮回执）。" },
+      },
+      required: ["id"],
+    },
+  },
+]
+
 export interface RememberToolContext {
   readonly userId: string
   readonly projectId?: string
@@ -37,6 +74,17 @@ export interface RememberToolContext {
     readonly text: string
     readonly projectId?: string
   }) => Promise<StageMemoryResult>
+}
+
+export interface MemoryReviewToolContext {
+  readonly userId: string
+  readonly projectId?: string
+  readonly reviewMemory?: (input: {
+    readonly userId: string
+    readonly id: string
+    readonly projectId?: string
+    readonly action: "confirm" | "reject"
+  }) => Promise<ReviewMemoryResult>
 }
 
 export function makeRememberTool(ctx: RememberToolContext): ToolDefinition {
@@ -69,6 +117,56 @@ export function makeRememberTool(ctx: RememberToolContext): ToolDefinition {
           ok: true,
           output: `已记录候选记忆（${staged.id.slice(0, 8)}）：${preview}\n回复「/确认记忆」后生效。`,
           meta: { memoryId: staged.id },
+        }
+      } catch (err) {
+        return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  }
+}
+
+export function makeMemoryReviewTool(
+  ctx: MemoryReviewToolContext,
+  action: "confirm" | "reject",
+): ToolDefinition {
+  const name = action === "confirm" ? "confirm_memory" : "reject_memory"
+  return {
+    name: makeToolName(name),
+    risk: "low",
+    async run(args: Record<string, unknown>): Promise<RunResult> {
+      const review = ctx.reviewMemory
+      if (review === undefined) {
+        return { ok: false, reason: "当前没有接入记忆候选队列。" }
+      }
+      const id = typeof args["id"] === "string" ? args["id"].trim() : ""
+      if (id.length === 0) {
+        return { ok: false, reason: "请提供候选记忆的短编号或完整 id。" }
+      }
+      try {
+        const result = await review({
+          userId: ctx.userId,
+          id,
+          ...(ctx.projectId === undefined ? {} : { projectId: ctx.projectId }),
+          action,
+        })
+        if (result === null) {
+          return { ok: false, reason: "这条记忆暂时没有处理成功，请稍后再试。" }
+        }
+        if (!result.ok) return { ok: false, reason: result.reason }
+        const shortId = result.id.slice(0, 8)
+        if (action === "reject") {
+          return {
+            ok: true,
+            output: `已丢弃候选记忆（${shortId}），它不会生效。`,
+            meta: { memoryId: result.id },
+          }
+        }
+        return {
+          ok: true,
+          output:
+            `已确认记忆（${shortId}），现在开始生效。` +
+            (result.supersededId ? `（已取代旧记忆 ${result.supersededId.slice(0, 8)}）` : ""),
+          meta: { memoryId: result.id },
         }
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }

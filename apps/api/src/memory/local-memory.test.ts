@@ -81,10 +81,30 @@ describe("durable memory adapter", () => {
       occurredAt: "2026-12-25T00:00:00.000Z",
     })
     const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    expect(rows).toHaveLength(1)
     const preferences = rows.filter((row) => row.memoryKind === "preference")
     expect(preferences).toHaveLength(1)
     expect(preferences[0]?.content).toContain("要点列表")
     expect(preferences[0]?.provenance.note).toContain("project:wechat")
+  })
+
+  it("skips redundant summary/profile and near-duplicate intake proposals", async () => {
+    const ports = createDurableMemoryAdapter({ store, ownerId: "user-1", env: RECALL_ON })
+    await ports.butler.recordSessionSummary({
+      userId: "user-1",
+      sessionId: "s-llm-dup",
+      projectId: "wechat",
+      summary: "周报用表格发，别写长篇",
+      profile: { communicationStyle: "简洁直接" },
+      structuredProposals: [
+        { memoryKind: "preference", content: "周报用表格发，别写长篇" },
+        { memoryKind: "preference", content: "周报用表格发，别写长篇！" },
+      ],
+      occurredAt: "2026-12-25T00:00:00.000Z",
+    })
+    const rows = await store.listBySubject({ subject: "user-1", status: "candidate" })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.content).toContain("周报")
   })
 
   it("stores session profile as profile_slot candidates with payload", async () => {

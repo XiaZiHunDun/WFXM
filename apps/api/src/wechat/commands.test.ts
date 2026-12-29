@@ -486,6 +486,56 @@ describe("memory candidate review", () => {
     expect(result).toBeNull()
   })
 
+  it("confirms via natural-language 确认这条记忆 <id>", async () => {
+    const a = createDurableMemoryRecord({
+      subject: "owner-NL4",
+      content: "模糊确认候选",
+      sourceKind: "owner",
+      status: "candidate",
+    })
+    if (!a.ok) throw new Error("seed")
+    const s1 = await store().create(a.value)
+
+    const result = await tryWechatMemoryCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-NL4",
+      content: `确认这条记忆 ${s1.id.slice(0, 8)}`,
+      env: h.env,
+    })
+    expect(result?.reply).toContain(`已确认记忆 ${s1.id.slice(0, 8)}`)
+  })
+
+  it("rejects a candidate via natural-language 删掉这条记忆 <id>", async () => {
+    const a = createDurableMemoryRecord({
+      subject: "owner-reject",
+      content: "不需要的候选",
+      sourceKind: "owner",
+      status: "candidate",
+    })
+    if (!a.ok) throw new Error("seed")
+    const s1 = await store().create(a.value)
+
+    const result = await tryWechatMemoryCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-reject",
+      content: `删掉这条记忆 ${s1.id.slice(0, 8)}。`,
+      env: h.env,
+    })
+    expect(result?.reply).toContain(`已丢弃候选记忆 ${s1.id.slice(0, 8)}`)
+    const row = await store().get(s1.id)
+    expect(row?.status).toBe("rejected")
+  })
+
+  it("leaves ambiguous 不用了，删掉吧 to the contextual model tool", async () => {
+    const result = await tryWechatMemoryCommand({
+      wiring: h.wiring,
+      fromUserId: "owner-reject-ambig",
+      content: "不用了，删掉吧。",
+      env: h.env,
+    })
+    expect(result).toBeNull()
+  })
+
   it("/确认记忆 with only a comma falls back to the newest candidate", async () => {
     const a = createDurableMemoryRecord({
       subject: "owner-A",
