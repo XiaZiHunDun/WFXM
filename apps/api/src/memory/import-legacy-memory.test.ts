@@ -73,10 +73,12 @@ describe("importLegacyMemoryFile", () => {
       path,
       defaultSubject: "wx-owner",
       subjectOverrides: { owner: "wx-owner" },
+      projectId: "wechat",
     })
     expect(result).toMatchObject({ scanned: 1, imported: 1, skipped: 0 })
     const rows = await store.listBySubject({ subject: "wx-owner", status: "candidate" })
     expect(rows).toHaveLength(1)
+    expect(rows[0]?.provenance.note).toContain("project:wechat")
     expect(await store.listBySubject({ subject: "owner" })).toHaveLength(0)
   })
 

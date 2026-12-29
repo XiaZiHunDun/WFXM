@@ -26,6 +26,8 @@ export interface ImportLegacyMemoryOptions {
   readonly defaultSubject?: string
   /** Optional ownerId remap (e.g. legacy default `owner` → configured WeChat owner id). */
   readonly subjectOverrides?: Readonly<Record<string, string>>
+  /** Optional project token appended to provenance note (WeChat `/记忆` scoping). */
+  readonly projectId?: string
   readonly dryRun?: boolean
 }
 
@@ -84,14 +86,17 @@ export async function importLegacyMemoryFile(
     }
     const sourceKind = sourceKindOf(row)
     const status = isConfirmedLegacy(row) ? "confirmed" : "candidate"
+    const projectId = options.projectId?.trim() ?? ""
+    const noteBase = `legacy-import;scope=${row.scope};kind=${row.kind};client=${row.client}`
+    const note = projectId.length > 0 ? `${noteBase};project:${projectId}` : noteBase
     const provenance =
       sourceKind === "message"
         ? {
             messageId: `legacy-json:${row.occurredAt || index}`,
-            note: `legacy-import;scope=${row.scope};kind=${row.kind};client=${row.client}`,
+            note,
           }
         : {
-            note: `legacy-import;scope=${row.scope};kind=${row.kind};client=${row.client}`,
+            note,
           }
     const made = createDurableMemoryRecord({
       subject,
