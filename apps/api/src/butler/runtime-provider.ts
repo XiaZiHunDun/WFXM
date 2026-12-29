@@ -277,24 +277,53 @@ export function createButlerRuntimeProvider(
     readonly userId: string
     readonly text: string
     readonly projectId?: string
-  }): Promise<{ readonly id: string } | { readonly duplicate: string } | null> => {
+    readonly corrects?: boolean
+    readonly supersedesId?: string
+  }): Promise<
+    | { readonly id: string; readonly supersedesId?: string | null }
+    | { readonly duplicate: string }
+    | { readonly error: string }
+    | null
+  > => {
     const store = wiring.durableMemoryStore
     if (!store) return null
+    const subject = resolveOwnerMemorySubject(env, input.userId)
+    let supersedesTarget: string | null = null
+    const explicitTarget = input.supersedesId?.trim()
+    if (explicitTarget) {
+      const rows = await store.listBySubject({ subject, limit: 1000 })
+      const target = rows.find(
+        (row) =>
+          (row.id === explicitTarget || row.id.slice(0, 8) === explicitTarget) &&
+          (row.status === "confirmed" || row.status === "candidate"),
+      )
+      if (!target) return { error: "没有找到要取代的旧记忆，请确认编号是否正确。" }
+      if (target.status !== "confirmed") {
+        return { error: "只能取代已确认的记忆；候选记忆请直接确认或丢弃。" }
+      }
+      supersedesTarget = target.id
+    }
+    const projectNote = input.projectId === undefined ? "wechat" : `project:${input.projectId}`
+    const note = input.corrects
+      ? `intake:correction;${projectNote.startsWith("project:") ? projectNote : `project:${projectNote}`}`
+      : projectNote
     const created = createDurableMemoryRecord({
-      subject: resolveOwnerMemorySubject(env, input.userId),
+      subject,
       content: input.text,
       sourceKind: "owner",
       status: "candidate",
-      provenance: { note: input.projectId === undefined ? "wechat" : `project:${input.projectId}` },
+      ...(input.corrects ? { memoryKind: "fact" as const } : {}),
+      ...(supersedesTarget ? { supersedesMemoryId: supersedesTarget } : {}),
+      provenance: { note },
     })
-    if (!created.ok) return null
+    if (!created.ok) return { error: created.reason }
     const hit = await dedup({
       store,
       subject: created.value.subject,
       content: created.value.content,
       force: undefined,
     })
-    if (hit !== null) {
+    if (hit !== null && !(input.corrects === true && hit.status === "confirmed")) {
       return {
         duplicate: `已有相似记忆（${hit.existingMemoryId.slice(0, 8)}，相似度 ${Math.round(
           hit.similarity * 100,
@@ -302,7 +331,10 @@ export function createButlerRuntimeProvider(
       }
     }
     const saved = await store.create(created.value)
-    return { id: saved.id }
+    return {
+      id: saved.id,
+      ...(supersedesTarget ? { supersedesId: supersedesTarget } : {}),
+    }
   }
   const reviewMemory = async (input: {
     readonly userId: string

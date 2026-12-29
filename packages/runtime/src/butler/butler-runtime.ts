@@ -242,7 +242,14 @@ export interface ButlerRuntimeOptions {
     readonly conversationId: string
     readonly text: string
     readonly projectId?: string
-  }) => Promise<{ readonly id: string } | { readonly duplicate: string } | null>
+    readonly corrects?: boolean
+    readonly supersedesId?: string
+  }) => Promise<
+    | { readonly id: string; readonly supersedesId?: string | null }
+    | { readonly duplicate: string }
+    | { readonly error: string }
+    | null
+  >
   readonly clock?: () => string
   readonly logger?: { info?(message: string): void; warn(message: string, extra?: unknown): void }
   /** Phase 1：失败时上报，由频道层生成问题编号并落库；返回编号用于回复。 */
@@ -905,6 +912,7 @@ export class ButlerRuntime {
           ...(projectId === undefined ? {} : { projectId }),
         })
         if (staged === null) return { reply: "这条记忆暂时没有保存成功，请稍后再试。" }
+        if ("error" in staged) return { reply: `这条记忆暂时没有保存成功：${staged.error}` }
         if ("duplicate" in staged) {
           return {
             reply: `这条记忆与已有记忆相似：${staged.duplicate}\n如确需保存，请先确认原记忆是否要更正。`,

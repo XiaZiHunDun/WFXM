@@ -10,7 +10,11 @@ import { makeToolName, type RunResult, type ToolDefinition } from "@butler/runti
 export const REMEMBER_TOOL_NAMES = ["remember"] as const
 export const MEMORY_REVIEW_TOOL_NAMES = ["reject_memory", "confirm_memory"] as const
 
-export type StageMemoryResult = { readonly id: string } | { readonly duplicate: string } | null
+export type StageMemoryResult =
+  | { readonly id: string; readonly supersedesId?: string | null }
+  | { readonly duplicate: string }
+  | { readonly error: string }
+  | null
 export type ReviewMemoryResult =
   | {
       readonly ok: true
@@ -25,13 +29,23 @@ export const REMEMBER_LLM_TOOLS: readonly LLMTool[] = [
   {
     name: "remember",
     description:
-      "把用户明确要求长期记住的信息写入候选记忆（项目规范、约定、偏好、承诺）。只在用户表达「记住/以后都/按这个来」这类长期意图时调用；一次性任务细节不要写。写入后要告诉用户候选编号，并说明回复「/确认记忆」才会生效。",
+      "把用户明确要求长期记住的信息写入候选记忆（项目规范、约定、偏好、承诺）。只在用户表达「记住/以后都/按这个来」这类长期意图时调用；一次性任务细节不要写。写入后要告诉用户候选编号，并说明回复「/确认记忆」才会生效。当用户说「刚才那条不对/改成/说错了」纠错旧记忆时，必须传 corrects=true，并尽量从上下文或已知长期记忆的 [短编号] 传入 supersedesId。",
     parameters: {
       type: "object",
       properties: {
         text: {
           type: "string",
-          description: "要长期记住的内容，保留用户原意，控制在 500 字以内。",
+          description:
+            "要长期记住的内容，保留用户原意，控制在 500 字以内；纠错时写纠正后的完整事实。",
+        },
+        corrects: {
+          type: "boolean",
+          description: "用户是在纠正一条已有的记忆时设为 true。",
+        },
+        supersedesId: {
+          type: "string",
+          description:
+            "可选：要取代的旧记忆短编号或完整 id（来自已知长期记忆 [id] 或上一轮确认回执）。",
         },
       },
       required: ["text"],
@@ -73,6 +87,8 @@ export interface RememberToolContext {
     readonly userId: string
     readonly text: string
     readonly projectId?: string
+    readonly corrects?: boolean
+    readonly supersedesId?: string
   }) => Promise<StageMemoryResult>
 }
 
@@ -100,12 +116,18 @@ export function makeRememberTool(ctx: RememberToolContext): ToolDefinition {
       if (text.length === 0) return { ok: false, reason: "请给出要记住的内容。" }
       if (text.length > 500) return { ok: false, reason: "要记住的内容过长，请控制在 500 字以内。" }
       try {
+        const corrects = args["corrects"] === true
+        const supersedesId =
+          typeof args["supersedesId"] === "string" ? args["supersedesId"].trim() : ""
         const staged = await stage({
           userId: ctx.userId,
           text,
           ...(ctx.projectId === undefined ? {} : { projectId: ctx.projectId }),
+          ...(corrects ? { corrects: true } : {}),
+          ...(supersedesId.length > 0 ? { supersedesId } : {}),
         })
         if (staged === null) return { ok: false, reason: "这条记忆暂时没有保存成功，请稍后再试。" }
+        if ("error" in staged) return { ok: false, reason: staged.error }
         if ("duplicate" in staged) {
           return {
             ok: true,
@@ -113,9 +135,12 @@ export function makeRememberTool(ctx: RememberToolContext): ToolDefinition {
           }
         }
         const preview = text.length > 120 ? `${text.slice(0, 120)}…` : text
+        const supersedeNote = staged.supersedesId
+          ? `（确认后将取代旧记忆 ${staged.supersedesId.slice(0, 8)}）`
+          : ""
         return {
           ok: true,
-          output: `已记录候选记忆（${staged.id.slice(0, 8)}）：${preview}\n回复「/确认记忆」后生效。`,
+          output: `已记录候选记忆（${staged.id.slice(0, 8)}）：${preview}${supersedeNote}\n回复「/确认记忆」后生效。`,
           meta: { memoryId: staged.id },
         }
       } catch (err) {

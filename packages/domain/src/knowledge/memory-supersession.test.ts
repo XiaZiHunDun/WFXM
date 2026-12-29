@@ -47,6 +47,53 @@ describe("memory supersession", () => {
     expect(inferSupersedesMemoryId(cand.value, [prior.value], 3)).toBe(prior.value.id)
   })
 
+  it("infers semantic supersede target for correction candidates without canonicalKey", () => {
+    const prior = createDurableMemoryRecord({
+      id: "44444444-4444-4444-4444-444444444444",
+      subject: "owner",
+      content: "以后周报用表格发，别写长篇。",
+      sourceKind: "owner",
+      status: "confirmed",
+      provenance: { note: "project:wechat" },
+      nowMs: 1,
+    })
+    const cand = createDurableMemoryRecord({
+      subject: "owner",
+      content: "每周五发周报，也用表格。",
+      sourceKind: "owner",
+      status: "candidate",
+      provenance: { note: "intake:correction;project:wechat" },
+      nowMs: 2,
+    })
+    expect(prior.ok && cand.ok).toBe(true)
+    if (!prior.ok || !cand.ok) return
+    expect(inferSupersedesMemoryId(cand.value, [prior.value], 3)).toBe(prior.value.id)
+
+    const nonCorrection = createDurableMemoryRecord({
+      subject: "owner",
+      content: "每周五发周报，也用表格。",
+      sourceKind: "owner",
+      status: "candidate",
+      provenance: { note: "project:wechat" },
+      nowMs: 2,
+    })
+    expect(nonCorrection.ok).toBe(true)
+    if (!nonCorrection.ok) return
+    expect(inferSupersedesMemoryId(nonCorrection.value, [prior.value], 3)).toBeNull()
+
+    const otherProject = createDurableMemoryRecord({
+      subject: "owner",
+      content: "每周五发周报，也用表格。",
+      sourceKind: "owner",
+      status: "candidate",
+      provenance: { note: "intake:correction;project:LingWen1" },
+      nowMs: 2,
+    })
+    expect(otherProject.ok).toBe(true)
+    if (!otherProject.ok) return
+    expect(inferSupersedesMemoryId(otherProject.value, [prior.value], 3)).toBeNull()
+  })
+
   it("confirm with supersedesMemoryId marks prior superseded", () => {
     const prior = createDurableMemoryRecord({
       id: "22222222-2222-2222-2222-222222222222",

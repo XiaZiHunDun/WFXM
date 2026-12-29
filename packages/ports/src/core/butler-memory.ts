@@ -50,6 +50,8 @@ export interface ButlerSessionSummaryEvent {
 }
 
 export interface RecalledUserMemory {
+  /** 可选记忆短编号/完整 id，供模型在纠错指代旧记忆时使用。 */
+  readonly id?: string
   readonly title: string
   readonly text: string
 }
