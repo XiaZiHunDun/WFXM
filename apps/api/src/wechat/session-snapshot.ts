@@ -12,6 +12,7 @@
  * surface is the digest builder, which renders `?` for `null`.
  */
 import { writeWechatSessionState, type SessionRunStatus } from "./session-state.js"
+import { resolveOwnerMemorySubject } from "../bootstrap/env-util.js"
 import type { Wiring } from "../bootstrap/wiring.js"
 
 /** Subset of ButlerLoopResult we actually inspect to derive run status. */
@@ -69,7 +70,7 @@ export async function captureWechatSessionSnapshot(args: {
   if (args.wiring.durableMemoryStore) {
     try {
       const items = await args.wiring.durableMemoryStore.listBySubject({
-        subject: userId,
+        subject: resolveOwnerMemorySubject(env, userId),
         status: "candidate",
         limit: 1000,
       })

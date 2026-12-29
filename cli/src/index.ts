@@ -63,6 +63,7 @@ import {
   printPostInitStorageMigrationHint,
   runMigratePgliteToSqlite,
   runRestore,
+  resolveMemoryOwnerSubject,
   saveConfig,
 } from "./deploy-ops.js"
 import {
@@ -2073,31 +2074,43 @@ program
   .description("Import legacy memory.json into durable_memories (M3); use after embedded cutover")
   .argument("<path>", "path to legacy memory.json")
   .option("--subject <id>", "default subject when a row omits ownerId", "owner")
+  .option("--config <path>", "config.yaml 路径")
+  .option("--env <path>", "env 文件路径")
   .option("--dry-run", "parse and count only; do not write", false)
-  .action(async (path: string, opts: { subject: string; dryRun?: boolean }) => {
-    const { createProductionWiring } = await import("@butler/api/bootstrap-wiring.js")
-    const { importLegacyMemoryFile } = await import("@butler/api/memory/import-legacy-memory.js")
-    const boot = await createProductionWiring(process.env)
-    if (!boot.ok) {
-      console.error(boot.reason)
-      process.exit(1)
-    }
-    const store = boot.value.wiring.durableMemoryStore
-    if (store === null) {
-      console.error("durable memory store unavailable")
-      process.exit(1)
-    }
-    try {
-      const result = await importLegacyMemoryFile(store, {
-        path: resolve(path),
-        defaultSubject: opts.subject,
-        dryRun: Boolean(opts.dryRun),
-      })
-      console.log(JSON.stringify(result, null, 2))
-    } finally {
-      await boot.value.close()
-    }
-  })
+  .action(
+    async (
+      path: string,
+      opts: { subject: string; config?: string; env?: string; dryRun?: boolean },
+    ) => {
+      prepareEnv(opts.env, opts.config)
+      const ownerSubject = resolveMemoryOwnerSubject(process.env, opts.subject)
+      const subjectOverrides: Record<string, string> = {}
+      if (ownerSubject !== "owner") subjectOverrides["owner"] = ownerSubject
+      const { createProductionWiring } = await import("@butler/api/bootstrap-wiring.js")
+      const { importLegacyMemoryFile } = await import("@butler/api/memory/import-legacy-memory.js")
+      const boot = await createProductionWiring(process.env)
+      if (!boot.ok) {
+        console.error(boot.reason)
+        process.exit(1)
+      }
+      const store = boot.value.wiring.durableMemoryStore
+      if (store === null) {
+        console.error("durable memory store unavailable")
+        process.exit(1)
+      }
+      try {
+        const result = await importLegacyMemoryFile(store, {
+          path: resolve(path),
+          defaultSubject: ownerSubject,
+          ...(Object.keys(subjectOverrides).length > 0 ? { subjectOverrides } : {}),
+          dryRun: Boolean(opts.dryRun),
+        })
+        console.log(JSON.stringify(result, null, 2))
+      } finally {
+        await boot.value.close()
+      }
+    },
+  )
 
 program
   .command("project-knowledge")

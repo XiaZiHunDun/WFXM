@@ -12,6 +12,7 @@
  */
 import { homedir } from "node:os"
 import type { DurableMemoryStore } from "@butler/persistence"
+import { resolveOwnerMemorySubject } from "../bootstrap/env-util.js"
 import { createDurableMemoryAdapter } from "../memory/local-memory.js"
 import { createLocalMemoryPorts, resolveLocalMemoryPath } from "../memory/local-memory-store.js"
 import { createMemoryChain } from "../memory/memory-runtime.js"
@@ -174,7 +175,9 @@ export async function createButlerMemoryFromEnv(
   const mode = parseMode(env)
   if (mode === "off") return null
 
-  const ownerId = envValue(env, "BUTLER_V5_OWNER_ID") || "owner"
+  // legacy-json 旧文件里的 ownerId 固定是 `owner`；保持旧解析，只有新形态才对齐配置的 owner subject。
+  const configuredOwnerId = envValue(env, "BUTLER_V5_OWNER_ID") || "owner"
+  const ownerId = mode === "legacy-json" ? configuredOwnerId : resolveOwnerMemorySubject(env)
   const baseUrl = envValue(env, "BUTLER_V5_MEMORY_URL")
   const localPath = resolveLocalMemoryPath(env, homedir())
   const store = deps.durableMemoryStore

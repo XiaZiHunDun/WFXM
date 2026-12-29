@@ -24,6 +24,8 @@ interface LegacyMemoryFile {
 export interface ImportLegacyMemoryOptions {
   readonly path: string
   readonly defaultSubject?: string
+  /** Optional ownerId remap (e.g. legacy default `owner` → configured WeChat owner id). */
+  readonly subjectOverrides?: Readonly<Record<string, string>>
   readonly dryRun?: boolean
 }
 
@@ -73,7 +75,8 @@ export async function importLegacyMemoryFile(
   for (let index = 0; index < records.length; index += 1) {
     const row = records[index]
     if (row === undefined) continue
-    const subject = (row.ownerId ?? defaultSubject).trim() || defaultSubject
+    const rawSubject = (row.ownerId ?? defaultSubject).trim() || defaultSubject
+    const subject = options.subjectOverrides?.[rawSubject]?.trim() || rawSubject
     const content = contentOf(row)
     if (content.length === 0) {
       bumpSkip("empty")

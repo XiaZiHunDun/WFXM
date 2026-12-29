@@ -6,6 +6,7 @@ import { createDurableMemoryFromProposal } from "@butler/domain/knowledge/memory
 import { findSimilarMemories } from "@butler/domain/knowledge/dedup.js"
 import type { DurableMemoryStore } from "@butler/persistence"
 import { getWechatActiveProjectId } from "./active-project.js"
+import { resolveOwnerMemorySubject } from "../bootstrap/env-util.js"
 import { applyMemoryConfirm } from "../memory/apply-memory-confirm.js"
 import { parseDedupConfig } from "../memory/dedup-config.js"
 import { resolveProjectLabel } from "../http/owner-jargon.js"
@@ -150,8 +151,9 @@ export async function formatMemoryCandidatesDigest(
   options?: { readonly emptyMessage?: string },
 ): Promise<{ readonly text: string; readonly isEmpty: boolean }> {
   const env = args.env ?? process.env
-  const subject = args.fromUserId.trim()
-  const active = getWechatActiveProjectId(subject, env)
+  const fromUserId = args.fromUserId.trim()
+  const subject = resolveOwnerMemorySubject(env, fromUserId)
+  const active = getWechatActiveProjectId(fromUserId, env)
   const store = args.wiring.durableMemoryStore
   if (!store) {
     return { text: "记忆存储不可用。", isEmpty: true }
@@ -180,8 +182,9 @@ export async function tryWechatMemoryCommand(args: {
 }): Promise<ButlerLoopResult | null> {
   const env = args.env ?? process.env
   const trimmed = args.content.trim()
-  const subject = args.fromUserId.trim()
-  const active = getWechatActiveProjectId(subject, env)
+  const fromUserId = args.fromUserId.trim()
+  const subject = resolveOwnerMemorySubject(env, fromUserId)
+  const active = getWechatActiveProjectId(fromUserId, env)
   const store = args.wiring.durableMemoryStore
 
   // Owners write "记住：…" in plain language far more often than "/记住".

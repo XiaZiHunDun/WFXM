@@ -151,6 +151,23 @@ describe("createButlerMemoryFromEnv embedded", () => {
     expect(existsSync(file)).toBe(false)
   })
 
+  it("uses configured owner WeChat id as canonical memory subject", async () => {
+    const env = { BUTLER_OWNER_WECHAT_ID: "wx-owner", BUTLER_V5_DURABLE_MEMORY: "1" }
+    const boot = await createButlerMemoryFromEnv(env, { durableMemoryStore: store })
+    expect(boot?.ownerId).toBe("wx-owner")
+    await boot?.ports.butler.rememberUserMemory?.({
+      userId: "wx-owner",
+      fact: { title: "偏好", text: "回答保持简洁" },
+    })
+    const candidates = await store.listBySubject({ subject: "wx-owner", status: "candidate" })
+    expect(candidates).toHaveLength(1)
+    const candidate = candidates[0]
+    if (!candidate) throw new Error("expected candidate")
+    await store.update(confirmDurableMemory(candidate, Date.now()))
+    const hits = await boot?.ports.butler.recallUserMemory("简洁")
+    expect(hits?.length).toBe(1)
+  })
+
   it("persists confirmed memory across embedded restarts", async () => {
     const env = {
       BUTLER_V5_OWNER_ID: "user-1",

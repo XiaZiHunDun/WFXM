@@ -844,6 +844,17 @@ function sqliteSessionStoreCheck(env: NodeJS.ProcessEnv): DoctorCheck | undefine
   return { id: "butler-session-sqlite", status, detail: notes.join("; ") }
 }
 
+export function resolveMemoryOwnerSubject(env: NodeJS.ProcessEnv, fallback = "owner"): string {
+  const explicit = (env["BUTLER_V5_OWNER_ID"] ?? "").trim()
+  if (explicit.length > 0) return explicit
+  const ownerWechatId = (env["BUTLER_OWNER_WECHAT_ID"] ?? "")
+    .trim()
+    .split(/[,\s]+/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0)
+  return ownerWechatId ?? fallback
+}
+
 async function memoryHealthCheck(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
   const opened = await openButlerDatabase(env)
   if (!opened.ok) {
@@ -854,7 +865,7 @@ async function memoryHealthCheck(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
     }
   }
   try {
-    const subject = (env["BUTLER_V5_OWNER_ID"] ?? "owner").trim() || "owner"
+    const subject = resolveMemoryOwnerSubject(env)
     const stats = await collectMemoryDoctorStats(opened.value.db, subject)
     return {
       id: "memory",

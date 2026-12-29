@@ -31,6 +31,7 @@ import {
 import { loadMcpToolDefinitions, loadMcpLlmTools, type McpToolsOptions } from "../mcp/tools.js"
 import type { McpToolBundle } from "../mcp/bootstrap.js"
 import { isRemindersEnabled } from "../butler/reminder-config.js"
+import { resolveOwnerMemorySubject } from "../bootstrap/env-util.js"
 import { makeReminderTools, REMINDER_LLM_TOOLS } from "../butler/reminder-tools.js"
 
 /**
@@ -539,7 +540,8 @@ export function makeRecallDurableMemoryTool(ctx: ButlerToolContext): ToolDefinit
     if (!store) {
       return { ok: false, reason: "持久化记忆库暂不可用" }
     }
-    const subject = (ctx.memorySubject ?? "").trim() || "owner"
+    const subject =
+      (ctx.memorySubject ?? "").trim() || resolveOwnerMemorySubject(ctx.env ?? process.env)
     const query = typeof args["query"] === "string" ? args["query"] : ""
     const limitRaw = typeof args["limit"] === "number" ? args["limit"] : 5
     const requestedLimit = Math.min(20, Math.max(1, Math.floor(limitRaw)))
@@ -610,7 +612,8 @@ function makeRecallDocumentTool(ctx: ButlerToolContext): ToolDefinition {
     if (!store) {
       return { ok: false, reason: "文档库暂不可用" }
     }
-    const subject = (ctx.memorySubject ?? "").trim() || "owner"
+    const subject =
+      (ctx.memorySubject ?? "").trim() || resolveOwnerMemorySubject(ctx.env ?? process.env)
     const query = typeof args["query"] === "string" ? args["query"] : ""
     const limitRaw = typeof args["limit"] === "number" ? args["limit"] : 3
     const limit = Math.min(10, Math.max(1, Math.floor(limitRaw)))

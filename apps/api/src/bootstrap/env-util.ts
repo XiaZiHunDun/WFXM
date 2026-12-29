@@ -22,6 +22,23 @@ export function parseBooleanFlag(raw: string | undefined, fallback: boolean): bo
 }
 
 /**
+ * Canonical subject for the single-owner durable memory store.
+ * Explicit `BUTLER_V5_OWNER_ID` wins; otherwise the configured owner WeChat id
+ * (config `wechat.ownerId` → `BUTLER_OWNER_WECHAT_ID`) keeps Loop memory, WeChat
+ * memory commands, tools, doctor and legacy imports on the same subject.
+ */
+export function resolveOwnerMemorySubject(env: NodeJS.ProcessEnv, fallback = "owner"): string {
+  const explicit = (env["BUTLER_V5_OWNER_ID"] ?? "").trim()
+  if (explicit.length > 0) return explicit
+  const ownerWechatId = (env["BUTLER_OWNER_WECHAT_ID"] ?? "")
+    .trim()
+    .split(/[,\s]+/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0)
+  return ownerWechatId ?? fallback
+}
+
+/**
  * Parse a positive integer from an env value, falling back to `fallback` when
  * the value is missing, not a finite number, or not > 0. Used for the repeated
  * `BUTLER_V5_*_MS` / `*_LIMIT` / `*_DAYS` config knobs (previously a per-module

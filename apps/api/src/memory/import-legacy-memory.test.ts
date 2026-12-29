@@ -49,6 +49,37 @@ describe("importLegacyMemoryFile", () => {
     expect(rows[0]?.content).toContain("默认中文回复")
   })
 
+  it("remaps legacy owner subject when subjectOverrides is given", async () => {
+    const path = join(root, "memory.json")
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 1,
+        records: [
+          {
+            ownerId: "owner",
+            scope: "user",
+            kind: "note",
+            title: "偏好",
+            text: "默认中文回复",
+            client: "wfxm-local",
+            occurredAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+      "utf8",
+    )
+    const result = await importLegacyMemoryFile(store, {
+      path,
+      defaultSubject: "wx-owner",
+      subjectOverrides: { owner: "wx-owner" },
+    })
+    expect(result).toMatchObject({ scanned: 1, imported: 1, skipped: 0 })
+    const rows = await store.listBySubject({ subject: "wx-owner", status: "candidate" })
+    expect(rows).toHaveLength(1)
+    expect(await store.listBySubject({ subject: "owner" })).toHaveLength(0)
+  })
+
   it("honours legacy confirmed kind", async () => {
     const path = join(root, "memory.json")
     writeFileSync(
