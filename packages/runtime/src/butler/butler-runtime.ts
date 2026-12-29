@@ -61,11 +61,13 @@ import {
   type TraceErrorCode,
 } from "@butler/domain/observability/error-codes.js"
 import {
+  formatExistingMemoryDigest,
   parseSummaryCompletion,
   resolveSummaryPrompt,
   transcriptFallback,
   type SummaryExtraction,
 } from "./summary-extraction.js"
+import { normalizeSessionMatchText, sharesDistinctiveSessionSegment } from "./session-redaction.js"
 import { logTurnTraces } from "./turn-trace-log.js"
 import {
   createHookRunner,
@@ -1751,20 +1753,7 @@ export class ButlerRuntime {
         limit: 40,
         ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
       })
-      if (rows.length === 0) return ""
-      const statusLabel: Record<string, string> = {
-        confirmed: "已确认",
-        candidate: "待确认",
-        rejected: "已拒绝",
-        superseded: "已取代",
-      }
-      return rows
-        .map((row) => {
-          const status = statusLabel[row.status ?? ""] ?? row.status ?? "已有"
-          const kind = row.memoryKind ?? "fact"
-          return `- [${status}/${kind}] ${clipText(row.content.replace(/\s+/gu, " "), 160)}`
-        })
-        .join("\n")
+      return rows.length === 0 ? "" : formatExistingMemoryDigest(rows)
     } catch (error) {
       this.logger.warn("[butler] load existing memories for intake failed", error)
       return ""
@@ -1808,23 +1797,6 @@ const NATURAL_MEMORY_COMMAND =
   /^(?:(?:请?帮我记住|记住)(?:\s|[:：,，]|$)|确认(?:这条|该条|刚才那条)?(?:候选)?记忆|拒绝(?:这条|该条|刚才那条)?(?:候选)?记忆|(?:删掉|删除|不要|拒绝|不用)(?:这条|该条|刚才那条)?(?:候选)?记忆)/u
 const BARE_CONTROL =
   /^(?:确认|拒绝|取消|确认吧|拒绝吧|删除吧?|删掉吧?|不用了(?:[，,\s]*删掉吧?)?)[。！!？?]?$/u
-
-function normalizeSessionMatchText(text: string): string {
-  return text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase()
-}
-
-const SESSION_MATCH_SEGMENT_CHARS = 6
-
-/** 消息与记忆内容共享足够长的连续片段即可判定为同一事实（覆盖复述/改写）。 */
-function sharesDistinctiveSessionSegment(message: string, content: string): boolean {
-  if (message.length < 4 || content.length < 4) return false
-  const width = Math.min(SESSION_MATCH_SEGMENT_CHARS, content.length)
-  if (message.length < width) return false
-  for (let index = 0; index + width <= content.length; index += 1) {
-    if (message.includes(content.slice(index, index + width))) return true
-  }
-  return false
-}
 
 /** 系统控制命令/回执不是用户长期信息，不能进入 session intake 转录。 */
 function isControlTurn(content: string): boolean {
