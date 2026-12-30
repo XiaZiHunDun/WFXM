@@ -6,15 +6,31 @@
  * 窗口内开发事实与长期约束召回、客观工作区文件/测试断言、候选噪音与窗口/摘要边界。
  * 不接触生产仓库、不向生产 3010 发消息；所有文件修改只发生在隔离 lab 的 fixture 工作区。
  */
-import { spawn } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { basename, dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { createRequire } from "node:module"
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { join, resolve } from "node:path"
 import {
   assertCondition,
-  driveTaskTurn,
+  expandHome,
+  getJson,
+  listMemories,
+  loadBetterSqlite3,
+  pushUser,
+  readConfigField,
+  resolveDialogOptions,
+  sayDialog,
+  sleep,
+  snapshotSqlite,
+  startLab,
+  stopLab,
+  summarizeLatencies,
+  timeline,
+  validateReplyText,
+  waitFor,
+  waitLabReady,
+  waitPortsFree,
+  writeIsolatedConfig,
+} from "./harness.mjs"
+import {
   runCountWordsTask,
   runDeniedWriteTask,
   runSlugifyTask,
@@ -22,8 +38,6 @@ import {
   snapshotFiles,
 } from "./dev-support.mjs"
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
-const LAB_SCRIPT = join(REPO_ROOT, "scripts/acceptance/live-dialog/lab.mjs")
 const HELP = `开发任务连续性隔离验收（默认 30 轮，含 2 个真实开发任务 + 1 个审批拒绝）
 
 用法：node scripts/acceptance/live-dialog/dev-dialog.mjs --deploy-dir <dir> [选项]
@@ -48,257 +62,8 @@ if (argv.includes("--help") || argv.includes("-h")) {
   console.log(HELP)
   process.exit(0)
 }
-const flag = (name, fallback) => {
-  const index = argv.indexOf(`--${name}`)
-  return index >= 0 && argv[index + 1] !== undefined ? argv[index + 1] : fallback
-}
-const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
-const expandHome = (path) => {
-  const trimmed = path.trim()
-  return trimmed === "~"
-    ? homedir()
-    : trimmed.startsWith("~/")
-      ? join(homedir(), trimmed.slice(2))
-      : trimmed
-}
-const parsePort = (raw, name, fallback) => {
-  const value = Number(raw ?? fallback)
-  if (!Number.isInteger(value) || value <= 0 || value > 65535)
-    throw new Error(`${name} 非法：${raw}`)
-  return value
-}
-function readField(text, pattern, label) {
-  const match = pattern.exec(text)
-  if (!match) throw new Error(`配置缺少 ${label}`)
-  return match[1].trim().replace(/^["']|["']$/g, "")
-}
-function overrideModelConfig(text, provider, model) {
-  if (!provider && !model) return text
-  const lines = text.split("\n")
-  let inModel = false
-  let inRole = null
-  const out = lines.map((line) => {
-    if (/^model:\s*$/u.test(line)) {
-      inModel = true
-      inRole = null
-      return line
-    }
-    if (inModel && /^\S/u.test(line)) {
-      inModel = false
-      inRole = null
-      return line
-    }
-    if (inModel) {
-      const role = /^  (plan|exec):/u.exec(line)
-      if (role) {
-        inRole = role[1]
-        return line
-      }
-      if (inRole && /^\s{4}provider:/u.test(line)) {
-        return provider ? line.replace(/provider:.*/u, `provider: ${provider}`) : line
-      }
-      if (inRole && /^\s{4}model:/u.test(line)) {
-        return model ? line.replace(/model:.*/u, `model: ${model}`) : line
-      }
-    }
-    return line
-  })
-  return out.join("\n")
-}
-function loadBetterSqlite3(deployDir) {
-  const require = createRequire(import.meta.url)
-  const vendor = join(deployDir, "current/vendor/better-sqlite3")
-  return existsSync(vendor) ? require(vendor) : require("better-sqlite3")
-}
-async function snapshotSqlite(deployDir, sourcePath, targetPath) {
-  const Database = loadBetterSqlite3(deployDir)
-  const source = new Database(sourcePath, { readonly: true })
-  try {
-    await source.backup(targetPath)
-  } finally {
-    source.close()
-  }
-}
-async function getJson(url, timeoutMs = 5000) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    const text = await response.text()
-    let body = null
-    try {
-      body = JSON.parse(text)
-    } catch {
-      body = text
-    }
-    return { ok: response.ok, status: response.status, body }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-async function pushUser(info, content) {
-  const response = await fetch(`${info.mockBaseUrl}/admin/push`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ from_user_id: info.user, content }),
-  })
-  if (!response.ok) throw new Error(`mock push failed: ${response.status} ${await response.text()}`)
-}
-async function timeline(info) {
-  const response = await fetch(`${info.mockBaseUrl}/admin/timeline`)
-  if (!response.ok) throw new Error(`mock timeline failed: ${response.status}`)
-  const body = await response.json()
-  return Array.isArray(body.messages) ? body.messages : []
-}
-async function waitFor(check, timeoutMs, intervalMs = 300, abort = () => false) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (abort()) return null
-    try {
-      const value = await check()
-      if (value) return value
-    } catch {
-      // wait
-    }
-    await sleep(intervalMs)
-  }
-  return null
-}
-async function say(info, message, { timeoutMs = 90000, settleMs = 800 } = {}) {
-  const before = await timeline(info)
-  const assistant = (messages) =>
-    messages.filter((item) => item.role === "assistant" && item.to === info.user)
-  const seen = new Set(assistant(before).map((item) => item.id))
-  const fresh = []
-  await pushUser(info, message)
-  const startedAt = Date.now()
-  let lastChange = 0
-  while (Date.now() - startedAt < timeoutMs) {
-    let messages
-    try {
-      messages = await timeline(info)
-    } catch {
-      await sleep(250)
-      continue
-    }
-    for (const item of assistant(messages)) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
-      fresh.push(item.text ?? "")
-      lastChange = Date.now()
-    }
-    if (fresh.length > 0 && Date.now() - lastChange >= settleMs) {
-      return { text: fresh.join("\n"), elapsedMs: Date.now() - startedAt }
-    }
-    await sleep(250)
-  }
-  throw new Error(`等待回复超时（${timeoutMs}ms）：${message}\n已收到：${fresh.join("\n")}`)
-}
-async function listMemories(info, status) {
-  const response = await getJson(
-    `${info.apiBaseUrl}/v1/owner/memories?subject=${encodeURIComponent(info.user)}&status=${status}&limit=100`,
-  )
-  assertCondition(response.ok, "memories", `list ${status} HTTP ${response.status}`)
-  return Array.isArray(response.body?.items) ? response.body.items : []
-}
-function startLab({
-  deployDir,
-  configPath,
-  credentialsPath,
-  outRoot,
-  user,
-  apiPort,
-  wsPort,
-  mockPort,
-}) {
-  const args = [
-    LAB_SCRIPT,
-    "--deploy-dir",
-    deployDir,
-    "--out",
-    outRoot,
-    "--config",
-    configPath,
-    "--credentials",
-    credentialsPath,
-    "--user",
-    user,
-    "--api-port",
-    String(apiPort),
-    "--ws-port",
-    String(wsPort),
-    "--mock-port",
-    String(mockPort),
-  ]
-  const logPath = join(dirname(outRoot), `${basename(outRoot)}-${apiPort}.log`)
-  writeFileSync(logPath, "", "utf8")
-  const logLines = []
-  const child = spawn(process.execPath, args, {
-    cwd: REPO_ROOT,
-    env: { ...process.env },
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-  for (const stream of [child.stdout, child.stderr]) {
-    stream?.on("data", (chunk) => {
-      const text = chunk.toString()
-      logLines.push(text)
-      if (logLines.length > 400) logLines.shift()
-    })
-  }
-  child.tail = () => logLines.join("").slice(-4000)
-  return { child, infoPath: join(outRoot, "info.json") }
-}
-async function stopProcess(child) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolveExit) => child.once("exit", resolveExit))
-  child.kill("SIGTERM")
-  const done = await Promise.race([exited.then(() => true), sleep(4000).then(() => false)])
-  if (!done) {
-    child.kill("SIGKILL")
-    await Promise.race([exited, sleep(1500)])
-  }
-}
-async function stopLab(lab) {
-  if (lab?.child) await stopProcess(lab.child)
-}
-async function waitLabReady(lab) {
-  const info = await waitFor(
-    () => {
-      if (lab.child.exitCode !== null || !existsSync(lab.infoPath)) return null
-      try {
-        const parsed = JSON.parse(readFileSync(lab.infoPath, "utf8"))
-        return parsed.gatewayPid ? parsed : null
-      } catch {
-        return null
-      }
-    },
-    60000,
-    500,
-    () => lab.child.exitCode !== null,
-  )
-  if (!info) {
-    await stopProcess(lab.child)
-    throw new Error(`隔离网关未就绪（exit=${lab.child.exitCode}）：\n${lab.child.tail()}`)
-  }
-  return info
-}
-async function waitPortsFree(apiPort, mockPort) {
-  const ok = await waitFor(
-    async () => {
-      const api = await getJson(`http://127.0.0.1:${apiPort}/health`, 800).catch(() => null)
-      const mock = await getJson(`http://127.0.0.1:${mockPort}/admin/timeline`, 800).catch(
-        () => null,
-      )
-      return !api?.ok && !mock?.ok
-    },
-    15000,
-    500,
-  )
-  if (!ok) throw new Error("隔离端口未释放")
-}
+const say = (info, message, opts = {}) => sayDialog(info, message, { settleMs: 800, ...opts })
 
-const LEAK_RE =
-  /\[object Object\]|"summary"\s*:|"proposals"\s*:|MEMORY_LLM_INTAKE|系统提示词|\[此前对话摘要\]|PROMPT_SECTION/u
 const FILLERS = [
   "工作节奏很快时，怎么快速缓一缓？",
   "帮我推荐一部轻松的纪录片吧。",
@@ -313,27 +78,25 @@ const FILLERS = [
 ]
 
 async function main() {
-  const deployDir = resolve(flag("deploy-dir", process.env["WFXM_LIVE_DEPLOY_DIR"] ?? REPO_ROOT))
-  const configPath = resolve(flag("config", join(deployDir, "config.yaml")))
-  const credentialsPath = resolve(flag("credentials", join(deployDir, "credentials.yaml")))
-  const outRoot = resolve(flag("out", join(REPO_ROOT, ".scratch/dev-dialog")))
-  const apiPort = parsePort(flag("api-port"), "--api-port", 3380)
-  const wsPort = parsePort(flag("ws-port"), "--ws-port", 3381)
-  const mockPort = parsePort(flag("mock-port"), "--mock-port", 9980)
+  const { flag, keep, deployDir, configPath, credentialsPath, outRoot, apiPort, wsPort, mockPort } =
+    resolveDialogOptions({
+      argv,
+      appName: "dev-dialog",
+      defaultPorts: { api: 3380, ws: 3381, mock: 9980 },
+    })
   const modelProvider = flag("model-provider", "")
   const modelModel = flag("model-model", "")
   const userArg = flag("user", "")
-  const keep = argv.includes("--keep")
   const configText = readFileSync(configPath, "utf8")
   const sourceSqlite = resolve(
     expandHome(
       flag(
         "source-sqlite",
-        readField(configText, /^\s*sqlitePath:\s*(.+?)\s*$/m, "server.sqlitePath"),
+        readConfigField(configText, /^\s*sqlitePath:\s*(.+?)\s*$/m, "server.sqlitePath"),
       ),
     ),
   )
-  const user = userArg || readField(configText, /^\s*ownerId:\s*(.+?)\s*$/m, "wechat.ownerId")
+  const user = userArg || readConfigField(configText, /^\s*ownerId:\s*(.+?)\s*$/m, "wechat.ownerId")
   assertCondition(existsSync(sourceSqlite), "config", `找不到 SQLite：${sourceSqlite}`)
   mkdirSync(outRoot, { recursive: true })
   for (const dir of ["lab-1", "lab-2", "data"])
@@ -341,15 +104,18 @@ async function main() {
   mkdirSync(join(outRoot, "data"), { recursive: true })
   const successDb = join(outRoot, "data/v5.sqlite")
   await snapshotSqlite(deployDir, sourceSqlite, successDb)
-  let isolatedConfig = configText.replace(/^(\s*sqlitePath:\s*).*$/m, `$1${successDb}`)
-  isolatedConfig = overrideModelConfig(isolatedConfig, modelProvider, modelModel)
   const isolatedConfigPath = join(outRoot, "config.yaml")
-  writeFileSync(isolatedConfigPath, isolatedConfig, "utf8")
+  writeIsolatedConfig({
+    configText,
+    sqlitePath: successDb,
+    targetPath: isolatedConfigPath,
+    modelProvider,
+    modelModel,
+  })
   if (modelProvider || modelModel) {
     console.log(`[dev-dialog] isolated model override plan/exec -> ${modelProvider}/${modelModel}`)
   }
 
-  const stamp = Date.now().toString(36)
   const tracker = { turns: 0, latencies: [], lastReplies: [], checks: 0 }
   let lab
   let keepArtifacts = keep
@@ -371,21 +137,7 @@ async function main() {
     return info
   }
   const validateReply = (text, label, requireChinese = true) => {
-    const trimmed = text.trim()
-    assertCondition(trimmed.length > 0, label, "回复为空")
-    assertCondition(trimmed.length <= 4000, label, `回复过长 ${trimmed.length}`)
-    assertCondition(!LEAK_RE.test(trimmed), label, `回复泄漏内部内容：\n${trimmed}`)
-    if (requireChinese && !/\p{Script=Han}/u.test(trimmed)) {
-      assertCondition(false, label, `回复缺少中文：\n${trimmed}`)
-    }
-    const normalized = trimmed.replace(/\s+/gu, "")
-    tracker.lastReplies.push(normalized)
-    if (tracker.lastReplies.length > 3) tracker.lastReplies.shift()
-    assertCondition(
-      !(tracker.lastReplies.length === 3 && new Set(tracker.lastReplies).size === 1),
-      label,
-      `连续三次相同回复：\n${trimmed}`,
-    )
+    validateReplyText(text, label, { history: tracker.lastReplies, requireChinese })
   }
   const turnSay = async (info, content, { label, expect, mustNot = [] } = {}) => {
     tracker.turns += 1
@@ -585,9 +337,7 @@ async function main() {
     } finally {
       db.close()
     }
-    const latencies = [...tracker.latencies].sort((a, b) => a - b)
-    const p95 = latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))] ?? 0
-    const avg = Math.round(latencies.reduce((a, b) => a + b, 0) / (latencies.length || 1))
+    const { avg, p95 } = summarizeLatencies(tracker.latencies)
     console.log(
       `PASS [dev-dialog] turns=${tracker.turns} checks=${tracker.checks} avg=${avg}ms p95=${p95}ms db=${JSON.stringify(dbStats)}`,
     )

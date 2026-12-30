@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { REPO_ROOT } from "../human-sim/lib/config.mjs"
+import { TASK_STARTED_RE, isApprovalText, sleep } from "./harness.mjs"
 
 const HELP = `WFXM 实时对话驱动
 
@@ -70,12 +71,6 @@ if (!existsSync(opts.info)) {
 const info = JSON.parse(readFileSync(opts.info, "utf8"))
 const MOCK = info.mockBaseUrl
 const USER = info.user
-const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
-const approvalRe = /【待办待确认】|回复「确认」继续|任务需要确认：/
-const notApprovalRe = /当前没有待确认|没有需要确认|无需确认|已拒绝|已停止/
-const isApproval = (text) => approvalRe.test(text) && !notApprovalRe.test(text)
-const taskStartedRe =
-  /已创建任务|已把任务.*交给任务层|已交给任务层|已在后台运行|已在后台继续执行|已重新执行任务|已重新启动任务|正在执行，完成后我会汇报/
 const doneRe =
   /【任务完成】|【任务失败】|任务已完成|任务失败|任务已失败|已拒绝|已停止|执行完毕|全部完成|已完成/
 const settledRe = /【任务完成】|【任务失败】|待办完成|任务完成|任务失败|已拒绝|已停止/
@@ -113,7 +108,7 @@ const confirmed = new Set()
 if (opts.message === null && opts.approval !== "off") {
   const list = assistant(initial)
   const last = list[list.length - 1]
-  if (last && isApproval(last.text ?? "")) {
+  if (last && isApprovalText(last.text ?? "")) {
     const lastIndex = initial.findIndex((message) => message.id === last.id)
     const after = initial
       .slice(lastIndex + 1)
@@ -154,13 +149,13 @@ while (Date.now() - startedAt < opts.timeout) {
     fresh.push(text)
     lastChange = Date.now()
     console.log(`\n[assistant ${message.id}] ${text}`)
-    if (taskStartedRe.test(text)) taskStarted = true
+    if (TASK_STARTED_RE.test(text)) taskStarted = true
     if (opts.until?.test(text)) {
       doneAt = Date.now()
     } else if (taskStarted && doneRe.test(text)) {
       doneAt = Date.now()
     }
-    if (isApproval(text) && opts.approval !== "off" && !confirmed.has(message.id)) {
+    if (isApprovalText(text) && opts.approval !== "off" && !confirmed.has(message.id)) {
       confirmed.add(message.id)
       doneAt = 0
       await replyApproval()
