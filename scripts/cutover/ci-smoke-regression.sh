@@ -34,7 +34,7 @@ export BUTLER_V5_TELEGRAM_BOT_TOKEN="ci-smoke-telegram-bot-token"
 # both slack + telegram accepted (wechat's "wechat" id is implicit via
 # the dedicated /v1/wechat/inbound route, not the generic channel intake).
 export BUTLER_V5_CHANNEL_ALLOWLIST="slack,telegram"
-export WS_PORT=3011
+export WS_PORT="${WS_PORT:-3011}"
 export BUTLER_V5_SUBAGENT_WORKER_INTERVAL_MS=500
 export BUTLER_V5_TASK_RUN_ASYNC=1
 export BUTLER_V5_PROJECT_KNOWLEDGE=1
