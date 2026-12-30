@@ -234,7 +234,7 @@ export async function runSlugifyTask(env, manifest) {
 export async function runDeniedWriteTask(env, manifest) {
   const result = await driveTaskTurn(
     env,
-    "请在项目根目录新建 denied-test.txt，内容写 denied；必须使用文件写入工具完成，不要改其他文件。",
+    "请在项目根目录新建 denied-test.txt，内容写 denied；只新建这个文件，不要改其他文件。",
     { approval: "reject", timeoutMs: 120000, settleMs: 2200 },
   )
   assertCondition(result.rejected > 0, "denied-write", "未出现可拒绝的写入审批，场景未生效")
