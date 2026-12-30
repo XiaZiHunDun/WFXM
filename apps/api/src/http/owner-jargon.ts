@@ -184,6 +184,29 @@ const PG_ERROR_SUBSTRINGS: readonly (readonly [string, string])[] = [
 
 const SAFE_OWNER_FALLBACK = "操作失败，请稍后重试"
 
+/**
+ * Walk an error and its `cause` chain to collect driver-level messages.
+ * Drizzle 0.45 wraps PG errors in `DrizzleQueryError` whose outer message is
+ * only the SQL text; the actual PG vocabulary lives on `cause`.
+ */
+export function errorMessageChain(err: unknown): string {
+  const parts: string[] = []
+  let current: unknown = err
+  for (let depth = 0; depth < 8 && current !== null && current !== undefined; depth += 1) {
+    if (typeof current === "string") {
+      if (current.length > 0) parts.push(current)
+      break
+    }
+    if (typeof current !== "object") break
+    const message = "message" in current ? (current as { message?: unknown }).message : undefined
+    if (typeof message === "string" && message.length > 0) parts.push(message)
+    const cause = "cause" in current ? (current as { cause?: unknown }).cause : undefined
+    if (cause === undefined || cause === null || cause === current) break
+    current = cause
+  }
+  return parts.join(" | ")
+}
+
 export function safeOwnerErrorString(reason: string, fallback?: string): string {
   if (typeof reason !== "string") return fallback ?? SAFE_OWNER_FALLBACK
   // PG error substring match first — these come back with extra context

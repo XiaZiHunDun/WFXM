@@ -19,7 +19,12 @@ import { ownerAuthorized } from "../owner-auth.js"
 import { resolveOwnerMemorySubject } from "../../bootstrap/env-util.js"
 import { makeDedupChecker } from "./memory-dedup.js"
 import { handleRollbackAutoPromote } from "./memories-rollback.js"
-import { isAllowedSubject, safeOwnerErrorString, unauthorizedForOwner } from "../owner-jargon.js"
+import {
+  errorMessageChain,
+  isAllowedSubject,
+  safeOwnerErrorString,
+  unauthorizedForOwner,
+} from "../owner-jargon.js"
 
 /**
  * Owner control-surface routes for durable memories, including batch
@@ -402,7 +407,7 @@ export function registerMemoriesRoutes(app: Hono, wiring: Wiring): void {
         // value...') translates to Chinese; unknown errors get the
         // generic "操作失败，请稍后重试" fallback. Previously leaked raw
         // PG text to owner HTTP response.
-        const message = err instanceof Error ? err.message : "unknown error"
+        const message = errorMessageChain(err) || "unknown error"
         failed.push({ id, reason: safeOwnerErrorString(message) })
       }
     }

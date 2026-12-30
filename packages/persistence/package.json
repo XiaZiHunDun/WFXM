@@ -27,8 +27,8 @@
     "@butler/ports": "workspace:*",
     "@electric-sql/pglite": "^0.2.0",
     "better-sqlite3": "^13.2.0",
-    "drizzle-orm": "^0.33.0",
-    "pg": "^8.11.0"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
