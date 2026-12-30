@@ -12,12 +12,34 @@
  *
  * 绝不向生产 3010/3011 发送入站消息；默认结束后清理隔离目录（--keep 保留）。
  */
-import { spawn, spawnSync } from "node:child_process"
-import { createRequire } from "node:module"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { basename, dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { join, resolve } from "node:path"
+import {
+  REPO_ROOT,
+  assert,
+  expandHome,
+  getJson,
+  listMemories,
+  loadBetterSqlite3,
+  parsePort,
+  pushUser,
+  readConfigField,
+  resolveDialogOptions,
+  sayDialog,
+  shortIdFromReply,
+  sleep,
+  snapshotSqlite,
+  startLab,
+  stopLab,
+  summarizeLatencies,
+  timeline,
+  validateReplyText,
+  waitLabReady,
+  waitMemoryStatus,
+  waitPortsFree,
+  writeIsolatedConfig,
+} from "./harness.mjs"
 import {
   runDeniedWriteTask,
   runSlugifyTask,
@@ -25,8 +47,6 @@ import {
   snapshotFiles,
 } from "./dev-support.mjs"
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
-const LAB_SCRIPT = join(REPO_ROOT, "scripts/acceptance/live-dialog/lab.mjs")
 const HELP = `长对话连续性隔离验收（mock iLink + SQLite 快照，默认 100 轮）
 
 用法：node scripts/acceptance/live-dialog/long-dialog.mjs [选项]
@@ -59,332 +79,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   process.exit(0)
 }
 
-function flag(name, fallback) {
-  const index = argv.indexOf(`--${name}`)
-  return index >= 0 && argv[index + 1] !== undefined ? argv[index + 1] : fallback
-}
-
-function hasFlag(name) {
-  return argv.includes(`--${name}`)
-}
-
-function parsePort(raw, name, fallback) {
-  if (raw === undefined || raw === null || raw === "") return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value <= 0 || value > 65535) {
-    throw new Error(`${name} 必须是 1-65535 的整数：${raw}`)
-  }
-  return value
-}
-
-const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
-
-function fail(step, detail) {
-  throw new Error(`[${step}] ${detail}`)
-}
-
-function assert(condition, step, detail) {
-  if (!condition) fail(step, detail)
-}
-
-function expandHome(path) {
-  const trimmed = path.trim()
-  if (trimmed === "~") return homedir()
-  if (trimmed.startsWith("~/")) return join(homedir(), trimmed.slice(2))
-  return trimmed
-}
-
-function readConfigField(text, pattern, label) {
-  const match = pattern.exec(text)
-  if (!match) throw new Error(`配置缺少 ${label}`)
-  return match[1].trim().replace(/^["']|["']$/g, "")
-}
-
-function overrideModelConfig(text, provider, model) {
-  if (!provider && !model) return text
-  const lines = text.split("\n")
-  let inModel = false
-  let inRole = null
-  return lines
-    .map((line) => {
-      if (/^model:\s*$/u.test(line)) {
-        inModel = true
-        inRole = null
-        return line
-      }
-      if (inModel && /^\S/u.test(line)) {
-        inModel = false
-        inRole = null
-        return line
-      }
-      if (inModel) {
-        const role = /^  (plan|exec):/u.exec(line)
-        if (role) {
-          inRole = role[1]
-          return line
-        }
-        if (inRole && /^\s{4}provider:/u.test(line)) {
-          return provider ? line.replace(/provider:.*/u, `provider: ${provider}`) : line
-        }
-        if (inRole && /^\s{4}model:/u.test(line)) {
-          return model ? line.replace(/model:.*/u, `model: ${model}`) : line
-        }
-      }
-      return line
-    })
-    .join("\n")
-}
-
-function loadBetterSqlite3(deployDir) {
-  const require = createRequire(import.meta.url)
-  const vendor = join(deployDir, "current/vendor/better-sqlite3")
-  if (existsSync(vendor)) return require(vendor)
-  return require("better-sqlite3")
-}
-
-async function snapshotSqlite(deployDir, sourcePath, targetPath) {
-  const Database = loadBetterSqlite3(deployDir)
-  const source = new Database(sourcePath, { readonly: true })
-  try {
-    await source.backup(targetPath)
-  } finally {
-    source.close()
-  }
-}
-
-async function getJson(url, timeoutMs = 5000) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    const text = await response.text()
-    let body = null
-    try {
-      body = JSON.parse(text)
-    } catch {
-      body = text
-    }
-    return { ok: response.ok, status: response.status, body }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function postJson(url, body, timeoutMs = 10000) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-      signal: controller.signal,
-    })
-    const text = await response.text()
-    return { ok: response.ok, status: response.status, body: text }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function waitFor(check, timeoutMs, intervalMs = 300, abort = () => false) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (abort()) return null
-    try {
-      const value = await check()
-      if (value) return value
-    } catch {
-      // keep waiting
-    }
-    await sleep(intervalMs)
-  }
-  return null
-}
-
-function startLab({
-  deployDir,
-  configPath,
-  credentialsPath,
-  outRoot,
-  user,
-  apiPort,
-  wsPort,
-  mockPort,
-}) {
-  const args = [
-    LAB_SCRIPT,
-    "--deploy-dir",
-    deployDir,
-    "--out",
-    outRoot,
-    "--config",
-    configPath,
-    "--credentials",
-    credentialsPath,
-    "--user",
-    user,
-    "--api-port",
-    String(apiPort),
-    "--ws-port",
-    String(wsPort),
-    "--mock-port",
-    String(mockPort),
-  ]
-  const logPath = join(dirname(outRoot), `${basename(outRoot)}-${apiPort}.log`)
-  writeFileSync(logPath, "", "utf8")
-  const logStream = []
-  const child = spawn(process.execPath, args, {
-    cwd: REPO_ROOT,
-    env: { ...process.env },
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-  const append = (chunk) => {
-    const text = chunk.toString()
-    appendFileSync(logPath, text)
-    logStream.push(text)
-    if (logStream.length > 400) logStream.shift()
-  }
-  child.stdout?.on("data", append)
-  child.stderr?.on("data", append)
-  child.tail = () => logStream.join("").slice(-4000)
-  return { child, logPath, infoPath: join(outRoot, "info.json"), logLines: logStream }
-}
-
-async function stopProcess(child, graceMs = 4000) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolveExit) => child.once("exit", resolveExit))
-  child.kill("SIGTERM")
-  const done = await Promise.race([exited.then(() => true), sleep(graceMs).then(() => false)])
-  if (!done) {
-    child.kill("SIGKILL")
-    await Promise.race([exited, sleep(1500)])
-  }
-}
-
-async function stopLab(lab) {
-  if (!lab?.child) return
-  await stopProcess(lab.child)
-}
-
-async function waitLabReady(lab, timeoutMs = 60000) {
-  const ready = await waitFor(
-    () => {
-      if (lab.child.exitCode !== null) return false
-      if (!existsSync(lab.infoPath)) return false
-      try {
-        const info = JSON.parse(readFileSync(lab.infoPath, "utf8"))
-        return info.gatewayPid ? info : null
-      } catch {
-        return null
-      }
-    },
-    timeoutMs,
-    500,
-    () => lab.child.exitCode !== null,
-  )
-  if (!ready) {
-    await stopProcess(lab.child)
-    fail("lab", `隔离网关未就绪（exit=${lab.child.exitCode}）：\n${lab.child.tail()}`)
-  }
-  return ready
-}
-
-async function waitPortsFree(apiPort, mockPort, timeoutMs = 15000) {
-  const ok = await waitFor(
-    async () => {
-      const api = await getJson(`http://127.0.0.1:${apiPort}/health`, 1000).catch(() => null)
-      const mock = await getJson(`http://127.0.0.1:${mockPort}/admin/timeline`, 1000).catch(
-        () => null,
-      )
-      return !api?.ok && !mock?.ok
-    },
-    timeoutMs,
-    500,
-  )
-  if (!ok) throw new Error("隔离端口未释放，可能残留旧 lab 进程")
-}
-
-async function timeline(info) {
-  const response = await getJson(`${info.mockBaseUrl}/admin/timeline`)
-  if (!response.ok || typeof response.body !== "object" || response.body === null) {
-    throw new Error(`mock timeline failed: ${response.status}`)
-  }
-  return Array.isArray(response.body.messages) ? response.body.messages : []
-}
-
-async function pushUser(info, text) {
-  const response = await postJson(`${info.mockBaseUrl}/admin/push`, {
-    from_user_id: info.user,
-    content: text,
-  })
-  if (!response.ok) throw new Error(`mock push failed: ${response.status} ${response.body}`)
-}
-
-async function say(info, message, { timeoutMs = 90000, settleMs = 800 } = {}) {
-  const before = await timeline(info)
-  const assistant = (messages) =>
-    messages.filter((item) => item.role === "assistant" && item.to === info.user)
-  const seen = new Set(assistant(before).map((item) => item.id))
-  await pushUser(info, message)
-  const startedAt = Date.now()
-  let lastChange = 0
-  const fresh = []
-  while (Date.now() - startedAt < timeoutMs) {
-    let messages
-    try {
-      messages = await timeline(info)
-    } catch {
-      await sleep(300)
-      continue
-    }
-    for (const item of assistant(messages)) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
-      fresh.push(item.text ?? "")
-      lastChange = Date.now()
-    }
-    if (fresh.length > 0 && Date.now() - lastChange >= settleMs) {
-      return {
-        text: fresh.join("\n"),
-        messages: fresh,
-        elapsedMs: Date.now() - startedAt,
-      }
-    }
-    await sleep(250)
-  }
-  fail("say", `等待回复超时（${timeoutMs}ms）：${message}\n已收到：${fresh.join("\n") || "（无）"}`)
-}
-
-async function listMemories(info, status) {
-  const response = await getJson(
-    `${info.apiBaseUrl}/v1/owner/memories?subject=${encodeURIComponent(info.user)}&status=${status}&limit=100`,
-  )
-  assert(response.ok, "memories-api", `list status=${status} HTTP ${response.status}`)
-  return Array.isArray(response.body?.items) ? response.body.items : []
-}
-
-function shortIdFromReply(reply, label) {
-  const match = /[（(]([0-9a-f]{8})[）)]/.exec(reply)
-  if (!match) fail("shortId", `回复未包含短编号（${label}）：\n${reply}`)
-  return match[1]
-}
-
-async function waitMemoryStatus(info, status, contentPart, expectPresent, timeoutMs = 15000) {
-  const ok = await waitFor(
-    async () => {
-      const items = await listMemories(info, status)
-      const hit = items.some((item) => String(item.content ?? "").includes(contentPart))
-      return expectPresent ? hit : !hit
-    },
-    timeoutMs,
-    400,
-  )
-  assert(ok, "memory-status", `等待记忆状态失败：${contentPart} status=${status}`)
-}
-
-const LEAK_RE =
-  /\[object Object\]|"summary"\s*:|"proposals"\s*:|MEMORY_LLM_INTAKE|系统提示词|\[此前对话摘要\]|PROMPT_SECTION|S[0-5]\s*预算/u
+const say = (info, message, opts = {}) => sayDialog(info, message, { settleMs: 800, ...opts })
 
 const FILLERS = [
   "工作节奏很快时，脑子怎么快速缓一缓？",
@@ -436,22 +131,11 @@ async function turnSay(info, tracker, content, opts = {}) {
     timeoutMs: opts.timeoutMs ?? 90000,
     settleMs: opts.settleMs ?? 700,
   })
-  const text = reply.text.trim()
   const label = opts.label ?? `turn-${turn}`
-  assert(text.length > 0, label, `第 ${turn} 轮回复为空`)
-  assert(text.length <= 4000, label, `第 ${turn} 轮回复过长（${text.length} 字）`)
-  assert(!LEAK_RE.test(text), label, `第 ${turn} 轮回复泄漏内部内容：\n${text}`)
-  if (opts.requireChinese !== false) {
-    assert(/\p{Script=Han}/u.test(text), label, `第 ${turn} 轮回复缺少中文：\n${text}`)
-  }
-  const normalized = text.replace(/\s+/gu, "")
-  tracker.lastReplies.push(normalized)
-  if (tracker.lastReplies.length > 3) tracker.lastReplies.shift()
-  assert(
-    !(tracker.lastReplies.length === 3 && new Set(tracker.lastReplies).size === 1),
-    label,
-    `第 ${turn} 轮出现连续三次相同回复退化：\n${text}`,
-  )
+  const text = validateReplyText(reply.text, label, {
+    history: tracker.lastReplies,
+    requireChinese: opts.requireChinese !== false,
+  })
   if (opts.expect) {
     const ok =
       typeof opts.expect === "function"
@@ -471,9 +155,7 @@ async function turnSay(info, tracker, content, opts = {}) {
   tracker.latencies.push(reply.elapsedMs)
   tracker.replies.push({ turn, content, text, label })
   if (turn % 10 === 0) {
-    const avg = Math.round(
-      tracker.latencies.reduce((total, value) => total + value, 0) / tracker.latencies.length,
-    )
+    const { avg } = summarizeLatencies(tracker.latencies)
     console.log(`[long-dialog] turn ${turn}/${opts.totalTurns ?? 100} avg=${avg}ms`)
   }
   return text
@@ -693,11 +375,7 @@ async function runLongConversation({ info, tracker, stamp, totalTurns, scenario 
             ? await runSlugifyTask(devState.env, manifest)
             : await runDeniedWriteTask(devState.env, manifest)
         if (turn === 60) devState.manifest = snapshotFiles(devState.env.workspaceRoot)
-        const text = result.text.trim()
-        assert(text.length > 0, label, "混合开发任务回复为空")
-        assert(text.length <= 8000, label, `混合开发任务回复过长：${text.length}`)
-        assert(!LEAK_RE.test(text), label, `混合开发任务回复泄漏内部内容：\n${text}`)
-        assert(/\p{Script=Han}/u.test(text), label, `混合开发任务回复缺少中文：\n${text}`)
+        const text = validateReplyText(result.text, label, { maxChars: 8000 })
         tracker.checks += 1
         tracker.latencies.push(Date.now() - startedAt)
         tracker.replies.push({
@@ -707,9 +385,7 @@ async function runLongConversation({ info, tracker, stamp, totalTurns, scenario 
           label,
         })
         if (tracker.turn % 10 === 0) {
-          const avg = Math.round(
-            tracker.latencies.reduce((total, value) => total + value, 0) / tracker.latencies.length,
-          )
+          const { avg } = summarizeLatencies(tracker.latencies)
           console.log(`[long-dialog] turn ${tracker.turn}/${totalTurns} avg=${avg}ms`)
         }
         continue
@@ -811,27 +487,16 @@ async function inspectDatabase({ deployDir, dbPath, user, factToken, prefNeedle 
 }
 
 async function main() {
-  const deployDir = resolve(
-    flag(
-      "deploy-dir",
-      process.env["WFXM_LIVE_DEPLOY_DIR"] ?? process.env["WFXM_HUMAN_SIM_DEPLOY_DIR"] ?? REPO_ROOT,
-    ),
-  )
-  const configPath = resolve(flag("config", join(deployDir, "config.yaml")))
-  const credentialsPath = resolve(flag("credentials", join(deployDir, "credentials.yaml")))
-  const outRoot = resolve(flag("out", join(REPO_ROOT, ".scratch/long-dialog")))
-  const apiPort = parsePort(flag("api-port", process.env["WFXM_LIVE_API_PORT"]), "--api-port", 3370)
-  const wsPort = parsePort(flag("ws-port", process.env["WFXM_LIVE_WS_PORT"]), "--ws-port", 3371)
-  const mockPort = parsePort(
-    flag("mock-port", process.env["WFXM_LIVE_MOCK_PORT"]),
-    "--mock-port",
-    9970,
-  )
+  const { flag, keep, deployDir, configPath, credentialsPath, outRoot, apiPort, wsPort, mockPort } =
+    resolveDialogOptions({
+      argv,
+      appName: "long-dialog",
+      defaultPorts: { api: 3370, ws: 3371, mock: 9970 },
+    })
   const totalTurns = parsePort(flag("turns", "100"), "--turns", 100)
   const scenario = flag("scenario", "chat")
   const modelProvider = flag("model-provider", "")
   const modelModel = flag("model-model", "")
-  const keep = hasFlag("keep")
   if (!["chat", "dev", "mixed"].includes(scenario)) {
     throw new Error(`--scenario 仅支持 chat / dev / mixed：${scenario}`)
   }
@@ -886,16 +551,17 @@ async function main() {
   mkdirSync(join(outRoot, "data"), { recursive: true })
   const successDb = join(outRoot, "data/v5.sqlite")
   await snapshotSqlite(deployDir, sourceSqlite, successDb)
-  const isolatedConfig = overrideModelConfig(
-    configText.replace(/^(\s*sqlitePath:\s*).*$/m, `$1${successDb}`),
+  const isolatedConfigPath = join(outRoot, "config.yaml")
+  writeIsolatedConfig({
+    configText,
+    sqlitePath: successDb,
+    targetPath: isolatedConfigPath,
     modelProvider,
     modelModel,
-  )
-  const isolatedConfigPath = join(outRoot, "config.yaml")
+  })
   if (modelProvider || modelModel) {
     console.log(`[long-dialog] isolated model override plan/exec -> ${modelProvider}/${modelModel}`)
   }
-  writeFileSync(isolatedConfigPath, isolatedConfig, "utf8")
 
   const stamp = Date.now().toString(36)
   const factToken = `星澜-${stamp}`
@@ -963,11 +629,7 @@ async function main() {
       factToken,
       prefNeedle,
     })
-    const latencies = [...tracker.latencies].sort((a, b) => a - b)
-    const p95 = latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))] ?? 0
-    const avg = Math.round(
-      latencies.reduce((total, value) => total + value, 0) / (latencies.length || 1),
-    )
+    const { avg, p95 } = summarizeLatencies(tracker.latencies)
     console.log(
       `PASS [long-dialog] turns=${tracker.turn} checks=${tracker.checks} replies=${tracker.replies.length} avg=${avg}ms p95=${p95}ms db=${JSON.stringify(dbStats)}`,
     )

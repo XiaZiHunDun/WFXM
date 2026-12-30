@@ -14,16 +14,35 @@
  *
  * 绝不向生产 3010/3011 发送入站消息；默认结束后清理隔离目录（--keep 保留）。
  */
-import { spawn } from "node:child_process"
 import { createServer } from "node:http"
-import { createRequire } from "node:module"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { basename, dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import {
+  assert,
+  assertIncludes,
+  assertNotIncludes,
+  expandHome,
+  getJson,
+  listMemories,
+  loadBetterSqlite3,
+  providerFailureConfig,
+  readConfigField,
+  resolveDialogOptions,
+  sayDialog,
+  shortIdFromReply,
+  sleep,
+  snapshotSqlite,
+  startLab,
+  stopLab,
+  waitFor,
+  waitLabReady,
+  waitMemoryByIdStatus,
+  waitMemoryStatus,
+  waitNewMemory,
+  waitPortsFree,
+  writeIsolatedConfig,
+} from "./harness.mjs"
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
-const LAB_SCRIPT = join(REPO_ROOT, "scripts/acceptance/live-dialog/lab.mjs")
 const HELP = `记忆 v1 隔离验收（mock iLink + SQLite 快照）
 
 用法：node scripts/acceptance/live-dialog/memory-dialog.mjs [选项]
@@ -52,345 +71,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   process.exit(0)
 }
 
-function flag(name, fallback) {
-  const index = argv.indexOf(`--${name}`)
-  return index >= 0 && argv[index + 1] !== undefined ? argv[index + 1] : fallback
-}
-
-function hasFlag(name) {
-  return argv.includes(`--${name}`)
-}
-
-function parsePort(raw, name, fallback) {
-  if (raw === undefined || raw === null || raw === "") return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value <= 0 || value > 65535) {
-    throw new Error(`${name} 必须是 1-65535 的整数：${raw}`)
-  }
-  return value
-}
-
-function sleep(ms) {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
-}
-
-function fail(step, detail) {
-  throw new Error(`[${step}] ${detail}`)
-}
-
-function assert(condition, step, detail) {
-  if (!condition) fail(step, detail)
-}
-
-function assertIncludes(text, needle, step) {
-  assert(text.includes(needle), step, `回复未包含「${needle}」：\n${text}`)
-}
-
-function assertNotIncludes(text, needle, step) {
-  assert(!text.includes(needle), step, `回复不应包含「${needle}」：\n${text}`)
-}
-
-function expandHome(path) {
-  const trimmed = path.trim()
-  if (trimmed === "~") return homedir()
-  if (trimmed.startsWith("~/")) return join(homedir(), trimmed.slice(2))
-  return trimmed
-}
-
-function readConfigField(text, pattern, label) {
-  const match = pattern.exec(text)
-  if (!match) throw new Error(`配置缺少 ${label}`)
-  return match[1].trim().replace(/^["']|["']$/g, "")
-}
-
-function providerFailureConfig(configText, hangUrl) {
-  const lines = configText.split(/\r?\n/)
-  let inProviders = false
-  return lines
-    .map((line) => {
-      if (/^\S/.test(line)) inProviders = /^providers:\s*$/.test(line)
-      if (inProviders && /^\s{4}baseUrl:\s*/.test(line)) {
-        return line.replace(/^(\s{4}baseUrl:\s*).*$/, `$1${hangUrl}`)
-      }
-      return line
-    })
-    .join("\n")
-}
-
-function loadBetterSqlite3(deployDir) {
-  const require = createRequire(import.meta.url)
-  const vendor = join(deployDir, "current/vendor/better-sqlite3")
-  if (existsSync(vendor)) return require(vendor)
-  return require("better-sqlite3")
-}
-
-async function snapshotSqlite(deployDir, sourcePath, targetPath) {
-  const Database = loadBetterSqlite3(deployDir)
-  const source = new Database(sourcePath, { readonly: true })
-  try {
-    await source.backup(targetPath)
-  } finally {
-    source.close()
-  }
-}
-
-async function getJson(url, timeoutMs = 5000) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    const text = await response.text()
-    let body = null
-    try {
-      body = JSON.parse(text)
-    } catch {
-      body = text
-    }
-    return { ok: response.ok, status: response.status, body }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function postJson(url, body, timeoutMs = 10000) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-      signal: controller.signal,
-    })
-    const text = await response.text()
-    return { ok: response.ok, status: response.status, body: text }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function waitFor(check, timeoutMs, intervalMs = 400, abort = () => false) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (abort()) return null
-    try {
-      const value = await check()
-      if (value) return value
-    } catch {
-      // keep waiting
-    }
-    await sleep(intervalMs)
-  }
-  return null
-}
-
-function startLab({
-  deployDir,
-  configPath,
-  credentialsPath,
-  outRoot,
-  user,
-  apiPort,
-  wsPort,
-  mockPort,
-  projectSpec,
-  env,
-}) {
-  const args = [
-    LAB_SCRIPT,
-    "--deploy-dir",
-    deployDir,
-    "--out",
-    outRoot,
-    "--config",
-    configPath,
-    "--credentials",
-    credentialsPath,
-    "--user",
-    user,
-    "--api-port",
-    String(apiPort),
-    "--ws-port",
-    String(wsPort),
-    "--mock-port",
-    String(mockPort),
-    "--project",
-    projectSpec,
-  ]
-  const logPath = join(dirname(outRoot), `${basename(outRoot)}-${apiPort}.log`)
-  writeFileSync(logPath, "", "utf8")
-  const logStream = []
-  const child = spawn(process.execPath, args, {
-    cwd: REPO_ROOT,
-    env: { ...process.env, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-  const append = (chunk) => {
-    const text = chunk.toString()
-    appendFileSync(logPath, text)
-    logStream.push(text)
-    if (logStream.length > 400) logStream.shift()
-  }
-  child.stdout?.on("data", append)
-  child.stderr?.on("data", append)
-  child.tail = () => logStream.join("").slice(-4000)
-  const infoPath = join(outRoot, "info.json")
-  return { child, logPath, infoPath, logLines: logStream }
-}
-
-async function waitLabReady(lab, timeoutMs = 60000) {
-  const ready = await waitFor(
-    () => {
-      if (lab.child.exitCode !== null) return false
-      if (!existsSync(lab.infoPath)) return false
-      try {
-        const info = JSON.parse(readFileSync(lab.infoPath, "utf8"))
-        return info.gatewayPid ? info : null
-      } catch {
-        return null
-      }
-    },
-    timeoutMs,
-    500,
-    () => lab.child.exitCode !== null,
-  )
-  if (!ready) {
-    await stopProcess(lab.child)
-    fail("lab", `隔离网关未就绪（exit=${lab.child.exitCode}）：\n${lab.child.tail()}`)
-  }
-  return ready
-}
-
-async function stopProcess(child, graceMs = 4000) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolveExit) => child.once("exit", resolveExit))
-  child.kill("SIGTERM")
-  const done = await Promise.race([exited.then(() => true), sleep(graceMs).then(() => false)])
-  if (!done) {
-    child.kill("SIGKILL")
-    await Promise.race([exited, sleep(1500)])
-  }
-}
-
-async function stopLab(lab) {
-  if (!lab?.child) return
-  await stopProcess(lab.child)
-}
-
-async function timeline(info) {
-  const response = await getJson(`${info.mockBaseUrl}/admin/timeline`)
-  if (!response.ok || typeof response.body !== "object" || response.body === null) {
-    throw new Error(`mock timeline failed: ${response.status}`)
-  }
-  return Array.isArray(response.body.messages) ? response.body.messages : []
-}
-
-async function pushUser(info, text) {
-  const response = await postJson(`${info.mockBaseUrl}/admin/push`, {
-    from_user_id: info.user,
-    content: text,
-  })
-  if (!response.ok) throw new Error(`mock push failed: ${response.status} ${response.body}`)
-}
-
-async function say(info, message, { timeoutMs = 90000, settleMs = 1300 } = {}) {
-  const before = await timeline(info)
-  const assistant = (messages) =>
-    messages.filter((item) => item.role === "assistant" && item.to === info.user)
-  const seen = new Set(assistant(before).map((item) => item.id))
-  await pushUser(info, message)
-  const startedAt = Date.now()
-  let lastChange = 0
-  const fresh = []
-  while (Date.now() - startedAt < timeoutMs) {
-    let messages
-    try {
-      messages = await timeline(info)
-    } catch {
-      await sleep(500)
-      continue
-    }
-    for (const item of assistant(messages)) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
-      fresh.push(item.text ?? "")
-      lastChange = Date.now()
-    }
-    if (fresh.length > 0 && Date.now() - lastChange >= settleMs) {
-      return { text: fresh.join("\n"), messages: fresh }
-    }
-    await sleep(400)
-  }
-  fail("say", `等待回复超时（${timeoutMs}ms）：${message}\n已收到：${fresh.join("\n") || "（无）"}`)
-}
-
-function shortIdFromReply(reply, label) {
-  const match = /[（(]([0-9a-f]{8})[）)]/.exec(reply)
-  if (!match) fail("shortId", `回复未包含短编号（${label}）：\n${reply}`)
-  return match[1]
-}
-
-async function listMemories(info, status) {
-  const response = await getJson(
-    `${info.apiBaseUrl}/v1/owner/memories?subject=${encodeURIComponent(info.user)}&status=${status}&limit=100`,
-  )
-  assert(response.ok, "memories-api", `list status=${status} HTTP ${response.status}`)
-  return Array.isArray(response.body?.items) ? response.body.items : []
-}
-
-async function findMemory(info, status, contentPart) {
-  const items = await listMemories(info, status)
-  return items.find((item) => String(item.content ?? "").includes(contentPart)) ?? null
-}
-
-async function waitNewMemory(info, status, beforeIds, pattern, label, timeoutMs = 20000) {
-  const hit = await waitFor(
-    async () => {
-      const items = await listMemories(info, status)
-      return (
-        items.find((item) => !beforeIds.has(item.id) && pattern.test(String(item.content ?? ""))) ??
-        null
-      )
-    },
-    timeoutMs,
-    500,
-  )
-  assert(hit !== null, "human", `未产生预期记忆（${label}，status=${status}）`)
-  return hit
-}
-
-async function waitMemoryByIdStatus(info, status, id, label, timeoutMs = 15000) {
-  const hit = await waitFor(
-    async () => {
-      const items = await listMemories(info, status)
-      return items.find((item) => item.id === id) ?? null
-    },
-    timeoutMs,
-    500,
-  )
-  assert(
-    hit !== null,
-    "human",
-    `记忆状态未达预期（${label}，id=${id.slice(0, 8)}，status=${status}）`,
-  )
-  return hit
-}
-
-async function waitMemoryStatus(info, status, contentPart, expectPresent, timeoutMs = 12000) {
-  const ok = await waitFor(
-    async () => {
-      const hit = await findMemory(info, status, contentPart)
-      return expectPresent ? hit !== null : hit === null
-    },
-    timeoutMs,
-    400,
-  )
-  assert(
-    ok,
-    "memory-status",
-    `记忆状态未达预期：status=${status} content~${contentPart} expectPresent=${expectPresent}`,
-  )
-}
+const say = (info, message, opts = {}) => sayDialog(info, message, { settleMs: 1300, ...opts })
 
 async function runCoreScenario(info, stamp) {
   const step = "core"
@@ -767,41 +448,14 @@ async function runFailureScenario(lab, stamp) {
   console.log(`PASS [4] 模型超时降级不误确认/误删（候选 ${id} 保持 candidate）`)
 }
 
-async function waitPortsFree(apiPort, mockPort, timeoutMs = 15000) {
-  const ok = await waitFor(
-    async () => {
-      const api = await getJson(`http://127.0.0.1:${apiPort}/health`, 1200).catch(() => null)
-      const mock = await getJson(`http://127.0.0.1:${mockPort}/admin/timeline`, 1200).catch(
-        () => null,
-      )
-      return !api?.ok && !mock?.ok
-    },
-    timeoutMs,
-    500,
-  )
-  if (!ok) throw new Error("隔离端口未释放，可能残留旧 lab 进程")
-}
-
 async function main() {
-  const deployDir = resolve(
-    flag(
-      "deploy-dir",
-      process.env["WFXM_LIVE_DEPLOY_DIR"] ?? process.env["WFXM_HUMAN_SIM_DEPLOY_DIR"] ?? REPO_ROOT,
-    ),
-  )
-  const configPath = resolve(flag("config", join(deployDir, "config.yaml")))
-  const credentialsPath = resolve(flag("credentials", join(deployDir, "credentials.yaml")))
-  const outRoot = resolve(
-    flag("out", process.env["WFXM_MEMORY_DIALOG_OUT"] ?? join(REPO_ROOT, ".scratch/memory-dialog")),
-  )
-  const apiPort = parsePort(flag("api-port", process.env["WFXM_LIVE_API_PORT"]), "--api-port", 3360)
-  const wsPort = parsePort(flag("ws-port", process.env["WFXM_LIVE_WS_PORT"]), "--ws-port", 3361)
-  const mockPort = parsePort(
-    flag("mock-port", process.env["WFXM_LIVE_MOCK_PORT"]),
-    "--mock-port",
-    9960,
-  )
-  const keep = hasFlag("keep")
+  const { flag, keep, deployDir, configPath, credentialsPath, outRoot, apiPort, wsPort, mockPort } =
+    resolveDialogOptions({
+      argv,
+      appName: "memory-dialog",
+      outEnv: "WFXM_MEMORY_DIALOG_OUT",
+      defaultPorts: { api: 3360, ws: 3361, mock: 9960 },
+    })
 
   if (
     !existsSync(join(deployDir, "current/index.js")) &&
@@ -844,9 +498,12 @@ async function main() {
   await snapshotSqlite(deployDir, sourceSqlite, successDb)
   await snapshotSqlite(deployDir, sourceSqlite, failureDb)
 
-  const isolatedConfig = configText.replace(/^(\s*sqlitePath:\s*).*$/m, `$1${successDb}`)
   const isolatedConfigPath = join(outRoot, "config.yaml")
-  writeFileSync(isolatedConfigPath, isolatedConfig, "utf8")
+  const isolatedConfig = writeIsolatedConfig({
+    configText,
+    sqlitePath: successDb,
+    targetPath: isolatedConfigPath,
+  })
   const failureConfigPath = join(outRoot, "config-failure.yaml")
 
   const projectSpec = `LingWen1,灵文1号=${join(outRoot, "projects/lingwen")}:灵文:docs/STATUS.md`

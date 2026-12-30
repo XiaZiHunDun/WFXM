@@ -1,6 +1,6 @@
 # 实时对话模拟测试（live-dialog）操作手册
 
-> 更新：2026-12-29
+> 更新：2026-12-30
 > 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）、`scripts/acceptance/live-dialog/long-dialog.mjs`（百轮连续性/逻辑性自动验收入口）、`scripts/acceptance/live-dialog/dev-dialog.mjs`（开发任务连续性/审批拒绝自动验收入口）
 > 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
 
@@ -10,6 +10,14 @@
 
 - `human-sim`（`scripts/acceptance/human-sim/`）：场景化、可断言、可评分、可回归，适合门禁外的固定用例与语料抽样。
 - `live-dialog`：像主人一样下指令、看回复、追问、纠正、审批，适合发现「真实使用中的体验与语义问题」，并把问题沉淀成修复与复测清单。
+
+### §1.1 公共 harness 与脚本分层（2026-12-30）
+
+- **`harness.mjs`**：统一 CLI/config 解析（`resolveDialogOptions`、`overrideModelConfig`、`providerFailureConfig`）、SQLite 快照、HTTP、隔离 lab 启停/端口回收、对话驱动（`sayDialog`）、审批/终态识别、记忆状态轮询、回复校验与延迟统计。
+- **场景脚本**：`memory-dialog.mjs`、`long-dialog.mjs`、`dev-dialog.mjs` 只保留各自场景、断言与参数；默认端口/输出目录/审批语义只维护一份。
+- **`dev-support.mjs`**：开发连续性域模块（fixture git 仓库、审批驱动任务、文件白名单、`node --test` 断言），被 `dev-dialog` 和 `long-dialog --scenario mixed` 复用。
+- **`lab.mjs` / `say.mjs`**：探索式手动验证入口；`say.mjs` 复用 harness 的审批/任务启动识别。
+- **`harness.test.mjs`**：纯函数单测（参数解析、端口校验、模型覆盖、故障配置、审批识别、回复校验、延迟统计），随 `pnpm test` 执行，不需要真实模型或部署目录。
 
 ## §2 隔离环境四原则
 

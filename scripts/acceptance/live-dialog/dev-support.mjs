@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { TERMINAL_RE, TASK_STARTED_RE, assertCondition, isApprovalText } from "./harness.mjs"
 
 export const FIXTURE_FILES = {
   "package.json": JSON.stringify(
@@ -44,21 +45,6 @@ export const FIXTURE_FILES = {
     "})",
     "",
   ].join("\n"),
-}
-
-const APPROVAL_RE = /【待办待确认】|回复「确认」继续|任务需要确认：/u
-const NOT_APPROVAL_RE = /当前没有待确认|没有需要确认|无需确认|已拒绝|已停止/u
-const TASK_STARTED_RE =
-  /已创建任务|已把任务.*交给任务层|已交给任务层|已在后台运行|已在后台继续执行|已重新执行任务|已重新启动任务|正在执行，完成后我会汇报/u
-const TERMINAL_RE =
-  /【任务完成】|【任务失败】|任务已完成|任务失败|任务已失败|已拒绝|已停止|已取消|任务已取消/u
-
-export function assertCondition(condition, step, detail) {
-  if (!condition) throw new Error(`[${step}] ${detail}`)
-}
-
-export function isApprovalText(text) {
-  return APPROVAL_RE.test(text) && !NOT_APPROVAL_RE.test(text)
 }
 
 function hashFile(path) {
