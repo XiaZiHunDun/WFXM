@@ -1,13 +1,13 @@
 # 会话交接（新对话先读本文）
 
-> 更新：**2026-12-28** | 适用：WFXM / Butler v5 主线
+> 更新：**2026-12-30** | 适用：WFXM / Butler v5 主线
 > 用途：新对话没有历史聊天记录时，用本文在 5 分钟内恢复上下文。
 > 配套：[`PROGRESS.md`](PROGRESS.md)（阶段台账）、[`FEATURES.md`](FEATURES.md)（能力清单）、
 > [`ENV.md`](ENV.md)（环境变量）、[`testing/live-dialog-simulation.md`](testing/live-dialog-simulation.md)（实时对话隔离测试手册）。
 
 ## 0. 一句话现状
 
-`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#151 与依赖维护 #34）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。**当前线上版本 `0.1.0-rc.64`**（`/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.64`，生产网关 3010 端口运行中；数据库已切为 SQLite `/home/ailearn/wfxm-zero-rc15/data/v5.sqlite`，运行时 Node v22.23.2）。
+`main` 干净（最新合并见 `git log --oneline -1`，含 PR #49–#182 与依赖维护 #101/#103/#104：Vitest 5 / Vite 8 / ESLint 10 扁平配置迁移）。Phase 1–7 已完成；Phase 18–22 依次落地了任务/管家层的收口项与测试验证机制。**当前线上版本 `0.1.0-rc.65`**（`/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.65`，生产网关 3010 端口运行中；数据库已切为 SQLite `/home/ailearn/wfxm-zero-rc15/data/v5.sqlite`，运行时 Node v22.23.2；由 systemd user service `wfxm.service` 守护）。
 **Phase 20（管家输入覆盖）**：P0 六个个人事务插件 + P1 提醒增强（`weekdays` / `monthly` / `yearly`）+ P1 本地记账/预算/订阅 +
 P1 本地生日档案与库存过期记录 + P1 本地健康档案（`health_log` / `health_summary`，手工记录 + 本地汇总，不接外部运动设备）+ P1 条件触发本地子集（预算超支提醒 `alertOnOverspend`、固定间隔提醒 `repeat=interval` 与本地日历忙时顺延 `delayIfBusyMinutes`）+ P1 外部能力（Git 平台读取、天气/AQI MCP；网页检索 `web_search` 走内置无 key 浏览器检索；
 邮件 `email_search` / `email_read` / `email_download` / `email_draft` / `email_send` 走内置 163/IMAP/SMTP 适配器，发送需用户显式回复「确认发送」）已落地，
@@ -31,15 +31,15 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
    （§10 实施进展与真实基线；需要管家/任务层细节再读 Phase 20/21 spec）；
 4. 需要改代码时再读 [`../AGENTS.md`](../AGENTS.md) 与对应 spec。
 
-## 2. 运行态（本机开发，2026-12-25 核对）
+## 2. 运行态（本机开发，2026-12-30 核对）
 
 | 组件 | 状态 | 检查方式 |
 |------|------|----------|
 | 仓库 | `/home/ailearn/projects/WFXM`；`main` 与 `origin/main` 同步 | `git log --oneline -5` |
-| 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.64`；网关运行在 3010/3011，`config.yaml` 已切 `database: sqlite` / `sqlitePath: ~/wfxm-zero-rc15/data/v5.sqlite`，数据文件 `data/v5.sqlite`（权限 600）；运行 Node `v22.23.2`（nvm default 已切）；`runtime.env` 已启用 `BUTLER_V5_BUTLER_SESSION_STORE=drizzle` / `BUTLER_V5_MEMORY_MODE=embedded` / `BUTLER_V5_DURABLE_MEMORY=1` / `BUTLER_V5_MEMORY_LLM_INTAKE=1`；`model.plan/exec=deepseek/deepseek-flash`（MiniMax Token Plan 429 后切 deepseek 官方 key），`vision/image` 保留 minimax；当前保留回滚备份：`/home/ailearn/backup-wfxm-zero-rc15-pre-rc64-20261230.tgz`（+ `.sha256`）、`/home/ailearn/backup-wfxm-zero-rc15-pre-rc61-20261229.tgz` 及 D1 历史备份 `backup-butler-home-20260825.tgz` / `backup-butler-v4-memory-20260825.tgz`；旧 `data/pglite`、`data/memory/memory.json` 与过期 rc.56–rc.60/旧单次 SQLite 快照均已清理（2026-12-29）；`durable_memories` 0 candidates / 42 rejected（2026-12-29 旧 legacy 候选均为测试/摘要/动态配置噪音，经 owner API 批量清理；真实微信实测新增 1 条 `0a26d0b6` 最终 rejected）均在 owner subject `o9cq805eXvV1P4FmXkllg1UfzrBs@im.wechat`；2026-12-29 SQLite 备份/恢复隔离演练通过（`backup` manifest kind=sqlite、恢复 sha256 一致、`PRAGMA integrity_check` ok、行数一致，运行中备份被拒绝），检查清单见 [`deployment/SELF-HOSTING.md` §6.5](deployment/SELF-HOSTING.md#65-sqlite-切换后生产检查清单phase-s) | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
+| 生产部署（本机） | `/home/ailearn/wfxm-zero-rc15/current -> versions/0.1.0-rc.65`；网关运行在 3010/3011，由 systemd user service `wfxm.service` 守护（`Restart=always` / `RestartSec=10` / `WantedBy=default.target`，`Linger=yes`，单元文件 `~/.config/systemd/user/wfxm.service`，日志 `data/butler.log`；管理命令 `systemctl --user status/restart/stop wfxm`）；`config.yaml` 已切 `database: sqlite` / `sqlitePath: ~/wfxm-zero-rc15/data/v5.sqlite`，数据文件 `data/v5.sqlite`（权限 600）；运行 Node `v22.23.2`（nvm default 已切）；`runtime.env` 已启用 `BUTLER_V5_BUTLER_SESSION_STORE=drizzle` / `BUTLER_V5_MEMORY_MODE=embedded` / `BUTLER_V5_DURABLE_MEMORY=1` / `BUTLER_V5_MEMORY_LLM_INTAKE=1`；`model.plan/exec=deepseek/deepseek-flash`（MiniMax Token Plan 429 后切 deepseek 官方 key），`vision/image` 保留 minimax；当前保留回滚备份：`/home/ailearn/backup-wfxm-zero-rc15-pre-rc65-20261230.tgz`（+ `.sha256`）、`/home/ailearn/backup-wfxm-zero-rc15-pre-rc64-20261230.tgz`（+ `.sha256`）、`/home/ailearn/backup-wfxm-zero-rc15-pre-rc61-20261229.tgz` 及 D1 历史备份 `backup-butler-home-20260825.tgz` / `backup-butler-v4-memory-20260825.tgz`；旧 `data/pglite`、`data/memory/memory.json` 与过期 rc.56–rc.60/旧单次 SQLite 快照均已清理（2026-12-29）；`durable_memories` 0 candidates / 42 rejected（2026-12-29 旧 legacy 候选均为测试/摘要/动态配置噪音，经 owner API 批量清理；真实微信实测新增 1 条 `0a26d0b6` 最终 rejected）均在 owner subject `o9cq805eXvV1P4FmXkllg1UfzrBs@im.wechat`；2026-12-29 SQLite 备份/恢复隔离演练通过（`backup` manifest kind=sqlite、恢复 sha256 一致、`PRAGMA integrity_check` ok、行数一致，运行中备份被拒绝），检查清单见 [`deployment/SELF-HOSTING.md` §6.5](deployment/SELF-HOSTING.md#65-sqlite-切换后生产检查清单phase-s) | `curl -s http://127.0.0.1:3010/health`；**不要停止生产网关** |
 | 隔离实时对话环境 | 按需启动 `node scripts/acceptance/live-dialog/lab.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --out .scratch/live-dialog --project LingWen1,灵文1号=/tmp/lingwen-wfxm-lab:灵文:docs/STATUS.md`（3360/3361/9960，测试后停 lab 并清理 `.scratch/live-dialog`）；记忆 v1 自动验收：`pnpm test:memory-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15` | `curl -s http://127.0.0.1:3360/health` |
 | 灵文 lab worktree | `/tmp/lingwen-wfxm-lab` 分支 `wfxm-lab-20261221`，HEAD `084f286a`（`origin/wfxm-lab-20261221`，含筛选族、MD 导出包、编辑器预览、FTS5、上下文工程全套、结构化记忆、rollup 过期 UX、时间线注入、卷实体表与卷简介等；`pnpm typecheck` 通过、`pnpm test` 481/481），worktree 干净并与远端同步；原仓 `/home/ailearn/projects/LingWen` 的 `WFXM` 分支（`b87bc549`）未改动 | `cd /tmp/lingwen-wfxm-lab && git status --short && pnpm test` |
-| 微信网关 | 生产 3010 已运行 rc.64（SQLite + 记忆 v1 配置）；非 systemd 场景以后台任务方式启动 `exec /home/ailearn/wfxm-zero-rc15/bin/butler start` | `curl -s http://127.0.0.1:3010/health` |
+| 微信网关 | 生产 3010 已运行 rc.65（SQLite + 记忆 v1 配置）；由 `systemctl --user status/restart wfxm` 守护；手动排障可用 `/home/ailearn/wfxm-zero-rc15/bin/butler start/stop/status`（`--daemon` 仅用于非 systemd 场景） | `curl -s http://127.0.0.1:3010/health` |
 | CI | GitHub Actions 7 个 job（static/unit/integration/package/smoke/deploy/docker） | `gh pr checks <n> --watch` |
 
 ## 3. 关键提交（主仓库）
@@ -164,6 +164,8 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 ## 6. 未完成 / 下一步
 
+> **2026-12-30 生产守护与依赖发布**：生产网关曾于下午异常停止（`/health` 拒绝连接、`butler.pid` 残留、日志停在 `15:46` 且无 ERROR/FATAL），按只读巡检确认后通过 `butler start --daemon` 恢复；随后迁移为 systemd user service `wfxm.service`（`systemctl --user enable --now wfxm`，`Restart=always`、`RestartSec=10`），实测 kill -9 后 11s 自动重启并通过 `/health`。同日完成依赖维护 #101/#103/#104 并发布 `0.1.0-rc.65` 到生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz`）；后续排障优先查 `systemctl --user status wfxm`、`journalctl --user -u wfxm` 与 `data/butler.log`，不要再用随会话退出的临时后台进程跑生产。
+>
 > **Owner 决策（2026-12-17）**：以下方向都先不做，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次。P22 验证机制已落地并升级为 blocking（见第 7 条与 `TODO_DEFERRED.md` §5.4）。
 > 详细清单见 [`TODO_DEFERRED.md`](TODO_DEFERRED.md) §5.3。
 
