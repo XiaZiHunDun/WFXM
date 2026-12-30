@@ -733,7 +733,7 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 | 项 | 结果 |
 |----|------|
 | 依赖维护 | PR #101（GitHub Actions）、#103（minor 17 项；保留 pglite `0.2.17` override 并修 drizzle 0.45 cause 链）、#104（major 11 项：effect 4 / postgres 4 / Vitest 5 + Vite 8 / ESLint 10 扁平配置 / Hono 5 / commander 15 等；适配 `preserve-caught-error` 等新规则与类型检查耗时） |
-| 发布 | PR #183 `chore(release): 0.1.0-rc.65`（CI 7/7）→ tag `v0.1.0-rc.65` → Release workflow 全部 job 通过 → 生产升级并验证（`version: 0.1.0-rc.65`、db up、3010/3011、iLink 同步正常）；随后 PR #184 移除 Firecrawl 并以 `0.1.0-rc.66` 发布到生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc66-20261230.tgz`） |
+| 发布 | PR #183 `chore(release): 0.1.0-rc.65`（CI 7/7）→ tag `v0.1.0-rc.65` → Release workflow 全部 job 通过 → 生产升级并验证（`version: 0.1.0-rc.65`、db up、3010/3011、iLink 同步正常）；随后 PR #184 移除 Firecrawl 并以 `0.1.0-rc.66` 发布到生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc66-20261230.tgz`）；随后 PR #186/#187 合入并以 `0.1.0-rc.67` 发布生产（管家提示词与对话验收稳定性修复；升级前备份 `backup-wfxm-zero-rc15-pre-rc67-20261230.tgz`） |
 | 生产运维 | 生产网关异常停止（pid 残留、日志停在 15:46、无 ERROR/FATAL）后恢复；迁移 systemd user service `wfxm.service`（`Restart=always`、`RestartSec=10`、Node v22.23.2、日志 `data/butler.log`，kill -9 后 11s 自动拉起）；新增 `wfxm-logrotate.timer`（每日 03:30，10M / 7 份 / copytruncate）；升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz` |
 | Firecrawl 移除 | 确认 Firecrawl MCP 需用户配置 `FIRECRAWL_API_KEY`，按 owner 决策不采用：移除 `firecrawl-mcp` devDependency、MCP/微信 allowlist 示例、`deep-research` 技能模板与项目示例引用；保留内置无 key `web_search` / `web_fetch` |
 | 验证 | PR CI 7/7；Release workflow post-publish / upgrade-rollback 通过；生产 `/health` 与日志检查通过 |
