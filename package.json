@@ -124,5 +124,10 @@
     "drizzle-orm": "^0.45.4",
     "effect": "^3.4.0",
     "postgres": "^3.4.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "@electric-sql/pglite": "0.2.17"
+    }
   }
 }
