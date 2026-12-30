@@ -393,8 +393,8 @@
 | `BUTLER_V5_DEV_VERIFY_CMD` | string | — | dev verify 命令覆盖 | `dev-verify.ts` | 🟡 |
 | `BUTLER_V5_DEV_VERIFY_INLINE` | bool | `0` | dev verify inline 输出 | `dev-verify.ts` | 🟡 |
 | `BUTLER_V5_DEV_VERIFY_TIMEOUT_MS` | int | — | dev verify 单步超时 | `dev-verify.ts` | 🟡 |
-| `BUTLER_V5_TEST_DATABASE_URL` | string | — | 测试专用 DB | `vitest.config.ts` | 🟡 |
-| `BUTLER_V5_TEST_FULL_SANDBOX` | bool | `0` | 测试用 full sandbox（bwrap） | `vitest.config.ts` | 🟡 |
+| `BUTLER_V5_TEST_DATABASE_URL` | string | — | 测试专用 DB | `vitest.config.mts` | 🟡 |
+| `BUTLER_V5_TEST_FULL_SANDBOX` | bool | `0` | 测试用 full sandbox（bwrap） | `vitest.config.mts` | 🟡 |
 | `BUTLER_V5_INTAKE_LLM` | bool | `0` | intake 用 LLM | `wechat-intake-llm.ts` | 🟡 |
 | `BUTLER_V5_DEMO_PORT` | int | `4520` | 本地 demo 控制台监听端口（仅 `127.0.0.1`） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |
 | `BUTLER_V5_DEMO_REAL_LLM` | bool | `0` | `1` 时 demo 控制台使用真实 LLM（不加载 fixture） | [`scripts/demo-server.ts`](../scripts/demo-server.ts) | 🟡 |

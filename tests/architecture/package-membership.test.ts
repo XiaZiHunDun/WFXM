@@ -7,7 +7,7 @@
 //  (1) production source 不得真的 import _archive/（import / require /
 //      dynamic import 才算违反；注释/文档提及不计入）
 //  (2) pnpm-workspace.yaml 不得 glob _archive
-//  (3) vitest.config.ts 不得 include _archive（exclude 是 expected）
+//  (3) vitest.config.mts 不得 include _archive（exclude 是 expected）
 //  (4) ports/src/index.ts Effect Tag 类在 postgres 适配器完全迁移到 /core/*
 //      之前必须保留——本测试是 reminder（防误删），迁移完成后改写/移除
 
@@ -102,8 +102,8 @@ describe("package-membership (DESIGN invariant 16)", () => {
     expect(ws).not.toMatch(/_archive/)
   })
 
-  it("(3) vitest.config.ts only EXCLUDES (not INCLUDES) _archive paths", () => {
-    const cfg = readFileSync(join(BUTLER_V5, "vitest.config.ts"), "utf8")
+  it("(3) vitest.config.mts only EXCLUDES (not INCLUDES) _archive paths", () => {
+    const cfg = readFileSync(join(BUTLER_V5, "vitest.config.mts"), "utf8")
     // Acceptable: an `exclude:` glob listing _archive.
     // Unacceptable: an `include:` glob (or test.include) that pulls in _archive tests.
     if (/_archive/.test(cfg)) {
@@ -112,7 +112,7 @@ describe("package-membership (DESIGN invariant 16)", () => {
       const hasExcludeContext = /exclude:[\s\S]*?_archive/.test(cfg)
       expect(
         hasExcludeContext,
-        "vitest.config.ts mentions _archive; it must be referenced inside an 'exclude:' pattern, not include / test.include.",
+        "vitest.config.mts mentions _archive; it must be referenced inside an 'exclude:' pattern, not include / test.include.",
       ).toBe(true)
     }
     // no _archive in file → trivially OK
