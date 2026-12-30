@@ -370,7 +370,7 @@ export async function bootstrapSingleMcpServer(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err)
     if (mcpFailClosedOnBootstrap(env)) {
-      throw new Error(`MCP bootstrap failed: ${reason}`)
+      throw new Error(`MCP bootstrap failed: ${reason}`, { cause: err })
     }
     await maybeRevoke()
     return EMPTY_BUNDLE

@@ -72,7 +72,7 @@ export async function runScheduleTick(deps: ScheduleTickDeps): Promise<ScheduleT
 
   for (const job of deps.jobs) {
     const conversationId = job.conversationId?.trim() || `schedule-${job.id}`
-    let conversationBusy = false
+    let conversationBusy: boolean
     try {
       const active = await deps.wiring.runtimeStore.findActiveMainRun(conversationId)
       conversationBusy = Boolean(active && isActiveMainRunStatus(active.status))

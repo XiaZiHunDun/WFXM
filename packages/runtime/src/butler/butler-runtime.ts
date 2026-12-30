@@ -1767,7 +1767,7 @@ export class ButlerRuntime {
     const intakeEnabled = this.options.memoryLlmIntakeEnabled === true
     const fallback = transcriptFallback(transcript)
     const existing = await this.existingMemoryDigest(session)
-    let raw = ""
+    let raw: string
     try {
       const completion = await this.options.model.complete({
         messages: [

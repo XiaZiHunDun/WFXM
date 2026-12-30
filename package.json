@@ -89,8 +89,8 @@
     "smoke:npm-package": "bash scripts/cutover/smoke-npm-package.sh",
     "smoke:install-tarball": "bash scripts/cutover/smoke-install-tarball.sh .release-assets",
     "smoke:upgrade-rollback": "bash scripts/cutover/smoke-upgrade-rollback.sh",
-    "lint": "eslint packages/ apps/ tests/ scripts/deploy/ --ext .ts --max-warnings 0",
-    "lint:fix": "eslint packages/ apps/ tests/ --ext .ts --fix",
+    "lint": "eslint packages/ apps/ tests/ scripts/deploy/ --max-warnings 0",
+    "lint:fix": "eslint packages/ apps/ tests/ --fix",
     "typecheck": "pnpm -r typecheck",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "format": "pnpm exec prettier --write .",
@@ -102,14 +102,15 @@
     "postinstall": "bash scripts/ai_guard/install-pre-commit-hook.sh"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/server-github": "^2025.4.8",
     "@playwright/test": "1.66.1",
-    "@types/node": "^20.11.5",
-    "@typescript-eslint/eslint-plugin": "^7.0.0",
-    "@typescript-eslint/parser": "^7.0.0",
-    "@vitest/coverage-v8": "^1.6.0",
+    "@types/node": "^26.6.12",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "0.28.2",
-    "eslint": "^8.57.0",
+    "eslint": "^10.17.0",
     "firecrawl-mcp": "^3.47.0",
     "knip": "^6.58.0",
     "open-meteo-mcp-server": "2.5.8",
@@ -118,12 +119,13 @@
     "tsx": "^4.23.16",
     "turbo": "^2.11.17",
     "typescript": "^5.4.0",
-    "vitest": "^1.6.0"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "effect": "^3.4.0",
-    "postgres": "^3.4.0"
+    "effect": "^4.2.2",
+    "postgres": "^4.4.0"
   },
   "pnpm": {
     "overrides": {

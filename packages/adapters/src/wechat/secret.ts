@@ -16,7 +16,6 @@
  */
 export class Secret<T extends string> {
   readonly #value: T
-  readonly #brand = "Secret" as const
 
   private constructor(value: T) {
     this.#value = value

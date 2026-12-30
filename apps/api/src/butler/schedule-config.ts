@@ -100,7 +100,7 @@ export function parseScheduleWorkerConfig(
   const deferWhenMainBusy = envTruthy(env["BUTLER_V5_SCHEDULE_DEFER_WHEN_BUSY"])
   const inline = (env["BUTLER_V5_SCHEDULE_JOBS"] ?? "").trim()
   const pathRaw = (env["BUTLER_V5_SCHEDULE_JOBS_PATH"] ?? "").trim()
-  let jobs: readonly ScheduleJobSpec[] = []
+  let jobs: readonly ScheduleJobSpec[]
   if (inline) {
     jobs = parseScheduleJobsJson(inline)
   } else if (pathRaw) {

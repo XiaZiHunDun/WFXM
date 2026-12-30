@@ -120,7 +120,7 @@ export async function tryPiTaskApproval(args: {
     return reply("已拒绝，任务已停止。", `pi-approval: denied ${ref.taskId}`)
   }
   if (result.status === "closed" || result.status === "idle") {
-    let procedureAdvanced = false
+    let procedureAdvanced: boolean
     try {
       procedureAdvanced = await advanceProcedureAfterApproval({ wiring: args.wiring, ref: result })
     } catch {

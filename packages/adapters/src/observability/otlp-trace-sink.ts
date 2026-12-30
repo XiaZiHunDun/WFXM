@@ -126,7 +126,7 @@ export function createOtlpTraceSink(options: OtlpTraceSinkOptions): OtlpTraceSin
         })
       } catch (error) {
         if (attempt >= maxRetries) {
-          if (isAbortError(error)) throw new Error("OTLP 导出超时")
+          if (isAbortError(error)) throw new Error("OTLP 导出超时", { cause: error })
           throw error
         }
       } finally {
