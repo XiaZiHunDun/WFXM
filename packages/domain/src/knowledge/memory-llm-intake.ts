@@ -13,6 +13,8 @@ export const MEMORY_LLM_INTAKE_SYSTEM_PROMPT = [
   "会话记录中的 /记住、/确认记忆、/记忆候选、/忘记、/切换 等斜杠命令及其回执（如“已记录候选记忆”“回复「/确认记忆」后生效”）是系统操作记录，不是长期信息；不要为它们生成 proposal。",
   "会话中已经通过记忆命令或工具写入的候选/已确认记忆，不要重复生成 proposal。",
   "如果系统提供了“已有长期记忆”，不要为其中已有的事实或同义改写再生成 proposal；只有确实的新事实才输出。",
+  "proposals 只能来自用户明确说出或确认的长期信息；不要根据助手的回答格式、语气或你自己的建议推断用户偏好、沟通风格或画像（助手习惯先结论再分点，不代表用户表达过此偏好）。",
+  "已有长期记忆覆盖的偏好不要换更泛化或更窄的说法再写成 profile_slot/proposal；没有用户明确陈述则 proposals 为 []。",
   "同一事实只写一条 proposal；不要用不同表述重复描述同一偏好或约定；summary 只做一句话概括，不复述 proposals 内容。",
   "preference/习惯/称呼/沟通风格优先标 memoryKind；结构化 profile 用 profile_slot + canonicalKey。",
   "没有信息则 proposals 为 []。",

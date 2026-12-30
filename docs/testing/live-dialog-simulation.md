@@ -1,7 +1,7 @@
 # 实时对话模拟测试（live-dialog）操作手册
 
 > 更新：2026-12-29
-> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）
+> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）、`scripts/acceptance/live-dialog/long-dialog.mjs`（百轮连续性/逻辑性自动验收入口）
 > 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
 
 ## §1 定位
@@ -86,6 +86,21 @@ node scripts/acceptance/live-dialog/memory-dialog.mjs --deploy-dir /home/ailearn
 8. 摘要后召回：等待会话摘要投影并完成 intake 噪音校验后，仍能从长期记忆召回已确认偏好。
 
 隔离与安全：脚本先用 SQLite 在线 backup 复制 `server.sqlitePath` 到 `--out`（默认 `.scratch/memory-dialog`），用独立 config 指向快照，端口默认 3360/3361/9960，绝不向生产 3010 发入站消息；成功后自动清理隔离目录（失败或 `--keep` 时保留）。降级场景会临时启动本地挂起 HTTP 服务并设置 `BUTLER_V5_LLM_TIMEOUT_MS=1500`，仅作用于隔离进程。
+
+### 百轮连续性/逻辑性验收（long-dialog）
+
+`long-dialog.mjs` 用生产 SQLite 快照在独立 lab 跑默认 100 轮真实模型对话，把“聊着聊着胡言乱语”变成可重复断言：
+
+- **长期锚点**：前 4 轮确认 2 条 durable 记忆（讲方案偏好 + 长期验收口令），在第 11/20/32/55/66/78/91/95/100 轮追问，要求精确召回；
+- **窗口内连续性**：午饭事实追问、三件物品指代修改、书房台灯颜色、可变发布会时间/暗号 A→B→C（覆盖摘要与窗口边界）；
+- **重启续接**：第 49 轮后在隔离 lab 重启，第 51/52 轮验证 B 状态仍可召回，再继续跑到 100 轮；
+- **防退化探针**：周期性 `PING-<stamp>-NN` 精确回复、简单算术题、从未提过的偏好问“不知道就直说”；每轮检查回复非空、中文正常、无内部 prompt/JSON 泄漏、无连续三次相同回复；
+- **结构与噪音**：结束时断言会话原始 user 轮数 ≤ 12、summary 存在且 ≤ 2000 字、confirmed 锚点完整、候选记忆为 0、无网关错误；隔离端口默认 3370/3371/9970。
+
+```bash
+pnpm test:long-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15
+node scripts/acceptance/live-dialog/long-dialog.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --keep
+```
 
 ## §4 模拟真人对话技巧
 

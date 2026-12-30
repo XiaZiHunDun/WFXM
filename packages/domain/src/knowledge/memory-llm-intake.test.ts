@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { createDurableMemoryFromProposal } from "./memory-proposal.js"
 import {
+  MEMORY_LLM_INTAKE_SYSTEM_PROMPT,
   durableMemoryKindFromButlerFactKind,
   memoryProposalsFromIntakeRows,
   parseMemoryIntakeLlmJson,
 } from "./memory-llm-intake.js"
 
 describe("memory llm intake", () => {
+  it("forbids inferring user preferences from assistant reply style", () => {
+    expect(MEMORY_LLM_INTAKE_SYSTEM_PROMPT).toContain("不要根据助手的回答格式")
+    expect(MEMORY_LLM_INTAKE_SYSTEM_PROMPT).toContain("profile_slot")
+  })
   it("parses proposals with memoryKind", () => {
     const parsed = parseMemoryIntakeLlmJson(`{
       "summary": "讨论了回复风格",
