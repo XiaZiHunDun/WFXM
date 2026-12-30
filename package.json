@@ -1,6 +1,6 @@
 {
   "name": "butler-v5",
-  "version": "0.1.0-rc.63",
+  "version": "0.1.0-rc.64",
   "private": true,
   "description": "Butler v5 — 函数式架构微信编码管家（TypeScript + pnpm monorepo）",
   "packageManager": "pnpm@9.15.0",
@@ -53,6 +53,7 @@
     "eval:gate": "tsx scripts/acceptance/eval-gate.ts",
     "memory:v1-signoff": "tsx scripts/acceptance/memory-v1-signoff.ts",
     "test:memory-dialog": "node scripts/acceptance/live-dialog/memory-dialog.mjs",
+    "test:long-dialog": "node scripts/acceptance/live-dialog/long-dialog.mjs",
     "trace:export": "tsx scripts/trace-export.ts",
     "trace:to-scenario": "tsx scripts/acceptance/trace-to-scenario.ts",
     "smoke:multi-project": "node scripts/cutover/smoke-multi-project.mjs",
