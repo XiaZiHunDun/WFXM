@@ -77,7 +77,7 @@ export function makeMcpHttpTransport(config: McpHttpTransportConfig): McpTranspo
         return { result: json.result }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
-          throw new Error(`MCP HTTP timeout after ${timeoutMs}ms`)
+          throw new Error(`MCP HTTP timeout after ${timeoutMs}ms`, { cause: err })
         }
         throw err
       } finally {

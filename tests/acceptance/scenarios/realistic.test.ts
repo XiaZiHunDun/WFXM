@@ -56,7 +56,7 @@ describe("acceptance/realistic (41 真实场景产品层行为)", () => {
     // 工作区常驻脏文件。比较时忽略日期行与空白差异，无实质变化则不写。
     const target = join(import.meta.dirname ?? ".", "_analyze.md")
     const next = renderAnalyze(metrics)
-    let previous = ""
+    let previous: string
     try {
       previous = readFileSync(target, "utf8")
     } catch {

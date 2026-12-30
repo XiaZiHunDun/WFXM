@@ -100,7 +100,7 @@ export function makeMcpSseTransport(config: McpSseTransportConfig): McpTransport
         return parseSseJsonRpcPayload(raw, id as number)
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
-          throw new Error(`MCP SSE timeout after ${timeoutMs}ms`)
+          throw new Error(`MCP SSE timeout after ${timeoutMs}ms`, { cause: err })
         }
         throw err
       } finally {

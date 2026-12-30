@@ -61,7 +61,7 @@ function summarize(root: string, projectId: string, env: NodeJS.ProcessEnv): str
   const label = resolveWechatProjectLabel(projectId, env)
   const lines = changes.slice(0, 12).map((row) => `${row.code} ${row.path}`)
   if (changes.length > lines.length) lines.push(`… 还有 ${changes.length - lines.length} 个文件`)
-  let stat = ""
+  let stat: string
   try {
     stat = git(root, ["diff", "--stat"])
   } catch {

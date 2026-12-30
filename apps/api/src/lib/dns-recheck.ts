@@ -69,6 +69,7 @@ export async function assertPublicHost(
       `DNS recheck: lookup failed for ${hostname}: ${
         err instanceof Error ? err.message : String(err)
       }`,
+      { cause: err },
     )
   }
   if (addrs.length === 0) {

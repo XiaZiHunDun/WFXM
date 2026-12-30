@@ -149,7 +149,7 @@ async function getJson(
     }
     return (await res.json()) as unknown
   } catch (error) {
-    if (isAbortError(error)) throw new Error("视频接口请求超时")
+    if (isAbortError(error)) throw new Error("视频接口请求超时", { cause: error })
     throw error
   } finally {
     clearTimeout(timer)
@@ -274,7 +274,7 @@ function createVideoPort(
           (res.headers.get("content-type") ?? "video/mp4").split(";")[0]?.trim() || "video/mp4"
         return { bytes, mimeType }
       } catch (error) {
-        if (isAbortError(error)) throw new Error("视频下载超时")
+        if (isAbortError(error)) throw new Error("视频下载超时", { cause: error })
         throw error
       } finally {
         clearTimeout(timer)

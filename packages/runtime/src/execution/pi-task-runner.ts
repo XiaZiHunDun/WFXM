@@ -467,6 +467,7 @@ export class PiTaskRunner {
     } catch (error) {
       throw new Error(
         `cannot open task ${input.taskId}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       )
     }
     const timestamp = nowIso()

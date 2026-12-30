@@ -33,7 +33,7 @@ export async function handleRollbackAutoPromote(
   }
   const now = new Date()
 
-  let memory: Awaited<ReturnType<typeof store.get>> = null
+  let memory: Awaited<ReturnType<typeof store.get>>
   try {
     memory = await store.get(memoryId)
   } catch (err) {

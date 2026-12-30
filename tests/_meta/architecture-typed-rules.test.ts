@@ -5,9 +5,9 @@ describe("architecture", () => {
   it("eslint typed-rules cover all source test files", () => {
     const out = execFileSync(
       "pnpm",
-      ["exec", "eslint", "packages/", "apps/", "tests/", "--ext", ".ts", "--max-warnings", "0"],
+      ["exec", "eslint", "packages/", "apps/", "tests/", "--max-warnings", "0"],
       { cwd: process.cwd(), encoding: "utf8" },
     )
     expect(out.length).toBeGreaterThanOrEqual(0)
-  })
+  }, 60_000)
 })

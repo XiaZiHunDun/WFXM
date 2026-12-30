@@ -28,7 +28,7 @@ function activeValue(raw: string, key: string): string {
 }
 
 export function upsertWechatEnvFile(path: string, creds: WechatEnvCreds): void {
-  let raw = ""
+  let raw: string
   try {
     raw = readFileSync(path, "utf8")
   } catch {

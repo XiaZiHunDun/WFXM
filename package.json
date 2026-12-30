@@ -89,8 +89,8 @@
     "smoke:npm-package": "bash scripts/cutover/smoke-npm-package.sh",
     "smoke:install-tarball": "bash scripts/cutover/smoke-install-tarball.sh .release-assets",
     "smoke:upgrade-rollback": "bash scripts/cutover/smoke-upgrade-rollback.sh",
-    "lint": "eslint packages/ apps/ tests/ scripts/deploy/ --ext .ts --max-warnings 0",
-    "lint:fix": "eslint packages/ apps/ tests/ --ext .ts --fix",
+    "lint": "eslint packages/ apps/ tests/ scripts/deploy/ --max-warnings 0",
+    "lint:fix": "eslint packages/ apps/ tests/ --fix",
     "typecheck": "pnpm -r typecheck",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "format": "pnpm exec prettier --write .",
@@ -102,6 +102,7 @@
     "postinstall": "bash scripts/ai_guard/install-pre-commit-hook.sh"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/server-github": "^2025.4.8",
     "@playwright/test": "1.66.1",
     "@types/node": "^26.6.12",
@@ -118,6 +119,7 @@
     "tsx": "^4.23.16",
     "turbo": "^2.11.17",
     "typescript": "^5.4.0",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "dependencies": {
