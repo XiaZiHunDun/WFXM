@@ -164,6 +164,7 @@ node scripts/acceptance/live-dialog/long-dialog.mjs --deploy-dir /home/ailearn/w
 
 ## §9 经验来源
 
+- 2026-12-30 百轮长对话连续性验收（`long-dialog.mjs`，rc.64）：隔离 mock iLink + 生产 SQLite 快照跑完 100 轮 / 29 项断言，平均回复 2300ms、p95 3038ms；窗口保持 12 轮 / 24 条消息、摘要 2000 字、2 条 confirmed 锚点、候选 0。首轮发现 LLM intake 把助手回答风格误推断为用户“沟通风格”候选，收紧 intake prompt 禁止从助手格式/语气推断用户偏好后复测全 PASS。
 - 2026-12-25 live-dialog 灵文卷实体线（lab `cac6aa75` → `0a22dbc7`）：记录假完成任务 id（`task-3c5c…`、`task-b6fee…`、`task-726c…`）与拆单/证据/独立验收打法；沉淀 [`../FEEDBACK.md`](../FEEDBACK.md) §8.1 与 runtime `task-delivery-gate`。
 - 2026-12-21 与 WFXM 多轮真实对话开发灵文项目（worktree 提交 `1ed42df2` → `3e460537`），发现的问题经 PR #105、#107、#109 修复，并在 rc.35–rc.37 隔离环境复测。
 - 2026-12-21 → 2026-12-22 继续真实对话开发灵文（worktree 提交 `be41a809` → `361f3fea`），发现并修复：大文件 read/edit 与审批预览（PR #114，rc.39）、上下文压缩丢目标（PR #116，rc.40）、文件名 `-delete` 审批误判（PR #118，rc.41）；各版本均在隔离环境复测，生产已部署 rc.41。灵文已完成功能提交 `14d6a7e7`（状态徽标）、`5442c2d9`（删除单条版本快照）、`361f3fea`（导出单条版本快照为 Markdown）。
