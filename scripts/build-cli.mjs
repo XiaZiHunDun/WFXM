@@ -62,8 +62,9 @@ const npmPackage = {
     "index.js",
     "migrations/",
     "mail/",
-    "postgres.data",
-    "postgres.wasm",
+    "pglite.data",
+    "pglite.wasm",
+    "initdb.wasm",
     "probe-sqlite-native-worker.mjs",
     "vendor/better-sqlite3/",
     "README.md",
@@ -96,10 +97,10 @@ for (const file of readdirSync(sqliteMigrationsDir)) {
   }
 }
 
-// PGlite 的 Emscripten 运行时按 locateFile 从产物目录加载这两个资源。
+// PGlite 的 Emscripten 运行时按 locateFile 从产物目录加载这些资源（0.6+ 使用 pglite.* 与 initdb.wasm）。
 const persistenceRequire = createRequire(join(root, "packages/persistence/package.json"))
 const pgliteDist = dirname(persistenceRequire.resolve("@electric-sql/pglite"))
-for (const asset of ["postgres.data", "postgres.wasm"]) {
+for (const asset of ["pglite.data", "pglite.wasm", "initdb.wasm"]) {
   copyFileSync(join(pgliteDist, asset), join(outDir, asset))
 }
 

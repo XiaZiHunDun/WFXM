@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   ALLOWED_SUBJECTS,
   describeEnvKnob,
+  errorMessageChain,
   formatDecision,
   formatRunRef,
   isAllowedSubject,
@@ -74,6 +75,24 @@ describe("owner-jargon helpers", () => {
     it("falls back to '配置项 <name>' for unknown knobs", () => {
       expect(describeEnvKnob("BUTLER_V5_FUTURE_KNOB")).toBe("配置项 FUTURE_KNOB")
       expect(describeEnvKnob("UNKNOWN_PREFIX")).toBe("配置项 UNKNOWN_PREFIX")
+    })
+  })
+
+  describe("errorMessageChain", () => {
+    it("collects wrapped DrizzleQueryError cause messages", () => {
+      const inner = new Error('invalid input syntax for type uuid: "missing-id"')
+      const outer = new Error("Failed query: select ...")
+      ;(outer as Error & { cause?: unknown }).cause = inner
+      const message = errorMessageChain(outer)
+      expect(message).toContain("Failed query")
+      expect(message).toContain("invalid input syntax for type uuid")
+      expect(safeOwnerErrorString(message)).toBe("未找到对应记录")
+    })
+
+    it("handles strings, plain errors and missing causes", () => {
+      expect(errorMessageChain("plain")).toBe("plain")
+      expect(errorMessageChain(new Error("boom"))).toBe("boom")
+      expect(errorMessageChain(null)).toBe("")
     })
   })
 

@@ -15,7 +15,7 @@ import { rollbackAutoPromotedCandidate } from "@butler/domain/knowledge/auto-pro
 import type { Wiring } from "../../bootstrap/wiring.js"
 import { ownerAuthorized } from "../owner-auth.js"
 import { safeOwnerError } from "../safe-owner-error.js"
-import { unauthorizedForOwner } from "../owner-jargon.js"
+import { errorMessageChain, unauthorizedForOwner } from "../owner-jargon.js"
 
 export async function handleRollbackAutoPromote(
   c: Context,
@@ -41,7 +41,7 @@ export async function handleRollbackAutoPromote(
     // the underlying get query; treat those uniformly as "未找到对应记录" so
     // callers never see driver-level error text (mirrors handleBatch in
     // the batch confirm/reject paths).
-    const message = err instanceof Error ? err.message : "unknown error"
+    const message = errorMessageChain(err) || "unknown error"
     if (message.includes("invalid input syntax for type uuid")) {
       // eslint-disable-next-line no-console -- operator log when no logger injected
       console.error(`[memory-rollback] not-found owner=owner id=${memoryId}`)

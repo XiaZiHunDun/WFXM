@@ -16,8 +16,9 @@ function fixture(version = "0.1.0-rc.1") {
     JSON.stringify({ name: "wfxm", version, engines: { node: ">=22 <23" } }),
   )
   writeFileSync(join(pkgDir, "index.js"), "// bundled\n")
-  writeFileSync(join(pkgDir, "postgres.wasm"), "wasm")
-  writeFileSync(join(pkgDir, "postgres.data"), "data")
+  writeFileSync(join(pkgDir, "pglite.wasm"), "wasm")
+  writeFileSync(join(pkgDir, "pglite.data"), "data")
+  writeFileSync(join(pkgDir, "initdb.wasm"), "initdb-wasm")
   writeFileSync(join(pkgDir, "migrations", "0001_initial.sql"), "select 1;")
   execFileSync("tar", ["-czf", join(dir, `wfxm-${version}.tgz`), "-C", join(dir, "pkg"), "package"])
   const tarball = join(dir, `wfxm-${version}.tgz`)
