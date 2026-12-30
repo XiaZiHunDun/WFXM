@@ -126,6 +126,7 @@ PGlite），`pnpm test:e2e:demo` 用 Playwright 覆盖发消息、审批批准/�
 ## §8 近期发布与运维记录（2026-12-30）
 
 - **rc.65**（PR #183）：包含依赖维护 #101/#103/#104（Vitest 5 / Vite 8 / ESLint 10 扁平配置等）与文档更新；tag `v0.1.0-rc.65` 的 Release workflow 全绿并部署生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz`）。
+- **rc.66**（PR #184）：移除 Firecrawl 集成后发布并部署生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc66-20261230.tgz`）。
 - **生产守护**：systemd user service `wfxm.service`（`Restart=always`、`RestartSec=10`，kill -9 后 11s 自动拉起）+ `wfxm-logrotate.timer`（每日 03:30，`data/butler.log` 10M / 7 份 / copytruncate）。
 - **Firecrawl 不采用**：确认需要用户配置 `FIRECRAWL_API_KEY`，已从依赖、MCP/微信 allowlist 示例、`deep-research` 技能模板与项目示例移除；网页检索继续使用无 key 内置 `web_search` + `web_fetch`。
 
