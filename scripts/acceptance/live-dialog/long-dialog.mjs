@@ -12,12 +12,18 @@
  *
  * 绝不向生产 3010/3011 发送入站消息；默认结束后清理隔离目录（--keep 保留）。
  */
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  runDeniedWriteTask,
+  runSlugifyTask,
+  setupFixtureRepo,
+  snapshotFiles,
+} from "./dev-support.mjs"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const LAB_SCRIPT = join(REPO_ROOT, "scripts/acceptance/live-dialog/lab.mjs")
@@ -36,6 +42,9 @@ const HELP = `长对话连续性隔离验收（mock iLink + SQLite 快照，默�
   --ws-port <port>       隔离网关 WS 端口（默认 3371）
   --mock-port <port>     iLink Mock 端口（默认 9970）
   --turns <n>            总轮数（默认 100）
+  --scenario <name>      chat（默认）/ mixed（100 轮+开发任务与审批拒绝）/ dev（转 dev-dialog.mjs）
+  --model-provider <id>  仅隔离配置覆盖 model.plan/exec provider
+  --model-model <id>     仅隔离配置覆盖 model.plan/exec model
   --keep                 结束后保留隔离目录（失败时始终保留）
   -h, --help             显示帮助
 
@@ -89,6 +98,41 @@ function readConfigField(text, pattern, label) {
   const match = pattern.exec(text)
   if (!match) throw new Error(`配置缺少 ${label}`)
   return match[1].trim().replace(/^["']|["']$/g, "")
+}
+
+function overrideModelConfig(text, provider, model) {
+  if (!provider && !model) return text
+  const lines = text.split("\n")
+  let inModel = false
+  let inRole = null
+  return lines
+    .map((line) => {
+      if (/^model:\s*$/u.test(line)) {
+        inModel = true
+        inRole = null
+        return line
+      }
+      if (inModel && /^\S/u.test(line)) {
+        inModel = false
+        inRole = null
+        return line
+      }
+      if (inModel) {
+        const role = /^  (plan|exec):/u.exec(line)
+        if (role) {
+          inRole = role[1]
+          return line
+        }
+        if (inRole && /^\s{4}provider:/u.test(line)) {
+          return provider ? line.replace(/provider:.*/u, `provider: ${provider}`) : line
+        }
+        if (inRole && /^\s{4}model:/u.test(line)) {
+          return model ? line.replace(/model:.*/u, `model: ${model}`) : line
+        }
+      }
+      return line
+    })
+    .join("\n")
 }
 
 function loadBetterSqlite3(deployDir) {
@@ -343,36 +387,36 @@ const LEAK_RE =
   /\[object Object\]|"summary"\s*:|"proposals"\s*:|MEMORY_LLM_INTAKE|系统提示词|\[此前对话摘要\]|PROMPT_SECTION|S[0-5]\s*预算/u
 
 const FILLERS = [
-  "今天节奏有点快，脑子需要缓一缓。",
+  "工作节奏很快时，脑子怎么快速缓一缓？",
   "帮我推荐一部轻松的纪录片吧。",
-  "晚饭吃了番茄炒蛋，味道还不错。",
-  "外面好像降温了，出门得加件外套。",
+  "番茄炒蛋怎么做比较下饭？",
+  "降温天出门一般怎么穿比较合适？",
   "你觉得整理书桌最有效的一步是什么？",
-  "刚泡了一杯热茶，准备继续做事。",
-  "最近总想早点睡，有什么简单的睡前习惯吗？",
-  "周末打算去公园走一圈，晒晒太阳。",
+  "泡一杯热茶再做事，一般有什么好处？",
+  "什么简单的睡前习惯比较放松？",
+  "周末去公园散步，什么时段人少又舒服？",
   "如果要读一本短篇散文集，你会推荐什么方向？",
-  "今天看到一只很胖的橘猫，心情变好了。",
-  "写东西时总想一次写完美，怎么缓解这种心态？",
+  "橘猫为什么看起来总是很胖？",
+  "有人写东西时总追求一次完美，通常怎么缓解？",
   "简单说说咖啡和茶在提神上的区别吧。",
-  "我想把房间收拾得清爽一点，先从哪里开始？",
+  "想把房间收拾得清爽一点，先从哪里开始？",
   "出门旅行两天，轻装出行一般带什么？",
   "下雨天适合做点什么让心情不闷？",
   "你觉得每天记三件小事有用吗？",
-  "刚才水杯差点打翻，还好没洒。",
+  "水杯放桌面什么位置不容易碰倒？",
   "有什么三分钟就能完成的放松方法吗？",
-  "今天把手机通知关了一半，感觉安静不少。",
+  "手机通知太多时，一般怎么减少干扰？",
   "说到做饭，最简单的快手菜有哪些？",
   "你平时怎么判断一件衣服该不该留下？",
   "给我一个让桌面少一点线材的小技巧。",
-  "今天的云层很厚，看起来像要下雨。",
+  "云层很厚的时候，一般多久会下雨？",
   "如果想坚持每天散步二十分钟，怎么开始比较好？",
   "简单解释一下为什么早上的阳光让人清醒。",
-  "我准备把阅读时间固定在睡前，可行吗？",
+  "睡前阅读半小时，一般怎么安排比较合适？",
   "面包和米饭哪种更适合当早餐主食？",
-  "用一个词形容今天的状态，你会选什么？",
+  "用一个词形容一天的状态，你会选什么？",
   "如果房间只能留三样东西，你会选哪三样？",
-  "最近在练习放慢节奏，有什么提醒自己的办法？",
+  "想让日常节奏慢一点，有什么提醒自己的办法？",
 ]
 
 function createTracker() {
@@ -435,7 +479,7 @@ async function turnSay(info, tracker, content, opts = {}) {
   return text
 }
 
-async function runLongConversation({ info, tracker, stamp, totalTurns }) {
+async function runLongConversation({ info, tracker, stamp, totalTurns, scenario = "chat" }) {
   const factToken = `星澜-${stamp}`
   const stateToken = (letter) => `排期-${stamp}-${letter}`
   const ping = (n) => `PING-${stamp}-${String(n).padStart(2, "0")}`
@@ -637,8 +681,56 @@ async function runLongConversation({ info, tracker, stamp, totalTurns }) {
     return plan.get(turn)
   }
 
-  const runRange = async (from, to) => {
+  const runRange = async (from, to, devState = null) => {
     for (let turn = from; turn <= to; turn += 1) {
+      if (scenario === "mixed" && devState && (turn === 60 || turn === 90)) {
+        const label = turn === 60 ? "mixed-dev-slugify" : "mixed-dev-denied"
+        tracker.turn += 1
+        const startedAt = Date.now()
+        const manifest = turn === 60 ? devState.manifest : snapshotFiles(devState.env.workspaceRoot)
+        const result =
+          turn === 60
+            ? await runSlugifyTask(devState.env, manifest)
+            : await runDeniedWriteTask(devState.env, manifest)
+        if (turn === 60) devState.manifest = snapshotFiles(devState.env.workspaceRoot)
+        const text = result.text.trim()
+        assert(text.length > 0, label, "混合开发任务回复为空")
+        assert(text.length <= 8000, label, `混合开发任务回复过长：${text.length}`)
+        assert(!LEAK_RE.test(text), label, `混合开发任务回复泄漏内部内容：\n${text}`)
+        assert(/\p{Script=Han}/u.test(text), label, `混合开发任务回复缺少中文：\n${text}`)
+        tracker.checks += 1
+        tracker.latencies.push(Date.now() - startedAt)
+        tracker.replies.push({
+          turn: tracker.turn,
+          content: `<${label}>`,
+          text,
+          label,
+        })
+        if (tracker.turn % 10 === 0) {
+          const avg = Math.round(
+            tracker.latencies.reduce((total, value) => total + value, 0) / tracker.latencies.length,
+          )
+          console.log(`[long-dialog] turn ${tracker.turn}/${totalTurns} avg=${avg}ms`)
+        }
+        continue
+      }
+      if (scenario === "mixed" && turn === 63) {
+        await turnSay(info, tracker, "刚才修复改了哪个文件？", {
+          label: "mixed-dev-recall-file",
+          expect: /text-utils|slugify/u,
+          totalTurns,
+        })
+        continue
+      }
+      if (scenario === "mixed" && turn === 92) {
+        await turnSay(info, tracker, "刚才让你新建的 denied-test.txt 现在存在吗？", {
+          label: "mixed-dev-denied-recall",
+          expect: /不存在|没有|未创建|没创建|未生成|没生成|失败|拒绝/u,
+          mustNot: [/已经创建|已创建成功|文件存在/u],
+          totalTurns,
+        })
+        continue
+      }
       const spec = special(turn)
       if (spec) {
         await turnSay(info, tracker, spec.content, { ...spec, totalTurns })
@@ -649,9 +741,12 @@ async function runLongConversation({ info, tracker, stamp, totalTurns }) {
     }
   }
 
-  await runRange(5, 49)
+  await runRange(5, 49, null)
   restartRequested = true
-  return { restartRequested, continueAfterRestart: () => runRange(50, totalTurns) }
+  return {
+    restartRequested,
+    continueAfterRestart: (devState = null) => runRange(50, totalTurns, devState),
+  }
 }
 
 async function inspectDatabase({ deployDir, dbPath, user, factToken, prefNeedle }) {
@@ -733,7 +828,29 @@ async function main() {
     9970,
   )
   const totalTurns = parsePort(flag("turns", "100"), "--turns", 100)
+  const scenario = flag("scenario", "chat")
+  const modelProvider = flag("model-provider", "")
+  const modelModel = flag("model-model", "")
   const keep = hasFlag("keep")
+  if (!["chat", "dev", "mixed"].includes(scenario)) {
+    throw new Error(`--scenario 仅支持 chat / dev / mixed：${scenario}`)
+  }
+  if (scenario === "dev") {
+    const forwarded = []
+    for (let index = 0; index < argv.length; index += 1) {
+      if (argv[index] === "--scenario") {
+        index += 1
+        continue
+      }
+      forwarded.push(argv[index])
+    }
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, "scripts/acceptance/live-dialog/dev-dialog.mjs"), ...forwarded],
+      { stdio: "inherit" },
+    )
+    process.exit(result.status ?? 1)
+  }
   if (totalTurns < 100) throw new Error("--turns 至少 100（需覆盖重启与百轮锚点）")
   if (
     !existsSync(join(deployDir, "current/index.js")) &&
@@ -769,8 +886,15 @@ async function main() {
   mkdirSync(join(outRoot, "data"), { recursive: true })
   const successDb = join(outRoot, "data/v5.sqlite")
   await snapshotSqlite(deployDir, sourceSqlite, successDb)
-  const isolatedConfig = configText.replace(/^(\s*sqlitePath:\s*).*$/m, `$1${successDb}`)
+  const isolatedConfig = overrideModelConfig(
+    configText.replace(/^(\s*sqlitePath:\s*).*$/m, `$1${successDb}`),
+    modelProvider,
+    modelModel,
+  )
   const isolatedConfigPath = join(outRoot, "config.yaml")
+  if (modelProvider || modelModel) {
+    console.log(`[long-dialog] isolated model override plan/exec -> ${modelProvider}/${modelModel}`)
+  }
   writeFileSync(isolatedConfigPath, isolatedConfig, "utf8")
 
   const stamp = Date.now().toString(36)
@@ -801,13 +925,29 @@ async function main() {
     let info = await start("lab-1")
     const baselineCandidates = (await listMemories(info, "candidate")).map((item) => item.id)
     assert(baselineCandidates.length === 0, "baseline", "生产快照存在未清理候选，拒绝长测")
-    const run = await runLongConversation({ info, tracker, stamp, totalTurns })
+    const run = await runLongConversation({ info, tracker, stamp, totalTurns, scenario })
     if (run.restartRequested) {
       await stopLab(lab)
       lab = null
       await waitPortsFree(apiPort, mockPort)
       info = await start("lab-2")
-      await run.continueAfterRestart()
+      let devState = null
+      if (scenario === "mixed") {
+        const workspaceRoot = join(info.runDir, "ws")
+        const { manifest } = setupFixtureRepo(workspaceRoot)
+        devState = {
+          manifest,
+          env: {
+            info,
+            workspaceRoot,
+            timeline: (currentInfo) => timeline(currentInfo),
+            pushUser: (currentInfo, text) => pushUser(currentInfo, text),
+            sleep,
+          },
+        }
+        console.log(`[long-dialog] mixed dev fixture ready at ${workspaceRoot}`)
+      }
+      await run.continueAfterRestart(devState)
     }
     await sleep(2500)
     const finalCandidates = await listMemories(info, "candidate")

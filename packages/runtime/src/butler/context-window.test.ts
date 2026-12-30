@@ -83,4 +83,42 @@ describe("context window (P19-E1/E2)", () => {
     expect(truncateTail("abcdef", 3)).toBe("…ef")
     expect(truncateTail("abc", 3)).toBe("abc")
   })
+
+  it("keeps 100-turn window and summary invariants stable", () => {
+    let current = session([])
+    for (let index = 0; index < 100; index += 1) {
+      current = {
+        ...current,
+        messages: [
+          ...current.messages,
+          { role: "user" as const, content: `第 ${index} 轮问题，带一些上下文描述` },
+          { role: "assistant" as const, content: `第 ${index} 轮回答，继续推进当前话题` },
+        ],
+      }
+      current = compactSession(
+        current,
+        { windowTurns: 12, maxSummaryChars: 2_000, maxPromptChars: 24_000 },
+        NOW,
+      )
+      const userTurns = current.messages.filter((message) => message.role === "user").length
+      expect(userTurns).toBeLessThanOrEqual(12)
+      expect(current.messages.at(-2)?.content).toContain(`第 ${index} 轮问题`)
+      expect(current.messages.at(-1)?.content).toContain(`第 ${index} 轮回答`)
+      expect((current.summary ?? "").length).toBeLessThanOrEqual(2_000)
+    }
+    const bounded = foldTurnsForBudget(
+      current,
+      { maxPromptChars: 2_000, maxSummaryChars: 200 },
+      120,
+      80,
+      NOW,
+    )
+    expect(bounded.messages.at(-1)?.content).toContain("第 99 轮回答")
+    expect(
+      bounded.messages.reduce((total, message) => total + message.content.length, 0) +
+        120 +
+        80 +
+        (bounded.summary?.length ?? 0),
+    ).toBeLessThanOrEqual(2_000)
+  })
 })
