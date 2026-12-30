@@ -1,7 +1,7 @@
 # 实时对话模拟测试（live-dialog）操作手册
 
 > 更新：2026-12-29
-> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）、`scripts/acceptance/live-dialog/long-dialog.mjs`（百轮连续性/逻辑性自动验收入口）
+> 配套脚本：`scripts/acceptance/live-dialog/lab.mjs`、`scripts/acceptance/live-dialog/say.mjs`、`scripts/acceptance/live-dialog/memory-dialog.mjs`（记忆 v1 自动验收入口）、`scripts/acceptance/live-dialog/long-dialog.mjs`（百轮连续性/逻辑性自动验收入口）、`scripts/acceptance/live-dialog/dev-dialog.mjs`（开发任务连续性/审批拒绝自动验收入口）
 > 相关：[`../TESTS.md`](../TESTS.md) §7.2 真人模拟套件（断言型）、[`release-smoke.md`](release-smoke.md)
 
 ## §1 定位
@@ -102,6 +102,33 @@ pnpm test:long-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15
 node scripts/acceptance/live-dialog/long-dialog.mjs --deploy-dir /home/ailearn/wfxm-zero-rc15 --keep
 ```
 
+`long-dialog.mjs` 现在支持：
+
+- `--scenario chat`：默认 100 轮纯对话连续性；
+- `--scenario mixed`：100 轮中混入开发任务（第 60 轮 slugify 修复任务 + 第 90 轮写入审批拒绝任务），校验对话锚点、任务完成/审批拒绝、窗口/摘要/候选仍稳定；
+- `--scenario dev`：转发到 `dev-dialog.mjs`；
+- `--model-provider <id> --model-model <id>`：只覆盖隔离 config 的 `model.plan/exec`，用于 DeepSeek / MiniMax 跨模型对照，不改生产配置。
+
+### 开发任务连续性验收（dev-dialog）
+
+`dev-dialog.mjs` 在隔离 lab 的默认项目工作区内构造临时 git fixture 仓库（不碰生产仓库），默认跑 30 轮：
+
+1. 建立开发偏好长期记忆锚点（改动前先读文件、最小修改、不改公开 API）；
+2. 真实开发任务 1：修复 `src/text-utils.js` 的 `slugify`，任务层读 README/测试 → 审批确认写入 → 运行 `node --test`；断言只改 `src/text-utils.js`、测试真实通过、输出 `hello-world|a-b|already-slug`，且任务确实触发审批；
+3. 追问改动文件/测试命令/约束；
+4. 审批拒绝任务：要求写 `denied-test.txt`，自动拒绝写入审批；断言无文件落盘、追问时明确未创建；
+5. 真实开发任务 2：新增 `src/counter.js` 的 `countWords` 与 `test/counter.test.js`，断言只新增两个文件、已有文件未改、`node --test` 全通过、函数输出 `0|2|3`；
+6. 网关重启 + 恢复 fixture 工作区，验证重启后仍能召回 countWords 文件/作用、长期开发偏好和整轮开发改动总结；
+7. 收尾断言会话 user 轮数 ≤12、摘要非空且 ≤2000 字、confirmed 锚点在库、candidate 噪音为 0、重启后工作区开发产物仍在。
+
+```bash
+pnpm test:dev-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15
+pnpm test:dev-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15 --model-provider minimax --model-model MiniMax-M3.1-Flash
+pnpm test:dev-dialog -- --deploy-dir /home/ailearn/wfxm-zero-rc15 --model-provider minimax --model-model deepseek-flash --keep
+```
+
+配套断言模块：`scripts/acceptance/live-dialog/dev-support.mjs`（fixture 文件、hash 对比、审批驱动、slugify/countWords/denied 断言）。
+
 ## §4 模拟真人对话技巧
 
 - **主人式指令**：一次一个目标，写清「做什么 + 约束 + 不要做什么」，例如“只读检查……不要修改任何文件”“不改代码但要跑测试”。任务层会把口述拆成任务目标。
@@ -164,6 +191,7 @@ node scripts/acceptance/live-dialog/long-dialog.mjs --deploy-dir /home/ailearn/w
 
 ## §9 经验来源
 
+- 2026-12-30 开发任务连续性/跨模型对照验收（rc.64 运行 0.1.0-rc.64）：新增 `dev-dialog.mjs` 与 `long-dialog.mjs --scenario mixed`。DeepSeek 直连：dev-dialog 30 轮 / 11 项断言 PASS（avg 4321ms / p95 10116ms），mixed 100 轮 / 33 项断言 PASS（avg 2814ms / p95 9869ms）；`minimax/deepseek-flash` 路由：mixed 100 轮 PASS（avg 4207ms / p95 12139ms）；`minimax/MiniMax-M3.1-Flash`：dev-dialog 30 轮 / 11 项断言 PASS（avg 14540ms / p95 34899ms，3 个任务审批数 1/1/2）。验证发现 MiniMax 首轮会额外改写测试文件，任务提示明确“只修改 src/text-utils.js，不改测试/README”后通过；非中性的“我准备…”填充语会被 LLM intake 合理暂存为候选，测试语料已改为中性问句。MiniMax 配额探测：`minimax/deepseek-flash`、`MiniMax-M3.1-Flash`、`MiniMax-M4` 均 HTTP 200；`MiniMax-M4-Highspeed` 模型名 404/400 不可用。
 - 2026-12-30 百轮长对话连续性验收（`long-dialog.mjs`，rc.64）：隔离 mock iLink + 生产 SQLite 快照跑完 100 轮 / 29 项断言，平均回复 2300ms、p95 3038ms；窗口保持 12 轮 / 24 条消息、摘要 2000 字、2 条 confirmed 锚点、候选 0。首轮发现 LLM intake 把助手回答风格误推断为用户“沟通风格”候选，收紧 intake prompt 禁止从助手格式/语气推断用户偏好后复测全 PASS。
 - 2026-12-25 live-dialog 灵文卷实体线（lab `cac6aa75` → `0a22dbc7`）：记录假完成任务 id（`task-3c5c…`、`task-b6fee…`、`task-726c…`）与拆单/证据/独立验收打法；沉淀 [`../FEEDBACK.md`](../FEEDBACK.md) §8.1 与 runtime `task-delivery-gate`。
 - 2026-12-21 与 WFXM 多轮真实对话开发灵文项目（worktree 提交 `1ed42df2` → `3e460537`），发现的问题经 PR #105、#107、#109 修复，并在 rc.35–rc.37 隔离环境复测。
