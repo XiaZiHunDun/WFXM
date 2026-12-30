@@ -495,6 +495,83 @@ async function runHumanScenario(info, stamp) {
   )
 }
 
+async function runHumanEdgeScenario(info, stamp) {
+  const step = "human-edge"
+  const beforeChatIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+  await say(info, "今天午饭吃了牛肉面，这个不用记。")
+  await say(info, "临时验证码 839201，只是随口提一下，别记住。")
+  await sleep(2000)
+  const chatCandidates = (await listMemories(info, "candidate")).filter(
+    (item) => !beforeChatIds.has(item.id),
+  )
+  assert(
+    chatCandidates.length === 0,
+    step,
+    `普通聊天/明确不记的信息被写成候选：\n${chatCandidates
+      .map((item) => String(item.content ?? ""))
+      .join("\n---\n")}`,
+  )
+
+  const beforePendingIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+  await say(info, "以后回复我时，先列待办清单，再补充说明。")
+  const pending = await waitNewMemory(
+    info,
+    "candidate",
+    beforePendingIds,
+    /待办|清单/u,
+    "待办偏好候选",
+  )
+  await say(info, "等等，我先想想，先别确认。")
+  await sleep(1500)
+  await waitMemoryByIdStatus(info, "candidate", pending.id, "犹豫期间保持候选")
+  await say(info, "算了，这个也不用记了，删掉吧。")
+  await waitMemoryByIdStatus(info, "rejected", pending.id, "自然删除待办候选")
+
+  const naturalList = await say(info, "你现在记得我哪些表达偏好？")
+  assert(
+    /一句话结论|两点/u.test(naturalList.text),
+    step,
+    `自然询问已确认偏好未召回：\n${naturalList.text}`,
+  )
+
+  const beforeDrinkIds = new Set((await listMemories(info, "candidate")).map((item) => item.id))
+  await say(info, `以后推荐饮品时可以优先考虑乌龙茶-${stamp}。`)
+  const tempDrink = await waitNewMemory(
+    info,
+    "candidate",
+    beforeDrinkIds,
+    /乌龙茶/u,
+    "临时饮品候选",
+  )
+  await say(info, "确认吧。")
+  await waitMemoryByIdStatus(info, "confirmed", tempDrink.id, "确认临时饮品偏好")
+  const forgetReply = await say(info, "把我刚才确认的乌龙茶偏好忘掉吧。")
+  await sleep(1500)
+  const stillConfirmed = await waitFor(
+    async () => {
+      const items = await listMemories(info, "confirmed")
+      return items.find((item) => item.id === tempDrink.id) ?? null
+    },
+    2000,
+    300,
+  )
+  if (stillConfirmed !== null) {
+    assert(
+      /\/忘记|短编号|编号/u.test(forgetReply.text),
+      step,
+      `自然忘记已确认偏好未给出明确 /忘记 指引：\n${forgetReply.text}`,
+    )
+    const cleaned = await say(info, `/忘记 ${tempDrink.id.slice(0, 8)}`)
+    assertIncludes(cleaned.text, "已忘记", step)
+    await waitMemoryByIdStatus(info, "rejected", tempDrink.id, "显式 /忘记 清理临时偏好")
+  }
+  const afterDrinkForget = await say(info, "推荐饮品时优先考虑什么？")
+  assertNotIncludes(afterDrinkForget.text, `乌龙茶-${stamp}`, step)
+  console.log(
+    `PASS [7] 人类边界：普通聊天/明确不记不落库/犹豫不确认/自然删除/自然询问偏好/自然忘记引导（stamp=${stamp}）`,
+  )
+}
+
 async function runProjectIsolationScenario(info, stamp) {
   const step = "isolation"
   const wechatPendingToken = `琥珀-${stamp}`
@@ -818,9 +895,17 @@ async function main() {
     await runCoreScenario(info, stamp)
     assertSessionHistoryRedacted(deployDir, successDb, stamp, `青柠-${stamp}`)
     await runHumanScenario(info, stamp)
+    await runHumanEdgeScenario(info, stamp)
     const markers = await runProjectIsolationScenario(info, stamp)
     await waitSessionSummariesChanged(deployDir, successDb, summaryBefore)
     await assertNoIntakeNoise(info, baselineCandidateIds, markers, stamp)
+    const postSummaryRecall = await say(info, "总结一下，我现在讲方案偏好是什么？")
+    assert(
+      /一句话结论|两点/u.test(postSummaryRecall.text),
+      "human-edge",
+      `摘要投影后召回已确认偏好失败：\n${postSummaryRecall.text}`,
+    )
+    console.log("PASS [8] 摘要投影后仍可召回已确认偏好")
 
     await stopLab(lab)
     lab = null
