@@ -7,9 +7,6 @@
     "wechat": {
       "mcpTools": [
         "mcp_markitdown_convert_to_markdown",
-        "mcp_firecrawl_firecrawl_scrape",
-        "mcp_firecrawl_firecrawl_map",
-        "mcp_firecrawl_firecrawl_crawl",
         "mcp_github_search_repositories",
         "mcp_github_get_file_contents",
         "mcp_github_list_commits",

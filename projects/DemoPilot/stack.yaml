@@ -20,7 +20,7 @@ host:
     script: scripts/butler-gateway-ops.sh
     required: true
   # DemoPilot 共享 butler-gateway，不另开 runtime timer（runtime 走 BUTLER_RUNTIME）
-  # 不接 http-proxy（无 web_search）/ node（无 MCP_FIRECRAWL）/ langfuse（轻量无 L4 观测）
+  # 不接 http-proxy（无 web_search）/ node（无 MCP）/ langfuse（轻量无 L4 观测）
 
 apis:
   - id: minimax
@@ -29,7 +29,7 @@ apis:
   - id: ilink-wechat
     env: [WECHAT_TOKEN, WECHAT_ACCOUNT_ID]
     required: true
-  # DemoPilot 轻量试点：不接 Firecrawl / 第三方 MCP
+  # DemoPilot 轻量试点：不接第三方 MCP
 
 runtime:
   jobs: projects/DemoPilot/runtime/jobs.yaml

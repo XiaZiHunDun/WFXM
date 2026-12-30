@@ -164,13 +164,13 @@ P1 剩余外部数据类中，地图/POI/交通按产品决策暂缓。
 
 ## 6. 未完成 / 下一步
 
-> **2026-12-30 生产守护与依赖发布**：生产网关曾于下午异常停止（`/health` 拒绝连接、`butler.pid` 残留、日志停在 `15:46` 且无 ERROR/FATAL），按只读巡检确认后通过 `butler start --daemon` 恢复；随后迁移为 systemd user service `wfxm.service`（`systemctl --user enable --now wfxm`，`Restart=always`、`RestartSec=10`），实测 kill -9 后 11s 自动重启并通过 `/health`。同日完成依赖维护 #101/#103/#104 并发布 `0.1.0-rc.65` 到生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz`）；后续排障优先查 `systemctl --user status wfxm`、`journalctl --user -u wfxm` 与 `data/butler.log`，不要再用随会话退出的临时后台进程跑生产。
+> **2026-12-30 生产守护与依赖发布**：生产网关曾于下午异常停止（`/health` 拒绝连接、`butler.pid` 残留、日志停在 `15:46` 且无 ERROR/FATAL），按只读巡检确认后通过 `butler start --daemon` 恢复；随后迁移为 systemd user service `wfxm.service`（`systemctl --user enable --now wfxm`，`Restart=always`、`RestartSec=10`），实测 kill -9 后 11s 自动重启并通过 `/health`。同日完成依赖维护 #101/#103/#104 并发布 `0.1.0-rc.65` 到生产（升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz`）；新增 `wfxm-logrotate.timer`（每日 03:30，`data/butler.log` 10M / 7 份 / copytruncate），并按 owner 决策移除 Firecrawl（需用户配置 `FIRECRAWL_API_KEY`，不采用；保留内置无 key `web_search` / `web_fetch`）。后续排障优先查 `systemctl --user status wfxm`、`journalctl --user -u wfxm` 与 `data/butler.log`，不要再用随会话退出的临时后台进程跑生产。
 >
 > **Owner 决策（2026-12-17）**：以下方向都先不做，不主动排期；仅在 owner 明确解冻（Phase 15 需单独批准）后另开批次。P22 验证机制已落地并升级为 blocking（见第 7 条与 `TODO_DEFERRED.md` §5.4）。
 > 详细清单见 [`TODO_DEFERRED.md`](TODO_DEFERRED.md) §5.3。
 
 1. **P1 剩余外部能力（先不做）**：地图/POI/交通暂缓（不引入需 key 配置）；邮件只读 + 草稿 + 附件下载 + 确认发送已落地（163 / IMAP/SMTP：`email_search` / `email_read` / `email_download` / `email_draft` / `email_send`，发送需用户显式回复「确认发送」，需 `python3` 与 163 授权码）。
-   已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl `web_search` 映射已移除）、邮件只读 + 草稿 + 附件下载 + 确认发送。
+   已落地：Git 平台读取、天气/AQI（Open-Meteo MCP）、网页检索（`web_search` 内置 Playwright/Chromium 无 key 浏览器检索，不依赖搜索 API key；旧 Tavily key 与 Firecrawl 映射已移除，Firecrawl 本身亦已整体移除）、邮件只读 + 草稿 + 附件下载 + 确认发送。
    下一步（**先不做**）：P2 其余外部副作用（`im_send` / `booking` / `payments` / `smart_home` 等），解冻后一律沿用「草稿 + 参数回显 + 显式确认」。
 2. **暂缓 / 先不做**：条件触发仅剩依赖天气/邮件/位置事件流的用例（「下雨改室内」「邮件提到合同」「到家前开空调」等，30/34/36/68）；本地可判定的预算超支提醒、固定间隔提醒与会议中顺延提醒已落地。健康档案为本地手工记录 + 本地汇总，不接外部运动设备。
 3. **P2 外部副作用（先不做）**：发信 / 发消息 / 预订 / 支付 / 智能家居，解冻后一律「草稿 + 参数回显 + 显式确认」；部分超出当前授权范围。
@@ -223,7 +223,7 @@ pnpm exec vitest run packages/persistence/src/runtime-schema.test.ts
 - 全量测试可能生成 `tests/acceptance/scenarios/_analyze.md`，会让 `format:check` 失败，提交前先格式化或删除。
 - 金额一律以「分」整数存储（`ledger_*`），工具入参用「元」，避免浮点误差。
 - 提醒/日程/待办/账本/生日/库存/健康档案都按 owner 主体隔离；`repeat=interval` 按 `intervalMinutes`（1-1440）固定间隔提醒，错过多次从当前时刻重新计时，不连续补发；预算 `alertOnOverspend=true` 时仅在当月首次突破预算创建一次性提醒；`weekdays` 不识别法定节假日与调休，`monthly` 短月夹到月末，`yearly` 保留锚点月日（2 月 29 日在非闰年夹到 2 月 28 日），`birthday_*` 复用 `yearly` + `advance_days` 创建年度提醒；健康档案只汇总用户手工录入的本地记录，不接外部运动设备/健康平台。
-- 网页检索 `web_search` 复用 `@playwright/mcp` + Chromium 打开公开搜索页（Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia），不使用任何搜索 API key；部署环境需联网并安装 Chromium。Firecrawl MCP 仍保留 scrape/map/crawl，已移除 `firecrawl_search` 映射。
+- 网页检索 `web_search` 复用 `@playwright/mcp` + Chromium 打开公开搜索页（Bing 普通页无结果时回退 Bing RSS / DuckDuckGo / Marginalia），不使用任何搜索 API key；部署环境需联网并安装 Chromium。Firecrawl 已整体移除（需要用户配置 `FIRECRAWL_API_KEY`，owner 2026-12-30 决策不采用；旧 `firecrawl_search` 映射与 scrape/map/crawl 示例均不再提供）。
 
 ## 9. 新对话开场白（可直接复制）
 

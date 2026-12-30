@@ -1,4 +1,4 @@
-# 灵文1号 — 工具权限（EXT-1 Firecrawl 外联计费走确认）
+# 灵文1号 — 工具权限
 rules:
   - tool: terminal
     action: deny
@@ -8,10 +8,6 @@ rules:
     path: ".env*"
     action: deny
     reason: 禁止通过 Agent 写环境密钥文件
-
-  - tool: "mcp_firecrawl_*"
-    action: ask
-    reason: 外部网页采集（Firecrawl 计费）
 
 # P1 #4 — content vs dev 委派边界（path-prefix ACL，deny 优先于 allow）
 # 配合 butler/hooks/delegation_boundary_hook.py 拦截；rule 中的路径 pattern

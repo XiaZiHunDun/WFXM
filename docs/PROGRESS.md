@@ -725,3 +725,15 @@ spec：[`plans/active/phase20-butler-input-coverage-2026-12-16/spec.md`](plans/a
 - 已修：零碎 edit 多次审批（#121 多处原子替换）、摘要重复「用户：审批已通过，请继续完成任务。」（#123 合并计次）、任务状态「待命」不一致/工具「0 核心」/`maxCallsPerTurn:1` 文案（#124）；`/workspace` 路径提示经核查生产代码已无硬编码，无需改。
 - 已处理：默认任务上下文预算由 `48_000` 提升至 `96_000`（2026-12-24 owner 决策，rc.46 发版）——此前长只读任务最多观察到 9 次 `context:compacted` 且过线后几乎每轮重压缩；新默认在全中文最坏情形约 104k tokens（含输出预留），仍在 128_000 窗口内，超限摘要护栏保留。
 - 已处理：灵文 lab 2026-12-24 rc.46/rc.47 实战及后续本地补齐（预算 `b73f8dc7`、FTS 召回 `9ae2cc91`、自动裁块 `390bb929`、滚动摘要/全书浓缩 `39d939ae`/`cbce48cf`、本卷浓缩 `30af7679`、STATUS `56edf073`、多卷烟测 `368b5f37`、记忆 `ab155a3b`、rollup UX `1816cc84`、时间线 `1725117d`、卷实体 `31e6d302`/`084f286a`）已推送 `origin/wfxm-lab-20261221`（功能 HEAD `084f286a`，481/481）；原仓 `/home/ailearn/projects/LingWen` 始终未改动，`WFXM` 分支仍为 `b87bc549`。
+
+---
+
+## 依赖升级、生产守护与 rc.65 发布（✅ 2026-12-30）
+
+| 项 | 结果 |
+|----|------|
+| 依赖维护 | PR #101（GitHub Actions）、#103（minor 17 项；保留 pglite `0.2.17` override 并修 drizzle 0.45 cause 链）、#104（major 11 项：effect 4 / postgres 4 / Vitest 5 + Vite 8 / ESLint 10 扁平配置 / Hono 5 / commander 15 等；适配 `preserve-caught-error` 等新规则与类型检查耗时） |
+| 发布 | PR #183 `chore(release): 0.1.0-rc.65`（CI 7/7）→ tag `v0.1.0-rc.65` → Release workflow 全部 job 通过 → 生产升级并验证（`version: 0.1.0-rc.65`、db up、3010/3011、iLink 同步正常） |
+| 生产运维 | 生产网关异常停止（pid 残留、日志停在 15:46、无 ERROR/FATAL）后恢复；迁移 systemd user service `wfxm.service`（`Restart=always`、`RestartSec=10`、Node v22.23.2、日志 `data/butler.log`，kill -9 后 11s 自动拉起）；新增 `wfxm-logrotate.timer`（每日 03:30，10M / 7 份 / copytruncate）；升级前备份 `backup-wfxm-zero-rc15-pre-rc65-20261230.tgz` |
+| Firecrawl 移除 | 确认 Firecrawl MCP 需用户配置 `FIRECRAWL_API_KEY`，按 owner 决策不采用：移除 `firecrawl-mcp` devDependency、MCP/微信 allowlist 示例、`deep-research` 技能模板与项目示例引用；保留内置无 key `web_search` / `web_fetch` |
+| 验证 | PR CI 7/7；Release workflow post-publish / upgrade-rollback 通过；生产 `/health` 与日志检查通过 |

@@ -29,7 +29,7 @@ host:
     required_for: [web_search]
   - name: node
     min_version: "18"
-    required_for: [mcp_firecrawl]
+    required_for: [mcp]
   - name: butler-runtime-lingwen
     timer: butler-runtime-lingwen.timer
     required: false
@@ -45,11 +45,6 @@ apis:
   - id: ilink-wechat
     env: [WECHAT_TOKEN, WECHAT_ACCOUNT_ID]
     required: true
-  - id: firecrawl
-    env: [FIRECRAWL_API_KEY]
-    required_for: [deep-research, mcp_firecrawl]
-    ext: EXT-1
-
 runtime:
   jobs: projects/LingWen1/runtime/jobs.yaml
   pack: novel-factory
@@ -72,7 +67,7 @@ skills:
   boundaries:
     - "Lead 进度：read_file novel-factory/workflow_state.json（L2）"
     - "写章/审查：delegate + skill:webnovel-*（L3）"
-    - "调研：skill:deep-research；Firecrawl = 检索 SLA"
+    - "调研：skill:deep-research；web_search + web_fetch"
 
 ingest_pilot_dirs:
   - novel-factory/references
@@ -94,13 +89,9 @@ plugin_adoption:
   claude_plugin: webnovel-writer
   adopted:
     skills: [webnovel-write, webnovel-review, webnovel-plan, webnovel-init]
-    mcp: [firecrawl]
     l2: [novel-factory]
   not_adopted:
     - scripts/*
     - agents/*
     - hooks
     - RAG data chain
-  mcp_suggested:
-    - id: firecrawl
-      reason: 深度检索与素材采集
