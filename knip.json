@@ -47,8 +47,7 @@
     "pnpm",
     "ts-prune",
     "@modelcontextprotocol/server-github",
-    "@ivotoby/openapi-mcp-server",
-    "firecrawl-mcp"
+    "@ivotoby/openapi-mcp-server"
   ],
   "ignoreIssues": {
     "apps/api/src/task/approval-resume.ts": ["exports", "types"],
