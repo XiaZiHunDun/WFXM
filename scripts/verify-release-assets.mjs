@@ -113,9 +113,8 @@ export function verifyReleaseAssets(directory, tag) {
   )
   for (const entry of [
     "package/index.js",
-    "package/pglite.wasm",
-    "package/pglite.data",
-    "package/initdb.wasm",
+    "package/postgres.wasm",
+    "package/postgres.data",
     "package/migrations/0001_initial.sql",
   ]) {
     if (!entrySet.has(entry)) fail(`tarball missing required runtime entry: ${entry}`)
